@@ -2,34 +2,6 @@ using System.Text;
 
 namespace MaiksB.Studio.Sources;
 
-/// <summary>Outcome of one bounded, read-only Markdown scan.</summary>
-public enum ScanStatus
-{
-    /// <summary>Every eligible path was processed, including an empty source.</summary>
-    Complete,
-    /// <summary>A configured safety limit stopped the scan.</summary>
-    Incomplete,
-    /// <summary>The selected root was unavailable before scanning began.</summary>
-    Unreachable,
-    /// <summary>The selected source root lies inside a policy-excluded directory and was not traversed.</summary>
-    Excluded,
-    /// <summary>Access, decoding, path change, link-root, or filesystem failure prevented a complete scan.</summary>
-    Failed,
-    /// <summary>The caller cancelled the scan.</summary>
-    Cancelled
-}
-
-/// <summary>One Markdown file and its decoded UTF-8 text.</summary>
-public sealed record MarkdownDocument(string RelativePath, string Content);
-
-/// <summary>Result deliberately distinguishes a complete empty folder from every unsuccessful scan.</summary>
-public sealed record MarkdownScanResult(ScanStatus Status, IReadOnlyList<MarkdownDocument> Documents,
-    string? ErrorCode = null, string? SourcePath = null);
-
-/// <summary>Limits for a single explicit source-folder scan.</summary>
-public sealed record MarkdownScanLimits(int MaxDepth = 16, int MaxDirectories = 2_000, int MaxFiles = 10_000,
-    long MaxFileBytes = 1_000_000, long MaxTotalBytes = 50_000_000, int MaxInspectedEntries = 50_000);
-
 /// <summary>Scans an explicitly selected local directory without following links or modifying files.</summary>
 public sealed class MarkdownSourceScanner
 {
@@ -196,7 +168,9 @@ public sealed class MarkdownSourceScanner
     }
 
     /// <summary>Validates an explicit workspace directory with the scanner's no-link path checks.</summary>
-    internal static void ValidateExplicitRoot(string path) => EnsureRegularPath(Path.GetFullPath(path));
+    /// <summary>Rejects a selected source root that is missing, a link, or has a link component.</summary>
+    /// <param name="path">The explicitly selected source path.</param>
+    public static void ValidateExplicitRoot(string path) => EnsureRegularPath(Path.GetFullPath(path));
 
     private sealed class LimitException(string code) : Exception { public string Code { get; } = code; }
 

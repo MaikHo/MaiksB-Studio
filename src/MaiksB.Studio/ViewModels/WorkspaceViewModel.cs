@@ -7,6 +7,7 @@ using MaiksB.Studio.Sources;
 using Avalonia.Threading;
 using Avalonia.Controls;
 using MaiksB.Studio.Persistence;
+using MaiksB.Studio.Core.Search;
 using System.Collections.ObjectModel;
 using System.Security.Cryptography;
 using System.Text;
@@ -121,6 +122,8 @@ public sealed record WorkspaceCopy(
 public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
 {
     private readonly MarkdownSourceScanner _scanner;
+    private readonly SearchDocuments _searchDocuments;
+    private readonly IWorkspaceStoreFactory _storeFactory;
     private readonly IProgress<string>? _scanProgress;
     private MarkdownScanResult? _scan;
     private MarkdownScanResult? _lastCompleteScan;
@@ -131,7 +134,7 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
     private string? _workspacePath;
     private string _searchQuery = string.Empty;
     private WorkspaceStore.SourceGrant? _selectedSource;
-    private WorkspaceStore.SearchHit? _selectedHit;
+    private SearchHit? _selectedHit;
     private string _explorerStatus = string.Empty;
     private readonly Dictionary<string, MarkdownSourceReconciler> _reconcilers = new(StringComparer.Ordinal);
     private readonly object _stateGate = new();
@@ -142,16 +145,27 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
     private string? _selectedDocumentSourceId;
 
     internal Func<WorkspaceStore, string, CancellationToken, Task>? RevokedSourceCleanupOverride { get; set; }
-    internal Func<WorkspaceStore, string, int, CancellationToken, Task<IReadOnlyList<WorkspaceStore.SearchHit>>>? SearchOperationOverride { get; set; }
+    internal Func<WorkspaceStore, string, int, CancellationToken, Task<IReadOnlyList<SearchHit>>>? SearchOperationOverride { get; set; }
     internal Func<CancellationToken, Task>? OpenHitBeforeCommitOverride { get; set; }
 
     /// <summary>Creates the shell state and its language-toggle command.</summary>
-    public WorkspaceViewModel() : this(new MarkdownSourceScanner()) { }
+    public WorkspaceViewModel() : this(new MarkdownSourceScanner(), new SearchDocuments(), new WorkspaceStoreFactory()) { }
 
     /// <summary>Creates the shell with its testable Markdown scanner.</summary>
     public WorkspaceViewModel(MarkdownSourceScanner scanner, IProgress<string>? scanProgress = null)
+        : this(scanner, new SearchDocuments(), new WorkspaceStoreFactory(), scanProgress) { }
+
+    /// <summary>Creates the shell with explicit scan and shared search services.</summary>
+    /// <param name="scanner">The bounded read-only Markdown scanner.</param>
+    /// <param name="searchDocuments">The UI-independent read-only search use case.</param>
+    /// <param name="storeFactory">The Infrastructure adapter factory for explicit workspaces.</param>
+    /// <param name="scanProgress">Optional progress sink for explicit scans.</param>
+    public WorkspaceViewModel(MarkdownSourceScanner scanner, SearchDocuments searchDocuments,
+        IWorkspaceStoreFactory storeFactory, IProgress<string>? scanProgress = null)
     {
         _scanner = scanner;
+        _searchDocuments = searchDocuments;
+        _storeFactory = storeFactory;
         _scanProgress = scanProgress;
         ToggleLanguage = ReactiveCommand.Create(() =>
         {
@@ -205,11 +219,11 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
     /// <summary>Enabled source grants in the current workspace.</summary>
     public ObservableCollection<WorkspaceStore.SourceGrant> Sources { get; } = new();
     /// <summary>Current bounded full-text search results.</summary>
-    public ObservableCollection<WorkspaceStore.SearchHit> SearchHits { get; } = new();
+    public ObservableCollection<SearchHit> SearchHits { get; } = new();
     /// <summary>Selected granted source.</summary>
     public WorkspaceStore.SourceGrant? SelectedSource { get => _selectedSource; set => this.RaiseAndSetIfChanged(ref _selectedSource, value); }
     /// <summary>Selected search result.</summary>
-    public WorkspaceStore.SearchHit? SelectedHit { get => _selectedHit; set => this.RaiseAndSetIfChanged(ref _selectedHit, value); }
+    public SearchHit? SelectedHit { get => _selectedHit; set => this.RaiseAndSetIfChanged(ref _selectedHit, value); }
     /// <summary>Search expression, limited by the store to eight literal terms.</summary>
     public string SearchQuery { get => _searchQuery; set => this.RaiseAndSetIfChanged(ref _searchQuery, value); }
     /// <summary>Localized-neutral status for workspace and search operations.</summary>
@@ -260,7 +274,7 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
             try { await using var file = new FileStream(marker, FileMode.CreateNew, FileAccess.Write, FileShare.None); await using var writer = new StreamWriter(file); await writer.WriteAsync(id.AsMemory(), cancellationToken); }
             catch (IOException) { id = (await File.ReadAllTextAsync(marker, cancellationToken)).Trim(); WorkspaceId.Parse(id); }
         }
-        var store = await WorkspaceStore.OpenAsync(fullRoot, WorkspaceId.Parse(id), cancellationToken);
+        var store = await _storeFactory.OpenAsync(fullRoot, WorkspaceId.Parse(id), cancellationToken);
         var grants = await store.GetEnabledSourcesAsync(cancellationToken);
         var visibleGrants = new List<WorkspaceStore.SourceGrant>();
         var newReconcilers = new Dictionary<string, MarkdownSourceReconciler>(StringComparer.Ordinal);
@@ -389,7 +403,7 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
         var limit = 20;
         var hits = SearchOperationOverride is { } searchOverride
             ? await searchOverride(store, query, limit, cancellationToken).ConfigureAwait(false)
-            : await store.SearchAsync(query, limit, cancellationToken, allowedIds).ConfigureAwait(false);
+            : await _searchDocuments.ExecuteAsync(store, query, limit, allowedIds, cancellationToken).ConfigureAwait(false);
         if (!IsCurrent(store, epoch)) return;
         var revalidated = (await store.GetEnabledSourcesAsync(cancellationToken).ConfigureAwait(false))
             .Select(source => source.SourceId).ToHashSet(StringComparer.Ordinal);

@@ -322,10 +322,21 @@
           "Avalonia.Desktop": "[11.3.9, )",
           "Avalonia.ReactiveUI": "[11.3.9, )",
           "Avalonia.Themes.Fluent": "[11.3.9, )",
+          "MaiksB.Studio.Core": "[0.1.0, )",
+          "MaiksB.Studio.Infrastructure": "[0.1.0, )",
           "Markdig": "[1.6.0, )",
-          "Microsoft.Data.Sqlite": "[10.0.15, )",
           "Microsoft.Extensions.DependencyInjection": "[10.0.2, )",
           "Tmds.DBus.Protocol": "[0.21.3, )"
+        }
+      },
+      "maiksb.studio.core": {
+        "type": "Project"
+      },
+      "maiksb.studio.infrastructure": {
+        "type": "Project",
+        "dependencies": {
+          "MaiksB.Studio.Core": "[0.1.0, )",
+          "Microsoft.Data.Sqlite": "[10.0.15, )"
         }
       },
       "Avalonia": {

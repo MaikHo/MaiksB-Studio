@@ -12,6 +12,7 @@
     <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="../../src/MaiksB.Studio.Core/MaiksB.Studio.Core.csproj" />
     <ProjectReference Include="../../src/MaiksB.Studio/MaiksB.Studio.csproj" />
   </ItemGroup>
 </Project>

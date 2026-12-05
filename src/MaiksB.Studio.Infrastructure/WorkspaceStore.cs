@@ -2,11 +2,12 @@ using Microsoft.Data.Sqlite;
 using System.Security.Cryptography;
 using System.Text;
 using MaiksB.Studio.Sources;
+using MaiksB.Studio.Core.Search;
 
 namespace MaiksB.Studio.Persistence;
 
 /// <summary>Small local store with separate authoritative workspace and rebuildable index files.</summary>
-public sealed class WorkspaceStore
+public sealed class WorkspaceStore : ISearchIndex
 {
     private const int SchemaVersion = 3;
     private const int MaxSourcesPerWorkspace = 512;
@@ -294,9 +295,6 @@ public sealed class WorkspaceStore
 
     /// <summary>One opaque source grant.</summary>
     public sealed record SourceGrant(string SourceId, string Root);
-    /// <summary>One revision-bound search result.</summary>
-    public sealed record SearchHit(string WorkspaceId, string SourceId, string RelativePath, string Revision, string Snippet);
-
     /// <summary>Runs database I/O off the caller/UI thread through Task.Run APIs.</summary>
     public string WorkspaceFilePath => _workspacePath;
 
