@@ -1,0 +1,1841 @@
+{
+  "SPDXID": "SPDXRef-DOCUMENT",
+  "creationInfo": {
+    "created": "2026-12-05T00:00:00Z",
+    "creators": [
+      "Tool: tools/create-sbom.py"
+    ]
+  },
+  "dataLicense": "CC0-1.0",
+  "documentNamespace": "https://spdx.org/spdxdocs/maiksb-studio-7607b0dc0054754b6a3eed0b442547a13b62c748b203e4fbc1c0be5978780aeb",
+  "name": "MaiksB-Studio-NuGet-SBOM",
+  "packages": [
+    {
+      "SPDXID": "SPDXRef-Package-Avalonia-11.3.9",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "61f693ad4c5c9954ec18ec3662a759cae9c7a9902b2b5ea6d6961f34806fcaf0205fcf4fcdddc0d4f8283247fae2eeec70bdb720de8791faa165e15c6d858ba0"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/avalonia/11.3.9/avalonia.11.3.9.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/Avalonia@11.3.9",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "name": "Avalonia",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "11.3.9"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-Avalonia.Angle.Windows.Natives-2.1.25547.20250602",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "64bd152dce2cf6bbcd345b75f4fc66e5434092628dca5ba003024f5fdba55d9e895acfe5e9766284f5964f27b36a834e57210f53c61b511b56ed7300b6a5c7e4"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0, net10.0/linux-x64, net10.0/osx-arm64, net10.0/osx-x64, net10.0/win-x64",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/avalonia.angle.windows.natives/2.1.25547.20250602/avalonia.angle.windows.natives.2.1.25547.20250602.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/Avalonia.Angle.Windows.Natives@2.1.25547.20250602",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "BSD-3-Clause",
+      "name": "Avalonia.Angle.Windows.Natives",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "2.1.25547.20250602"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-Avalonia.BuildServices-11.3.2",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "a870d3a31b68d5ede1722e58a9b1bd9f44f2f26969df3054379c13ebac0aa9a0d5cd7c90d1da371274482dde0a7bd8e9bec92d68fa60134623124ee1a2b9ebc9"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/avalonia.buildservices/11.3.2/avalonia.buildservices.11.3.2.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/Avalonia.BuildServices@11.3.2",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "name": "Avalonia.BuildServices",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "11.3.2"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-Avalonia.Desktop-11.3.9",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "cce1db02cb238cbcfce5ad9138d2b650c7d5feea8cb68b7d971714ad2af06b74a77849bc00b7a0e8f7b0734bbf62abd5448e69c939b81c2b4df70e7244ad2e66"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/avalonia.desktop/11.3.9/avalonia.desktop.11.3.9.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/Avalonia.Desktop@11.3.9",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "name": "Avalonia.Desktop",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "11.3.9"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-Avalonia.FreeDesktop-11.3.9",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "3cb1504f2ce8f53ecfa45804d2f6205a3c4e5c02b04ad53130374b640c37bda73328185e50d8f6b08362168eb47583cc6d6f5fdb20151df1dc9d1791b23b8b0e"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/avalonia.freedesktop/11.3.9/avalonia.freedesktop.11.3.9.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/Avalonia.FreeDesktop@11.3.9",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "name": "Avalonia.FreeDesktop",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "11.3.9"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-Avalonia.Headless-11.3.9",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "f5a9a186f52fcc320f3cc568d8eb320de7e887160d55ccae8033764a0763dcb7234ac793580ee3f869afed515c0c2bb45f31dd8037d520a70f6087b7ca8419e7"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/avalonia.headless/11.3.9/avalonia.headless.11.3.9.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/Avalonia.Headless@11.3.9",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "name": "Avalonia.Headless",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "11.3.9"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-Avalonia.Headless.XUnit-11.3.9",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "7437e927fad8159286804c9dd3e0cbbb96108a82572bb06f810722a88515d0657980d13726d02afd1294bb1a828b8998173bf3c603bd34dcc9b3961623becd81"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/avalonia.headless.xunit/11.3.9/avalonia.headless.xunit.11.3.9.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/Avalonia.Headless.XUnit@11.3.9",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "name": "Avalonia.Headless.XUnit",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "11.3.9"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-Avalonia.Native-11.3.9",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "97c84895b2ce31154f33444f5f512bfaa9e1a068bc4dc7d37bad1feecc6c01b55bbd5142d617730b26b44b253e1769d62e8147f00176fca44f6e43367f83a35f"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0, net10.0/linux-x64, net10.0/osx-arm64, net10.0/osx-x64, net10.0/win-x64",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/avalonia.native/11.3.9/avalonia.native.11.3.9.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/Avalonia.Native@11.3.9",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "name": "Avalonia.Native",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "11.3.9"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-Avalonia.ReactiveUI-11.3.9",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "06eb6075dff0aa967d4051c06a8382f2a38c4ebc98a083de097ad7ad5eaa7f902de2508492a72601ed6946676aa60780e1ee2dd7db636d730494a8f6f239a13e"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/avalonia.reactiveui/11.3.9/avalonia.reactiveui.11.3.9.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/Avalonia.ReactiveUI@11.3.9",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "name": "Avalonia.ReactiveUI",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "11.3.9"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-Avalonia.Remote.Protocol-11.3.9",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "d9754b4d235af8dbf0bb80fc36aa9db9d865953682440f592a52d966f60b65eb8b97383b39c015f9d7ff6e21d073a02a3afee230547d2b966ddf01b4105e0a7d"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/avalonia.remote.protocol/11.3.9/avalonia.remote.protocol.11.3.9.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/Avalonia.Remote.Protocol@11.3.9",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "name": "Avalonia.Remote.Protocol",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "11.3.9"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-Avalonia.Skia-11.3.9",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "f098350fd4712f7efbb94cfc92225c82f4df73f8d0285d63bcd4e48a1fa54459a3300f1974bb78641e44e9877a948447db90db13fe3ea077bca4a1decb72df81"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/avalonia.skia/11.3.9/avalonia.skia.11.3.9.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/Avalonia.Skia@11.3.9",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "name": "Avalonia.Skia",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "11.3.9"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-Avalonia.Themes.Fluent-11.3.9",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "5d2810c5244a80aff236190a6b5ac6b845032128be54dc70a23d69ab82548457755d793f76a1ac73831f11222dc13c86118247f870db59f5843d50c3c407d426"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/avalonia.themes.fluent/11.3.9/avalonia.themes.fluent.11.3.9.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/Avalonia.Themes.Fluent@11.3.9",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "name": "Avalonia.Themes.Fluent",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "11.3.9"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-Avalonia.Win32-11.3.9",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "8163a5cd808ed76efc791c27be5986777e3a9d4816bb7d0c7adc1f326059e1f950ae3a10357079ad4ae94312d2d5e832be9ba991e512143bb22522bfaaa717fe"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/avalonia.win32/11.3.9/avalonia.win32.11.3.9.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/Avalonia.Win32@11.3.9",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "name": "Avalonia.Win32",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "11.3.9"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-Avalonia.X11-11.3.9",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "62ead21ca579f39c9d47b09a89f707ae8636ba36494782d9a43b475bd28e0a8c0c70585bcd7352234ba7c40c85e673106f383de88b65e20a290d7ecbba5cee2e"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/avalonia.x11/11.3.9/avalonia.x11.11.3.9.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/Avalonia.X11@11.3.9",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "name": "Avalonia.X11",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "11.3.9"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-DynamicData-8.4.1",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "327d7e7d4fe3ab180e34426af0a2d03c65848bb83f8545536e36729f840cd2c5960c054e1cf3bd5a35d63914b293075f83fe92dc6335e6ab1fcfed84bcef9001"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/dynamicdata/8.4.1/dynamicdata.8.4.1.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/DynamicData@8.4.1",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "name": "DynamicData",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "8.4.1"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-HarfBuzzSharp-8.3.1.1",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "b4b64debaa1efee8913d365fac25388bc49c546c2a1cd879307ad78f4c957f897b333d058531a743bd511b249139399da209c0b3426d96e1e42f8d6921a6d6b9"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/harfbuzzsharp/8.3.1.1/harfbuzzsharp.8.3.1.1.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/HarfBuzzSharp@8.3.1.1",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "name": "HarfBuzzSharp",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "8.3.1.1"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-HarfBuzzSharp.NativeAssets.Linux-8.3.1.1",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "dc46759a922229644b2f9854600f36647b5e78321568403f674ac0ff053ab63c7a72b7009099c13f00d766e80149fa3cf89dc4ce7bd125fe3db8cb2a61f2ab1e"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0, net10.0/linux-x64, net10.0/osx-arm64, net10.0/osx-x64, net10.0/win-x64",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/harfbuzzsharp.nativeassets.linux/8.3.1.1/harfbuzzsharp.nativeassets.linux.8.3.1.1.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/HarfBuzzSharp.NativeAssets.Linux@8.3.1.1",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "name": "HarfBuzzSharp.NativeAssets.Linux",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "8.3.1.1"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-HarfBuzzSharp.NativeAssets.WebAssembly-8.3.1.1",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "96827078adaefe61ffdc2db305ad208099484c8b333a42bae072c0641ec5513ebbd1d4e0f7ae7084b1581c3428ebd3660b8f9df5437489c2c2f551e275769508"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/harfbuzzsharp.nativeassets.webassembly/8.3.1.1/harfbuzzsharp.nativeassets.webassembly.8.3.1.1.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/HarfBuzzSharp.NativeAssets.WebAssembly@8.3.1.1",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "name": "HarfBuzzSharp.NativeAssets.WebAssembly",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "8.3.1.1"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-HarfBuzzSharp.NativeAssets.Win32-8.3.1.1",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "52c26d42c7c026814366b5dce210947d13cca9c71f299d22ba627fba97148f3fdc9ac4e054518d10be726895a692ab2e15874c59b8ff127e7f912e0f165f6104"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0, net10.0/linux-x64, net10.0/osx-arm64, net10.0/osx-x64, net10.0/win-x64",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/harfbuzzsharp.nativeassets.win32/8.3.1.1/harfbuzzsharp.nativeassets.win32.8.3.1.1.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/HarfBuzzSharp.NativeAssets.Win32@8.3.1.1",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "name": "HarfBuzzSharp.NativeAssets.Win32",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "8.3.1.1"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-HarfBuzzSharp.NativeAssets.macOS-8.3.1.1",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "8dbb42b207ed71a14b080d77b552a8e6259d12525272bba52d3289adedfa3b86104c89700ed3cfaa1459364f98d2fbf80f58316ec71ab0646e7140df4b8e287d"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0, net10.0/linux-x64, net10.0/osx-arm64, net10.0/osx-x64, net10.0/win-x64",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/harfbuzzsharp.nativeassets.macos/8.3.1.1/harfbuzzsharp.nativeassets.macos.8.3.1.1.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/HarfBuzzSharp.NativeAssets.macOS@8.3.1.1",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "name": "HarfBuzzSharp.NativeAssets.macOS",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "8.3.1.1"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-MaiksB.Studio-0.1.0",
+      "comment": "Project source: src/MaiksB.Studio",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "name": "MaiksB.Studio",
+      "primaryPackagePurpose": "APPLICATION",
+      "versionInfo": "0.1.0"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-MaiksB.Studio.Tests-0.1.0",
+      "comment": "Project source: tests/MaiksB.Studio.Tests",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "name": "MaiksB.Studio.Tests",
+      "primaryPackagePurpose": "APPLICATION",
+      "versionInfo": "0.1.0"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-MicroCom.Runtime-0.11.0",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "3049eb677508887e34863ccc0ecc6b4f28bc76da81e738afde205e794e1b5ec2ffecd2d26a5f45d6564aa4afad7c14675280d276d716dcab9f138ca101338c08"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/microcom.runtime/0.11.0/microcom.runtime.0.11.0.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/MicroCom.Runtime@0.11.0",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "name": "MicroCom.Runtime",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "0.11.0"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-Microsoft.CodeCoverage-18.0.1",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "3bebad4abf7b340268c08413fce569dcb87d4205bfc002d54cfe111b59b601f14fe08c89989cf4641985254b1142200f82ae88442d2df00033b223c8b1a50310"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/microsoft.codecoverage/18.0.1/microsoft.codecoverage.18.0.1.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/Microsoft.CodeCoverage@18.0.1",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "name": "Microsoft.CodeCoverage",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "18.0.1"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-Microsoft.Extensions.DependencyInjection-10.0.2",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "27f666a7a7d8f7725b6a2675d5c916bdccb130f8c3e97570207417063af24c1827ecee8edb41d883db952c571994d7e01fbf0c9eb784ffb107fa18dfce7ed5c8"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.dependencyinjection/10.0.2/microsoft.extensions.dependencyinjection.10.0.2.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/Microsoft.Extensions.DependencyInjection@10.0.2",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "name": "Microsoft.Extensions.DependencyInjection",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "10.0.2"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-Microsoft.Extensions.DependencyInjection.Abstractions-10.0.2",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "cce22eaebe7dfa451ff6f35cb14902bca599bfe7cfa2c5195d44597ac624242be5d04cd373d17b99a00ee0277658457b649274019ac542fb87e8da6987dc1d07"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.dependencyinjection.abstractions/10.0.2/microsoft.extensions.dependencyinjection.abstractions.10.0.2.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/Microsoft.Extensions.DependencyInjection.Abstractions@10.0.2",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "name": "Microsoft.Extensions.DependencyInjection.Abstractions",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "10.0.2"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-Microsoft.NET.Test.Sdk-18.0.1",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "58da6eeaf236ac0d295d8e2becd2b108dd7a5d15a5e6e1eeeaa8eec952e80e8ea860482021079facc8e446e89b4079bf36c94850d09c29fb6fa1600df3431202"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/microsoft.net.test.sdk/18.0.1/microsoft.net.test.sdk.18.0.1.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/Microsoft.NET.Test.Sdk@18.0.1",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "name": "Microsoft.NET.Test.Sdk",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "18.0.1"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-Microsoft.TestPlatform.ObjectModel-18.0.1",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "a93fe6c0c70b17d0627919333813cbdaa0a8a65f2142ee80d4fec9580a23fc532ee62f6f76cffb7236c9fcb2ed6a2c167af58b01e0f9bf9c23409fe5ea3be159"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/microsoft.testplatform.objectmodel/18.0.1/microsoft.testplatform.objectmodel.18.0.1.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/Microsoft.TestPlatform.ObjectModel@18.0.1",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "name": "Microsoft.TestPlatform.ObjectModel",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "18.0.1"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-Microsoft.TestPlatform.TestHost-18.0.1",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "b8324a0048c54da6b6c0775695fa3a7a4b72a21f960f8fc47acaf06f81690452ac2c67a18400959f0c13238a83dc5ac894810f9717578374b2ad844870ef9145"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/microsoft.testplatform.testhost/18.0.1/microsoft.testplatform.testhost.18.0.1.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/Microsoft.TestPlatform.TestHost@18.0.1",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "name": "Microsoft.TestPlatform.TestHost",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "18.0.1"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-Newtonsoft.Json-13.0.3",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "1eb0b9057765d3420ff73795fb467ce3c4163c0a02afd3f76c311982e23e8242dc04a00ec62c7fb4b1000070be52f0cd3efe1ad9dd7c94e45e1cc39a80f6becd"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/newtonsoft.json/13.0.3/newtonsoft.json.13.0.3.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/Newtonsoft.Json@13.0.3",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "name": "Newtonsoft.Json",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "13.0.3"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-ReactiveUI-20.1.1",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "f6134f9275a38a39da496b3a6aeca9a17a94a6d3d9711a54ca917e71fd730f9d1f816f9212841d6b9d363777d56767963dc6a251a77ecfa19a2f039699454737"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/reactiveui/20.1.1/reactiveui.20.1.1.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/ReactiveUI@20.1.1",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "name": "ReactiveUI",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "20.1.1"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-SkiaSharp-2.88.9",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "dcc0f95478d75e27921c295e44bb9a4d798bda90f4981ec270e075c76900d48e1b869b5fe1edd1dbb88cf77dbae1962e02aea6914c97e576dcc6766f30961cd5"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/skiasharp/2.88.9/skiasharp.2.88.9.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/SkiaSharp@2.88.9",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "name": "SkiaSharp",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "2.88.9"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-SkiaSharp.NativeAssets.Linux-2.88.9",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "71649a24a54f580693fd6227f5cf13e6e4ff978113c07c4d2539043ad34a8e984da3c016e9317d3b7d9a464c6ac3797c194754a3ae81bbb122aad161fd71b466"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0, net10.0/linux-x64, net10.0/osx-arm64, net10.0/osx-x64, net10.0/win-x64",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/skiasharp.nativeassets.linux/2.88.9/skiasharp.nativeassets.linux.2.88.9.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/SkiaSharp.NativeAssets.Linux@2.88.9",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "name": "SkiaSharp.NativeAssets.Linux",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "2.88.9"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-SkiaSharp.NativeAssets.WebAssembly-2.88.9",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "92dd3a45c7011d29c0b36c0361d0527ec8c80db637129b0e56a9e50e029d82fcae440f1914368745d58dc755478c6818ce69c50868932419d7165e41a86c069c"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/skiasharp.nativeassets.webassembly/2.88.9/skiasharp.nativeassets.webassembly.2.88.9.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/SkiaSharp.NativeAssets.WebAssembly@2.88.9",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "name": "SkiaSharp.NativeAssets.WebAssembly",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "2.88.9"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-SkiaSharp.NativeAssets.Win32-2.88.9",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "c1bda462053b8b2f389d02d867031e2578b1bcafbe1a822e1028d4e0409a50a36e7e5c919492b289184dd4c007b30be5bf3baf92b8d15a52b465aebe91840aef"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0, net10.0/linux-x64, net10.0/osx-arm64, net10.0/osx-x64, net10.0/win-x64",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/skiasharp.nativeassets.win32/2.88.9/skiasharp.nativeassets.win32.2.88.9.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/SkiaSharp.NativeAssets.Win32@2.88.9",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "name": "SkiaSharp.NativeAssets.Win32",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "2.88.9"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-SkiaSharp.NativeAssets.macOS-2.88.9",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "36fe6ca6629ce39d39129ee8528279be9dcac1e16978dab1a721835b27843d35f6b91e92eacc97226de08fbe5d334609cfb34fbdc8b1e3c991e656aab3c74fb8"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0, net10.0/linux-x64, net10.0/osx-arm64, net10.0/osx-x64, net10.0/win-x64",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/skiasharp.nativeassets.macos/2.88.9/skiasharp.nativeassets.macos.2.88.9.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/SkiaSharp.NativeAssets.macOS@2.88.9",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "name": "SkiaSharp.NativeAssets.macOS",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "2.88.9"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-Splat-15.1.1",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "4470d3745f7417055b4626b6726b88ce4895a044ea9d7481d9d0c1062fc8df91d65eabf838a1aaa0c71f71dea86ccbced8e9a66393e353533ad8af0b90969f00"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/splat/15.1.1/splat.15.1.1.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/Splat@15.1.1",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "name": "Splat",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "15.1.1"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-System.ComponentModel.Annotations-5.0.0",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "74c92a7f2d9e97c03cfc8efa9f61e2d6804511b1b549fc43da5e678705d5dd78e59ce9b0c499506d8a491f85b9d6876753db0044248082fed2dc2c8014c92962"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/system.componentmodel.annotations/5.0.0/system.componentmodel.annotations.5.0.0.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/System.ComponentModel.Annotations@5.0.0",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "name": "System.ComponentModel.Annotations",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "5.0.0"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-System.Reactive-6.0.1",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "ac7696b4a0f00a2f6a27739b2a8f0b1cf32ebb0bf7dd86e6422ed37142b50b6eb85773059ceaf9226ed08024dd2e78b3b4fdc62727a24a0e71f0da98245a919a"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/system.reactive/6.0.1/system.reactive.6.0.1.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/System.Reactive@6.0.1",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "name": "System.Reactive",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "6.0.1"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-Tmds.DBus.Protocol-0.21.3",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "843c01f16b10a3200b40aa886f0cd2ebc50a7659da7c39b84ff0e43bf26b03f6089de3ffacabfde92c583d55de87714fe22fd25df4a1ad87ed28bb5c88900897"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/tmds.dbus.protocol/0.21.3/tmds.dbus.protocol.0.21.3.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/Tmds.DBus.Protocol@0.21.3",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "name": "Tmds.DBus.Protocol",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "0.21.3"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-xunit-2.9.3",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "4e55d00629cadf92e938f28702a6cb638c6511e9fd4c169f8ecd15e4a9c0e3066ca102d02628ab091e026c85ef387f0dce45b861e24a3f93ff067ae8766d21f5"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/xunit/2.9.3/xunit.2.9.3.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/xunit@2.9.3",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "Apache-2.0",
+      "name": "xunit",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "2.9.3"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-xunit.abstractions-2.0.3",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "a68b7523860ec655a321be639b0bef40d6d3ad9de5250fa35069068d613784414cd25e603a70564be1f7aac7b1ebcb3970ee7683ee38be91b3840b7ee36bf02a"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/xunit.abstractions/2.0.3/xunit.abstractions.2.0.3.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/xunit.abstractions@2.0.3",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "Apache-2.0",
+      "name": "xunit.abstractions",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "2.0.3"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-xunit.analyzers-1.18.0",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "3ad14c1cdf32a887183fdc1c548809aead3501f4f18a38c0a950f2fd6790552cab0c2d51cc159e40fced2f8f43376b325d16a1f136277ef934df9b3b2fde4465"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/xunit.analyzers/1.18.0/xunit.analyzers.1.18.0.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/xunit.analyzers@1.18.0",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "Apache-2.0",
+      "name": "xunit.analyzers",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "1.18.0"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-xunit.assert-2.9.3",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "fcaab6f1f084ecc8ce578d982d5440273445d16984aac99f966d1c7e93231adcd0da5479998563d7f8b463cb8300e2dcce42f7fe302baf07a17cc0f462880c00"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/xunit.assert/2.9.3/xunit.assert.2.9.3.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/xunit.assert@2.9.3",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "Apache-2.0",
+      "name": "xunit.assert",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "2.9.3"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-xunit.core-2.9.3",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "062004bea1afca67b5f70134c1329d0031fe365a18aa292253499c9e688dc97685f47c87984eacaffdc30b9be706482c59a13ac8fc96b332923d202959d45579"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/xunit.core/2.9.3/xunit.core.2.9.3.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/xunit.core@2.9.3",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "Apache-2.0",
+      "name": "xunit.core",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "2.9.3"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-xunit.extensibility.core-2.9.3",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "91fdec8b46139f66bc27c79935bfb3169c1fa32bc8ad0ee2bcd939658039cae624d5b12d31ee03c49d8217faac4609849c3afb3275b59b1ca505a1d3678a84ac"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/xunit.extensibility.core/2.9.3/xunit.extensibility.core.2.9.3.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/xunit.extensibility.core@2.9.3",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "Apache-2.0",
+      "name": "xunit.extensibility.core",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "2.9.3"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-xunit.extensibility.execution-2.9.3",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "c8c6fabcc112952ac4dd67e3ed5e9c8d0dd2e135dd5e946a61e344237cec5f7d6e4ec18c263130ea80f9179bb57079cca6d8e11040a79994ac3f107a0a16470d"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/xunit.extensibility.execution/2.9.3/xunit.extensibility.execution.2.9.3.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/xunit.extensibility.execution@2.9.3",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "Apache-2.0",
+      "name": "xunit.extensibility.execution",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "2.9.3"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-xunit.runner.visualstudio-3.1.5",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "b4a8bb7524f03f89b99bd7973ccd8899ee0a9fbc4d7f8c78cd3f6c74b3bf1b88595674024623135a8499a88fe961355e236ee83cfa8704a608fc38c9f46b1880"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/xunit.runner.visualstudio/3.1.5/xunit.runner.visualstudio.3.1.5.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/xunit.runner.visualstudio@3.1.5",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "Apache-2.0",
+      "name": "xunit.runner.visualstudio",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "3.1.5"
+    }
+  ],
+  "relationships": [
+    {
+      "relatedSpdxElement": "SPDXRef-Package-MaiksB.Studio-0.1.0",
+      "relationshipType": "DESCRIBES",
+      "spdxElementId": "SPDXRef-DOCUMENT"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-MaiksB.Studio.Tests-0.1.0",
+      "relationshipType": "DESCRIBES",
+      "spdxElementId": "SPDXRef-DOCUMENT"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Avalonia.BuildServices-11.3.2",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Avalonia-11.3.9"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Avalonia.Remote.Protocol-11.3.9",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Avalonia-11.3.9"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-MicroCom.Runtime-0.11.0",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Avalonia-11.3.9"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Avalonia-11.3.9",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Avalonia.Desktop-11.3.9"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Avalonia.Native-11.3.9",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Avalonia.Desktop-11.3.9"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Avalonia.Skia-11.3.9",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Avalonia.Desktop-11.3.9"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Avalonia.Win32-11.3.9",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Avalonia.Desktop-11.3.9"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Avalonia.X11-11.3.9",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Avalonia.Desktop-11.3.9"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Avalonia-11.3.9",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Avalonia.FreeDesktop-11.3.9"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Tmds.DBus.Protocol-0.21.3",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Avalonia.FreeDesktop-11.3.9"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Avalonia-11.3.9",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Avalonia.Headless-11.3.9"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Avalonia.Headless-11.3.9",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Avalonia.Headless.XUnit-11.3.9"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-xunit.core-2.9.3",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Avalonia.Headless.XUnit-11.3.9"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Avalonia-11.3.9",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Avalonia.Native-11.3.9"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Avalonia-11.3.9",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Avalonia.ReactiveUI-11.3.9"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-ReactiveUI-20.1.1",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Avalonia.ReactiveUI-11.3.9"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-System.Reactive-6.0.1",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Avalonia.ReactiveUI-11.3.9"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Avalonia-11.3.9",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Avalonia.Skia-11.3.9"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-HarfBuzzSharp-8.3.1.1",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Avalonia.Skia-11.3.9"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-HarfBuzzSharp.NativeAssets.Linux-8.3.1.1",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Avalonia.Skia-11.3.9"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-HarfBuzzSharp.NativeAssets.WebAssembly-8.3.1.1",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Avalonia.Skia-11.3.9"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-SkiaSharp-2.88.9",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Avalonia.Skia-11.3.9"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-SkiaSharp.NativeAssets.Linux-2.88.9",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Avalonia.Skia-11.3.9"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-SkiaSharp.NativeAssets.WebAssembly-2.88.9",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Avalonia.Skia-11.3.9"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Avalonia-11.3.9",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Avalonia.Themes.Fluent-11.3.9"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Avalonia-11.3.9",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Avalonia.Win32-11.3.9"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Avalonia.Angle.Windows.Natives-2.1.25547.20250602",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Avalonia.Win32-11.3.9"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Avalonia-11.3.9",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Avalonia.X11-11.3.9"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Avalonia.FreeDesktop-11.3.9",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Avalonia.X11-11.3.9"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Avalonia.Skia-11.3.9",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Avalonia.X11-11.3.9"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-System.Reactive-6.0.1",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-DynamicData-8.4.1"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-HarfBuzzSharp.NativeAssets.Win32-8.3.1.1",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-HarfBuzzSharp-8.3.1.1"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-HarfBuzzSharp.NativeAssets.macOS-8.3.1.1",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-HarfBuzzSharp-8.3.1.1"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Avalonia-11.3.9",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Avalonia.Angle.Windows.Natives-2.1.25547.20250602",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Avalonia.BuildServices-11.3.2",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Avalonia.Desktop-11.3.9",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Avalonia.FreeDesktop-11.3.9",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Avalonia.Native-11.3.9",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Avalonia.ReactiveUI-11.3.9",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Avalonia.Remote.Protocol-11.3.9",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Avalonia.Skia-11.3.9",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Avalonia.Themes.Fluent-11.3.9",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Avalonia.Win32-11.3.9",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Avalonia.X11-11.3.9",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-DynamicData-8.4.1",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-HarfBuzzSharp-8.3.1.1",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-HarfBuzzSharp.NativeAssets.Linux-8.3.1.1",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-HarfBuzzSharp.NativeAssets.WebAssembly-8.3.1.1",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-HarfBuzzSharp.NativeAssets.Win32-8.3.1.1",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-HarfBuzzSharp.NativeAssets.macOS-8.3.1.1",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-MicroCom.Runtime-0.11.0",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.DependencyInjection-10.0.2",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.DependencyInjection.Abstractions-10.0.2",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-ReactiveUI-20.1.1",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-SkiaSharp-2.88.9",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-SkiaSharp.NativeAssets.Linux-2.88.9",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-SkiaSharp.NativeAssets.WebAssembly-2.88.9",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-SkiaSharp.NativeAssets.Win32-2.88.9",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-SkiaSharp.NativeAssets.macOS-2.88.9",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Splat-15.1.1",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-System.ComponentModel.Annotations-5.0.0",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-System.Reactive-6.0.1",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Tmds.DBus.Protocol-0.21.3",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Avalonia-11.3.9",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio.Tests-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Avalonia.Angle.Windows.Natives-2.1.25547.20250602",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio.Tests-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Avalonia.BuildServices-11.3.2",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio.Tests-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Avalonia.Desktop-11.3.9",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio.Tests-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Avalonia.FreeDesktop-11.3.9",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio.Tests-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Avalonia.Headless-11.3.9",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio.Tests-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Avalonia.Headless.XUnit-11.3.9",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio.Tests-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Avalonia.Native-11.3.9",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio.Tests-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Avalonia.ReactiveUI-11.3.9",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio.Tests-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Avalonia.Remote.Protocol-11.3.9",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio.Tests-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Avalonia.Skia-11.3.9",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio.Tests-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Avalonia.Themes.Fluent-11.3.9",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio.Tests-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Avalonia.Win32-11.3.9",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio.Tests-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Avalonia.X11-11.3.9",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio.Tests-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-DynamicData-8.4.1",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio.Tests-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-HarfBuzzSharp-8.3.1.1",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio.Tests-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-HarfBuzzSharp.NativeAssets.Linux-8.3.1.1",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio.Tests-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-HarfBuzzSharp.NativeAssets.WebAssembly-8.3.1.1",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio.Tests-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-HarfBuzzSharp.NativeAssets.Win32-8.3.1.1",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio.Tests-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-HarfBuzzSharp.NativeAssets.macOS-8.3.1.1",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio.Tests-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-MicroCom.Runtime-0.11.0",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio.Tests-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.CodeCoverage-18.0.1",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio.Tests-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.DependencyInjection-10.0.2",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio.Tests-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.DependencyInjection.Abstractions-10.0.2",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio.Tests-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.NET.Test.Sdk-18.0.1",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio.Tests-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.TestPlatform.ObjectModel-18.0.1",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio.Tests-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.TestPlatform.TestHost-18.0.1",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio.Tests-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Newtonsoft.Json-13.0.3",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio.Tests-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-ReactiveUI-20.1.1",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio.Tests-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-SkiaSharp-2.88.9",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio.Tests-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-SkiaSharp.NativeAssets.Linux-2.88.9",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio.Tests-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-SkiaSharp.NativeAssets.WebAssembly-2.88.9",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio.Tests-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-SkiaSharp.NativeAssets.Win32-2.88.9",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio.Tests-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-SkiaSharp.NativeAssets.macOS-2.88.9",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio.Tests-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Splat-15.1.1",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio.Tests-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-System.ComponentModel.Annotations-5.0.0",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio.Tests-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-System.Reactive-6.0.1",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio.Tests-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Tmds.DBus.Protocol-0.21.3",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio.Tests-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-xunit-2.9.3",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio.Tests-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-xunit.abstractions-2.0.3",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio.Tests-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-xunit.analyzers-1.18.0",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio.Tests-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-xunit.assert-2.9.3",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio.Tests-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-xunit.core-2.9.3",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio.Tests-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-xunit.extensibility.core-2.9.3",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio.Tests-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-xunit.extensibility.execution-2.9.3",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio.Tests-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-xunit.runner.visualstudio-3.1.5",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio.Tests-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.DependencyInjection.Abstractions-10.0.2",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.DependencyInjection-10.0.2"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.CodeCoverage-18.0.1",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.NET.Test.Sdk-18.0.1"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.TestPlatform.TestHost-18.0.1",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.NET.Test.Sdk-18.0.1"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.TestPlatform.ObjectModel-18.0.1",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.TestPlatform.TestHost-18.0.1"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Newtonsoft.Json-13.0.3",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.TestPlatform.TestHost-18.0.1"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-DynamicData-8.4.1",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-ReactiveUI-20.1.1"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Splat-15.1.1",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-ReactiveUI-20.1.1"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-System.ComponentModel.Annotations-5.0.0",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-ReactiveUI-20.1.1"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-SkiaSharp.NativeAssets.Win32-2.88.9",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-SkiaSharp-2.88.9"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-SkiaSharp.NativeAssets.macOS-2.88.9",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-SkiaSharp-2.88.9"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-SkiaSharp-2.88.9",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-SkiaSharp.NativeAssets.Linux-2.88.9"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-xunit.analyzers-1.18.0",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-xunit-2.9.3"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-xunit.assert-2.9.3",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-xunit-2.9.3"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-xunit.core-2.9.3",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-xunit-2.9.3"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-xunit.extensibility.core-2.9.3",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-xunit.core-2.9.3"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-xunit.extensibility.execution-2.9.3",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-xunit.core-2.9.3"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-xunit.abstractions-2.0.3",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-xunit.extensibility.core-2.9.3"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-xunit.extensibility.core-2.9.3",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-xunit.extensibility.execution-2.9.3"
+    }
+  ],
+  "spdxVersion": "SPDX-2.3"
+}
