@@ -23,5 +23,6 @@ Unit- und Headless-Tests benötigen keine native GUI. Für einen nativen Start m
 
 - [Produktvision](docs/produktvision.md) und [Roadmap](docs/roadmap.md)
 - [Architektur](docs/architektur.md), [Bedrohungsmodell](docs/bedrohungsmodell.md) und [Teststrategie](docs/teststrategie.md)
+- [Lokalisierung der Desktop-Shell](docs/lokalisierung.md)
 - [Beiträge und Branch-Workflow](CONTRIBUTING.md) · [Sicherheit melden](SECURITY.md)
 - [Lizenz](LICENSE) · [Abhängigkeiten](DEPENDENCIES.md) · [Drittanbieterhinweise](THIRD-PARTY-NOTICES.md)
