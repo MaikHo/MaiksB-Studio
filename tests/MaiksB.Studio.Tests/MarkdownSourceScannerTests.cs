@@ -67,8 +67,52 @@ public sealed class MarkdownSourceScannerTests
         Directory.CreateDirectory(excludedRoot);
         await File.WriteAllTextAsync(Path.Combine(excludedRoot, "secret.md"), "ignored");
         var result = await new MarkdownSourceScanner().ScanAsync(excludedRoot);
-        Assert.Equal(ScanStatus.Complete, result.Status);
+        Assert.Equal(ScanStatus.Excluded, result.Status);
         Assert.Empty(result.Documents);
+        Assert.Empty(MarkdownReconciliation.RemovalsFor(result, excludedRoot, new[] { "secret.md" }));
+    }
+
+    [Fact, Trait("Suite", "Unit")]
+    public void CaseVariantSourcePathsNeverAuthorizeReconciliation()
+    {
+        using var temp = new TemporaryDirectory();
+        var recordedSource = Path.Combine(temp.Path, "SourceCase");
+        var selectedSource = Path.Combine(temp.Path, "sourcecase");
+        var complete = new MarkdownScanResult(ScanStatus.Complete, Array.Empty<MarkdownDocument>(), SourcePath: recordedSource);
+
+        Assert.NotEqual(recordedSource, selectedSource);
+        Assert.Empty(MarkdownReconciliation.RemovalsFor(complete, selectedSource, new[] { "old.md" }));
+    }
+
+    [Fact, Trait("Suite", "Unit")]
+    public void NativeLStatLayoutsAreLimitedToExplicit64BitTargets()
+    {
+        Assert.True(NativeUnixFileType.TryGetModeLayout(NativeUnixPlatform.Linux, System.Runtime.InteropServices.Architecture.X64, out var linuxX64Offset, out var linuxX64Width));
+        Assert.Equal(24, linuxX64Offset);
+        Assert.False(linuxX64Width);
+        Assert.False(NativeUnixFileType.TryGetModeLayout(NativeUnixPlatform.Linux, System.Runtime.InteropServices.Architecture.Arm64, out _, out _));
+        Assert.True(NativeUnixFileType.TryGetModeLayout(NativeUnixPlatform.MacOS, System.Runtime.InteropServices.Architecture.X64, out var macX64Offset, out var macX64Width));
+        Assert.Equal(4, macX64Offset);
+        Assert.True(macX64Width);
+        Assert.True(NativeUnixFileType.TryGetModeLayout(NativeUnixPlatform.MacOS, System.Runtime.InteropServices.Architecture.Arm64, out var macArm64Offset, out var macArm64Width));
+        Assert.Equal(4, macArm64Offset);
+        Assert.True(macArm64Width);
+        Assert.False(NativeUnixFileType.TryGetModeLayout(NativeUnixPlatform.Linux, System.Runtime.InteropServices.Architecture.X86, out _, out _));
+        Assert.False(NativeUnixFileType.TryGetModeLayout(NativeUnixPlatform.Other, System.Runtime.InteropServices.Architecture.X64, out _, out _));
+    }
+
+    [Fact, Trait("Suite", "Integration")]
+    public async Task NativePathMarshallingSupportsUtf8Names()
+    {
+        using var temp = new TemporaryDirectory();
+        var folder = Path.Combine(temp.Path, "über");
+        Directory.CreateDirectory(folder);
+        await File.WriteAllTextAsync(Path.Combine(folder, "schön.md"), "Grüße");
+
+        var result = await new MarkdownSourceScanner().ScanAsync(temp.Path);
+
+        Assert.Equal(ScanStatus.Complete, result.Status);
+        Assert.Equal(new[] { Path.Combine("über", "schön.md") }, result.Documents.Select(document => document.RelativePath));
     }
 
     [Fact, Trait("Suite", "Integration")]

@@ -13,6 +13,7 @@
   <data name="ScanComplete" xml:space="preserve"><value>Scan complete: {0} Markdown files.</value></data>
   <data name="ScanIncomplete" xml:space="preserve"><value>Scan incomplete. Existing entries are kept.</value></data>
   <data name="ScanUnreachable" xml:space="preserve"><value>Folder unavailable. Existing entries are kept.</value></data>
+  <data name="ScanExcluded" xml:space="preserve"><value>Folder excluded. Existing entries are kept.</value></data>
   <data name="ScanFailed" xml:space="preserve"><value>Scan failed. Existing entries are kept.</value></data>
   <data name="ScanCancelled" xml:space="preserve"><value>Scan cancelled. Existing entries are kept.</value></data>
   <data name="CancelImport" xml:space="preserve"><value>Cancel import</value></data>

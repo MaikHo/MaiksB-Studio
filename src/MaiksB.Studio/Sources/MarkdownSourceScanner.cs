@@ -11,6 +11,8 @@ public enum ScanStatus
     Incomplete,
     /// <summary>The selected root was unavailable before scanning began.</summary>
     Unreachable,
+    /// <summary>The selected source root lies inside a policy-excluded directory and was not traversed.</summary>
+    Excluded,
     /// <summary>Access, decoding, path change, link-root, or filesystem failure prevented a complete scan.</summary>
     Failed,
     /// <summary>The caller cancelled the scan.</summary>
@@ -72,7 +74,7 @@ public sealed class MarkdownSourceScanner
             if ((rootAttributes & FileAttributes.Directory) == 0) return Result(ScanStatus.Failed, "root-not-directory");
             EnsureRegularPath(fullRoot);
             if (HasExcludedDirectoryComponent(fullRoot))
-                return Result(ScanStatus.Complete, documents: Array.Empty<MarkdownDocument>());
+                return Result(ScanStatus.Excluded, "excluded-root");
             await Visit(fullRoot, fullRoot, 0);
             cancellationToken.ThrowIfCancellationRequested();
             return Result(ScanStatus.Complete, documents: documents);
@@ -195,27 +197,64 @@ public sealed class MarkdownSourceScanner
 
     private sealed class LimitException(string code) : Exception { public string Code { get; } = code; }
 
-    private static class NativeUnixFileType
+}
+
+internal enum NativeUnixPlatform { Linux, MacOS, Other }
+
+/// <summary>Small, explicitly supported lstat ABI layouts for the project's Linux/macOS 64-bit targets.</summary>
+internal static class NativeUnixFileType
+{
+    internal const uint RegularFile = 0x8000;
+    internal const uint SymbolicLink = 0xA000;
+    private const uint TypeMask = 0xF000;
+
+    internal static NativeUnixPlatform CurrentPlatform => OperatingSystem.IsLinux()
+        ? NativeUnixPlatform.Linux
+        : OperatingSystem.IsMacOS() ? NativeUnixPlatform.MacOS : NativeUnixPlatform.Other;
+
+    internal static bool TryGetModeLayout(NativeUnixPlatform platform, System.Runtime.InteropServices.Architecture architecture,
+        out int modeOffset, out bool modeIs16Bit)
     {
-        internal const uint RegularFile = 0x8000;
-        internal const uint SymbolicLink = 0xA000;
-        private const uint TypeMask = 0xF000;
-        internal static bool TryGetKind(string path, out uint kind)
+        modeOffset = 0;
+        modeIs16Bit = false;
+        switch (platform)
         {
-            var buffer = new byte[512];
-            if (LStat(path, buffer) != 0)
-            {
-                kind = 0;
+            case NativeUnixPlatform.Linux when architecture == System.Runtime.InteropServices.Architecture.X64:
+                modeOffset = 24;
+                return true;
+            case NativeUnixPlatform.MacOS when architecture is System.Runtime.InteropServices.Architecture.X64 or System.Runtime.InteropServices.Architecture.Arm64:
+                modeOffset = 4;
+                modeIs16Bit = true;
+                return true;
+            default:
                 return false;
-            }
-            var mode = OperatingSystem.IsMacOS() ? BitConverter.ToUInt16(buffer, 4) : BitConverter.ToUInt32(buffer, 24);
-            kind = mode & TypeMask;
-            return true;
+        }
+    }
+
+    internal static bool TryGetKind(string path, out uint kind)
+    {
+        if (!TryGetModeLayout(CurrentPlatform, System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture,
+                out var modeOffset, out var modeIs16Bit))
+        {
+            kind = 0;
+            return false;
         }
 
-        [System.Runtime.InteropServices.DllImport("libc", EntryPoint = "lstat", SetLastError = true)]
-        internal static extern int LStat(string path, byte[] buffer);
+        var buffer = new byte[512];
+        if (LStat(path, buffer) != 0)
+        {
+            kind = 0;
+            return false;
+        }
+        var mode = modeIs16Bit ? BitConverter.ToUInt16(buffer, modeOffset) : BitConverter.ToUInt32(buffer, modeOffset);
+        kind = mode & TypeMask;
+        return true;
     }
+
+    [System.Runtime.InteropServices.DllImport("libc", EntryPoint = "lstat", SetLastError = true)]
+    private static extern int LStat(
+        [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPUTF8Str)] string path,
+        [System.Runtime.InteropServices.Out] byte[] buffer);
 }
 
 /// <summary>Controls whether reconciliation may infer removals from a scan.</summary>
@@ -234,9 +273,8 @@ public static class MarkdownReconciliation
     {
         try
         {
-            var comparison = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
             return string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(left)),
-                Path.TrimEndingDirectorySeparator(Path.GetFullPath(right)), comparison);
+                Path.TrimEndingDirectorySeparator(Path.GetFullPath(right)), StringComparison.Ordinal);
         }
         catch (ArgumentException) { return false; }
         catch (IOException) { return false; }

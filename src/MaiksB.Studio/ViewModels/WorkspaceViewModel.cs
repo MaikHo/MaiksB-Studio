@@ -28,6 +28,7 @@ public enum UiLanguage
 /// <param name="ScanComplete">Complete scan message with a document count placeholder.</param>
 /// <param name="ScanIncomplete">Incomplete scan message.</param>
 /// <param name="ScanUnreachable">Unavailable source message.</param>
+/// <param name="ScanExcluded">Message shown for a selected but excluded source.</param>
 /// <param name="ScanFailed">Failed scan message.</param>
 /// <param name="ScanCancelled">Cancelled scan message.</param>
 /// <param name="CancelImport">The active import cancel action.</param>
@@ -41,6 +42,7 @@ public sealed record WorkspaceCopy(
     string ScanComplete,
     string ScanIncomplete,
     string ScanUnreachable,
+    string ScanExcluded,
     string ScanFailed,
     string ScanCancelled,
     string CancelImport)
@@ -67,6 +69,7 @@ public sealed record WorkspaceCopy(
             WorkspaceResources.GetString(nameof(ScanComplete), culture),
             WorkspaceResources.GetString(nameof(ScanIncomplete), culture),
             WorkspaceResources.GetString(nameof(ScanUnreachable), culture),
+            WorkspaceResources.GetString(nameof(ScanExcluded), culture),
             WorkspaceResources.GetString(nameof(ScanFailed), culture),
             WorkspaceResources.GetString(nameof(ScanCancelled), culture),
             WorkspaceResources.GetString(nameof(CancelImport), culture));
@@ -129,6 +132,7 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
         ScanStatus.Complete => string.Format(Copy.ScanComplete, Scan.Documents.Count),
         ScanStatus.Incomplete => Copy.ScanIncomplete,
         ScanStatus.Unreachable => Copy.ScanUnreachable,
+        ScanStatus.Excluded => Copy.ScanExcluded,
         ScanStatus.Cancelled => Copy.ScanCancelled,
         _ => Copy.ScanFailed
     };
