@@ -13,6 +13,7 @@ using System.Reactive.Threading.Tasks;
 using System.Reactive;
 using ReactiveUI;
 using System.Reactive.Linq;
+using System.Reflection;
 
 namespace MaiksB.Studio.Tests;
 
@@ -394,14 +395,208 @@ public sealed class WorkspaceWindowSmokeTests
         window.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
     }
 
+    /// <summary>Prevents a failed operation from the previous window activation replacing newer command state.</summary>
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task OldOperationFailureAfterReactivationCannotReplaceNewState()
+    {
+        SetupHeadless();
+        using var workspace = new TemporaryDirectory();
+        var viewModel = new WorkspaceViewModel();
+        var firstWindow = new MainWindow(viewModel);
+        firstWindow.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        await viewModel.OpenWorkspaceAsync(workspace.Path);
+
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseWithError = new TaskCompletionSource<IReadOnlyList<MaiksB.Studio.Core.Search.SearchHit>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        viewModel.SearchOperationOverride = async (_, _, _, _) =>
+        {
+            entered.TrySetResult();
+            return await releaseWithError.Task;
+        };
+        var oldSearch = ExecuteBoundCommand(firstWindow.FindControl<Button>("SearchButton")!.Command!);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        firstWindow.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+
+        var secondWindow = new MainWindow(viewModel);
+        secondWindow.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        viewModel.SearchOperationOverride = (_, _, _, _) => Task.FromResult<IReadOnlyList<MaiksB.Studio.Core.Search.SearchHit>>(Array.Empty<MaiksB.Studio.Core.Search.SearchHit>());
+        await ExecuteBoundCommand(secondWindow.FindControl<Button>("SearchButton")!.Command!);
+        var currentStatus = viewModel.ExplorerStatus;
+        Assert.Null(viewModel.OperationError);
+        Assert.False(viewModel.IsBusy);
+
+        releaseWithError.TrySetException(new IOException("/private/path/old-secret.md"));
+        await oldSearch.WaitAsync(TimeSpan.FromSeconds(3));
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.Null(viewModel.OperationError);
+        Assert.Equal(currentStatus, viewModel.ExplorerStatus);
+        Assert.False(viewModel.IsBusy);
+        secondWindow.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+    }
+
+    /// <summary>Discards a non-cooperative success produced by an earlier window activation.</summary>
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task OldOperationSuccessAfterReactivationCannotReplaceNewResults()
+    {
+        SetupHeadless();
+        using var workspace = new TemporaryDirectory();
+        using var source = new TemporaryDirectory();
+        await File.WriteAllTextAsync(Path.Combine(source.Path, "current.md"), "synthetic searchable text");
+        var viewModel = new WorkspaceViewModel();
+        var firstWindow = new MainWindow(viewModel);
+        firstWindow.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        await viewModel.OpenWorkspaceAsync(workspace.Path);
+        await viewModel.ImportFolderAsync(source.Path);
+        var grant = Assert.Single(viewModel.Sources);
+        var workspaceId = (await File.ReadAllTextAsync(Path.Combine(workspace.Path, ".maiksb-workspace-id"))).Trim();
+        var currentHit = new MaiksB.Studio.Core.Search.SearchHit(workspaceId, grant.SourceId, "current.md", "revision-current", "new result");
+
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource<IReadOnlyList<MaiksB.Studio.Core.Search.SearchHit>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        viewModel.SearchOperationOverride = async (_, _, _, _) =>
+        {
+            entered.TrySetResult();
+            return await release.Task;
+        };
+        var oldSearch = ExecuteBoundCommand(firstWindow.FindControl<Button>("SearchButton")!.Command!);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        firstWindow.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+
+        var secondWindow = new MainWindow(viewModel);
+        secondWindow.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        viewModel.SearchOperationOverride = (_, _, _, _) => Task.FromResult<IReadOnlyList<MaiksB.Studio.Core.Search.SearchHit>>(new[] { currentHit });
+        await ExecuteBoundCommand(secondWindow.FindControl<Button>("SearchButton")!.Command!);
+        Assert.Same(currentHit, Assert.Single(viewModel.SearchHits));
+        var currentStatus = viewModel.ExplorerStatus;
+
+        release.TrySetResult(Array.Empty<MaiksB.Studio.Core.Search.SearchHit>());
+        await oldSearch.WaitAsync(TimeSpan.FromSeconds(3));
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.Same(currentHit, Assert.Single(viewModel.SearchHits));
+        Assert.Equal(currentStatus, viewModel.ExplorerStatus);
+        Assert.False(viewModel.IsBusy);
+        secondWindow.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        await viewModel.DisposeSourceWatchersAsync();
+    }
+
+    /// <summary>A queued cancellation callback remains attached to the operation active when it was requested.</summary>
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task QueuedCancelAfterReactivationCannotCancelNewOperation()
+    {
+        SetupHeadless();
+        using var workspace = new TemporaryDirectory();
+        using var source = new TemporaryDirectory();
+        await File.WriteAllTextAsync(Path.Combine(source.Path, "current.md"), "synthetic searchable text");
+        var viewModel = new WorkspaceViewModel();
+        var firstWindow = new MainWindow(viewModel);
+        firstWindow.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        await viewModel.OpenWorkspaceAsync(workspace.Path);
+        await viewModel.ImportFolderAsync(source.Path);
+        var grant = Assert.Single(viewModel.Sources);
+        var workspaceId = (await File.ReadAllTextAsync(Path.Combine(workspace.Path, ".maiksb-workspace-id"))).Trim();
+        var newHit = new MaiksB.Studio.Core.Search.SearchHit(workspaceId, grant.SourceId, "current.md", "revision-current", "new result");
+
+        var oldEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var oldRelease = new TaskCompletionSource<IReadOnlyList<MaiksB.Studio.Core.Search.SearchHit>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        viewModel.SearchOperationOverride = async (_, _, _, _) =>
+        {
+            oldEntered.TrySetResult();
+            return await oldRelease.Task;
+        };
+        var oldSearch = ExecuteBoundCommand(firstWindow.FindControl<Button>("SearchButton")!.Command!);
+        await oldEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+
+        var secondWindow = new MainWindow(viewModel);
+        Task<Unit>? newSearch = null;
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            var cancelQueued = new ManualResetEventSlim();
+            try
+            {
+                Task.Run(() =>
+                {
+                    typeof(WorkspaceViewModel).GetMethod("CancelOperation", BindingFlags.Instance | BindingFlags.NonPublic)!
+                        .Invoke(viewModel, null);
+                    cancelQueued.Set();
+                }).Wait(TimeSpan.FromSeconds(3));
+                Assert.True(cancelQueued.IsSet);
+            }
+            finally { cancelQueued.Dispose(); }
+
+            firstWindow.Close();
+            viewModel.ActivateOperations();
+            viewModel.SearchOperationOverride = (_, _, _, _) => Task.FromResult<IReadOnlyList<MaiksB.Studio.Core.Search.SearchHit>>(new[] { newHit });
+            newSearch = ExecuteBoundCommand(secondWindow.FindControl<Button>("SearchButton")!.Command!);
+        });
+
+        await newSearch!.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Same(newHit, Assert.Single(viewModel.SearchHits));
+        oldRelease.TrySetResult(Array.Empty<MaiksB.Studio.Core.Search.SearchHit>());
+        await oldSearch.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Same(newHit, Assert.Single(viewModel.SearchHits));
+        Assert.False(viewModel.IsBusy);
+        viewModel.DeactivateOperations();
+        await viewModel.DisposeSourceWatchersAsync();
+    }
+
+    /// <summary>A search result already queued for UI dispatch is rejected after its activation ends.</summary>
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task QueuedSearchResultAfterReactivationCannotReplaceNewResults()
+    {
+        SetupHeadless();
+        using var workspace = new TemporaryDirectory();
+        using var source = new TemporaryDirectory();
+        await File.WriteAllTextAsync(Path.Combine(source.Path, "current.md"), "synthetic searchable text");
+        var viewModel = new WorkspaceViewModel();
+        var window = new MainWindow(viewModel);
+        window.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        await viewModel.OpenWorkspaceAsync(workspace.Path);
+        await viewModel.ImportFolderAsync(source.Path);
+        var grant = Assert.Single(viewModel.Sources);
+        var workspaceId = (await File.ReadAllTextAsync(Path.Combine(workspace.Path, ".maiksb-workspace-id"))).Trim();
+        var oldHit = new MaiksB.Studio.Core.Search.SearchHit(workspaceId, grant.SourceId, "current.md", "old", "stale result");
+        var currentHit = new MaiksB.Studio.Core.Search.SearchHit(workspaceId, grant.SourceId, "current.md", "current", "current result");
+        using var queued = new ManualResetEventSlim();
+        viewModel.SearchOperationOverride = async (_, _, _, _) =>
+        {
+            await Task.Run(() => { });
+            return new[] { oldHit };
+        };
+        viewModel.SearchResultsQueuedOverride = queued.Set;
+
+        Task<Unit>? oldSearch = null;
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            oldSearch = ExecuteBoundCommand(window.FindControl<Button>("SearchButton")!.Command!);
+            Assert.True(Task.Run(() => queued.Wait(TimeSpan.FromSeconds(3))).GetAwaiter().GetResult());
+            viewModel.DeactivateOperations();
+            viewModel.ActivateOperations();
+            viewModel.SearchResultsQueuedOverride = null;
+            viewModel.SearchHits.Clear();
+            viewModel.SearchHits.Add(currentHit);
+        }).GetTask();
+
+        await oldSearch!.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Same(currentHit, Assert.Single(viewModel.SearchHits));
+        viewModel.DeactivateOperations();
+        window.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        await viewModel.DisposeSourceWatchersAsync();
+    }
+
     /// <summary>Discards a picker result that arrives after window deactivation and permits a later activation.</summary>
     [AvaloniaFact]
     [Trait("Suite", "Headless")]
     public async Task LatePickerSelectionAfterDeactivationIsIgnoredAndReactivationWorks()
     {
         SetupHeadless();
-        using var source = new TemporaryDirectory();
-        await File.WriteAllTextAsync(Path.Combine(source.Path, "late.md"), "late selection must be ignored");
+        using var lateSource = new TemporaryDirectory();
+        using var currentSource = new TemporaryDirectory();
+        await File.WriteAllTextAsync(Path.Combine(lateSource.Path, "late.md"), "late selection must be ignored");
+        await File.WriteAllTextAsync(Path.Combine(currentSource.Path, "current.md"), "current selection wins");
         var picker = new DelayedFolderPicker();
         var viewModel = new WorkspaceViewModel();
         var window = new MainWindow(viewModel, picker);
@@ -412,18 +607,74 @@ public sealed class WorkspaceWindowSmokeTests
         Assert.True(viewModel.IsBusy);
         window.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
         Assert.False(viewModel.IsBusy);
-        picker.Complete(source.Path);
-        await import.WaitAsync(TimeSpan.FromSeconds(3));
         Assert.Null(viewModel.Scan);
         Assert.Empty(viewModel.Sources);
 
         var secondWindow = new MainWindow(viewModel, picker);
         secondWindow.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        await WaitForCanExecute(secondWindow.FindControl<Button>("ImportButton")!.Command!, true);
-        Assert.True(CanExecute(secondWindow.FindControl<Button>("ImportButton")!.Command!));
-        await ExecuteBoundCommand(secondWindow.FindControl<Button>("ImportButton")!.Command!);
+        var secondImport = ExecuteBoundCommand(secondWindow.FindControl<Button>("ImportButton")!.Command!);
+        await picker.CalledAgain.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        picker.CompleteSecond(currentSource.Path);
+        await secondImport.WaitAsync(TimeSpan.FromSeconds(3));
         Assert.Equal(ScanStatus.Complete, viewModel.Scan?.Status);
+        var currentScan = viewModel.Scan;
+        picker.CompleteFirst(lateSource.Path);
+        await import.WaitAsync(TimeSpan.FromSeconds(3));
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.Same(currentScan, viewModel.Scan);
+        Assert.Equal("current.md", Assert.Single(viewModel.Scan!.Documents).RelativePath);
         secondWindow.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+    }
+
+    /// <summary>Cancellation during workspace preparation disposes only new adapters and retains the old workspace watchers.</summary>
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task CancelledWorkspacePreparationKeepsPreviousWorkspaceAndWatchers()
+    {
+        SetupHeadless();
+        using var currentWorkspace = new TemporaryDirectory();
+        using var currentSource = new TemporaryDirectory();
+        using var nextWorkspace = new TemporaryDirectory();
+        using var nextSource = new TemporaryDirectory();
+        await File.WriteAllTextAsync(Path.Combine(currentSource.Path, "current.md"), "current watcher remains active");
+        await File.WriteAllTextAsync(Path.Combine(nextSource.Path, "next.md"), "next watcher is prepared");
+
+        var viewModel = new WorkspaceViewModel();
+        var window = new MainWindow(viewModel);
+        window.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        await viewModel.OpenWorkspaceAsync(currentWorkspace.Path);
+        await viewModel.ImportFolderAsync(currentSource.Path);
+
+        var seed = new WorkspaceViewModel();
+        await seed.OpenWorkspaceAsync(nextWorkspace.Path);
+        await seed.ImportFolderAsync(nextSource.Path);
+        await seed.DisposeSourceWatchersAsync();
+
+        IReadOnlyCollection<MarkdownSourceReconciler>? preparedReconcilers = null;
+        var prepared = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        viewModel.WorkspaceOpenPreparedOverride = async reconcilers =>
+        {
+            preparedReconcilers = reconcilers;
+            prepared.TrySetResult();
+            await release.Task;
+        };
+        using var cancellation = new CancellationTokenSource();
+        var opening = viewModel.OpenWorkspaceAsync(nextWorkspace.Path, cancellation.Token);
+        await prepared.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.NotEmpty(preparedReconcilers!);
+        cancellation.Cancel();
+        release.TrySetResult();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => opening);
+
+        Assert.Equal(currentWorkspace.Path, viewModel.WorkspacePath);
+        Assert.Equal(currentSource.Path, Assert.Single(viewModel.Sources).Root);
+        await viewModel.ReindexAsync();
+        Assert.Equal(ScanStatus.Complete, viewModel.Scan?.Status);
+        foreach (var reconciler in preparedReconcilers!)
+            await Assert.ThrowsAsync<ObjectDisposedException>(() => reconciler.ReconcileAsync());
+        window.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        await viewModel.DisposeSourceWatchersAsync();
     }
 
     [AvaloniaFact]
@@ -519,13 +770,26 @@ public sealed class WorkspaceWindowSmokeTests
 
     private sealed class DelayedFolderPicker : IMarkdownFolderPicker
     {
-        private readonly TaskCompletionSource<string?> _selection = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource<string?> _firstSelection = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource<string?> _secondSelection = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _calls;
         public TaskCompletionSource Called { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public void Complete(string folder) => _selection.TrySetResult(folder);
+        public TaskCompletionSource CalledAgain { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public void CompleteFirst(string folder) => _firstSelection.TrySetResult(folder);
+        public void CompleteSecond(string folder) => _secondSelection.TrySetResult(folder);
         public Task<string?> PickFolderAsync(string title, CancellationToken cancellationToken)
         {
-            Called.TrySetResult();
-            return _selection.Task;
+            return Interlocked.Increment(ref _calls) switch
+            {
+                1 => SetCalled(Called, _firstSelection.Task),
+                _ => SetCalled(CalledAgain, _secondSelection.Task)
+            };
+        }
+
+        private static Task<string?> SetCalled(TaskCompletionSource signal, Task<string?> selection)
+        {
+            signal.TrySetResult();
+            return selection;
         }
     }
 

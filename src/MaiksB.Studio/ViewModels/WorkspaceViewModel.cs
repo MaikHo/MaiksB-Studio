@@ -2,7 +2,6 @@ using System.Reactive;
 using System.Reactive.Linq;
 using ReactiveUI;
 using System.Reactive.Disposables;
-using System.Reactive.Concurrency;
 using MaiksB.Studio.Localization;
 using MaiksB.Studio.Sources;
 using Avalonia.Threading;
@@ -139,14 +138,15 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
     private string _explorerStatus = string.Empty;
     private readonly Dictionary<string, MarkdownSourceReconciler> _reconcilers = new(StringComparer.Ordinal);
     private readonly object _stateGate = new();
+    private readonly object _workspaceOpenGate = new();
     private readonly Dictionary<string, int> _sourceEpochs = new(StringComparer.Ordinal);
     private readonly HashSet<string> _excludedSourceIds = new(StringComparer.Ordinal);
     private readonly HashSet<string> _revokingSourceIds = new(StringComparer.Ordinal);
     private int _workspaceEpoch;
+    private int _workspaceOpenAttempt;
     private string? _selectedDocumentSourceId;
-    private CancellationTokenSource? _operationLifetime;
+    private OperationSession? _operationSession;
     private CancellationTokenSource? _activeOperation;
-    private int _activationEpoch;
     private bool _isBusy;
     private ExplorerOperationError? _operationError;
 
@@ -157,6 +157,19 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
         Expected,
         /// <summary>An unexpected failure reported without exception or document data.</summary>
         Unexpected
+    }
+
+    private sealed class OperationSession
+    {
+        public OperationSession() => Token = Lifetime.Token;
+
+        public CancellationTokenSource Lifetime { get; } = new();
+        public CancellationToken Token { get; }
+        public bool IsActive { get; set; } = true;
+        public int ActiveOperations { get; set; }
+        public bool IsDisposed { get; set; }
+        public bool IsCancelling { get; set; }
+        public List<CancellationTokenSource> DeferredOperationDisposals { get; } = new();
     }
 
     /// <summary>Request passed from a bound command to the native folder-picker adapter.</summary>
@@ -208,6 +221,8 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
     internal Func<WorkspaceStore, string, CancellationToken, Task>? RevokedSourceCleanupOverride { get; set; }
     internal Func<WorkspaceStore, string, int, CancellationToken, Task<IReadOnlyList<SearchHit>>>? SearchOperationOverride { get; set; }
     internal Func<CancellationToken, Task>? OpenHitBeforeCommitOverride { get; set; }
+    internal Func<IReadOnlyCollection<MarkdownSourceReconciler>, Task>? WorkspaceOpenPreparedOverride { get; set; }
+    internal Action? SearchResultsQueuedOverride { get; set; }
 
     /// <summary>Creates the shell state and its language-toggle command.</summary>
     public WorkspaceViewModel() : this(new MarkdownSourceScanner(), new SearchDocuments(), new WorkspaceStoreFactory()) { }
@@ -233,16 +248,14 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
         var hasSelectedHit = this.WhenAnyValue(model => model.SelectedHit).Select(hit => hit is not null);
         OpenWorkspaceCommand = ReactiveCommand.CreateFromTask(token => OpenWorkspaceFromPickerAsync(token), idle);
         ImportSourceCommand = ReactiveCommand.CreateFromTask(token => ImportSourceFromPickerAsync(token), idle);
-        SearchCommand = ReactiveCommand.CreateFromTask(token => RunOperationAsync(ct => SearchAsync(ct), token), idle);
-        ReindexCommand = ReactiveCommand.CreateFromTask(token => RunOperationAsync(ct => ReindexAsync(ct), token),
+        SearchCommand = ReactiveCommand.CreateFromTask(token => RunOperationAsync((ct, session) => SearchCoreAsync(ct, session), token), idle);
+        ReindexCommand = ReactiveCommand.CreateFromTask(token => RunOperationAsync((ct, session) => ReindexCoreAsync(ct, session), token),
             idle.CombineLatest(hasSelectedSource, (canRun, hasSelection) => canRun && hasSelection));
-        RevokeCommand = ReactiveCommand.CreateFromTask(token => RunOperationAsync(ct => RevokeSelectedSourceAsync(ct), token),
+        RevokeCommand = ReactiveCommand.CreateFromTask(token => RunOperationAsync((ct, session) => RevokeSelectedSourceCoreAsync(ct, session), token),
             idle.CombineLatest(hasSelectedSource, (canRun, hasSelection) => canRun && hasSelection));
-        OpenResultCommand = ReactiveCommand.CreateFromTask(token => RunOperationAsync(async ct => { await OpenSelectedHitAsync(ct); }, token),
+        OpenResultCommand = ReactiveCommand.CreateFromTask(token => RunOperationAsync(async (ct, session) => { await OpenSelectedHitCoreAsync(ct, session); }, token),
             idle.CombineLatest(hasSelectedHit, (canRun, hasSelection) => canRun && hasSelection));
-        // Cancellation only touches a thread-safe token source and must reach an in-flight scan immediately.
-        CancelOperationCommand = ReactiveCommand.Create(CancelOperation, this.WhenAnyValue(model => model.IsBusy),
-            outputScheduler: ImmediateScheduler.Instance);
+        CancelOperationCommand = ReactiveCommand.Create(CancelOperation, this.WhenAnyValue(model => model.IsBusy));
         ToggleLanguage = ReactiveCommand.Create(() =>
         {
             Language = Language == UiLanguage.Deutsch ? UiLanguage.English : UiLanguage.Deutsch;
@@ -255,7 +268,7 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
                 .Subscribe(copy => Copy = copy)
                 .DisposeWith(disposables);
             foreach (var command in new[] { OpenWorkspaceCommand, ImportSourceCommand, SearchCommand, ReindexCommand, RevokeCommand, OpenResultCommand })
-                command.ThrownExceptions.Subscribe(_ => ReportOperationError(ExplorerOperationError.Unexpected)).DisposeWith(disposables);
+                command.ThrownExceptions.Subscribe(_ => ReportUnexpectedCommandError()).DisposeWith(disposables);
         });
     }
 
@@ -265,82 +278,162 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
     /// <summary>Starts a new view-owned operation lifetime.</summary>
     public void ActivateOperations()
     {
-        Interlocked.Increment(ref _activationEpoch);
-        var previousLifetime = Interlocked.Exchange(ref _operationLifetime, new CancellationTokenSource());
-        previousLifetime?.Cancel();
-        previousLifetime?.Dispose();
-        Interlocked.Exchange(ref _activeOperation, null)?.Cancel();
+        VerifyUiThread();
+        DeactivateOperations();
+        _operationSession = new OperationSession();
         IsBusy = false;
     }
 
     /// <summary>Cancels view-owned work and discards results that complete after deactivation.</summary>
     public void DeactivateOperations()
     {
-        Interlocked.Increment(ref _activationEpoch);
-        Interlocked.Exchange(ref _operationLifetime, null)?.Cancel();
-        Interlocked.Exchange(ref _activeOperation, null)?.Cancel();
+        VerifyUiThread();
+        var session = _operationSession;
+        if (session is null) return;
+        _operationSession = null;
+        session.IsActive = false;
+        _activeOperation = null;
         IsBusy = false;
+        CancelTokenSource(session, session.Lifetime);
     }
 
-    private async Task RunOperationAsync(Func<CancellationToken, Task> operation, CancellationToken commandToken)
+    private async Task RunOperationAsync(Func<CancellationToken, OperationSession, Task> operation, CancellationToken commandToken)
     {
-        var lifetime = Volatile.Read(ref _operationLifetime);
-        if (lifetime is null || IsBusy) return;
-        var epoch = Volatile.Read(ref _activationEpoch);
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token, commandToken);
-        Interlocked.Exchange(ref _activeOperation, linked);
+        VerifyUiThread();
+        var session = _operationSession;
+        if (session is null || !session.IsActive || IsBusy) return;
+        var linked = CancellationTokenSource.CreateLinkedTokenSource(session.Lifetime.Token, commandToken);
+        session.ActiveOperations++;
+        _activeOperation = linked;
         IsBusy = true;
         if (OperationError.HasValue) ExplorerStatus = string.Empty;
         OperationError = null;
-        try { await operation(linked.Token); }
+        try { await operation(linked.Token, session); }
         catch (OperationCanceledException) when (linked.IsCancellationRequested) { }
-        catch (Exception error) { if (epoch == Volatile.Read(ref _activationEpoch)) ReportOperationError(ClassifyOperationError(error)); }
+        catch (Exception error) { ReportOperationError(ClassifyOperationError(error), session, linked.Token); }
         finally
         {
-            Interlocked.CompareExchange(ref _activeOperation, null, linked);
-            if (epoch == Volatile.Read(ref _activationEpoch)) IsBusy = false;
+            if (session.IsCancelling) session.DeferredOperationDisposals.Add(linked);
+            else linked.Dispose();
+            if (ReferenceEquals(_activeOperation, linked)) _activeOperation = null;
+            session.ActiveOperations--;
+            if (ReferenceEquals(_operationSession, session) && session.IsActive) IsBusy = false;
+            DisposeSessionWhenIdle(session);
         }
     }
 
-    private Task OpenWorkspaceFromPickerAsync(CancellationToken commandToken) => RunOperationAsync(async token =>
+    private Task OpenWorkspaceFromPickerAsync(CancellationToken commandToken) => RunOperationAsync(async (token, session) =>
     {
         var folder = await PickFolder.Handle(new FolderPickerRequest(true, token));
         token.ThrowIfCancellationRequested();
-        if (folder is not null) await OpenWorkspaceAsync(folder, token);
+        if (folder is not null) await OpenWorkspaceCoreAsync(folder, token, session);
     }, commandToken);
 
-    private Task ImportSourceFromPickerAsync(CancellationToken commandToken) => RunOperationAsync(async token =>
+    private Task ImportSourceFromPickerAsync(CancellationToken commandToken) => RunOperationAsync(async (token, session) =>
     {
         try
         {
             var folder = await PickFolder.Handle(new FolderPickerRequest(false, token));
             token.ThrowIfCancellationRequested();
-            if (folder is not null) await ImportFolderAsync(folder, token);
+            if (folder is not null) await ImportFolderCoreAsync(folder, token, session);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
-            if (Volatile.Read(ref _operationLifetime) is not null)
-                await RecordImportOutcomeAsync(ScanStatus.Cancelled, "cancelled");
+            await RecordImportOutcomeForOperationAsync(ScanStatus.Cancelled, "cancelled", session, token);
         }
         catch (Exception) when (token.IsCancellationRequested)
         {
-            if (Volatile.Read(ref _operationLifetime) is not null)
-                await RecordImportOutcomeAsync(ScanStatus.Cancelled, "cancelled");
+            await RecordImportOutcomeForOperationAsync(ScanStatus.Cancelled, "cancelled", session, token);
         }
         catch (Exception error)
         {
-            await RecordImportOutcomeAsync(ScanStatus.Failed, "picker-or-adapter-error");
-            ReportOperationError(ClassifyOperationError(error));
+            await RecordImportOutcomeForOperationAsync(ScanStatus.Failed, "picker-or-adapter-error", session, token);
+            ReportOperationError(ClassifyOperationError(error), session, token);
         }
     }, commandToken);
 
-    private void CancelOperation() => Volatile.Read(ref _activeOperation)?.Cancel();
-
-    private void ReportOperationError(ExplorerOperationError error)
+    private void CancelOperation()
     {
-        if (!Dispatcher.UIThread.CheckAccess()) { Dispatcher.UIThread.Post(() => ReportOperationError(error)); return; }
-        OperationError = error;
-        ExplorerStatus = Copy.ScanFailed;
+        var session = _operationSession;
+        var activeOperation = _activeOperation;
+        if (session is null || activeOperation is null) return;
+        void CancelCapturedOperation()
+        {
+            if (session.IsActive && ReferenceEquals(_operationSession, session) &&
+                ReferenceEquals(_activeOperation, activeOperation))
+                CancelTokenSource(session, activeOperation);
+        }
+        if (Dispatcher.UIThread.CheckAccess()) CancelCapturedOperation();
+        else Dispatcher.UIThread.Post(CancelCapturedOperation);
+    }
+
+    private void ReportUnexpectedCommandError()
+    {
+        var session = _operationSession;
+        if (session is null) return;
+        var token = session.Token;
+        void Report()
+        {
+            ReportOperationError(ExplorerOperationError.Unexpected, session, token);
+        }
+        if (Dispatcher.UIThread.CheckAccess()) Report();
+        else Dispatcher.UIThread.Post(Report);
+    }
+
+    private void ReportOperationError(ExplorerOperationError error, OperationSession session, CancellationToken token)
+    {
+        void Apply()
+        {
+            if (!CanApplyOperationResult(session, token)) return;
+            OperationError = error;
+            ExplorerStatus = Copy.ScanFailed;
+        }
+        if (Dispatcher.UIThread.CheckAccess()) Apply();
+        else Dispatcher.UIThread.Post(Apply);
+    }
+
+    private static void VerifyUiThread()
+    {
+        if (!Dispatcher.UIThread.CheckAccess())
+            throw new InvalidOperationException("Operation lifecycle changes must be serialized on the UI thread.");
+    }
+
+    private void DisposeSessionWhenIdle(OperationSession session)
+    {
+        if (!session.IsActive && session.ActiveOperations == 0 && !session.IsCancelling && !session.IsDisposed)
+        {
+            session.IsDisposed = true;
+            session.Lifetime.Dispose();
+        }
+    }
+
+    private void CancelTokenSource(OperationSession session, CancellationTokenSource source)
+    {
+        var wasCancelling = session.IsCancelling;
+        session.IsCancelling = true;
+        try { source.Cancel(); }
+        finally
+        {
+            session.IsCancelling = wasCancelling;
+            if (!wasCancelling)
+            {
+                foreach (var deferred in session.DeferredOperationDisposals) deferred.Dispose();
+                session.DeferredOperationDisposals.Clear();
+                DisposeSessionWhenIdle(session);
+            }
+        }
+    }
+
+    private bool CanApplyOperationResult(OperationSession? session, CancellationToken token) =>
+        !token.IsCancellationRequested &&
+        (session is null || (session.IsActive && ReferenceEquals(_operationSession, session)));
+
+    private async Task RecordImportOutcomeForOperationAsync(ScanStatus status, string errorCode,
+        OperationSession session, CancellationToken token)
+    {
+        await ApplyScanResultAsync(new MarkdownScanResult(status, Array.Empty<MarkdownDocument>(), errorCode),
+            epoch: Volatile.Read(ref _workspaceEpoch), operationSession: session, cancellationToken: token,
+            allowCancelledToken: status == ScanStatus.Cancelled);
     }
 
     private static ExplorerOperationError ClassifyOperationError(Exception error) =>
@@ -409,8 +502,14 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
         {
             lock (_stateGate) { var values = _reconcilers.Values.ToArray(); _reconcilers.Clear(); return values; }
         });
-        foreach (var reconciler in reconcilers) reconciler.Dispose();
-        foreach (var reconciler in reconcilers)
+        await DisposeReconcilersAsync(reconcilers).ConfigureAwait(false);
+    }
+
+    private static async Task DisposeReconcilersAsync(IEnumerable<MarkdownSourceReconciler> reconcilers)
+    {
+        var values = reconcilers.ToArray();
+        foreach (var reconciler in values) reconciler.Dispose();
+        foreach (var reconciler in values)
         {
             try { await reconciler.DisposeAsync().ConfigureAwait(false); }
             catch (Exception) { }
@@ -418,9 +517,13 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
     }
 
     /// <summary>Opens only the folder explicitly selected by the user; a random ID is kept in a local marker for reopening.</summary>
-    public async Task OpenWorkspaceAsync(string root, CancellationToken cancellationToken = default)
+    public Task OpenWorkspaceAsync(string root, CancellationToken cancellationToken = default) =>
+        OpenWorkspaceCoreAsync(root, cancellationToken, operationSession: null);
+
+    private async Task OpenWorkspaceCoreAsync(string root, CancellationToken cancellationToken, OperationSession? operationSession)
     {
-        var epoch = Interlocked.Increment(ref _workspaceEpoch);
+        int openAttempt;
+        lock (_workspaceOpenGate) openAttempt = ++_workspaceOpenAttempt;
         var fullRoot = Path.GetFullPath(root);
         if (!Directory.Exists(fullRoot)) throw new DirectoryNotFoundException("Der ausgewählte Workspace-Ordner ist nicht verfügbar.");
         MarkdownSourceScanner.ValidateExplicitRoot(fullRoot);
@@ -438,82 +541,95 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
         var visibleGrants = new List<WorkspaceStore.SourceGrant>();
         var newReconcilers = new Dictionary<string, MarkdownSourceReconciler>(StringComparer.Ordinal);
         var unavailableIds = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var grant in grants)
+        var committed = false;
+        var previousReconcilers = Array.Empty<MarkdownSourceReconciler>();
+        try
         {
-            if (RootsOverlap(fullRoot, grant.Root))
+            foreach (var grant in grants)
             {
-                unavailableIds.Add(grant.SourceId);
-                try
+                if (RootsOverlap(fullRoot, grant.Root))
                 {
-                    await store.DisableSourceAsync(grant.SourceId, cancellationToken).ConfigureAwait(false);
-                    try { await store.CleanupRevokedSourceAsync(grant.SourceId, cancellationToken).ConfigureAwait(false); }
-                    catch (Exception) { /* Excluded grants stay hidden even if stale index cleanup is unavailable. */ }
+                    unavailableIds.Add(grant.SourceId);
+                    try
+                    {
+                        await store.DisableSourceAsync(grant.SourceId, cancellationToken).ConfigureAwait(false);
+                        try { await store.CleanupRevokedSourceAsync(grant.SourceId, cancellationToken).ConfigureAwait(false); }
+                        catch (Exception) { /* Excluded grants stay hidden even if stale index cleanup is unavailable. */ }
+                    }
+                    catch (Exception) { /* Keep the unsafe scope hidden and still open the explicit workspace. */ }
+                    continue;
                 }
-                catch (Exception) { /* Keep the unsafe scope hidden and still open the explicit workspace. */ }
-                continue;
+                visibleGrants.Add(grant);
+                if (!Directory.Exists(grant.Root))
+                {
+                    unavailableIds.Add(grant.SourceId);
+                    continue;
+                }
+                try { newReconcilers[grant.SourceId] = new MarkdownSourceReconciler(store, grant, _scanner); }
+                catch (Exception error) when (IsSourceUnavailable(error)) { unavailableIds.Add(grant.SourceId); }
             }
-            visibleGrants.Add(grant);
-            if (!Directory.Exists(grant.Root))
+            if (WorkspaceOpenPreparedOverride is { } prepared)
+                await prepared(newReconcilers.Values.ToArray()).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!IsCurrentWorkspaceOpenAttempt(openAttempt) || !CanApplyOperationResult(operationSession, cancellationToken)) return;
+
+            await OnUiAsync(() =>
             {
-                unavailableIds.Add(grant.SourceId);
-                continue;
-            }
-            try { newReconcilers[grant.SourceId] = new MarkdownSourceReconciler(store, grant, _scanner); }
-            catch (Exception error) when (IsSourceUnavailable(error)) { unavailableIds.Add(grant.SourceId); }
+                lock (_workspaceOpenGate)
+                {
+                    if (openAttempt != _workspaceOpenAttempt || !CanApplyOperationResult(operationSession, cancellationToken)) return;
+                    Interlocked.Increment(ref _workspaceEpoch);
+                    lock (_stateGate)
+                    {
+                        previousReconcilers = _reconcilers.Values.ToArray();
+                        _reconcilers.Clear();
+                        _store = store;
+                        _excludedSourceIds.Clear();
+                        _revokingSourceIds.Clear();
+                        foreach (var sourceId in unavailableIds) _excludedSourceIds.Add(sourceId);
+                        _sourceEpochs.Clear();
+                        foreach (var (sourceId, reconciler) in newReconcilers) _reconcilers[sourceId] = reconciler;
+                    }
+                    WorkspacePath = fullRoot;
+                    Sources.Clear(); SearchHits.Clear();
+                    Scan = null; SelectedDocument = null; _selectedDocumentSourceId = null;
+                    SelectedHit = null; SelectedSource = null;
+                    _lastCompleteScan = null; this.RaisePropertyChanged(nameof(LastCompleteScan));
+                    foreach (var grant in visibleGrants) Sources.Add(grant);
+                    this.RaisePropertyChanged(nameof(IsWorkspaceOpen));
+                    this.RaisePropertyChanged(nameof(WorkspaceHeader));
+                    ExplorerStatus = Copy.WorkspaceLabel + ": " + Path.GetFileName(fullRoot);
+                    committed = true;
+                }
+            });
+
+            if (committed) await DisposeReconcilersAsync(previousReconcilers).ConfigureAwait(false);
         }
-        cancellationToken.ThrowIfCancellationRequested();
-        if (epoch != Volatile.Read(ref _workspaceEpoch))
+        finally
         {
-            foreach (var reconciler in newReconcilers.Values) await reconciler.DisposeAsync().ConfigureAwait(false);
-            return;
+            if (!committed) await DisposeReconcilersAsync(newReconcilers.Values.ToArray()).ConfigureAwait(false);
         }
-        await DisposeSourceWatchersAsync().ConfigureAwait(false);
-        cancellationToken.ThrowIfCancellationRequested();
-        if (epoch != Volatile.Read(ref _workspaceEpoch))
-        {
-            foreach (var reconciler in newReconcilers.Values) await reconciler.DisposeAsync().ConfigureAwait(false);
-            return;
-        }
-        await OnUiAsync(() =>
-        {
-            if (epoch != Volatile.Read(ref _workspaceEpoch)) return;
-            lock (_stateGate)
-            {
-                _store = store;
-                _excludedSourceIds.Clear();
-                _revokingSourceIds.Clear();
-                foreach (var sourceId in unavailableIds) _excludedSourceIds.Add(sourceId);
-                _sourceEpochs.Clear();
-            }
-            WorkspacePath = fullRoot;
-            Sources.Clear(); SearchHits.Clear();
-            Scan = null; SelectedDocument = null; _selectedDocumentSourceId = null;
-            SelectedHit = null; SelectedSource = null;
-            _lastCompleteScan = null; this.RaisePropertyChanged(nameof(LastCompleteScan));
-            foreach (var grant in visibleGrants) Sources.Add(grant);
-            lock (_stateGate)
-                foreach (var (sourceId, reconciler) in newReconcilers) _reconcilers[sourceId] = reconciler;
-            this.RaisePropertyChanged(nameof(IsWorkspaceOpen));
-            this.RaisePropertyChanged(nameof(WorkspaceHeader));
-            ExplorerStatus = Copy.WorkspaceLabel + ": " + Path.GetFileName(fullRoot);
-        });
     }
 
     /// <summary>Indexes a source only after explicit picker selection and a complete bounded scan.</summary>
-    public async Task ImportFolderAsync(string folder, CancellationToken cancellationToken = default)
+    public Task ImportFolderAsync(string folder, CancellationToken cancellationToken = default) =>
+        ImportFolderCoreAsync(folder, cancellationToken, operationSession: null);
+
+    private async Task ImportFolderCoreAsync(string folder, CancellationToken cancellationToken, OperationSession? operationSession)
     {
         var (store, epoch) = CaptureWorkspace();
         if (store is null)
         {
             var preview = await _scanner.ScanAsync(folder, cancellationToken, _scanProgress).ConfigureAwait(false);
-            await ApplyScanResultAsync(preview, epoch: epoch);
+            await ApplyScanResultAsync(preview, epoch: epoch, operationSession: operationSession, cancellationToken: cancellationToken);
             return;
         }
         var root = Path.GetFullPath(folder);
         var workspaceRoot = await OnUiAsync(() => WorkspacePath);
         if (workspaceRoot is not null && RootsOverlap(root, workspaceRoot))
         {
-            await ApplyScanResultAsync(new MarkdownScanResult(ScanStatus.Excluded, Array.Empty<MarkdownDocument>(), "workspace-source-overlap"), epoch: epoch, expectedStore: store);
+            await ApplyScanResultAsync(new MarkdownScanResult(ScanStatus.Excluded, Array.Empty<MarkdownDocument>(), "workspace-source-overlap"), epoch: epoch,
+                expectedStore: store, operationSession: operationSession, cancellationToken: cancellationToken);
             return;
         }
         var result = await _scanner.ScanAsync(root, cancellationToken, _scanProgress).ConfigureAwait(false);
@@ -530,7 +646,9 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
                 grant = new WorkspaceStore.SourceGrant(Guid.NewGuid().ToString("N"), root);
                 await store.GrantSourceAsync(grant.SourceId, root, cancellationToken).ConfigureAwait(false);
                 if (!IsCurrent(store, epoch)) return;
-                await OnUiAsync(() => { if (IsCurrent(store, epoch)) Sources.Add(grant); });
+                cancellationToken.ThrowIfCancellationRequested();
+                await OnUiAsync(() => { if (IsCurrent(store, epoch) && CanApplyOperationResult(operationSession, cancellationToken)) Sources.Add(grant); });
+                cancellationToken.ThrowIfCancellationRequested();
                 try
                 {
                     var reconciler = new MarkdownSourceReconciler(store, grant, _scanner);
@@ -541,14 +659,17 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
             sourceId = grant.SourceId;
             await store.IndexCompleteSourceAsync(grant.SourceId, result, cancellationToken).ConfigureAwait(false);
         }
-        await ApplyScanResultAsync(result, sourceId, epoch, store);
+        await ApplyScanResultAsync(result, sourceId, epoch, store, operationSession: operationSession, cancellationToken: cancellationToken);
     }
 
     /// <summary>Searches only this workspace, with scope fixed to its opaque identity.</summary>
-    public async Task SearchAsync(CancellationToken cancellationToken = default)
+    public Task SearchAsync(CancellationToken cancellationToken = default) =>
+        SearchCoreAsync(cancellationToken, operationSession: null);
+
+    private async Task SearchCoreAsync(CancellationToken cancellationToken, OperationSession? operationSession)
     {
         var (store, epoch) = CaptureWorkspace();
-        if (store is null) { await OnUiAsync(() => ExplorerStatus = Copy.WorkspaceClosed); return; }
+        if (store is null) { await OnUiAsync(() => { if (CanApplyOperationResult(operationSession, cancellationToken)) ExplorerStatus = Copy.WorkspaceClosed; }); return; }
         var query = await OnUiAsync(() => SearchQuery);
         var initiallyEnabled = await store.GetEnabledSourcesAsync(cancellationToken).ConfigureAwait(false);
         if (!IsCurrent(store, epoch)) return;
@@ -572,9 +693,9 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
         var safeHits = hits.Where(hit => revalidated.Contains(hit.SourceId) &&
             sourceEpochs.ContainsKey(hit.SourceId)).Take(limit).ToArray();
         cancellationToken.ThrowIfCancellationRequested();
-        await OnUiAsync(() =>
+        var applyResults = OnUiAsync(() =>
         {
-            if (!IsCurrent(store, epoch)) return;
+            if (!IsCurrent(store, epoch) || !CanApplyOperationResult(operationSession, cancellationToken)) return;
             lock (_stateGate)
                 safeHits = safeHits.Where(hit => sourceEpochs.TryGetValue(hit.SourceId, out var captured) &&
                     _sourceEpochs.GetValueOrDefault(hit.SourceId) == captured && !_excludedSourceIds.Contains(hit.SourceId) &&
@@ -583,10 +704,15 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
             if (SelectedHit is not null && !safeHits.Contains(SelectedHit)) SelectedHit = null;
             ExplorerStatus = string.Format(Copy.SearchResults, safeHits.Length);
         });
+        SearchResultsQueuedOverride?.Invoke();
+        await applyResults;
     }
 
     /// <summary>Reconciles the selected source through the same bounded full scan as watcher hints.</summary>
-    public async Task ReindexAsync(CancellationToken cancellationToken = default)
+    public Task ReindexAsync(CancellationToken cancellationToken = default) =>
+        ReindexCoreAsync(cancellationToken, operationSession: null);
+
+    private async Task ReindexCoreAsync(CancellationToken cancellationToken, OperationSession? operationSession)
     {
         var grant = await OnUiAsync(() => SelectedSource);
         if (grant is null) return;
@@ -596,17 +722,21 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
         lock (_stateGate) _reconcilers.TryGetValue(grant.SourceId, out reconciler);
         if (reconciler is null)
         {
-            await ApplyScanResultAsync(new MarkdownScanResult(ScanStatus.Unreachable, Array.Empty<MarkdownDocument>(), "source-unavailable"), grant.SourceId, epoch, store);
+            await ApplyScanResultAsync(new MarkdownScanResult(ScanStatus.Unreachable, Array.Empty<MarkdownDocument>(), "source-unavailable"), grant.SourceId, epoch, store,
+                operationSession: operationSession, cancellationToken: cancellationToken);
             return;
         }
         var result = await reconciler.ReconcileAsync(cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         if (!IsCurrent(store, epoch) || !await IsGrantEnabledAsync(store, grant.SourceId, cancellationToken).ConfigureAwait(false)) return;
-        await ApplyScanResultAsync(result, grant.SourceId, epoch, store);
+        await ApplyScanResultAsync(result, grant.SourceId, epoch, store, operationSession: operationSession, cancellationToken: cancellationToken);
     }
 
     /// <summary>Hides the source authoritatively before removing it from the UI and retryable index cleanup.</summary>
-    public async Task RevokeSelectedSourceAsync(CancellationToken cancellationToken = default)
+    public Task RevokeSelectedSourceAsync(CancellationToken cancellationToken = default) =>
+        RevokeSelectedSourceCoreAsync(cancellationToken, operationSession: null);
+
+    private async Task RevokeSelectedSourceCoreAsync(CancellationToken cancellationToken, OperationSession? operationSession)
     {
         var (store, epoch) = CaptureWorkspace();
         var grant = await OnUiAsync(() => SelectedSource);
@@ -654,11 +784,15 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
             else await store.CleanupRevokedSourceAsync(grant.SourceId, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception) { /* A disabled grant stays hidden; a later workspace open/rebuild can retry cleanup. */ }
-        if (IsCurrent(store, epoch)) await SearchAsync(cancellationToken).ConfigureAwait(false);
+        if (IsCurrent(store, epoch) && CanApplyOperationResult(operationSession, cancellationToken))
+            await SearchCoreAsync(cancellationToken, operationSession).ConfigureAwait(false);
     }
 
     /// <summary>Opens a hit only if current source permission and file revision still match the indexed revision.</summary>
-    public async Task<bool> OpenSelectedHitAsync(CancellationToken cancellationToken = default)
+    public Task<bool> OpenSelectedHitAsync(CancellationToken cancellationToken = default) =>
+        OpenSelectedHitCoreAsync(cancellationToken, operationSession: null);
+
+    private async Task<bool> OpenSelectedHitCoreAsync(CancellationToken cancellationToken, OperationSession? operationSession)
     {
         var (store, epoch) = CaptureWorkspace();
         var hit = await OnUiAsync(() => SelectedHit);
@@ -686,7 +820,7 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
             MarkdownSourceReconciler? reconciler;
             lock (_stateGate) _reconcilers.TryGetValue(grant.SourceId, out reconciler);
             if (reconciler is not null) await reconciler.ReconcileAsync(cancellationToken).ConfigureAwait(false);
-            await OnUiAsync(() => { if (IsCurrent(store, epoch)) ExplorerStatus = Copy.IndexRefreshed; });
+            await OnUiAsync(() => { if (IsCurrent(store, epoch) && CanApplyOperationResult(operationSession, cancellationToken)) ExplorerStatus = Copy.IndexRefreshed; });
             return false;
         }
         if (OpenHitBeforeCommitOverride is { } beforeCommit)
@@ -697,13 +831,13 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
         cancellationToken.ThrowIfCancellationRequested();
         lock (_stateGate)
             if (_sourceEpochs.GetValueOrDefault(hit.SourceId) != sourceEpoch || _excludedSourceIds.Contains(hit.SourceId) || _revokingSourceIds.Contains(hit.SourceId)) return false;
-        await ApplyScanResultAsync(scan, grant.SourceId, epoch, store, sourceEpoch).ConfigureAwait(false);
+        await ApplyScanResultAsync(scan, grant.SourceId, epoch, store, sourceEpoch, operationSession, cancellationToken).ConfigureAwait(false);
         var opened = false;
         await OnUiAsync(() =>
         {
             lock (_stateGate)
                 if (_sourceEpochs.GetValueOrDefault(hit.SourceId) != sourceEpoch || _excludedSourceIds.Contains(hit.SourceId) || _revokingSourceIds.Contains(hit.SourceId)) return;
-            if (!IsCurrent(store, epoch)) return;
+            if (!IsCurrent(store, epoch) || !CanApplyOperationResult(operationSession, cancellationToken)) return;
             SelectedDocument = document;
             _selectedDocumentSourceId = hit.SourceId;
             opened = true;
@@ -727,10 +861,14 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
         await ApplyScanResultAsync(new MarkdownScanResult(status, Array.Empty<MarkdownDocument>(), errorCode), epoch: Volatile.Read(ref _workspaceEpoch));
 
     private async Task ApplyScanResultAsync(MarkdownScanResult result, string? sourceId = null, int? epoch = null,
-        WorkspaceStore? expectedStore = null, int? expectedSourceEpoch = null)
+        WorkspaceStore? expectedStore = null, int? expectedSourceEpoch = null, OperationSession? operationSession = null,
+        CancellationToken cancellationToken = default, bool allowCancelledToken = false)
     {
         void Apply()
         {
+            if (!(allowCancelledToken
+                    ? operationSession is null || (operationSession.IsActive && ReferenceEquals(_operationSession, operationSession))
+                    : CanApplyOperationResult(operationSession, cancellationToken))) return;
             if (epoch.HasValue && (epoch.Value != Volatile.Read(ref _workspaceEpoch) ||
                 (expectedStore is not null && !ReferenceEquals(CaptureWorkspace().Store, expectedStore)))) return;
             if (sourceId is not null && expectedSourceEpoch.HasValue)
@@ -771,6 +909,11 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
     private bool IsCurrent(WorkspaceStore store, int epoch)
     {
         lock (_stateGate) return epoch == Volatile.Read(ref _workspaceEpoch) && ReferenceEquals(_store, store);
+    }
+
+    private bool IsCurrentWorkspaceOpenAttempt(int attempt)
+    {
+        lock (_workspaceOpenGate) return attempt == _workspaceOpenAttempt;
     }
 
     private static async Task<bool> IsGrantEnabledAsync(WorkspaceStore store, string sourceId, CancellationToken cancellationToken) =>
