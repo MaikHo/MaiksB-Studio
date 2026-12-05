@@ -92,7 +92,7 @@ public sealed class MarkdownSourceScannerTests
         Assert.False(linuxX64Width);
         Assert.False(NativeUnixFileType.TryGetModeLayout(NativeUnixPlatform.Linux, System.Runtime.InteropServices.Architecture.Arm64, out _, out _));
         Assert.True(NativeUnixFileType.TryGetModeLayout(NativeUnixPlatform.MacOS, System.Runtime.InteropServices.Architecture.X64, out var macX64Offset, out var macX64Width));
-        Assert.Equal(4, macX64Offset);
+        Assert.Equal(8, macX64Offset);
         Assert.True(macX64Width);
         Assert.True(NativeUnixFileType.TryGetModeLayout(NativeUnixPlatform.MacOS, System.Runtime.InteropServices.Architecture.Arm64, out var macArm64Offset, out var macArm64Width));
         Assert.Equal(4, macArm64Offset);
