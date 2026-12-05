@@ -37,6 +37,8 @@ jobs:
         run: dotnet build MaiksB.Studio.sln --configuration Release --no-restore
       - name: Run unit and integration tests
         run: dotnet test tests/MaiksB.Studio.Tests/MaiksB.Studio.Tests.csproj --configuration Release --no-build --filter "Suite=Unit|Suite=Integration"
+      - name: Run isolated Core and architecture gate tests
+        run: dotnet test tests/MaiksB.Studio.Core.Tests/MaiksB.Studio.Core.Tests.csproj --configuration Release --no-build
       - name: Check SBOM graph invariants
         run: python3 -m unittest tools/test_create_sbom.py
 

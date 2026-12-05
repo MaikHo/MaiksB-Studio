@@ -224,7 +224,7 @@ public sealed class WorkspaceWindowSmokeTests
 
         var cleanupObserved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var oldSearchEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var releaseOldSearch = new TaskCompletionSource<IReadOnlyList<WorkspaceStore.SearchHit>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseOldSearch = new TaskCompletionSource<IReadOnlyList<SearchHit>>(TaskCreationOptions.RunContinuationsAsynchronously);
         var searchCalls = 0;
         viewModel.SearchOperationOverride = async (_, _, _, _) =>
         {
@@ -233,7 +233,7 @@ public sealed class WorkspaceWindowSmokeTests
                 oldSearchEntered.TrySetResult();
                 return await releaseOldSearch.Task;
             }
-            return Array.Empty<WorkspaceStore.SearchHit>();
+            return Array.Empty<SearchHit>();
         };
         var openEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseOpen = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -274,7 +274,7 @@ public sealed class WorkspaceWindowSmokeTests
         await viewModel.SearchAsync();
         var delayedHit = Assert.Single(viewModel.SearchHits);
         var searchEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var releaseSearch = new TaskCompletionSource<IReadOnlyList<WorkspaceStore.SearchHit>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseSearch = new TaskCompletionSource<IReadOnlyList<SearchHit>>(TaskCreationOptions.RunContinuationsAsynchronously);
         viewModel.SearchOperationOverride = async (_, _, _, _) =>
         {
             searchEntered.TrySetResult();

@@ -15,7 +15,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 LOCK_FILES = [
+    ROOT / "src/MaiksB.Studio.Core/packages.lock.json",
+    ROOT / "src/MaiksB.Studio.Infrastructure/packages.lock.json",
     ROOT / "src/MaiksB.Studio/packages.lock.json",
+    ROOT / "tests/MaiksB.Studio.Core.Tests/packages.lock.json",
     ROOT / "tests/MaiksB.Studio.Tests/packages.lock.json",
 ]
 LICENSE_OVERRIDES = {
@@ -49,7 +52,11 @@ def license_expression(nuspec_path: Path, name: str, version: str) -> str:
 
 def generate(packages_root: Path, output: Path, root: Path = ROOT, lock_files: list[Path] | None = None) -> None:
     if lock_files is None:
-        lock_files = [root / "src/MaiksB.Studio/packages.lock.json", root / "tests/MaiksB.Studio.Tests/packages.lock.json"]
+        lock_files = [root / "src/MaiksB.Studio.Core/packages.lock.json",
+                      root / "src/MaiksB.Studio.Infrastructure/packages.lock.json",
+                      root / "src/MaiksB.Studio/packages.lock.json",
+                      root / "tests/MaiksB.Studio.Core.Tests/packages.lock.json",
+                      root / "tests/MaiksB.Studio.Tests/packages.lock.json"]
     nodes: dict[tuple[str, str], dict[str, object]] = {}
     edges: set[tuple[tuple[str, str], tuple[str, str], str]] = set()
     projects: list[tuple[str, Path, set[tuple[tuple[str, str], str]]]] = []
