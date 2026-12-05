@@ -1,6 +1,8 @@
 # Architektur
 
-Entschiedene Ausgangsarchitektur; die Implementierung und Plattformnachweise stehen aus.
+Entschiedene Ausgangsarchitektur. Umsetzung und noch offene Plattformnachweise stehen in den folgenden Dokumenten.
+
+Der lokale SQLite-Persistenzkern ist in [Lokale Workspace-Persistenz](persistenz.md) beschrieben.
 
 - [ADR 0001: Ein modularer Monolith mit zwei Hosts](adr/0001.md)
 - [ADR 0002: Workspace-Grenzen und getrennte Datenlebenszyklen](adr/0002.md)

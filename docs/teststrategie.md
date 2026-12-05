@@ -52,3 +52,19 @@ Der Testhost meldet nach den erfolgreichen Läufen, dass `VSTEST_ARTIFACTS_DIREC
 Der Unit-Test trennt den `ViewModelActivator`-Zyklus vom Headless-Window-Lifecycle, weil ersterer direkt durch den Activator gesteuert wird und letzterer über den Avalonia-Control-Fetcher läuft. Der Probe-Test zählt die ausgelieferten Werte bewusst vor einem idempotenten UI-Setter; eine nicht entsorgte oder doppelt registrierte Subscription lässt diese Zählung fehlschlagen.
 
 Fehlermutation geprüft: vorübergehend wurde im Subscription-Probe-ViewModel ein zweiter identischer `WhenActivated`-Block registriert. Der isolierte Probe-Test schlug erwartungsgemäß fehl (Exit 1, erwartet 1 Wert, tatsächlich 2); die Mutation wurde vor dem finalen grünen Lauf entfernt.
+
+## Issue #3: lokale Workspace-Persistenz
+
+Verifiziert am 2026-12-05 in der Cloud-Umgebung Debian 13, Linux x64, .NET SDK 10.0.404, Runtime 10.0.15. Persistenztests verwenden ausschließlich synthetische Werte in temporären SQLite-Dateien.
+
+| Prüfschritt | Befehl | Ergebnis |
+|---|---|---|
+| Locked Restore | `dotnet restore MaiksB.Studio.sln --locked-mode` | Exit 0; Paketgraphen in den Lockfiles |
+| Release-Build | `dotnet build MaiksB.Studio.sln --configuration Release --no-restore` | Exit 0; 0 Warnungen, 0 Fehler |
+| Gesamte Testsuite | `dotnet test MaiksB.Studio.sln --configuration Release --no-build --no-restore` | Exit 0; 15 bestanden |
+| Persistenzintegration | `dotnet test tests/MaiksB.Studio.Tests/MaiksB.Studio.Tests.csproj --configuration Release --filter "Suite=Integration" --no-restore` | Exit 0; 7 bestanden: getrennte Workspaces/Reopen, Index-Neuaufbau, Rollback, Busy-Grenze mit gehaltener Schreibsperre, unabhängige Verbindungen, Identitätsprüfung und unbekannte Schemata für beide Dateien |
+| Vulnerability-Audit | `dotnet list MaiksB.Studio.sln package --include-transitive --vulnerable` | Exit 0; keine anfälligen Pakete in Desktop- und Testgraph |
+| SBOM | `python3 tools/create-sbom.py --packages /workspace/.maiksb-tools/.nuget/packages --output artifacts/maiksb-studio.spdx.json` | Exit 0; SPDX 2.3, 52 NuGet-Pakete, SHA-256 `0b1bce49400ad3ad89cce2a43a682724940c5b13763e10f4086e96c48188a10e` |
+| SBOM-Generator | `python3 -m unittest tools/test_create_sbom.py` | Exit 0; 1 bestanden |
+
+Ein Schemafall testet Version 42 separat für `workspace.sqlite` und `index.sqlite` und vergleicht vor/nach dem Öffnungsversuch die Bytes der unbekannten Datei. Beim unbekannten Indexschema kann `OpenAsync` vorher die separate Workspace-Datei initialisieren; zwischen den Dateien wird keine Atomarität behauptet. Der Testhost verwendet mangels `VSTEST_ARTIFACTS_DIRECTORY` ein privates temporäres Verzeichnis. Native GUI-Starts, macOS-/Windows-Builds und vollständige statische Analysen der SQLite-RID-Binärdateien wurden nicht ausgeführt.
