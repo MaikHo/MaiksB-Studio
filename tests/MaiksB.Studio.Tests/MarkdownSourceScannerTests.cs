@@ -1,6 +1,5 @@
 using MaiksB.Studio.Sources;
 using System.Diagnostics;
-using Xunit.Sdk;
 
 namespace MaiksB.Studio.Tests;
 
@@ -123,10 +122,9 @@ public sealed class MarkdownSourceScannerTests
         Assert.Empty(result.Documents);
     }
 
-    [Fact, Trait("Suite", "Integration")]
+    [LinuxOnlyFact, Trait("Suite", "Integration")]
     public async Task UnixFifoIsNotReadAsMarkdown()
     {
-        if (!OperatingSystem.IsLinux()) throw SkipException.ForSkip("FIFO attribute mapping test currently runs on Linux only.");
         using var temp = new TemporaryDirectory();
         var fifo = Path.Combine(temp.Path, "pipe.md");
         using var process = Process.Start(new ProcessStartInfo("mkfifo") { ArgumentList = { fifo }, UseShellExecute = false })!;
@@ -190,5 +188,15 @@ public sealed class MarkdownSourceScannerTests
     private sealed class InlineProgress(Action<string> report) : IProgress<string>
     {
         public void Report(string value) => report(value);
+    }
+}
+
+/// <summary>Runs Linux-specific native file type coverage only on Linux and reports a real xUnit skip elsewhere.</summary>
+public sealed class LinuxOnlyFactAttribute : FactAttribute
+{
+    /// <summary>Creates a fact skipped by discovery on non-Linux platforms.</summary>
+    public LinuxOnlyFactAttribute()
+    {
+        if (!OperatingSystem.IsLinux()) Skip = "Linux FIFO native file type test.";
     }
 }
