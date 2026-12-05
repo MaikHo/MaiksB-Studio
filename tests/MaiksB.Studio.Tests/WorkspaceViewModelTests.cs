@@ -13,7 +13,7 @@ public sealed class WorkspaceViewModelTests
     [Trait("Suite", "Unit")]
     public void LanguageSubscriptionFollowsActivationLifetime()
     {
-        var viewModel = new WorkspaceViewModel();
+        var viewModel = WorkspaceViewModelFixture.Create();
         var activatedCount = 0;
         var deactivatedCount = 0;
         var copyChangedCount = 0;

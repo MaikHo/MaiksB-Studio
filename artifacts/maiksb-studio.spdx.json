@@ -7,7 +7,7 @@
     ]
   },
   "dataLicense": "CC0-1.0",
-  "documentNamespace": "https://spdx.org/spdxdocs/maiksb-studio-73ac0589e53201547c807a4cc42143a946dda0dc089095fe27aac487e79dc810",
+  "documentNamespace": "https://spdx.org/spdxdocs/maiksb-studio-c79690514e797a093fcab27a58af88d88fdf2ea7e033bdde648e7dc2f5d84291",
   "name": "MaiksB-Studio-NuGet-SBOM",
   "packages": [
     {
@@ -519,6 +519,42 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "MIT",
       "name": "MaiksB.Studio",
+      "primaryPackagePurpose": "APPLICATION",
+      "versionInfo": "0.1.0"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-MaiksB.Studio.Core-0.1.0",
+      "comment": "Project source: src/MaiksB.Studio.Core",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "name": "MaiksB.Studio.Core",
+      "primaryPackagePurpose": "APPLICATION",
+      "versionInfo": "0.1.0"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-MaiksB.Studio.Core.Tests-0.1.0",
+      "comment": "Project source: tests/MaiksB.Studio.Core.Tests",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "name": "MaiksB.Studio.Core.Tests",
+      "primaryPackagePurpose": "APPLICATION",
+      "versionInfo": "0.1.0"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-MaiksB.Studio.Infrastructure-0.1.0",
+      "comment": "Project source: src/MaiksB.Studio.Infrastructure",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "name": "MaiksB.Studio.Infrastructure",
       "primaryPackagePurpose": "APPLICATION",
       "versionInfo": "0.1.0"
     },
@@ -1363,6 +1399,21 @@
   "relationships": [
     {
       "relatedSpdxElement": "SPDXRef-Package-MaiksB.Studio-0.1.0",
+      "relationshipType": "DESCRIBES",
+      "spdxElementId": "SPDXRef-DOCUMENT"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-MaiksB.Studio.Core-0.1.0",
+      "relationshipType": "DESCRIBES",
+      "spdxElementId": "SPDXRef-DOCUMENT"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-MaiksB.Studio.Core.Tests-0.1.0",
+      "relationshipType": "DESCRIBES",
+      "spdxElementId": "SPDXRef-DOCUMENT"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-MaiksB.Studio.Infrastructure-0.1.0",
       "relationshipType": "DESCRIBES",
       "spdxElementId": "SPDXRef-DOCUMENT"
     },
@@ -2513,36 +2564,6 @@
     },
     {
       "comment": "Resolved for net10.0",
-      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Data.Sqlite-10.0.15",
-      "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-MaiksB.Studio-0.1.0"
-    },
-    {
-      "comment": "Resolved for net10.0/linux-x64",
-      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Data.Sqlite-10.0.15",
-      "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-MaiksB.Studio-0.1.0"
-    },
-    {
-      "comment": "Resolved for net10.0/osx-arm64",
-      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Data.Sqlite-10.0.15",
-      "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-MaiksB.Studio-0.1.0"
-    },
-    {
-      "comment": "Resolved for net10.0/osx-x64",
-      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Data.Sqlite-10.0.15",
-      "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-MaiksB.Studio-0.1.0"
-    },
-    {
-      "comment": "Resolved for net10.0/win-x64",
-      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Data.Sqlite-10.0.15",
-      "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-MaiksB.Studio-0.1.0"
-    },
-    {
-      "comment": "Resolved for net10.0",
       "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.DependencyInjection-10.0.2",
       "relationshipType": "DEPENDS_ON",
       "spdxElementId": "SPDXRef-Package-MaiksB.Studio-0.1.0"
@@ -2600,6 +2621,30 @@
       "relatedSpdxElement": "SPDXRef-Package-Tmds.DBus.Protocol-0.21.3",
       "relationshipType": "DEPENDS_ON",
       "spdxElementId": "SPDXRef-Package-MaiksB.Studio-0.1.0"
+    },
+    {
+      "comment": "Resolved for net10.0",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.NET.Test.Sdk-18.0.1",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio.Core.Tests-0.1.0"
+    },
+    {
+      "comment": "Resolved for net10.0",
+      "relatedSpdxElement": "SPDXRef-Package-xunit-2.9.3",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio.Core.Tests-0.1.0"
+    },
+    {
+      "comment": "Resolved for net10.0",
+      "relatedSpdxElement": "SPDXRef-Package-xunit.runner.visualstudio-3.1.5",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio.Core.Tests-0.1.0"
+    },
+    {
+      "comment": "Resolved for net10.0",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Data.Sqlite-10.0.15",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio.Infrastructure-0.1.0"
     },
     {
       "comment": "Resolved for net10.0",

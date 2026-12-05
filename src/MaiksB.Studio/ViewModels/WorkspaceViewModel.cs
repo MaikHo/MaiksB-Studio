@@ -225,14 +225,7 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
     internal Action? SearchResultsQueuedOverride { get; set; }
     internal Action? PickerCompletionObservedOverride { get; set; }
 
-    /// <summary>Creates the shell state and its language-toggle command.</summary>
-    public WorkspaceViewModel() : this(new MarkdownSourceScanner(), new SearchDocuments(), new WorkspaceStoreFactory()) { }
-
-    /// <summary>Creates the shell with its testable Markdown scanner.</summary>
-    public WorkspaceViewModel(MarkdownSourceScanner scanner, IProgress<string>? scanProgress = null)
-        : this(scanner, new SearchDocuments(), new WorkspaceStoreFactory(), scanProgress) { }
-
-    /// <summary>Creates the shell with explicit scan and shared search services.</summary>
+    /// <summary>Creates presentation state with its explicit scan, search, and workspace adapter dependencies.</summary>
     /// <param name="scanner">The bounded read-only Markdown scanner.</param>
     /// <param name="searchDocuments">The UI-independent read-only search use case.</param>
     /// <param name="storeFactory">The Infrastructure adapter factory for explicit workspaces.</param>
@@ -240,9 +233,9 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
     public WorkspaceViewModel(MarkdownSourceScanner scanner, SearchDocuments searchDocuments,
         IWorkspaceStoreFactory storeFactory, IProgress<string>? scanProgress = null)
     {
-        _scanner = scanner;
-        _searchDocuments = searchDocuments;
-        _storeFactory = storeFactory;
+        _scanner = scanner ?? throw new ArgumentNullException(nameof(scanner));
+        _searchDocuments = searchDocuments ?? throw new ArgumentNullException(nameof(searchDocuments));
+        _storeFactory = storeFactory ?? throw new ArgumentNullException(nameof(storeFactory));
         _scanProgress = scanProgress;
         var idle = this.WhenAnyValue(model => model.IsBusy).Select(busy => !busy);
         var hasSelectedSource = this.WhenAnyValue(model => model.SelectedSource).Select(source => source is not null);

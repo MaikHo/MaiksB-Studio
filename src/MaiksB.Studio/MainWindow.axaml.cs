@@ -13,19 +13,21 @@ public sealed partial class MainWindow : ReactiveWindow<WorkspaceViewModel>
 {
     private readonly IMarkdownFolderPicker _folderPicker;
 
-    /// <summary>Creates a window with a default shell state for the XAML runtime loader.</summary>
-    public MainWindow() : this(new WorkspaceViewModel()) { }
+    /// <summary>Creates the production window with its DI-composed presentation model and window-bound picker.</summary>
+    public MainWindow(WorkspaceViewModel viewModel)
+        : this(viewModel, window => new AvaloniaMarkdownFolderPicker(window)) { }
 
-    /// <summary>Creates the main window with its view model and native folder-picker adapter.</summary>
-    public MainWindow(WorkspaceViewModel viewModel) : this(viewModel, null) { }
+    /// <summary>Creates a window with an explicit picker fixture for headless interaction tests.</summary>
+    internal MainWindow(WorkspaceViewModel viewModel, IMarkdownFolderPicker folderPicker)
+        : this(viewModel, _ => folderPicker ?? throw new ArgumentNullException(nameof(folderPicker))) { }
 
-    /// <summary>Creates the main window with an injectable folder picker for headless interaction tests.</summary>
-    public MainWindow(WorkspaceViewModel viewModel, IMarkdownFolderPicker? folderPicker)
+    private MainWindow(WorkspaceViewModel viewModel, Func<MainWindow, IMarkdownFolderPicker> folderPickerFactory)
     {
+        ArgumentNullException.ThrowIfNull(viewModel);
         AvaloniaXamlLoader.Load(this);
         ViewModel = viewModel;
         DataContext = viewModel;
-        _folderPicker = folderPicker ?? new AvaloniaMarkdownFolderPicker(this);
+        _folderPicker = folderPickerFactory(this);
         this.WhenActivated(disposables =>
         {
             viewModel.ActivateOperations();
