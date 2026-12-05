@@ -232,11 +232,15 @@ internal static class NativeUnixFileType
     }
 
     internal static bool TryGetKind(string path, out uint kind)
+        => TryGetKind(path, out kind, out _);
+
+    internal static bool TryGetKind(string path, out uint kind, out string rawBytes)
     {
         if (!TryGetModeLayout(CurrentPlatform, System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture,
                 out var modeOffset, out var modeIs16Bit))
         {
             kind = 0;
+            rawBytes = "";
             return false;
         }
 
@@ -244,8 +248,10 @@ internal static class NativeUnixFileType
         if (LStat(path, buffer) != 0)
         {
             kind = 0;
+            rawBytes = Convert.ToHexString(buffer.AsSpan(0, 64));
             return false;
         }
+        rawBytes = Convert.ToHexString(buffer.AsSpan(0, 64));
         var mode = modeIs16Bit ? BitConverter.ToUInt16(buffer, modeOffset) : BitConverter.ToUInt32(buffer, modeOffset);
         kind = mode & TypeMask;
         return true;

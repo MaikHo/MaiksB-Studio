@@ -148,9 +148,9 @@ public sealed class WorkspaceExplorerTests
         var markdownPath = Directory.EnumerateFiles(root, "*.md", SearchOption.AllDirectories).First();
         if (!OperatingSystem.IsWindows())
         {
-            var recognized = NativeUnixFileType.TryGetKind(markdownPath, out var nativeKind);
+            var recognized = NativeUnixFileType.TryGetKind(markdownPath, out var nativeKind, out var rawBytes);
             Assert.True(recognized && nativeKind == NativeUnixFileType.RegularFile,
-                $"Native file kind was recognized={recognized}, kind=0x{nativeKind:x}, architecture={System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture}.");
+                $"Native file kind was recognized={recognized}, kind=0x{nativeKind:x}, bytes={rawBytes}, architecture={System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture}.");
         }
         var result = await new MarkdownSourceScanner().ScanAsync(root);
         Assert.True(result.Status == ScanStatus.Complete, $"Synthetic root scan returned {result.Status}: {result.ErrorCode}.");
