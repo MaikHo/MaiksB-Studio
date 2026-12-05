@@ -5,4 +5,7 @@ public sealed class WorkspaceDatabaseException : Exception
 {
     /// <summary>Creates a readable database validation error.</summary>
     public WorkspaceDatabaseException(string message) : base(message) { }
+
+    /// <summary>Creates a readable database validation error while preserving its diagnostic cause.</summary>
+    public WorkspaceDatabaseException(string message, Exception innerException) : base(message, innerException) { }
 }

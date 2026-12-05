@@ -37,6 +37,64 @@ public sealed class WorkspaceStoreTests
         finally { Directory.Delete(root, recursive: true); }
     }
 
+    [Fact]
+    [Trait("Suite", "Integration")]
+    public async Task WorkspaceStateSurvivesFreshTestHostProcess()
+    {
+        var inheritedRoot = Environment.GetEnvironmentVariable("MAIKSB_PROCESS_STORE_ROOT");
+        if (inheritedRoot is not null)
+        {
+            var inheritedId = WorkspaceId.Parse(Environment.GetEnvironmentVariable("MAIKSB_PROCESS_WORKSPACE_ID")!);
+            var childStore = await WorkspaceStore.OpenAsync(inheritedRoot, inheritedId);
+            Assert.Equal("written-by-parent-process", await childStore.GetAsync("process-restart"));
+            return;
+        }
+
+        var root = NewRoot();
+        try
+        {
+            var id = WorkspaceId.Create();
+            var store = await WorkspaceStore.OpenAsync(root, id);
+            await store.SetAsync("process-restart", "written-by-parent-process");
+
+            var projectPath = FindTestProjectPath();
+            var startInfo = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
+            {
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            };
+            startInfo.ArgumentList.Add("test");
+            startInfo.ArgumentList.Add(projectPath);
+            startInfo.ArgumentList.Add("--configuration");
+            startInfo.ArgumentList.Add("Release");
+            startInfo.ArgumentList.Add("--no-build");
+            startInfo.ArgumentList.Add("--no-restore");
+            startInfo.ArgumentList.Add("--filter");
+            startInfo.ArgumentList.Add("FullyQualifiedName=MaiksB.Studio.Tests.WorkspaceStoreTests.WorkspaceStateSurvivesFreshTestHostProcess");
+            startInfo.Environment["MAIKSB_PROCESS_STORE_ROOT"] = root;
+            startInfo.Environment["MAIKSB_PROCESS_WORKSPACE_ID"] = id.Value;
+
+            using var process = Process.Start(startInfo)!;
+            var outputTask = process.StandardOutput.ReadToEndAsync();
+            var errorTask = process.StandardError.ReadToEndAsync();
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+            try
+            {
+                await process.WaitForExitAsync(timeout.Token);
+            }
+            catch
+            {
+                process.Kill(entireProcessTree: true);
+                throw;
+            }
+            var output = await outputTask;
+            var error = await errorTask;
+            Assert.True(process.ExitCode == 0, $"Child test host exited {process.ExitCode}.\n{output}\n{error}");
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
     [Theory]
     [InlineData("workspace.sqlite")]
     [InlineData("index.sqlite")]
@@ -63,6 +121,161 @@ public sealed class WorkspaceStoreTests
 
             Assert.Contains("Schema 42", error.Message);
             Assert.Equal(before, await File.ReadAllBytesAsync(path));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
+    [Trait("Suite", "Integration")]
+    public async Task SwappedDatabaseRolesAreRejectedOnOpenAndEveryAccessWithoutChangingBytes()
+    {
+        var root = NewRoot();
+        try
+        {
+            var id = WorkspaceId.Create();
+            var store = await WorkspaceStore.OpenAsync(root, id);
+            await store.SetAsync("authoritative", "keep");
+            await store.SetIndexEntryAsync("derived", "rebuildable");
+            var directory = Path.Combine(root, id.Value);
+            var workspacePath = Path.Combine(directory, "workspace.sqlite");
+            var indexPath = Path.Combine(directory, "index.sqlite");
+            var workspaceBytes = await File.ReadAllBytesAsync(workspacePath);
+            var indexBytes = await File.ReadAllBytesAsync(indexPath);
+            var temporaryPath = Path.Combine(directory, "swap.tmp");
+            File.Move(workspacePath, temporaryPath);
+            File.Move(indexPath, workspacePath);
+            File.Move(temporaryPath, indexPath);
+
+            var openError = await Assert.ThrowsAsync<WorkspaceDatabaseException>(() => WorkspaceStore.OpenAsync(root, id));
+            Assert.Contains("Rolle", openError.Message);
+            var accessError = await Assert.ThrowsAsync<WorkspaceDatabaseException>(() => store.GetAsync("authoritative"));
+            Assert.Contains("Rolle", accessError.Message);
+            Assert.Equal(indexBytes, await File.ReadAllBytesAsync(workspacePath));
+            Assert.Equal(workspaceBytes, await File.ReadAllBytesAsync(indexPath));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Theory]
+    [InlineData("workspace.sqlite", "index.sqlite")]
+    [InlineData("index.sqlite", "workspace.sqlite")]
+    [Trait("Suite", "Integration")]
+    public async Task ForeignUnmarkedSqliteFileIsRejectedWithoutMutationOrCounterpartCreation(
+        string existingFileName, string missingFileName)
+    {
+        var root = NewRoot();
+        try
+        {
+            var id = WorkspaceId.Create();
+            var directory = Path.Combine(root, id.Value);
+            Directory.CreateDirectory(directory);
+            var workspacePath = Path.Combine(directory, existingFileName);
+            using (var connection = new SqliteConnection($"Data Source={workspacePath}"))
+            {
+                connection.Open();
+                using var command = connection.CreateCommand();
+                command.CommandText = "CREATE TABLE user_data(secret TEXT); INSERT INTO user_data VALUES('preserve'); PRAGMA user_version = 0;";
+                command.ExecuteNonQuery();
+            }
+            var before = await File.ReadAllBytesAsync(workspacePath);
+
+            var error = await Assert.ThrowsAsync<WorkspaceDatabaseException>(() => WorkspaceStore.OpenAsync(root, id));
+
+            Assert.Contains("eigene Tabellen", error.Message);
+            Assert.Equal(before, await File.ReadAllBytesAsync(workspacePath));
+            Assert.False(File.Exists(Path.Combine(directory, missingFileName)));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
+    [Trait("Suite", "Integration")]
+    public async Task MalformedExistingFileIsRejectedWithoutMutationOrCounterpartCreation()
+    {
+        var root = NewRoot();
+        try
+        {
+            var id = WorkspaceId.Create();
+            var directory = Path.Combine(root, id.Value);
+            Directory.CreateDirectory(directory);
+            var workspacePath = Path.Combine(directory, "workspace.sqlite");
+            var bytes = "not a SQLite database"u8.ToArray();
+            await File.WriteAllBytesAsync(workspacePath, bytes);
+
+            var error = await Assert.ThrowsAsync<WorkspaceDatabaseException>(() => WorkspaceStore.OpenAsync(root, id));
+
+            Assert.Contains("SQLite", error.Message);
+            Assert.Equal(bytes, await File.ReadAllBytesAsync(workspacePath));
+            Assert.False(File.Exists(Path.Combine(directory, "index.sqlite")));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
+    [Trait("Suite", "Integration")]
+    public async Task CorruptWorkspaceRoleMetadataIsRejectedWithoutMutation()
+    {
+        var root = NewRoot();
+        try
+        {
+            var id = WorkspaceId.Create();
+            var directory = Path.Combine(root, id.Value);
+            Directory.CreateDirectory(directory);
+            var workspacePath = Path.Combine(directory, "workspace.sqlite");
+            using (var connection = new SqliteConnection($"Data Source={workspacePath}"))
+            {
+                connection.Open();
+                using var command = connection.CreateCommand();
+                command.CommandText = "CREATE TABLE workspace_identity(id TEXT NOT NULL, kind TEXT NOT NULL); " +
+                                      "CREATE TABLE workspace_values(key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL); " +
+                                      "INSERT INTO workspace_identity(id, kind) VALUES($id, 'unknown-role'); " +
+                                      "PRAGMA user_version = 2;";
+                command.Parameters.AddWithValue("$id", id.Value);
+                command.ExecuteNonQuery();
+            }
+            var before = await File.ReadAllBytesAsync(workspacePath);
+
+            var error = await Assert.ThrowsAsync<WorkspaceDatabaseException>(() => WorkspaceStore.OpenAsync(root, id));
+
+            Assert.Contains("unknown-role", error.Message);
+            Assert.Equal(before, await File.ReadAllBytesAsync(workspacePath));
+            Assert.False(File.Exists(Path.Combine(directory, "index.sqlite")));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
+    [Trait("Suite", "Integration")]
+    public async Task RecognizedVersionOneWorkspaceMigratesWithoutLosingValues()
+    {
+        var root = NewRoot();
+        try
+        {
+            var id = WorkspaceId.Create();
+            var directory = Path.Combine(root, id.Value);
+            Directory.CreateDirectory(directory);
+            var workspacePath = Path.Combine(directory, "workspace.sqlite");
+            using (var connection = new SqliteConnection($"Data Source={workspacePath}"))
+            {
+                connection.Open();
+                using var command = connection.CreateCommand();
+                command.CommandText = "CREATE TABLE workspace_identity(id TEXT NOT NULL); " +
+                                      "CREATE TABLE workspace_values(key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL); " +
+                                      "INSERT INTO workspace_identity(id) VALUES($id); " +
+                                      "INSERT INTO workspace_values(key, value) VALUES('kept', 'existing-value'); " +
+                                      "PRAGMA user_version = 1;";
+                command.Parameters.AddWithValue("$id", id.Value);
+                command.ExecuteNonQuery();
+            }
+
+            var store = await WorkspaceStore.OpenAsync(root, id);
+
+            Assert.Equal("existing-value", await store.GetAsync("kept"));
+            using var migrated = new SqliteConnection($"Data Source={workspacePath};Mode=ReadOnly");
+            migrated.Open();
+            using var version = migrated.CreateCommand();
+            version.CommandText = "PRAGMA user_version;";
+            Assert.Equal(2L, (long)version.ExecuteScalar()!);
         }
         finally { Directory.Delete(root, recursive: true); }
     }
@@ -165,5 +378,17 @@ public sealed class WorkspaceStoreTests
         var path = Path.Combine(Path.GetTempPath(), "maiksb-workspace-tests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(path);
         return path;
+    }
+
+    private static string FindTestProjectPath()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null)
+        {
+            var projectPath = Path.Combine(directory.FullName, "MaiksB.Studio.Tests.csproj");
+            if (File.Exists(projectPath)) return projectPath;
+            directory = directory.Parent;
+        }
+        throw new DirectoryNotFoundException("Das Testprojekt wurde im Buildpfad nicht gefunden.");
     }
 }
