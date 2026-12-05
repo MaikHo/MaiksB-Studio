@@ -108,7 +108,7 @@ public sealed class WorkspaceStoreTests
             var directory = Path.Combine(root, id.Value);
             Directory.CreateDirectory(directory);
             var path = Path.Combine(directory, fileName);
-            using (var connection = new SqliteConnection($"Data Source={path}"))
+            using (var connection = SqliteTestConnectionFactory.Open(path))
             {
                 connection.Open();
                 using var command = connection.CreateCommand();
@@ -170,7 +170,7 @@ public sealed class WorkspaceStoreTests
             var directory = Path.Combine(root, id.Value);
             Directory.CreateDirectory(directory);
             var workspacePath = Path.Combine(directory, existingFileName);
-            using (var connection = new SqliteConnection($"Data Source={workspacePath}"))
+            using (var connection = SqliteTestConnectionFactory.Open(workspacePath))
             {
                 connection.Open();
                 using var command = connection.CreateCommand();
@@ -222,7 +222,7 @@ public sealed class WorkspaceStoreTests
             var directory = Path.Combine(root, id.Value);
             Directory.CreateDirectory(directory);
             var workspacePath = Path.Combine(directory, "workspace.sqlite");
-            using (var connection = new SqliteConnection($"Data Source={workspacePath}"))
+            using (var connection = SqliteTestConnectionFactory.Open(workspacePath))
             {
                 connection.Open();
                 using var command = connection.CreateCommand();
@@ -255,7 +255,7 @@ public sealed class WorkspaceStoreTests
             var directory = Path.Combine(root, id.Value);
             Directory.CreateDirectory(directory);
             var workspacePath = Path.Combine(directory, "workspace.sqlite");
-            using (var connection = new SqliteConnection($"Data Source={workspacePath}"))
+            using (var connection = SqliteTestConnectionFactory.Open(workspacePath))
             {
                 connection.Open();
                 using var command = connection.CreateCommand();
@@ -271,8 +271,7 @@ public sealed class WorkspaceStoreTests
             var store = await WorkspaceStore.OpenAsync(root, id);
 
             Assert.Equal("existing-value", await store.GetAsync("kept"));
-            using var migrated = new SqliteConnection($"Data Source={workspacePath};Mode=ReadOnly");
-            migrated.Open();
+            using var migrated = SqliteTestConnectionFactory.Open(workspacePath, SqliteOpenMode.ReadOnly);
             using var version = migrated.CreateCommand();
             version.CommandText = "PRAGMA user_version;";
             Assert.Equal(2L, (long)version.ExecuteScalar()!);
@@ -332,8 +331,7 @@ public sealed class WorkspaceStoreTests
         {
             var store = await WorkspaceStore.OpenAsync(root, WorkspaceId.Create());
             await store.SetAsync("locked", "initial");
-            using var locker = new SqliteConnection($"Data Source={store.WorkspaceFilePath}");
-            locker.Open();
+            using var locker = SqliteTestConnectionFactory.Open(store.WorkspaceFilePath);
             using var transaction = locker.BeginTransaction(deferred: false);
             using (var command = locker.CreateCommand())
             {
