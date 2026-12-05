@@ -11,6 +11,7 @@ Die Projektlizenz ist MIT. Paketversionen stehen zentral in `Directory.Packages.
 | Desktop | Avalonia.ReactiveUI | 11.3.9 | MIT |
 | Desktop | Avalonia.Themes.Fluent | 11.3.9 | MIT |
 | Desktop | Microsoft.Extensions.DependencyInjection | 10.0.2 | MIT |
+| Desktop | Microsoft.Data.Sqlite | 10.0.15 | MIT |
 | Desktop | Tmds.DBus.Protocol | 0.21.3 | MIT |
 | Tests | Avalonia.Headless.XUnit | 11.3.9 | MIT |
 | Tests | Microsoft.NET.Test.Sdk | 18.0.1 | MIT |
@@ -34,6 +35,7 @@ Diese Liste vereinigt die gelockten Desktop- und Testgraphen; die Testabhängigk
 | Avalonia.Skia | 11.3.9 | MIT |
 | Avalonia.Win32 | 11.3.9 | MIT |
 | Avalonia.X11 | 11.3.9 | MIT |
+| Microsoft.Data.Sqlite.Core | 10.0.15 | MIT |
 | DynamicData | 8.4.1 | MIT |
 | HarfBuzzSharp | 8.3.1.1 | MIT |
 | HarfBuzzSharp.NativeAssets.Linux | 8.3.1.1 | MIT |
@@ -53,6 +55,10 @@ Diese Liste vereinigt die gelockten Desktop- und Testgraphen; die Testabhängigk
 | SkiaSharp.NativeAssets.WebAssembly | 2.88.9 | MIT |
 | SkiaSharp.NativeAssets.Win32 | 2.88.9 | MIT |
 | Splat | 15.1.1 | MIT |
+| SQLitePCLRaw.bundle_e_sqlite3 | 2.1.13 | Apache-2.0 |
+| SQLitePCLRaw.core | 2.1.13 | Apache-2.0 |
+| SQLitePCLRaw.lib.e_sqlite3 | 2.1.13 | Apache-2.0; native SQLite builds |
+| SQLitePCLRaw.provider.e_sqlite3 | 2.1.13 | Apache-2.0 |
 | System.ComponentModel.Annotations | 5.0.0 | MIT |
 | System.Reactive | 6.0.1 | MIT |
 | xunit.abstractions | 2.0.3 | Apache-2.0 |
@@ -63,6 +69,8 @@ Diese Liste vereinigt die gelockten Desktop- und Testgraphen; die Testabhängigk
 | xunit.extensibility.execution | 2.9.3 | Apache-2.0 |
 
 ## Native Komponenten
+
+Microsoft.Data.Sqlite 10.0.15 deklariert MIT und zieht laut konkretem NuGet-Nuspec Microsoft.Data.Sqlite.Core 10.0.15 sowie SQLitePCLRaw 2.1.13 ein. Der Bundle-/Provider-Code und die nativen NuGet-Pakete deklarieren Apache-2.0; `SQLitePCLRaw.lib.e_sqlite3` enthält native SQLite-Builds. Die konkreten gelockten Dateien für die Projekt-RIDs sind `runtimes/linux-x64/native/libe_sqlite3.so`, `runtimes/osx-x64/native/libe_sqlite3.dylib`, `runtimes/osx-arm64/native/libe_sqlite3.dylib` und `runtimes/win-x64/native/e_sqlite3.dll`. Der vorherige Paketstand 2.1.11 ist von [GHSA-2m69-gcr7-jv3q](https://github.com/advisories/GHSA-2m69-gcr7-jv3q) betroffen; NuGet kennzeichnet ihn als verwundbar. Der behobene Paketstand beginnt bei 2.1.12; der konkrete Restore fixiert 2.1.13 über Microsoft.Data.Sqlite 10.0.15. Im mitgelieferten Paket sind keine separaten SQLite-Quelltexte enthalten. SQLite selbst ist gemeinfrei; Upstream-Hinweise: [SQLite Copyright](https://sqlite.org/copyright.html). Die gelockten nativen Dateien wurden in diesem Ticket nicht vollständig binär-/buildgraph-analysiert. Kein Release-Binärsatz wurde erzeugt.
 
 RID-spezifische Runtime-Assets kommen aus den gelockten Paketen. Die veröffentlichten Plattformpakete verwenden je nach Ziel unter anderem `libSkiaSharp.so` und `libHarfBuzzSharp.so` (Linux), `libSkiaSharp.dylib` und `libHarfBuzzSharp.dylib` (macOS) sowie `libSkiaSharp.dll`, `libHarfBuzzSharp.dll` und `av_libglesv2.dll` (Windows). Die Pakete und Plattformdateien bleiben im SBOM über die NuGet-Paket-IDs auffindbar. Das WebAssembly-Paket ist im gemeinsamen Lockgraph vorhanden, gehört aber nicht zu einem Desktop-RID.
 

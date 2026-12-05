@@ -15,8 +15,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build-and-unit:
-    name: Build and unit tests (${{ matrix.os }})
+  build-and-test:
+    name: Build, unit, and integration tests (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -35,8 +35,8 @@ jobs:
         run: dotnet restore MaiksB.Studio.sln --locked-mode
       - name: Build Release
         run: dotnet build MaiksB.Studio.sln --configuration Release --no-restore
-      - name: Run unit tests
-        run: dotnet test tests/MaiksB.Studio.Tests/MaiksB.Studio.Tests.csproj --configuration Release --no-build --filter "Suite=Unit"
+      - name: Run unit and integration tests
+        run: dotnet test tests/MaiksB.Studio.Tests/MaiksB.Studio.Tests.csproj --configuration Release --no-build --filter "Suite=Unit|Suite=Integration"
       - name: Check SBOM graph invariants
         run: python3 -m unittest tools/test_create_sbom.py
 

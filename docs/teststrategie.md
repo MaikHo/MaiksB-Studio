@@ -52,3 +52,27 @@ Der Testhost meldet nach den erfolgreichen Läufen, dass `VSTEST_ARTIFACTS_DIREC
 Der Unit-Test trennt den `ViewModelActivator`-Zyklus vom Headless-Window-Lifecycle, weil ersterer direkt durch den Activator gesteuert wird und letzterer über den Avalonia-Control-Fetcher läuft. Der Probe-Test zählt die ausgelieferten Werte bewusst vor einem idempotenten UI-Setter; eine nicht entsorgte oder doppelt registrierte Subscription lässt diese Zählung fehlschlagen.
 
 Fehlermutation geprüft: vorübergehend wurde im Subscription-Probe-ViewModel ein zweiter identischer `WhenActivated`-Block registriert. Der isolierte Probe-Test schlug erwartungsgemäß fehl (Exit 1, erwartet 1 Wert, tatsächlich 2); die Mutation wurde vor dem finalen grünen Lauf entfernt.
+
+## Issue #3: lokale Workspace-Persistenz
+
+Verifiziert am 2026-12-05 in der Cloud-Umgebung Debian 13, Linux x64, .NET SDK 10.0.404, Runtime 10.0.15. Persistenztests verwenden ausschließlich synthetische Werte in temporären SQLite-Dateien.
+
+| Prüfschritt | Befehl | Ergebnis |
+|---|---|---|
+| Locked Restore | `dotnet restore MaiksB.Studio.sln --locked-mode` | Exit 0; Paketgraphen in den Lockfiles |
+| Release-Build | `dotnet build MaiksB.Studio.sln --configuration Release --no-restore` | Exit 0; 0 Warnungen, 0 Fehler |
+| Gesamte Testsuite | `dotnet test MaiksB.Studio.sln --configuration Release --no-build --no-restore` | Exit 0; 22 bestanden |
+| PR-CI-Filter Unit + Integration | `dotnet test tests/MaiksB.Studio.Tests/MaiksB.Studio.Tests.csproj --configuration Release --no-build --no-restore --filter "Suite=Unit\|Suite=Integration"` | Exit 0; 21 bestanden. Der gleiche Filter steht in der Plattformmatrix des PR-Workflows. |
+| Headless-CI-Filter | `dotnet test tests/MaiksB.Studio.Tests/MaiksB.Studio.Tests.csproj --configuration Release --no-build --no-restore --filter "Suite=Headless"` | Exit 0; 1 bestanden |
+| Persistenzintegration | `dotnet test tests/MaiksB.Studio.Tests/MaiksB.Studio.Tests.csproj --configuration Release --filter "Suite=Integration" --no-restore` | Exit 0; 14 bestanden: getrennte Workspaces/Reopen, Index-Lebenszyklus, Rollback, Busy-Grenze, unabhängige Verbindungen, Rollen-/Identitätsprüfung, fremde/defekte Dateien in beiden Gegenstück-Richtungen, beide unbekannten Schemata, v1-Migration und echter Kindprozess-Neustart |
+| Vulnerability-Audit | `dotnet list MaiksB.Studio.sln package --include-transitive --vulnerable` | Exit 0; keine anfälligen Pakete in Desktop- und Testgraph |
+| SBOM | `python3 tools/create-sbom.py --packages /workspace/.maiksb-tools/.nuget/packages --output artifacts/maiksb-studio.spdx.json` | Exit 0; SPDX 2.3, 52 NuGet-Pakete, SHA-256 `0b1bce49400ad3ad89cce2a43a682724940c5b13763e10f4086e96c48188a10e` |
+| SBOM-Generator | `python3 -m unittest tools/test_create_sbom.py` | Exit 0; 1 bestanden |
+
+Die Erweiterungen prüfen zusätzlich vertauschte `workspace.sqlite`/`index.sqlite`-Rollen derselben ID mit unveränderten Datei-Bytes, eine fremde SQLite-Datei mit `user_version=0` und eigenen Tabellen, ungültige SQLite-Bytes sowie ungültige Rollenmetadaten; die Ablehnungsfälle vergleichen Inhalte vor/nach dem Öffnen und prüfen, dass kein fehlendes Gegenstück angelegt wird. Ein bekanntes Version-1-Workspace-Schema wird gezielt migriert und sein Wert nachgewiesen. Ein Test startet `dotnet test` in einem separaten Kindprozess mit derselben Workspace-ID und liest dort den im Elternprozess gespeicherten Wert. Der Testhost verwendet mangels `VSTEST_ARTIFACTS_DIRECTORY` ein privates temporäres Verzeichnis. Native GUI-Starts und vollständige statische Analysen der SQLite-RID-Binärdateien wurden nicht ausgeführt. Hosted CI bestätigte Build-/Tests auf Linux und macOS; der Windows-Fehler und seine Nachprüfung sind unten protokolliert.
+
+### Windows-CI-Dateihandles
+
+Windows-Job aus PR-CI Run `47542341051`, Job `145743226664` (Commit `721268e`): Restore und Release-Build waren erfolgreich. 14 der 21 gefilterten Unit-/Integrationstests bestanden; 7 Tests meldeten `IOException` aus `Directory.Delete` im jeweiligen `finally`, weil `.sqlite`-Dateien noch geöffnet waren. Da diese Cleanup-Ausnahme einen etwaigen früheren Testfehler überdecken kann, gilt das Log allein nicht als Beleg, dass die Assertions in diesen Fällen erfolgreich waren. Linux und macOS waren in demselben Run grün.
+
+Die Fixtures verwenden nun durchgängig `SqliteTestConnectionFactory` mit `SqliteConnectionStringBuilder` und `Pooling=false`. Jede Fixture-Verbindung wird in ihrem vorgesehenen `using`-Scope entsorgt; es gibt keine Pool-Leerung, Cleanup-Wiederholung oder abgeschwächte Assertions. Nach der Korrektur ist PR-CI Run `47542820832` erfolgreich: Windows-Job `145744695721` meldet Release-Build mit 0 Warnungen/0 Fehlern, 21/21 Unit-/Integrationstests und erfolgreichen SBOM-Graphtest. Linux- und macOS-Matrixjobs sowie Headless-Smoke waren im selben Run ebenfalls erfolgreich. Der Linux-Lauf des Unit-/Integration-Filters ist lokal ebenfalls 21/21 grün.

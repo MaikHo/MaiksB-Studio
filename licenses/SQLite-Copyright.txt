@@ -1,0 +1,7 @@
+SQLite Is Public Domain
+
+SQLite is in the public domain and does not require a license. The SQLite source code may be used by anyone for any purpose.
+
+This notice records the public-domain status of the SQLite engine included through SQLitePCLRaw.lib.e_sqlite3. It is not a license for the SQLitePCLRaw wrapper packages, which are licensed under Apache-2.0.
+
+Upstream: https://sqlite.org/copyright.html

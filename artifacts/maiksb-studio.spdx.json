@@ -7,7 +7,7 @@
     ]
   },
   "dataLicense": "CC0-1.0",
-  "documentNamespace": "https://spdx.org/spdxdocs/maiksb-studio-7607b0dc0054754b6a3eed0b442547a13b62c748b203e4fbc1c0be5978780aeb",
+  "documentNamespace": "https://spdx.org/spdxdocs/maiksb-studio-4fb96430108bfe31675099f0103433c3d30dd2cd405f26f81cdd99d7b2a5d54e",
   "name": "MaiksB-Studio-NuGet-SBOM",
   "packages": [
     {
@@ -585,6 +585,56 @@
       "versionInfo": "18.0.1"
     },
     {
+      "SPDXID": "SPDXRef-Package-Microsoft.Data.Sqlite-10.0.15",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "3ed9cd09496840e2c05e1074f6277ed022f673dc9dfbdff08b44070873dafb3ad328425376ed3b8e55206e5163a2b6212a7c1c1cdd554b4cfbe6337cbc5aeeb9"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0, net10.0/linux-x64, net10.0/osx-arm64, net10.0/osx-x64, net10.0/win-x64",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/microsoft.data.sqlite/10.0.15/microsoft.data.sqlite.10.0.15.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/Microsoft.Data.Sqlite@10.0.15",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "name": "Microsoft.Data.Sqlite",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "10.0.15"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-Microsoft.Data.Sqlite.Core-10.0.15",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "9a30f3ff395e005efc27529137d165b9d3766f36ec316a176122d571ac000e57bb441859629159622bc646f6ef947fd1b574ff8233b4ca11bdf6dcdd162113f8"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0, net10.0/linux-x64, net10.0/osx-arm64, net10.0/osx-x64, net10.0/win-x64",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/microsoft.data.sqlite.core/10.0.15/microsoft.data.sqlite.core.10.0.15.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/Microsoft.Data.Sqlite.Core@10.0.15",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "name": "Microsoft.Data.Sqlite.Core",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "10.0.15"
+    },
+    {
       "SPDXID": "SPDXRef-Package-Microsoft.Extensions.DependencyInjection-10.0.2",
       "checksums": [
         {
@@ -758,6 +808,106 @@
       "name": "ReactiveUI",
       "primaryPackagePurpose": "LIBRARY",
       "versionInfo": "20.1.1"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-SQLitePCLRaw.bundle-e-sqlite3-2.1.13",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "3650e2c650bbb879a8fa88d746090dbcdd2d42d546a4b0d9df1d8ea60363f86d3b5478797174accc50eb0220b80695223f091c69eb9090c57d590d76df156d99"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0, net10.0/linux-x64, net10.0/osx-arm64, net10.0/osx-x64, net10.0/win-x64",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/sqlitepclraw.bundle_e_sqlite3/2.1.13/sqlitepclraw.bundle_e_sqlite3.2.1.13.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/SQLitePCLRaw.bundle_e_sqlite3@2.1.13",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "Apache-2.0",
+      "name": "SQLitePCLRaw.bundle_e_sqlite3",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "2.1.13"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-SQLitePCLRaw.core-2.1.13",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "da3a287e88a7b87045b349cc5f79cab97831a57af246408e74cd946ba1c1a902cbcba216fb97f6f1923e1c0bccc85f2f1bb5df373fe5c1f05f13a5788eeaeef1"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0, net10.0/linux-x64, net10.0/osx-arm64, net10.0/osx-x64, net10.0/win-x64",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/sqlitepclraw.core/2.1.13/sqlitepclraw.core.2.1.13.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/SQLitePCLRaw.core@2.1.13",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "Apache-2.0",
+      "name": "SQLitePCLRaw.core",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "2.1.13"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-SQLitePCLRaw.lib.e-sqlite3-2.1.13",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "0f6500ba21b115806a7915e38e31a0bc9e544227f39fac1e7e64aa78a53b5dc34628b6c944fe97ee470f67aa2938124674222581b4b14ef0e905b2efb0de7de0"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0, net10.0/linux-x64, net10.0/osx-arm64, net10.0/osx-x64, net10.0/win-x64",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/sqlitepclraw.lib.e_sqlite3/2.1.13/sqlitepclraw.lib.e_sqlite3.2.1.13.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/SQLitePCLRaw.lib.e_sqlite3@2.1.13",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "Apache-2.0",
+      "name": "SQLitePCLRaw.lib.e_sqlite3",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "2.1.13"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-SQLitePCLRaw.provider.e-sqlite3-2.1.13",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "654eb4752aa848d45ee3d29c40352639581d46d8c84ceb2c55716d8884acfb32570c8e03d929ddc299f634eb730d034fbb4640be9a0b3d0f862cabfa884667f1"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0, net10.0/linux-x64, net10.0/osx-arm64, net10.0/osx-x64, net10.0/win-x64",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/sqlitepclraw.provider.e_sqlite3/2.1.13/sqlitepclraw.provider.e_sqlite3.2.1.13.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/SQLitePCLRaw.provider.e_sqlite3@2.1.13",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "Apache-2.0",
+      "name": "SQLitePCLRaw.provider.e_sqlite3",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "2.1.13"
     },
     {
       "SPDXID": "SPDXRef-Package-SkiaSharp-2.88.9",
@@ -2308,6 +2458,36 @@
     },
     {
       "comment": "Resolved for net10.0",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Data.Sqlite-10.0.15",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio-0.1.0"
+    },
+    {
+      "comment": "Resolved for net10.0/linux-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Data.Sqlite-10.0.15",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio-0.1.0"
+    },
+    {
+      "comment": "Resolved for net10.0/osx-arm64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Data.Sqlite-10.0.15",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio-0.1.0"
+    },
+    {
+      "comment": "Resolved for net10.0/osx-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Data.Sqlite-10.0.15",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio-0.1.0"
+    },
+    {
+      "comment": "Resolved for net10.0/win-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Data.Sqlite-10.0.15",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio-0.1.0"
+    },
+    {
+      "comment": "Resolved for net10.0",
       "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.DependencyInjection-10.0.2",
       "relationshipType": "DEPENDS_ON",
       "spdxElementId": "SPDXRef-Package-MaiksB.Studio-0.1.0"
@@ -2485,6 +2665,126 @@
       "relatedSpdxElement": "SPDXRef-Package-xunit.runner.visualstudio-3.1.5",
       "relationshipType": "DEPENDS_ON",
       "spdxElementId": "SPDXRef-Package-MaiksB.Studio.Tests-0.1.0"
+    },
+    {
+      "comment": "Resolved for net10.0",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Data.Sqlite.Core-10.0.15",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Data.Sqlite-10.0.15"
+    },
+    {
+      "comment": "Resolved for net10.0/linux-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Data.Sqlite.Core-10.0.15",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Data.Sqlite-10.0.15"
+    },
+    {
+      "comment": "Resolved for net10.0/osx-arm64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Data.Sqlite.Core-10.0.15",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Data.Sqlite-10.0.15"
+    },
+    {
+      "comment": "Resolved for net10.0/osx-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Data.Sqlite.Core-10.0.15",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Data.Sqlite-10.0.15"
+    },
+    {
+      "comment": "Resolved for net10.0/win-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Data.Sqlite.Core-10.0.15",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Data.Sqlite-10.0.15"
+    },
+    {
+      "comment": "Resolved for net10.0",
+      "relatedSpdxElement": "SPDXRef-Package-SQLitePCLRaw.bundle-e-sqlite3-2.1.13",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Data.Sqlite-10.0.15"
+    },
+    {
+      "comment": "Resolved for net10.0/linux-x64",
+      "relatedSpdxElement": "SPDXRef-Package-SQLitePCLRaw.bundle-e-sqlite3-2.1.13",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Data.Sqlite-10.0.15"
+    },
+    {
+      "comment": "Resolved for net10.0/osx-arm64",
+      "relatedSpdxElement": "SPDXRef-Package-SQLitePCLRaw.bundle-e-sqlite3-2.1.13",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Data.Sqlite-10.0.15"
+    },
+    {
+      "comment": "Resolved for net10.0/osx-x64",
+      "relatedSpdxElement": "SPDXRef-Package-SQLitePCLRaw.bundle-e-sqlite3-2.1.13",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Data.Sqlite-10.0.15"
+    },
+    {
+      "comment": "Resolved for net10.0/win-x64",
+      "relatedSpdxElement": "SPDXRef-Package-SQLitePCLRaw.bundle-e-sqlite3-2.1.13",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Data.Sqlite-10.0.15"
+    },
+    {
+      "comment": "Resolved for net10.0",
+      "relatedSpdxElement": "SPDXRef-Package-SQLitePCLRaw.core-2.1.13",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Data.Sqlite-10.0.15"
+    },
+    {
+      "comment": "Resolved for net10.0/linux-x64",
+      "relatedSpdxElement": "SPDXRef-Package-SQLitePCLRaw.core-2.1.13",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Data.Sqlite-10.0.15"
+    },
+    {
+      "comment": "Resolved for net10.0/osx-arm64",
+      "relatedSpdxElement": "SPDXRef-Package-SQLitePCLRaw.core-2.1.13",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Data.Sqlite-10.0.15"
+    },
+    {
+      "comment": "Resolved for net10.0/osx-x64",
+      "relatedSpdxElement": "SPDXRef-Package-SQLitePCLRaw.core-2.1.13",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Data.Sqlite-10.0.15"
+    },
+    {
+      "comment": "Resolved for net10.0/win-x64",
+      "relatedSpdxElement": "SPDXRef-Package-SQLitePCLRaw.core-2.1.13",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Data.Sqlite-10.0.15"
+    },
+    {
+      "comment": "Resolved for net10.0",
+      "relatedSpdxElement": "SPDXRef-Package-SQLitePCLRaw.core-2.1.13",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Data.Sqlite.Core-10.0.15"
+    },
+    {
+      "comment": "Resolved for net10.0/linux-x64",
+      "relatedSpdxElement": "SPDXRef-Package-SQLitePCLRaw.core-2.1.13",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Data.Sqlite.Core-10.0.15"
+    },
+    {
+      "comment": "Resolved for net10.0/osx-arm64",
+      "relatedSpdxElement": "SPDXRef-Package-SQLitePCLRaw.core-2.1.13",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Data.Sqlite.Core-10.0.15"
+    },
+    {
+      "comment": "Resolved for net10.0/osx-x64",
+      "relatedSpdxElement": "SPDXRef-Package-SQLitePCLRaw.core-2.1.13",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Data.Sqlite.Core-10.0.15"
+    },
+    {
+      "comment": "Resolved for net10.0/win-x64",
+      "relatedSpdxElement": "SPDXRef-Package-SQLitePCLRaw.core-2.1.13",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Data.Sqlite.Core-10.0.15"
     },
     {
       "comment": "Resolved for net10.0",
@@ -2725,6 +3025,96 @@
       "relatedSpdxElement": "SPDXRef-Package-System.ComponentModel.Annotations-5.0.0",
       "relationshipType": "DEPENDS_ON",
       "spdxElementId": "SPDXRef-Package-ReactiveUI-20.1.1"
+    },
+    {
+      "comment": "Resolved for net10.0",
+      "relatedSpdxElement": "SPDXRef-Package-SQLitePCLRaw.lib.e-sqlite3-2.1.13",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-SQLitePCLRaw.bundle-e-sqlite3-2.1.13"
+    },
+    {
+      "comment": "Resolved for net10.0/linux-x64",
+      "relatedSpdxElement": "SPDXRef-Package-SQLitePCLRaw.lib.e-sqlite3-2.1.13",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-SQLitePCLRaw.bundle-e-sqlite3-2.1.13"
+    },
+    {
+      "comment": "Resolved for net10.0/osx-arm64",
+      "relatedSpdxElement": "SPDXRef-Package-SQLitePCLRaw.lib.e-sqlite3-2.1.13",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-SQLitePCLRaw.bundle-e-sqlite3-2.1.13"
+    },
+    {
+      "comment": "Resolved for net10.0/osx-x64",
+      "relatedSpdxElement": "SPDXRef-Package-SQLitePCLRaw.lib.e-sqlite3-2.1.13",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-SQLitePCLRaw.bundle-e-sqlite3-2.1.13"
+    },
+    {
+      "comment": "Resolved for net10.0/win-x64",
+      "relatedSpdxElement": "SPDXRef-Package-SQLitePCLRaw.lib.e-sqlite3-2.1.13",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-SQLitePCLRaw.bundle-e-sqlite3-2.1.13"
+    },
+    {
+      "comment": "Resolved for net10.0",
+      "relatedSpdxElement": "SPDXRef-Package-SQLitePCLRaw.provider.e-sqlite3-2.1.13",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-SQLitePCLRaw.bundle-e-sqlite3-2.1.13"
+    },
+    {
+      "comment": "Resolved for net10.0/linux-x64",
+      "relatedSpdxElement": "SPDXRef-Package-SQLitePCLRaw.provider.e-sqlite3-2.1.13",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-SQLitePCLRaw.bundle-e-sqlite3-2.1.13"
+    },
+    {
+      "comment": "Resolved for net10.0/osx-arm64",
+      "relatedSpdxElement": "SPDXRef-Package-SQLitePCLRaw.provider.e-sqlite3-2.1.13",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-SQLitePCLRaw.bundle-e-sqlite3-2.1.13"
+    },
+    {
+      "comment": "Resolved for net10.0/osx-x64",
+      "relatedSpdxElement": "SPDXRef-Package-SQLitePCLRaw.provider.e-sqlite3-2.1.13",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-SQLitePCLRaw.bundle-e-sqlite3-2.1.13"
+    },
+    {
+      "comment": "Resolved for net10.0/win-x64",
+      "relatedSpdxElement": "SPDXRef-Package-SQLitePCLRaw.provider.e-sqlite3-2.1.13",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-SQLitePCLRaw.bundle-e-sqlite3-2.1.13"
+    },
+    {
+      "comment": "Resolved for net10.0",
+      "relatedSpdxElement": "SPDXRef-Package-SQLitePCLRaw.core-2.1.13",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-SQLitePCLRaw.provider.e-sqlite3-2.1.13"
+    },
+    {
+      "comment": "Resolved for net10.0/linux-x64",
+      "relatedSpdxElement": "SPDXRef-Package-SQLitePCLRaw.core-2.1.13",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-SQLitePCLRaw.provider.e-sqlite3-2.1.13"
+    },
+    {
+      "comment": "Resolved for net10.0/osx-arm64",
+      "relatedSpdxElement": "SPDXRef-Package-SQLitePCLRaw.core-2.1.13",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-SQLitePCLRaw.provider.e-sqlite3-2.1.13"
+    },
+    {
+      "comment": "Resolved for net10.0/osx-x64",
+      "relatedSpdxElement": "SPDXRef-Package-SQLitePCLRaw.core-2.1.13",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-SQLitePCLRaw.provider.e-sqlite3-2.1.13"
+    },
+    {
+      "comment": "Resolved for net10.0/win-x64",
+      "relatedSpdxElement": "SPDXRef-Package-SQLitePCLRaw.core-2.1.13",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-SQLitePCLRaw.provider.e-sqlite3-2.1.13"
     },
     {
       "comment": "Resolved for net10.0",

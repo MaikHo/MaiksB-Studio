@@ -13,6 +13,7 @@
     <PackageReference Include="Avalonia.ReactiveUI" />
     <PackageReference Include="Avalonia.Themes.Fluent" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
+    <PackageReference Include="Microsoft.Data.Sqlite" />
     <!-- Avalonia 11.3.9 depends on 0.21.2; keep the Linux D-Bus transport on its patched backport. -->
     <PackageReference Include="Tmds.DBus.Protocol" />
   </ItemGroup>
