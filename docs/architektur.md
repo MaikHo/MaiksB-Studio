@@ -1,0 +1,11 @@
+# Architektur
+
+Entschiedene Ausgangsarchitektur; die Implementierung und Plattformnachweise stehen aus.
+
+- [ADR 0001: Ein modularer Monolith mit zwei Hosts](adr/0001.md)
+- [ADR 0002: Workspace-Grenzen und getrennte Datenlebenszyklen](adr/0002.md)
+- [ADR 0003: Quellen sind read-only, der Watcher ist ein Hinweis](adr/0003.md)
+- [ADR 0004: Volltext vor semantischer Suche](adr/0004.md)
+- [ADR 0005: Freigabe liegt im Host, nicht im Modell](adr/0005.md)
+
+Entscheidungen werden versioniert revidiert. Ungeprüfte Plattform- und Paketannahmen bleiben als solche kenntlich.
