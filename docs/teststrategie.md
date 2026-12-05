@@ -122,3 +122,43 @@ Verifiziert am 2026-12-05 in der Cloud-Umgebung Debian 13, Linux x64, .NET SDK 1
 | Paket-Audit | `dotnet list MaiksB.Studio.sln package --include-transitive --vulnerable` | Keine anfälligen Pakete in allen fünf Projekten gemeldet |
 
 Die Source- und Search-Workflows wurden nicht neu orchestriert. Die Tests belegen Regressionserhalt im berührten Pfad, aber nicht die künftige Extraktion der Workspace-Epochen oder Widerrufskoordination. Lokale Prüfungen gelten für Linux x64; macOS x64/arm64 und Windows laufen über die erweiterte CI-Matrix. Ein nativer Desktopstart wurde nicht ausgeführt.
+
+## Issue #21: Reactive Commands und Operationslebenszyklus
+
+Geprüfter Implementierungs-Head für Review #31: Commit `3b75ce83bed5009999c0c79034285bb9b2e13844` auf `feature/21-reactive-commands`; diese Dokumentationsaktualisierung hält den vollständigen lokalen Prüflauf für diesen Code- und Teststand fest. `MainWindow.axaml` bindet die Nutzeraktionen an ReactiveCommands des `WorkspaceViewModel`. `MainWindow.axaml.cs` registriert nur die typed Picker-Interaction und den Fensterlebenszyklus; das ViewModel hält Präsentationszustand und Operationskoordination. ReactiveUI 20.1.1 ist transitiv über Avalonia.ReactiveUI gelockt und in `src/MaiksB.Studio/packages.lock.json` belegt. Es wurden keine Pakete oder Projektgrenzen geändert.
+
+Jede Aktivierung besitzt eine OperationSession. Aktivierung, Deaktivierung, Busy-Wechsel und CTS-Besitz werden UI-serialisiert. Die Lifetime-CTS bleibt bis zum Ende aller Operationen bestehen; falls eine Cancellation synchron einen Operations-Finally ausführt, wird das Dispose der verknüpften CTS bis nach Rückkehr aus `Cancel()` aufgeschoben. Fehler beim Ausführen synchron registrierter Cancellation-Callbacks werden abgefangen, es wird nur ein sicherer unerwarteter Fehlerzustand angezeigt, und die Cleanup-Schritte laufen trotzdem. Headless prüft sowohl Cancel-Command als auch Fenster-Deaktivierung mit einem Fake, dessen Cancellation-Callback absichtlich wirft.
+
+Die Picker-Interaction liefert dem ViewModel sofort die tatsächliche Picker-Task als Output; der View wartet damit nicht mehr auf ein separates Completion-Signal. Fehlt ein Interaction-Handler oder scheitert er vor Übergabe der Task, endet der Command unmittelbar mit sicherer Fehlermeldung und Idle-Zustand; ein Headless-VM-Test belegt den anschließenden Retry mit registriertem Handler. Nach Übergabe hält Cancel im selben aktiven Fenster Busy und die gemeinsame `CanExecute`-Sperre aufrecht, bis die Picker-Task tatsächlich abgeschlossen ist. Import und Workspace-Öffnen können dann keinen zweiten Picker starten. Das spätere Ergebnis eines abgebrochenen Pickers wird verworfen. Bei Deaktivierung beendet das Aktivierungstoken das Warten; verspätete Resultate und Fehler werden ausschließlich beobachtet und nicht angewendet. Auch beim kombinierten Ablauf Cancel → Deaktivierung wartet ein deterministischer Test auf den Observer, lässt die alte Picker-Task anschließend fehlschlagen und prüft, dass Scan, Quellen und Fehlerzustand der neuen Aktivierung unverändert bleiben. Der Observer besitzt dabei nur die Verantwortung, die ursprüngliche Task bis zum Ende zu beobachten; keine neue Lifecycle-Abstraktion oder CTS wird dafür angelegt. Der Test belegt den Observerpfad und Zustandsisolation; Exception-Catch/Beobachtung wird zusätzlich per Codepfad geprüft, nicht über GC oder `UnobservedTaskException`. Eine neue Fensteraktivierung ist unabhängig; die Reaktivierungsregression bleibt aktiv. Ein nativer Dialogschluss wird nicht zugesichert.
+
+Workspace-Öffnung trennt die Vorbereitungsversuche von der aktuellen Workspace-Epoche. Vorbereitete neue Watcher werden bei Abbruch oder veraltetem Öffnungsversuch entsorgt; die alten Watcher und ihre gültige Epoche bleiben bis zum UI-Commit erhalten. Der Commit serialisiert Versuchsgeneration und Workspace-Übernahme. Such-, Import-, Treffer-, Fehler- und Busy-Ergebnisse prüfen die OperationSession innerhalb ihrer UI-Dispatcher-Aktion; Picker-Antworten nach Deaktivierung werden verworfen. Vorhandene Workspace-/Source-Epochen, autoritative Widerrufsreihenfolge, Inertheit und sichere DE/EN-Fehlermeldungen bleiben bestehen.
+
+Die Headless-Tests führen die tatsächlichen XAML-Commands aus und decken ab: gemeinsame Operationssperre, Cancel/Idle/Retry, sichere Callbackfehler, wiederholte Fensteraktivierung, nicht-kooperative alte Suche mit verspätetem Erfolg/Fehler, bereits eingereihte Such- und Cancel-Callbacks, Picker-Cancel bei weiterhin laufender Adapter-Task, blockierte Import- und Workspace-Picker, verworfene späte Auswahl, Retry nach Picker-Ende, sofortiges Fail-fast ohne Picker-Handler mit sicherem Fehler/Idle/Retry, Cancel → Deaktivierung → verspäteter Pickerfehler mit Observernachweis und Zustandsschutz der neuen Aktivierung sowie Abbruch während Workspace-Watcher-Vorbereitung. Die neue kombinierte Picker-Regressionsprüfung bestand fünf aufeinanderfolgende Läufe. Die Negativmutation, die ausschließlich den gemeinsamen Observer-Aufruf nach `pending.WaitAsync(session.Token)` entfernte, ließ genau diese Regression reproduzierbar am Observer-Signal timeouten; die Änderung wurde zurückgesetzt und derselbe Test bestand erneut. Die Negativmutation des zentralen Operation-Result-Schutzes ließ die alten Suchresultat-/Fehlerregressionen erwartungsgemäß scheitern. Das Entfernen des Wartens auf Picker-Task-Beendigung ließ den Einzelflug-Test erwartungsgemäß scheitern: der Cancel-Import wurde vor Abschluss des Pickers fertig. Das Ersetzen des erfassten Cancel-Ziels durch das zu diesem Zeitpunkt aktuelle CTS ließ den queued-Cancel-Test scheitern. Alle Mutationen wurden zurückgesetzt, bevor die abschließenden Prüfungen liefen.
+
+Abnahme lokal auf Debian 13 / Linux x64 / .NET SDK 10.0.404. Verwendeter SDK- und NuGet-Cache lag unter `/workspace/.maiksb-tools`; Lockfiles wurden nicht verändert.
+
+```sh
+export DOTNET_ROOT=/workspace/.maiksb-tools/dotnet/10.0.404 DOTNET_CLI_HOME=/tmp/.dotnet NUGET_PACKAGES=/workspace/.maiksb-tools/.nuget/packages DOTNET_CLI_TELEMETRY_OPTOUT=1
+/workspace/.maiksb-tools/dotnet/10.0.404/dotnet restore MaiksB.Studio.sln --locked-mode
+/workspace/.maiksb-tools/dotnet/10.0.404/dotnet build MaiksB.Studio.sln --configuration Release --no-restore
+/workspace/.maiksb-tools/dotnet/10.0.404/dotnet test tests/MaiksB.Studio.Tests/MaiksB.Studio.Tests.csproj --configuration Release --no-build --no-restore --filter 'Suite=Headless'
+/workspace/.maiksb-tools/dotnet/10.0.404/dotnet test tests/MaiksB.Studio.Core.Tests/MaiksB.Studio.Core.Tests.csproj --configuration Release --no-build --no-restore
+/workspace/.maiksb-tools/dotnet/10.0.404/dotnet test MaiksB.Studio.sln --configuration Release --no-build --no-restore
+python3 -m unittest tools/test_create_sbom.py
+python3 tools/create-sbom.py --packages /workspace/.maiksb-tools/.nuget/packages --output /tmp/maiksb-studio-issue21-review31.spdx.json
+/workspace/.maiksb-tools/dotnet/10.0.404/dotnet list MaiksB.Studio.sln package --include-transitive --vulnerable
+git diff --check
+```
+
+| Prüfschritt | Ergebnis |
+|---|---|
+| Locked Restore | Exit 0, Lockfiles unverändert |
+| Release-Build | Exit 0, 0 Warnungen, 0 Fehler |
+| Avalonia Headless | 14 bestanden; XAML-Commands, Picker-Exklusivität, Fail-fast/Retry, verspäteter Pickerfehler nach Deaktivierung und Lebenszyklusfälle wie oben |
+| Core + Architektur-Gate | 5 bestanden |
+| Gesamte Lösung | 59 bestanden (5 Core, 54 Desktop) |
+| SBOM-Generator | 1 bestanden; SPDX 2.3 mit 53 NuGet-Paketen und 5 Projekten |
+| Vulnerability-Audit | In allen fünf Projekten keine anfälligen Pakete gemeldet |
+| Diff-Prüfung | `git diff --check` sauber |
+
+Headless belegt Command-Binding und deterministische Zustands-/Lebenszyklusfälle. Es belegt keine plattformspezifischen Dialogeigenschaften. Das Release-/Installer-Profil und der Produktumfang wurden nicht geändert; kein natives Release wurde erstellt.
