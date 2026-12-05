@@ -395,6 +395,50 @@ public sealed class WorkspaceWindowSmokeTests
         window.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
     }
 
+    /// <summary>Contain synchronous cancellation-callback failures for both Cancel and window deactivation.</summary>
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task CancellationCallbackFailureIsContainedAndReportedSafely()
+    {
+        SetupHeadless();
+        using var workspace = new TemporaryDirectory();
+        var viewModel = new WorkspaceViewModel();
+        var window = new MainWindow(viewModel);
+        window.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        await viewModel.OpenWorkspaceAsync(workspace.Path);
+
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        viewModel.SearchOperationOverride = async (_, _, _, token) =>
+        {
+            using var throwingRegistration = token.Register(() => throw new InvalidOperationException("/private/path/callback-secret"));
+            entered.TrySetResult();
+            await Task.Delay(Timeout.Infinite, token);
+            return Array.Empty<SearchHit>();
+        };
+        var operation = ExecuteBoundCommand(window.FindControl<Button>("SearchButton")!.Command!);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        await ExecuteBoundCommand(window.FindControl<Button>("CancelImportButton")!.Command!);
+        await operation.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal(WorkspaceViewModel.ExplorerOperationError.Unexpected, viewModel.OperationError);
+        Assert.Equal(viewModel.Copy.ScanFailed, viewModel.OperationErrorMessage);
+        Assert.DoesNotContain("callback-secret", viewModel.ExplorerStatus, StringComparison.Ordinal);
+        Assert.False(viewModel.IsBusy);
+
+        var closeEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        viewModel.SearchOperationOverride = async (_, _, _, token) =>
+        {
+            using var throwingRegistration = token.Register(() => throw new InvalidOperationException("/private/path/close-secret"));
+            closeEntered.TrySetResult();
+            await Task.Delay(Timeout.Infinite, token);
+            return Array.Empty<SearchHit>();
+        };
+        var closingOperation = ExecuteBoundCommand(window.FindControl<Button>("SearchButton")!.Command!);
+        await closeEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Null(Record.Exception(window.Close));
+        await closingOperation.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.False(viewModel.IsBusy);
+    }
+
     /// <summary>Prevents a failed operation from the previous window activation replacing newer command state.</summary>
     [AvaloniaFact]
     [Trait("Suite", "Headless")]
@@ -626,6 +670,59 @@ public sealed class WorkspaceWindowSmokeTests
         secondWindow.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
     }
 
+    /// <summary>Cancel keeps the picker flight exclusive until its non-cooperative adapter completes.</summary>
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task CancelledPickerRemainsExclusiveUntilLateResultThenAllowsRetry()
+    {
+        SetupHeadless();
+        using var workspace = new TemporaryDirectory();
+        using var lateSource = new TemporaryDirectory();
+        using var retrySource = new TemporaryDirectory();
+        await File.WriteAllTextAsync(Path.Combine(lateSource.Path, "late.md"), "cancelled result must be discarded");
+        await File.WriteAllTextAsync(Path.Combine(retrySource.Path, "retry.md"), "retry selection is accepted");
+
+        var picker = new DelayedFolderPicker();
+        var viewModel = new WorkspaceViewModel();
+        var window = new MainWindow(viewModel, picker);
+        window.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        await viewModel.OpenWorkspaceAsync(workspace.Path);
+
+        var import = ExecuteBoundCommand(window.FindControl<Button>("ImportButton")!.Command!);
+        await picker.Called.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        ExecuteBoundCommandDetached(window.FindControl<Button>("CancelImportButton")!.Command!);
+        await picker.FirstCancelled.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        var importCompleted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _ = import.ContinueWith(_ => importCompleted.TrySetResult(), TaskScheduler.Default);
+        var completedBeforePicker = await Task.WhenAny(importCompleted.Task, Task.Delay(TimeSpan.FromMilliseconds(100))) == importCompleted.Task;
+
+        Assert.False(completedBeforePicker);
+        Assert.True(viewModel.IsBusy);
+        Assert.False(CanExecute(window.FindControl<Button>("ImportButton")!.Command!));
+        Assert.False(CanExecute(window.FindControl<Button>("OpenWorkspaceButton")!.Command!));
+        await ExecuteBoundCommand(window.FindControl<Button>("ImportButton")!.Command!);
+        await ExecuteBoundCommand(window.FindControl<Button>("OpenWorkspaceButton")!.Command!);
+        Assert.Equal(1, picker.CallCount);
+        Assert.Null(viewModel.Scan);
+        Assert.Empty(viewModel.Sources);
+
+        picker.CompleteFirst(lateSource.Path);
+        await import.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal(ScanStatus.Cancelled, viewModel.Scan?.Status);
+        Assert.Empty(viewModel.Sources);
+        Assert.False(viewModel.IsBusy);
+
+        var retry = ExecuteBoundCommand(window.FindControl<Button>("ImportButton")!.Command!);
+        await picker.CalledAgain.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal(2, picker.CallCount);
+        picker.CompleteSecond(retrySource.Path);
+        await retry.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal(ScanStatus.Complete, viewModel.Scan?.Status);
+        Assert.Equal("retry.md", Assert.Single(viewModel.Scan!.Documents).RelativePath);
+        Assert.Equal(retrySource.Path, Assert.Single(viewModel.Sources).Root);
+        window.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+    }
+
     /// <summary>Cancellation during workspace preparation disposes only new adapters and retains the old workspace watchers.</summary>
     [AvaloniaFact]
     [Trait("Suite", "Headless")]
@@ -775,11 +872,16 @@ public sealed class WorkspaceWindowSmokeTests
         private int _calls;
         public TaskCompletionSource Called { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource CalledAgain { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource FirstCancelled { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public int CallCount => Volatile.Read(ref _calls);
         public void CompleteFirst(string folder) => _firstSelection.TrySetResult(folder);
         public void CompleteSecond(string folder) => _secondSelection.TrySetResult(folder);
         public Task<string?> PickFolderAsync(string title, CancellationToken cancellationToken)
         {
-            return Interlocked.Increment(ref _calls) switch
+            var call = Interlocked.Increment(ref _calls);
+            if (call == 1)
+                cancellationToken.Register(() => FirstCancelled.TrySetResult());
+            return call switch
             {
                 1 => SetCalled(Called, _firstSelection.Task),
                 _ => SetCalled(CalledAgain, _secondSelection.Task)

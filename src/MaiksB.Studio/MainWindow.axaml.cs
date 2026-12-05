@@ -33,21 +33,33 @@ public sealed partial class MainWindow : ReactiveWindow<WorkspaceViewModel>
             viewModel.PickFolder.RegisterHandler(async context =>
             {
                 var initialPath = context.Input.OpenWorkspace ? viewModel.Copy.OpenWorkspace : viewModel.Copy.ImportFolder;
-                var pending = _folderPicker.PickFolderAsync(initialPath, context.Input.CancellationToken);
+                Task<string?> pending;
+                try { pending = _folderPicker.PickFolderAsync(initialPath, context.Input.CancellationToken); }
+                catch
+                {
+                    context.Input.PickerCompletion.TrySetResult();
+                    throw;
+                }
                 try
                 {
                     var folder = await pending.WaitAsync(context.Input.CancellationToken);
                     context.Input.CancellationToken.ThrowIfCancellationRequested();
                     context.SetOutput(folder);
                 }
-                catch (OperationCanceledException)
+                catch (OperationCanceledException) when (context.Input.CancellationToken.IsCancellationRequested)
                 {
-                    _ = pending.ContinueWith(task => _ = task.Exception, CancellationToken.None,
-                        TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
                 }
+                finally { _ = CompletePickerFlightAsync(pending, context.Input.PickerCompletion); }
             }).DisposeWith(disposables);
         });
         Closing += (_, _) => viewModel.DeactivateOperations();
         Closed += (_, _) => _ = viewModel.DisposeSourceWatchersAsync();
+    }
+
+    private static async Task CompletePickerFlightAsync(Task<string?> pending, TaskCompletionSource pickerCompletion)
+    {
+        try { await pending.ConfigureAwait(false); }
+        catch (Exception) { /* Observe adapter failures without retaining their data. */ }
+        finally { pickerCompletion.TrySetResult(); }
     }
 }

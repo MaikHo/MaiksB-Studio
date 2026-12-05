@@ -173,7 +173,7 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
     }
 
     /// <summary>Request passed from a bound command to the native folder-picker adapter.</summary>
-    public sealed record FolderPickerRequest(bool OpenWorkspace, CancellationToken CancellationToken);
+    public sealed record FolderPickerRequest(bool OpenWorkspace, CancellationToken CancellationToken, TaskCompletionSource PickerCompletion);
 
     /// <summary>ReactiveUI boundary for the native folder-picker adapter.</summary>
     public Interaction<FolderPickerRequest, string?> PickFolder { get; } = new();
@@ -324,7 +324,7 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
 
     private Task OpenWorkspaceFromPickerAsync(CancellationToken commandToken) => RunOperationAsync(async (token, session) =>
     {
-        var folder = await PickFolder.Handle(new FolderPickerRequest(true, token));
+        var folder = await HandleFolderPickerAsync(true, token, session);
         token.ThrowIfCancellationRequested();
         if (folder is not null) await OpenWorkspaceCoreAsync(folder, token, session);
     }, commandToken);
@@ -333,7 +333,7 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
     {
         try
         {
-            var folder = await PickFolder.Handle(new FolderPickerRequest(false, token));
+            var folder = await HandleFolderPickerAsync(false, token, session);
             token.ThrowIfCancellationRequested();
             if (folder is not null) await ImportFolderCoreAsync(folder, token, session);
         }
@@ -351,6 +351,20 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
             ReportOperationError(ClassifyOperationError(error), session, token);
         }
     }, commandToken);
+
+    private async Task<string?> HandleFolderPickerAsync(bool openWorkspace, CancellationToken token, OperationSession session)
+    {
+        var pickerCompletion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            return await PickFolder.Handle(new FolderPickerRequest(openWorkspace, token, pickerCompletion));
+        }
+        finally
+        {
+            try { await pickerCompletion.Task.WaitAsync(session.Lifetime.Token); }
+            catch (OperationCanceledException) when (session.Lifetime.IsCancellationRequested) { }
+        }
+    }
 
     private void CancelOperation()
     {
@@ -410,18 +424,26 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
     private void CancelTokenSource(OperationSession session, CancellationTokenSource source)
     {
         var wasCancelling = session.IsCancelling;
+        var cancellationCallbackFailed = false;
         session.IsCancelling = true;
         try { source.Cancel(); }
+        catch (Exception) { cancellationCallbackFailed = true; }
         finally
         {
             session.IsCancelling = wasCancelling;
             if (!wasCancelling)
             {
-                foreach (var deferred in session.DeferredOperationDisposals) deferred.Dispose();
+                foreach (var deferred in session.DeferredOperationDisposals)
+                {
+                    try { deferred.Dispose(); }
+                    catch (Exception) { /* A broken cancellation callback must not skip remaining cleanup. */ }
+                }
                 session.DeferredOperationDisposals.Clear();
                 DisposeSessionWhenIdle(session);
             }
         }
+        if (cancellationCallbackFailed && session.IsActive && ReferenceEquals(_operationSession, session))
+            ReportOperationError(ExplorerOperationError.Unexpected, session, session.Token);
     }
 
     private bool CanApplyOperationResult(OperationSession? session, CancellationToken token) =>
