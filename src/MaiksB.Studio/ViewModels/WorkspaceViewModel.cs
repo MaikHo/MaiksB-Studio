@@ -223,6 +223,7 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
     internal Func<CancellationToken, Task>? OpenHitBeforeCommitOverride { get; set; }
     internal Func<IReadOnlyCollection<MarkdownSourceReconciler>, Task>? WorkspaceOpenPreparedOverride { get; set; }
     internal Action? SearchResultsQueuedOverride { get; set; }
+    internal Action? PickerCompletionObservedOverride { get; set; }
 
     /// <summary>Creates the shell state and its language-toggle command.</summary>
     public WorkspaceViewModel() : this(new MarkdownSourceScanner(), new SearchDocuments(), new WorkspaceStoreFactory()) { }
@@ -364,7 +365,10 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
             if (!session.Token.IsCancellationRequested)
             {
                 try { await pending.WaitAsync(session.Token); }
-                catch (OperationCanceledException) when (session.Token.IsCancellationRequested) { }
+                catch (OperationCanceledException) when (session.Token.IsCancellationRequested)
+                {
+                    _ = ObservePickerCompletionAsync(pending);
+                }
                 catch (Exception) { /* Cancellation owns this result; the adapter failure is data-free. */ }
             }
             else
@@ -375,10 +379,11 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
         }
     }
 
-    private static async Task ObservePickerCompletionAsync(Task<string?> pending)
+    private async Task ObservePickerCompletionAsync(Task<string?> pending)
     {
         try { await pending.ConfigureAwait(false); }
         catch (Exception) { /* Observe late adapter failures without retaining their data. */ }
+        finally { PickerCompletionObservedOverride?.Invoke(); }
     }
 
     private void CancelOperation()

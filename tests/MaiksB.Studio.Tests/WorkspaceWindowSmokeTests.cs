@@ -723,6 +723,51 @@ public sealed class WorkspaceWindowSmokeTests
         window.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
     }
 
+    /// <summary>Observes a picker fault after cancellation and deactivation without touching the new activation state.</summary>
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task CancelledPickerFaultAfterDeactivationIsObservedAndCannotChangeNewActivation()
+    {
+        SetupHeadless();
+        using var workspace = new TemporaryDirectory();
+        using var currentSource = new TemporaryDirectory();
+        await File.WriteAllTextAsync(Path.Combine(currentSource.Path, "current.md"), "new activation stays current");
+
+        var picker = new DelayedFolderPicker();
+        var viewModel = new WorkspaceViewModel();
+        var pickerCompletionObserved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        viewModel.PickerCompletionObservedOverride = () => pickerCompletionObserved.TrySetResult();
+        var firstWindow = new MainWindow(viewModel, picker);
+        firstWindow.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        await viewModel.OpenWorkspaceAsync(workspace.Path);
+
+        var oldImport = ExecuteBoundCommand(firstWindow.FindControl<Button>("ImportButton")!.Command!);
+        await picker.Called.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        ExecuteBoundCommandDetached(firstWindow.FindControl<Button>("CancelImportButton")!.Command!);
+        await picker.FirstCancelled.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        firstWindow.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        await oldImport.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.False(viewModel.IsBusy);
+
+        var secondWindow = new MainWindow(viewModel, picker);
+        secondWindow.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        var newImport = ExecuteBoundCommand(secondWindow.FindControl<Button>("ImportButton")!.Command!);
+        await picker.CalledAgain.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        picker.CompleteSecond(currentSource.Path);
+        await newImport.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal(ScanStatus.Complete, viewModel.Scan?.Status);
+        var currentScan = viewModel.Scan;
+
+        picker.FailFirst(new IOException("synthetic late picker failure"));
+        await pickerCompletionObserved.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.Same(currentScan, viewModel.Scan);
+        Assert.Equal("current.md", Assert.Single(viewModel.Scan!.Documents).RelativePath);
+        Assert.Equal(currentSource.Path, Assert.Single(viewModel.Sources).Root);
+        Assert.Null(viewModel.OperationError);
+        secondWindow.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+    }
+
     /// <summary>Picker interaction failures before adapter startup fail fast and allow a same-session retry.</summary>
     [AvaloniaFact]
     [Trait("Suite", "Headless")]
@@ -911,6 +956,7 @@ public sealed class WorkspaceWindowSmokeTests
         public int CallCount => Volatile.Read(ref _calls);
         public void CompleteFirst(string folder) => _firstSelection.TrySetResult(folder);
         public void CompleteSecond(string folder) => _secondSelection.TrySetResult(folder);
+        public void FailFirst(Exception error) => _firstSelection.TrySetException(error);
         public Task<string?> PickFolderAsync(string title, CancellationToken cancellationToken)
         {
             var call = Interlocked.Increment(ref _calls);
