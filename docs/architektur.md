@@ -4,7 +4,7 @@ Entschiedene Ausgangsarchitektur. Umsetzung und noch offene Plattformnachweise s
 
 Der lokale SQLite-Persistenzadapter ist in [Lokale Workspace-Persistenz](persistenz.md) beschrieben.
 
-Die Projektgrenzen und der erste getestete, UI-unabhängige Such-Use-Case stehen in [ADR 0006](adr/0006.md). UI und Composition Root liegen im Desktop; Core enthält Verträge und Werte; Infrastructure enthält SQLite sowie Dateisystemscanner und Watcheradapter. Die Workspace-Such-/Widerrufskoordination verbleibt für diesen ersten Schnitt im bestehenden ViewModel.
+Die Projektgrenzen und der erste getestete, UI-unabhängige Such-Use-Case stehen in [ADR 0006](adr/0006.md). Der erste fachliche Suchschnitt aus #33 – autorisierter Workspace, Scope/Grant-Schnittmenge, typisierte Ergebnisse und Adapter-Revalidierung – ist in [ADR 0007](adr/0007.md) beschrieben. UI und Composition Root liegen im Desktop; Core enthält Verträge und Werte; Infrastructure enthält SQLite sowie Dateisystemscanner und Watcheradapter. Import, Workspaceöffnung, Widerrufs- und Reconciliation-Orchestrierung bleiben Teil der schrittweisen #22/#23-Arbeit.
 
 Der explizite Markdown-Quellenimport liegt in `Sources/MarkdownSourceScanner`. Die Avalonia-Ordnerauswahl übergibt genau einen Pfad an diese testbare Scan-API. Ergebniszustand verbleibt im zugehörigen Workspace-ViewModel; es gibt keinen globalen Quellen-Fallback. Nur ein vollständiger Scan ist für spätere Reconciliation zum Ableiten entfernter Dateien geeignet.
 

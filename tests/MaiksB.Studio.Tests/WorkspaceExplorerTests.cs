@@ -20,7 +20,7 @@ public sealed class WorkspaceExplorerTests
             await File.WriteAllTextAsync(Path.Combine(source, "note.md"), "sqlite fts5 ready");
             var sourceId = Guid.NewGuid().ToString("N"); await store.GrantSourceAsync(sourceId, source);
             await store.IndexCompleteSourceAsync(sourceId, await CompleteScan(source));
-            Assert.Single(await store.SearchAsync("fts5"));
+            Assert.Single(await SearchScopeAsync(store, "fts5"));
         }
         finally { Directory.Delete(data, true); Directory.Delete(source, true); }
     }
@@ -42,7 +42,7 @@ public sealed class WorkspaceExplorerTests
             var scanA = await CompleteScan(sourceA);
             var scanB = await CompleteScan(sourceB);
             await a.IndexCompleteSourceAsync(idA, scanA); await b.IndexCompleteSourceAsync(idB, scanB);
-            var hitsA = await a.SearchAsync("cobalt notebook"); var hitsB = await b.SearchAsync("cobalt notebook");
+            var hitsA = await SearchScopeAsync(a, "cobalt notebook"); var hitsB = await SearchScopeAsync(b, "cobalt notebook");
             Assert.Single(hitsA); Assert.Single(hitsB);
             Assert.NotEqual(hitsA[0].SourceId, hitsB[0].SourceId);
             Assert.Equal(Path.GetFileName(Path.GetDirectoryName(a.WorkspaceFilePath)!), hitsA[0].WorkspaceId);
@@ -51,18 +51,18 @@ public sealed class WorkspaceExplorerTests
             await File.WriteAllTextAsync(Path.Combine(sourceA, "same.md"), "cobalt notebook revised");
             var changed = await CompleteScan(sourceA);
             await a.IndexCompleteSourceAsync(idA, changed);
-            var revised = Assert.Single(await a.SearchAsync("revised"));
+            var revised = Assert.Single(await SearchScopeAsync(a, "revised"));
             Assert.NotEqual(hitsA[0].Revision, revised.Revision);
 
             await a.DisableSourceAsync(idA);
             using var interrupted = new CancellationTokenSource(); interrupted.Cancel();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => a.CleanupRevokedSourceAsync(idA, interrupted.Token));
             a = await WorkspaceStore.OpenAsync(data, WorkspaceId.Parse(await ReadWorkspaceId(a)));
-            Assert.Empty(await a.SearchAsync("revised"));
+            Assert.Empty(await SearchScopeAsync(a, "revised"));
             await a.GrantSourceAsync(idA, sourceA);
-            Assert.Empty(await a.SearchAsync("revised"));
+            Assert.Empty(await SearchScopeAsync(a, "revised"));
             await a.RevokeSourceAsync(idA);
-            Assert.Empty(await a.SearchAsync("revised"));
+            Assert.Empty(await SearchScopeAsync(a, "revised"));
             Assert.Equal("preserve", await a.GetAsync("authoritative"));
         }
         finally { Directory.Delete(data, true); Directory.Delete(sourceA, true); Directory.Delete(sourceB, true); }
@@ -82,13 +82,13 @@ public sealed class WorkspaceExplorerTests
             await store.IndexCompleteSourceAsync(sourceId, await CompleteScan(source));
             var partial = new MarkdownScanResult(ScanStatus.Incomplete, Array.Empty<MarkdownDocument>(), "test", Path.GetFullPath(source));
             await Assert.ThrowsAsync<InvalidOperationException>(() => store.IndexCompleteSourceAsync(sourceId, partial));
-            Assert.True(Assert.Single(await store.SearchAsync("persistent")).Snippet.Length <= 320);
-            await Assert.ThrowsAsync<ArgumentException>(() => store.SearchAsync("cobalt*"));
-            await Assert.ThrowsAsync<ArgumentException>(() => store.SearchAsync(new string('a', 129)));
-            await Assert.ThrowsAsync<ArgumentException>(() => store.SearchAsync("one two three four five six seven eight nine"));
-            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => store.SearchAsync("persistent", 51));
+            Assert.True(Assert.Single(await SearchScopeAsync(store, "persistent")).Snippet.Length <= 320);
+            await Assert.ThrowsAsync<ArgumentException>(() => SearchScopeAsync(store, "cobalt*"));
+            await Assert.ThrowsAsync<ArgumentException>(() => SearchScopeAsync(store, new string('a', 129)));
+            await Assert.ThrowsAsync<ArgumentException>(() => SearchScopeAsync(store, "one two three four five six seven eight nine"));
+            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => SearchScopeAsync(store, "persistent", 51));
             await store.RebuildIndexAsync();
-            Assert.Empty(await store.SearchAsync("persistent"));
+            Assert.Empty(await SearchScopeAsync(store, "persistent"));
             Assert.Equal("must-survive-index-rebuild", await store.GetAsync("user-note"));
             Assert.NotNull(await store.GetEnabledSourcesAsync());
         }
@@ -112,12 +112,45 @@ public sealed class WorkspaceExplorerTests
             await store.IndexCompleteSourceAsync(allowedId, await CompleteScan(allowed));
             await store.DisableSourceAsync(staleId); // Deliberately leave its thirty derived rows behind.
 
-            var hits = await store.SearchAsync("opal scope sentinel", limit: 1);
+            var hits = await store.SearchAsync(store.Id, "opal scope sentinel", 1, [staleId, allowedId], CancellationToken.None);
             var hit = Assert.Single(hits);
             Assert.Equal(allowedId, hit.SourceId);
             Assert.Equal("allowed.md", hit.RelativePath);
+            Assert.Empty(await store.SearchAsync(store.Id, "opal scope sentinel", 1, Array.Empty<string>(), CancellationToken.None));
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                store.SearchAsync("another-workspace", "opal scope sentinel", 1, [allowedId], CancellationToken.None));
         }
         finally { Directory.Delete(data, true); Directory.Delete(stale, true); Directory.Delete(allowed, true); }
+    }
+
+    [Fact]
+    [Trait("Suite", "Integration")]
+    public async Task SearchRevalidatesGrantAfterFtsReadBeforeReturningHit()
+    {
+        var data = NewRoot(); var source = NewRoot();
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(source, "note.md"), "revocation window sentinel");
+            var store = await WorkspaceStore.OpenAsync(data, WorkspaceId.Create());
+            var sourceId = Guid.NewGuid().ToString("N");
+            await store.GrantSourceAsync(sourceId, source);
+            await store.IndexCompleteSourceAsync(sourceId, await CompleteScan(source));
+            Assert.Single(await store.SearchAsync(store.Id, "revocation window", 20, [sourceId], CancellationToken.None));
+
+            var revalidated = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            store.SearchQueryCompletedOverride = async cancellationToken =>
+            {
+                await store.DisableSourceAsync(sourceId, cancellationToken);
+                revalidated.TrySetResult();
+            };
+
+            var hits = await store.SearchAsync(store.Id, "revocation window", 20, [sourceId], CancellationToken.None);
+
+            await revalidated.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.Empty(hits);
+            Assert.Empty(await store.GetEnabledSourcesAsync());
+        }
+        finally { Directory.Delete(data, true); Directory.Delete(source, true); }
     }
 
     [Fact]
@@ -134,24 +167,24 @@ public sealed class WorkspaceExplorerTests
             var grant = Assert.Single(await store.GetEnabledSourcesAsync());
             reconciler = new MarkdownSourceReconciler(store, grant);
             await reconciler.ReconcileAsync();
-            Assert.Single(await store.SearchAsync("initial"));
+            Assert.Single(await SearchScopeAsync(store, "initial"));
 
             await File.WriteAllTextAsync(Path.Combine(source, "note.md"), "updated content");
             reconciler.SignalForReconciliation(); reconciler.SignalForReconciliation();
             var afterDuplicateHints = await reconciler.ReconcileAsync();
             Assert.Equal(ScanStatus.Complete, afterDuplicateHints.Status);
-            Assert.Empty(await store.SearchAsync("initial")); Assert.Single(await store.SearchAsync("updated"));
+            Assert.Empty(await SearchScopeAsync(store, "initial")); Assert.Single(await SearchScopeAsync(store, "updated"));
 
             await File.WriteAllTextAsync(Path.Combine(source, "note.md"), "unannounced content");
             // Simulates a lost event: startup/manual reconciliation scans the same complete root.
             await reconciler.ReconcileAsync();
-            Assert.Single(await store.SearchAsync("unannounced"));
+            Assert.Single(await SearchScopeAsync(store, "unannounced"));
 
             await File.WriteAllTextAsync(Path.Combine(source, "too-large.md"), "123456789");
             limited = new MarkdownSourceReconciler(store, grant, new MarkdownSourceScanner(new MarkdownScanLimits(MaxFileBytes: 4)));
             var incomplete = await limited.ReconcileAsync();
             Assert.Equal(ScanStatus.Incomplete, incomplete.Status);
-            Assert.Single(await store.SearchAsync("unannounced"));
+            Assert.Single(await SearchScopeAsync(store, "unannounced"));
         }
         finally
         {
@@ -159,6 +192,12 @@ public sealed class WorkspaceExplorerTests
             if (reconciler is not null) await reconciler.DisposeAsync();
             Directory.Delete(data, true); Directory.Delete(source, true);
         }
+    }
+
+    private static async Task<IReadOnlyList<MaiksB.Studio.Core.Search.SearchHit>> SearchScopeAsync(WorkspaceStore store, string query, int limit = 20)
+    {
+        var scope = (await store.GetEnabledSourcesAsync()).Select(source => source.SourceId).ToArray();
+        return await store.SearchAsync(store.Id, query, limit, scope, CancellationToken.None);
     }
 
     private static string NewRoot()

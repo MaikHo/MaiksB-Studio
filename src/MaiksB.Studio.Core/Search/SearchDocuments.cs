@@ -8,34 +8,69 @@ namespace MaiksB.Studio.Core.Search;
 /// <param name="Snippet">Bounded inert text excerpt.</param>
 public sealed record SearchHit(string WorkspaceId, string SourceId, string RelativePath, string Revision, string Snippet);
 
-/// <summary>SQLite-independent port for the bounded read-only search query.</summary>
+/// <summary>Typed result of the UI-independent read-only search workflow.</summary>
+public abstract record SearchOutcome;
+
+/// <summary>Search completed, including when no documents matched.</summary>
+public sealed record SearchSucceeded(IReadOnlyList<SearchHit> Hits) : SearchOutcome;
+
+/// <summary>Search was cancelled by its caller.</summary>
+public sealed record SearchCancelled : SearchOutcome;
+
+/// <summary>Search could not safely complete for an expected invalid or unavailable request.</summary>
+public sealed record SearchFailed : SearchOutcome;
+
+/// <summary>Workspace-bound search adapter contract; every scope is explicit and non-null.</summary>
 public interface ISearchIndex
 {
-    /// <summary>Searches the current workspace within an explicit, pre-limited grant scope.</summary>
-    /// <param name="query">One to eight literal terms.</param>
-    /// <param name="limit">Maximum result count, from 1 through 50.</param>
-    /// <param name="cancellationToken">Cancels before or during query execution.</param>
-    /// <param name="sourceScope">Allowed opaque source IDs; null means all currently enabled sources.</param>
-    /// <returns>Results from the requested scope; the adapter rechecks authoritative grants after the FTS query.</returns>
-    Task<IReadOnlyList<SearchHit>> SearchAsync(string query, int limit = 20,
-        CancellationToken cancellationToken = default, IReadOnlyCollection<string>? sourceScope = null);
+    /// <summary>Returns the currently active source grants in the named workspace.</summary>
+    Task<IReadOnlyCollection<string>> GetEnabledSourceIdsAsync(string workspaceId, CancellationToken cancellationToken);
+
+    /// <summary>Returns bounded results for exactly the explicit source scope.</summary>
+    Task<IReadOnlyList<SearchHit>> SearchAsync(string workspaceId, string query, int limit,
+        IReadOnlyCollection<string> sourceScope, CancellationToken cancellationToken);
 }
 
-/// <summary>Executes the shared read-only search use case through a workspace-specific index port.</summary>
+/// <summary>Coordinates workspace authorization and a bounded search through a workspace-bound index adapter.</summary>
 public sealed class SearchDocuments
 {
-    /// <summary>Runs a bounded search without depending on UI or persistence types.</summary>
-    /// <param name="index">The already opened workspace's search port.</param>
+    /// <summary>Intersects the host-authorized scope with active grants and rejects adapter results outside it.</summary>
+    /// <param name="index">The adapter already bound to the selected workspace.</param>
+    /// <param name="workspaceId">The explicitly selected workspace identity.</param>
     /// <param name="query">The literal search expression.</param>
     /// <param name="limit">Maximum number of results.</param>
-    /// <param name="sourceScope">Source IDs authorized by the calling workflow.</param>
+    /// <param name="authorizedSourceScope">Source IDs authorized by the host workflow. An empty scope returns no results.</param>
     /// <param name="cancellationToken">Cooperative cancellation token.</param>
-    /// <returns>Revision-bound results. The caller must still validate current workspace and source epochs before presentation.</returns>
-    public Task<IReadOnlyList<SearchHit>> ExecuteAsync(ISearchIndex index, string query, int limit,
-        IReadOnlyCollection<string> sourceScope, CancellationToken cancellationToken = default)
+    /// <returns>A typed success, cancellation, or safe expected failure.</returns>
+    public async Task<SearchOutcome> ExecuteAsync(ISearchIndex index, string workspaceId, string query, int limit,
+        IReadOnlyCollection<string> authorizedSourceScope, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(index);
-        ArgumentNullException.ThrowIfNull(sourceScope);
-        return index.SearchAsync(query, limit, cancellationToken, sourceScope);
+        ArgumentException.ThrowIfNullOrWhiteSpace(workspaceId);
+        ArgumentNullException.ThrowIfNull(authorizedSourceScope);
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var authorized = authorizedSourceScope.ToHashSet(StringComparer.Ordinal);
+            if (authorized.Count == 0) return new SearchSucceeded(Array.Empty<SearchHit>());
+
+            var active = await index.GetEnabledSourceIdsAsync(workspaceId, cancellationToken).ConfigureAwait(false);
+            var scope = active.Where(authorized.Contains).ToHashSet(StringComparer.Ordinal);
+            if (scope.Count == 0) return new SearchSucceeded(Array.Empty<SearchHit>());
+
+            var hits = await index.SearchAsync(workspaceId, query, limit, scope, cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (hits.Any(hit => !string.Equals(hit.WorkspaceId, workspaceId, StringComparison.Ordinal) || !scope.Contains(hit.SourceId)))
+                return new SearchFailed();
+            return new SearchSucceeded(hits);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return new SearchCancelled();
+        }
+        catch (Exception error) when (error is ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            return new SearchFailed();
+        }
     }
 }
