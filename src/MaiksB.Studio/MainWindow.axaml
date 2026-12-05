@@ -15,9 +15,17 @@
         <TextBlock FontSize="22" FontWeight="SemiBold" Text="{Binding Copy.AppTitle}" />
         <TextBlock Opacity="0.72" Text="{Binding Copy.WorkspaceLabel}" />
       </StackPanel>
-      <Button x:Name="LanguageButton" Grid.Column="1" Command="{Binding ToggleLanguage}">
-        <TextBlock Text="{Binding Copy.LanguageButton}" />
-      </Button>
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10">
+        <Button x:Name="ImportButton" Click="ImportFolderClick">
+          <TextBlock Text="{Binding Copy.ImportFolder}" />
+        </Button>
+        <Button x:Name="CancelImportButton" IsEnabled="False" Click="CancelImportClick">
+          <TextBlock Text="{Binding Copy.CancelImport}" />
+        </Button>
+        <Button x:Name="LanguageButton" Command="{Binding ToggleLanguage}">
+          <TextBlock Text="{Binding Copy.LanguageButton}" />
+        </Button>
+      </StackPanel>
     </Grid>
     <Border Grid.Row="1" Margin="0,24,0,0" Padding="28" CornerRadius="12"
             BorderThickness="1" BorderBrush="{DynamicResource ThemeBorderLowBrush}">
@@ -26,6 +34,8 @@
                    FontSize="20" FontWeight="SemiBold" Text="{Binding Copy.EmptyTitle}" />
         <TextBlock HorizontalAlignment="Center" TextAlignment="Center" MaxWidth="520"
                    Text="{Binding Copy.EmptyDescription}" TextWrapping="Wrap" />
+        <TextBlock x:Name="ScanSummary" HorizontalAlignment="Center" TextAlignment="Center"
+                   Text="{Binding ScanSummary}" TextWrapping="Wrap" />
       </StackPanel>
     </Border>
   </Grid>

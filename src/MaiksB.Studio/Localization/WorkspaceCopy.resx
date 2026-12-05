@@ -9,4 +9,12 @@
   <data name="LanguageButton" xml:space="preserve"><value>English</value></data>
   <data name="EmptyTitle" xml:space="preserve"><value>Noch kein Arbeitsbereich geöffnet</value></data>
   <data name="EmptyDescription" xml:space="preserve"><value>Wähle später einen lokalen Ordner, um hier deine Markdown-Dateien zu sehen.</value></data>
+  <data name="ImportFolder" xml:space="preserve"><value>Markdown-Ordner auswählen</value></data>
+  <data name="ScanComplete" xml:space="preserve"><value>Scan vollständig: {0} Markdown-Dateien.</value></data>
+  <data name="ScanIncomplete" xml:space="preserve"><value>Scan unvollständig. Bestehende Einträge bleiben erhalten.</value></data>
+  <data name="ScanUnreachable" xml:space="preserve"><value>Ordner nicht erreichbar. Bestehende Einträge bleiben erhalten.</value></data>
+  <data name="ScanExcluded" xml:space="preserve"><value>Ausgeschlossener Ordner. Bestehende Einträge bleiben erhalten.</value></data>
+  <data name="ScanFailed" xml:space="preserve"><value>Scan fehlgeschlagen. Bestehende Einträge bleiben erhalten.</value></data>
+  <data name="ScanCancelled" xml:space="preserve"><value>Scan abgebrochen. Bestehende Einträge bleiben erhalten.</value></data>
+  <data name="CancelImport" xml:space="preserve"><value>Import abbrechen</value></data>
 </root>

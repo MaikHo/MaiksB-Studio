@@ -6,6 +6,7 @@ using Avalonia.Threading;
 using Avalonia.ReactiveUI;
 using MaiksB.Studio.ViewModels;
 using Microsoft.Extensions.DependencyInjection;
+using MaiksB.Studio.Sources;
 
 namespace MaiksB.Studio.Tests;
 
@@ -15,7 +16,7 @@ public sealed class WorkspaceWindowSmokeTests
     /// <summary>Checks automatic activation, deactivation, and state refresh through real headless windows.</summary>
     [AvaloniaFact]
     [Trait("Suite", "Headless")]
-    public void WindowLoadsAndShowsEmptyWorkspace()
+    public async Task WindowLoadsAndShowsEmptyWorkspace()
     {
         AppBuilder.Configure<App>()
             .UseHeadless(new AvaloniaHeadlessPlatformOptions())
@@ -40,6 +41,16 @@ public sealed class WorkspaceWindowSmokeTests
 
         window.FindControl<Button>("LanguageButton")!.Command!.Execute(null);
         Assert.Equal("No workspace is open yet", window.FindControl<TextBlock>("EmptyStateTitle")?.Text);
+        Assert.Equal("Select Markdown folder", window.FindControl<Button>("ImportButton")?.Content is TextBlock pickerLabel ? pickerLabel.Text : null);
+        var source = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(source);
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(source, "note.md"), "synthetic");
+            await viewModel.ImportFolderAsync(source);
+            Assert.Equal("Scan complete: 1 Markdown files.", window.FindControl<TextBlock>("ScanSummary")?.Text);
+        }
+        finally { Directory.Delete(source, recursive: true); }
         window.Close();
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
 
@@ -60,5 +71,93 @@ public sealed class WorkspaceWindowSmokeTests
         secondWindow.Close();
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
         Assert.Equal(2, deactivationCount);
+
+        using var pickerSource = new TemporaryDirectory();
+        await File.WriteAllTextAsync(Path.Combine(pickerSource.Path, "selected.md"), "synthetic");
+        var picker = new ControlledFolderPicker(pickerSource.Path);
+        MainWindow? pickerWindow = null;
+        var cancelNextScannedEntry = false;
+        var progress = new InlineProgress(_ =>
+        {
+            if (!cancelNextScannedEntry) return;
+            cancelNextScannedEntry = false;
+            pickerWindow!.CancelImport();
+        });
+        var pickerViewModel = new WorkspaceViewModel(new MarkdownSourceScanner(), progress);
+        pickerWindow = new MainWindow(pickerViewModel, picker);
+        pickerWindow.Show();
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        await pickerWindow.BeginImportAsync();
+        Assert.Equal(ScanStatus.Complete, pickerViewModel.LastCompleteScan?.Status);
+
+        picker.WaitForCancellation = true;
+        var activeImport = pickerWindow.BeginImportAsync();
+        await picker.CalledAgain.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.False(pickerWindow.FindControl<Button>("ImportButton")!.IsEnabled);
+        Assert.True(pickerWindow.FindControl<Button>("CancelImportButton")!.IsEnabled);
+        await pickerWindow.BeginImportAsync();
+        Assert.Equal(2, picker.CallCount);
+        pickerWindow.CancelImport();
+        await activeImport;
+        Assert.Equal(ScanStatus.Cancelled, pickerViewModel.Scan?.Status);
+        Assert.Equal(ScanStatus.Complete, pickerViewModel.LastCompleteScan?.Status);
+        Assert.Equal("Scan abgebrochen. Bestehende Einträge bleiben erhalten.", pickerViewModel.ScanSummary);
+        pickerViewModel.Language = UiLanguage.English;
+        Assert.Equal("Scan cancelled. Existing entries are kept.", pickerViewModel.ScanSummary);
+        Assert.True(pickerWindow.FindControl<Button>("ImportButton")!.IsEnabled);
+        Assert.False(pickerWindow.FindControl<Button>("CancelImportButton")!.IsEnabled);
+        picker.WaitForCancellation = false;
+        cancelNextScannedEntry = true;
+        await pickerWindow.BeginImportAsync();
+        Assert.Equal(ScanStatus.Cancelled, pickerViewModel.Scan?.Status);
+        Assert.Equal(ScanStatus.Complete, pickerViewModel.LastCompleteScan?.Status);
+        picker.Failure = new InvalidOperationException("synthetic picker failure");
+        await pickerWindow.BeginImportAsync();
+        Assert.Equal(ScanStatus.Failed, pickerViewModel.Scan?.Status);
+        Assert.Equal(ScanStatus.Complete, pickerViewModel.LastCompleteScan?.Status);
+        pickerWindow.Close();
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+
+        var closePicker = new ControlledFolderPicker(null) { WaitForCancellation = true };
+        var closeViewModel = new WorkspaceViewModel();
+        var closeWindow = new MainWindow(closeViewModel, closePicker);
+        closeWindow.Show();
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        var closingImport = closeWindow.BeginImportAsync();
+        await closePicker.Called.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        closeWindow.Close();
+        await closingImport;
+        Assert.Equal(ScanStatus.Cancelled, closeViewModel.Scan?.Status);
+    }
+
+    private sealed class ControlledFolderPicker(string? folder) : IMarkdownFolderPicker
+    {
+        public int CallCount { get; private set; }
+        public bool WaitForCancellation { get; set; }
+        public Exception? Failure { get; set; }
+        public TaskCompletionSource Called { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource CalledAgain { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async Task<string?> PickFolderAsync(string title, CancellationToken cancellationToken)
+        {
+            CallCount++;
+            Called.TrySetResult();
+            if (CallCount > 1) CalledAgain.TrySetResult();
+            if (Failure is not null) throw Failure;
+            if (WaitForCancellation) await Task.Delay(Timeout.Infinite, cancellationToken);
+            return folder;
+        }
+    }
+
+    private sealed class TemporaryDirectory : IDisposable
+    {
+        public string Path { get; } = System.IO.Path.Combine(System.IO.Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        public TemporaryDirectory() => Directory.CreateDirectory(Path);
+        public void Dispose() => Directory.Delete(Path, recursive: true);
+    }
+
+    private sealed class InlineProgress(Action<string> report) : IProgress<string>
+    {
+        public void Report(string value) => report(value);
     }
 }

@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using MaiksB.Studio.ViewModels;
+using MaiksB.Studio.Sources;
 
 namespace MaiksB.Studio;
 
@@ -11,6 +12,7 @@ public static class DesktopServices
     public static ServiceProvider CreateProvider()
     {
         var services = new ServiceCollection();
+        services.AddSingleton<MarkdownSourceScanner>();
         services.AddTransient<WorkspaceViewModel>();
         services.AddTransient<MainWindow>();
         return services.BuildServiceProvider(validateScopes: true);
