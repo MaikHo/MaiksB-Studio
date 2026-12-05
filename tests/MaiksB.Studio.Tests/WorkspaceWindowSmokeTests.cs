@@ -5,7 +5,6 @@ using Avalonia.Headless.XUnit;
 using Avalonia.ReactiveUI;
 using MaiksB.Studio.ViewModels;
 using Microsoft.Extensions.DependencyInjection;
-using System.Reactive.Linq;
 
 namespace MaiksB.Studio.Tests;
 
@@ -30,7 +29,7 @@ public sealed class WorkspaceWindowSmokeTests
         Assert.Equal("Maik’s B-Studio", window.Title);
         Assert.Equal("Noch kein Arbeitsbereich geöffnet", window.FindControl<TextBlock>("EmptyStateTitle")?.Text);
 
-        window.ViewModel!.ToggleLanguage.Execute().Subscribe();
+        window.FindControl<Button>("LanguageButton")!.Command!.Execute(null);
         Assert.Equal("No workspace is open yet", window.FindControl<TextBlock>("EmptyStateTitle")?.Text);
         window.Close();
     }

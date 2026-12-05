@@ -2,7 +2,7 @@ name: Desktop CI
 
 on:
   push:
-    branches: [feature/2-desktop-ci]
+    branches: [main]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -37,6 +37,8 @@ jobs:
         run: dotnet build MaiksB.Studio.sln --configuration Release --no-restore
       - name: Run unit tests
         run: dotnet test tests/MaiksB.Studio.Tests/MaiksB.Studio.Tests.csproj --configuration Release --no-build --filter "Suite=Unit"
+      - name: Check SBOM graph invariants
+        run: python3 -m unittest tools/test_create_sbom.py
 
   headless-smoke:
     name: Avalonia headless smoke test
