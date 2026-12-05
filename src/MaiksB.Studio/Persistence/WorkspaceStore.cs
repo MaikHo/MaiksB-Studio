@@ -9,6 +9,7 @@ namespace MaiksB.Studio.Persistence;
 public sealed class WorkspaceStore
 {
     private const int SchemaVersion = 3;
+    private const int MaxSourcesPerWorkspace = 512;
     private const int LegacySchemaVersion = 1;
     private static readonly TimeSpan BusyTimeout = TimeSpan.FromSeconds(2);
     private readonly string _workspacePath;
@@ -150,6 +151,14 @@ public sealed class WorkspaceStore
             var previousRoot = lookup.ExecuteScalar() as string;
             if (previousRoot is not null && !string.Equals(previousRoot, fullRoot, StringComparison.Ordinal))
                 throw new InvalidOperationException("Eine Quellen-ID ist unveränderlich an ihre ausgewählte Wurzel gebunden.");
+            using (var count = connection.CreateCommand())
+            {
+                count.Transaction = transaction;
+                count.CommandText = "SELECT COUNT(*) FROM source_grants WHERE enabled=1 AND source_id<>$id;";
+                count.Parameters.AddWithValue("$id", sourceId);
+                if (Convert.ToInt32(count.ExecuteScalar()) >= MaxSourcesPerWorkspace)
+                    throw new InvalidOperationException("Der Arbeitsbereich hat die maximale Anzahl an aktiven Quellen erreicht.");
+            }
             existed = previousRoot is not null;
             using var command = connection.CreateCommand(); command.Transaction = transaction;
             command.CommandText = existed
@@ -174,8 +183,8 @@ public sealed class WorkspaceStore
         }
     }, cancellationToken);
 
-    /// <summary>Revokes a source before best-effort, idempotent derived-index cleanup.</summary>
-    public Task RevokeSourceAsync(string sourceId, CancellationToken cancellationToken = default) => Task.Run(() =>
+    /// <summary>Disables one source in the authoritative workspace database.</summary>
+    public Task DisableSourceAsync(string sourceId, CancellationToken cancellationToken = default) => Task.Run(() =>
     {
         using (var connection = OpenVerified(_workspacePath, DatabaseKind.Workspace))
         using (var transaction = connection.BeginTransaction(deferred: false))
@@ -184,11 +193,23 @@ public sealed class WorkspaceStore
             command.Transaction = transaction; command.CommandText = "UPDATE source_grants SET enabled=0 WHERE source_id=$id;";
             command.Parameters.AddWithValue("$id", sourceId); command.ExecuteNonQuery(); transaction.Commit();
         }
+    }, cancellationToken);
+
+    /// <summary>Removes stale derived records after authoritative revocation; safe to retry.</summary>
+    public Task CleanupRevokedSourceAsync(string sourceId, CancellationToken cancellationToken = default) => Task.Run(() =>
+    {
         cancellationToken.ThrowIfCancellationRequested();
         using var index = OpenVerified(_indexPath, DatabaseKind.Index);
         using var cleanup = index.CreateCommand(); cleanup.CommandText = "DELETE FROM search_fts WHERE source_id=$id;";
         cleanup.Parameters.AddWithValue("$id", sourceId); cleanup.ExecuteNonQuery();
     });
+
+    /// <summary>Revokes a source and then attempts idempotent derived-index cleanup.</summary>
+    public async Task RevokeSourceAsync(string sourceId, CancellationToken cancellationToken = default)
+    {
+        await DisableSourceAsync(sourceId, cancellationToken).ConfigureAwait(false);
+        await CleanupRevokedSourceAsync(sourceId, cancellationToken).ConfigureAwait(false);
+    }
 
     /// <summary>Replaces one source's derived records only after a complete scan of that same root.</summary>
     public Task IndexCompleteSourceAsync(string sourceId, MarkdownScanResult scan, CancellationToken cancellationToken = default) => Task.Run(() =>
@@ -211,14 +232,20 @@ public sealed class WorkspaceStore
     }, cancellationToken);
 
     /// <summary>Runs a bounded AND search against this workspace and rechecks authoritative grants.</summary>
-    public Task<IReadOnlyList<SearchHit>> SearchAsync(string query, int limit = 20, CancellationToken cancellationToken = default) => Task.Run<IReadOnlyList<SearchHit>>(() =>
+    public Task<IReadOnlyList<SearchHit>> SearchAsync(string query, int limit = 20, CancellationToken cancellationToken = default,
+        IReadOnlyCollection<string>? sourceScope = null) => Task.Run<IReadOnlyList<SearchHit>>(() =>
     {
         var expression = SearchExpression(query);
         if (limit is < 1 or > 50) throw new ArgumentOutOfRangeException(nameof(limit));
+        var scope = sourceScope?.ToHashSet(StringComparer.Ordinal);
+        var initiallyEnabled = GetEnabledSourceIds(cancellationToken).Where(id => scope is null || scope.Contains(id)).ToArray();
+        if (initiallyEnabled.Length == 0) return Array.Empty<SearchHit>();
         using var index = OpenVerified(_indexPath, DatabaseKind.Index);
         using var command = index.CreateCommand();
-        command.CommandText = "SELECT f.source_id,f.relative_path,f.revision,snippet(search_fts,3,'[',']','…',12) FROM search_fts f WHERE search_fts MATCH $q ORDER BY rank LIMIT $limit;";
+        var sourceParameters = initiallyEnabled.Select((_, i) => "$source" + i).ToArray();
+        command.CommandText = $"SELECT f.source_id,f.relative_path,f.revision,snippet(search_fts,3,'[',']','…',12) FROM search_fts f WHERE search_fts MATCH $q AND f.source_id IN ({string.Join(",", sourceParameters)}) ORDER BY rank LIMIT $limit;";
         command.Parameters.AddWithValue("$q", expression); command.Parameters.AddWithValue("$limit", limit);
+        for (var i = 0; i < initiallyEnabled.Length; i++) command.Parameters.AddWithValue(sourceParameters[i], initiallyEnabled[i]);
         var hits = new List<SearchHit>(); using var reader = command.ExecuteReader();
         while (reader.Read())
         {
@@ -227,7 +254,8 @@ public sealed class WorkspaceStore
             hits.Add(new SearchHit(_workspaceId.Value, reader.GetString(0), reader.GetString(1), reader.GetString(2), snippet));
         }
         reader.Close();
-        return hits.Where(hit => IsSourceEnabled(hit.SourceId)).ToArray();
+        var currentlyEnabled = GetEnabledSourceIds(cancellationToken).ToHashSet(StringComparer.Ordinal);
+        return hits.Where(hit => currentlyEnabled.Contains(hit.SourceId)).Take(limit).ToArray();
     }, cancellationToken);
 
     /// <summary>Returns enabled sources only; path remains local and is not suitable for logs.</summary>
@@ -244,10 +272,15 @@ public sealed class WorkspaceStore
         command.CommandText = "SELECT root FROM source_grants WHERE source_id=$id AND enabled=1;"; command.Parameters.AddWithValue("$id", id);
         return command.ExecuteScalar() as string ?? throw new InvalidOperationException("Quelle ist nicht freigegeben.");
     }
-    private bool IsSourceEnabled(string id)
+    private IReadOnlyList<string> GetEnabledSourceIds(CancellationToken cancellationToken)
     {
-        using var connection = OpenVerified(_workspacePath, DatabaseKind.Workspace); using var command = connection.CreateCommand();
-        command.CommandText = "SELECT 1 FROM source_grants WHERE source_id=$id AND enabled=1;"; command.Parameters.AddWithValue("$id", id); return command.ExecuteScalar() is not null;
+        cancellationToken.ThrowIfCancellationRequested();
+        using var connection = OpenVerified(_workspacePath, DatabaseKind.Workspace);
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT source_id FROM source_grants WHERE enabled=1 ORDER BY source_id LIMIT $limit;";
+        command.Parameters.AddWithValue("$limit", MaxSourcesPerWorkspace);
+        using var reader = command.ExecuteReader();
+        var ids = new List<string>(); while (reader.Read()) ids.Add(reader.GetString(0)); return ids;
     }
     private static void ValidateSource(string id, string root)
     { if (!Guid.TryParseExact(id, "N", out _) || string.IsNullOrWhiteSpace(root)) throw new ArgumentException("Ungültige Quellenidentität oder Wurzel."); }

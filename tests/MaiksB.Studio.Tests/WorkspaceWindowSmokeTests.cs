@@ -7,6 +7,8 @@ using Avalonia.ReactiveUI;
 using MaiksB.Studio.ViewModels;
 using Microsoft.Extensions.DependencyInjection;
 using MaiksB.Studio.Sources;
+using MaiksB.Studio.Persistence;
+using System.Collections.Specialized;
 
 namespace MaiksB.Studio.Tests;
 
@@ -17,15 +19,28 @@ public sealed class AvaloniaHeadlessCollection { }
 [Collection("Avalonia headless")]
 public sealed class WorkspaceWindowSmokeTests
 {
+    private static readonly object AvaloniaSetupLock = new();
+    private static bool _avaloniaReady;
+
+    private static void SetupHeadless()
+    {
+        lock (AvaloniaSetupLock)
+        {
+            if (_avaloniaReady) return;
+            AppBuilder.Configure<App>()
+                .UseHeadless(new AvaloniaHeadlessPlatformOptions())
+                .UseReactiveUI()
+                .SetupWithoutStarting();
+            _avaloniaReady = true;
+        }
+    }
+
     /// <summary>Checks automatic activation, deactivation, and state refresh through real headless windows.</summary>
     [AvaloniaFact]
     [Trait("Suite", "Headless")]
     public async Task WindowLoadsAndShowsEmptyWorkspace()
     {
-        AppBuilder.Configure<App>()
-            .UseHeadless(new AvaloniaHeadlessPlatformOptions())
-            .UseReactiveUI()
-            .SetupWithoutStarting();
+        SetupHeadless();
 
         var markdownView = Assert.IsType<StackPanel>(SafeMarkdownView.Create("# Safe heading\n\nVisible [label](https://example.invalid)\n\n<img src=\"https://example.invalid/pixel\">\n\n```mermaid\ngraph TD\n```"));
         var rendered = markdownView.Children.OfType<TextBlock>().Select(block => block.Text ?? string.Empty).ToArray();
@@ -175,6 +190,173 @@ public sealed class WorkspaceWindowSmokeTests
         Assert.Null(explorerViewModel.SelectedDocument);
         Assert.Null(explorerViewModel.MarkdownPreview);
         explorerWindow.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        await explorerViewModel.DisposeSourceWatchersAsync();
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task RevocationClearsVisibleContentAndDelayedSearchCannotCrossWorkspaceSwitch()
+    {
+        SetupHeadless();
+
+        using var workspace = new TemporaryDirectory();
+        using var nextWorkspace = new TemporaryDirectory();
+        using var source = new TemporaryDirectory();
+        using var liveSource = new TemporaryDirectory();
+        await File.WriteAllTextAsync(Path.Combine(source.Path, "private.md"), "private phrase revoked");
+        await File.WriteAllTextAsync(Path.Combine(liveSource.Path, "live.md"), "delayed phrase allowed");
+        var viewModel = new WorkspaceViewModel();
+        var window = new MainWindow(viewModel);
+        window.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        var wrongThreadMutation = false;
+        viewModel.PropertyChanged += (_, _) => wrongThreadMutation |= !Dispatcher.UIThread.CheckAccess();
+        viewModel.SearchHits.CollectionChanged += (_, _) => wrongThreadMutation |= !Dispatcher.UIThread.CheckAccess();
+        viewModel.Sources.CollectionChanged += (_, _) => wrongThreadMutation |= !Dispatcher.UIThread.CheckAccess();
+
+        await viewModel.OpenWorkspaceAsync(workspace.Path);
+        await viewModel.ImportFolderAsync(source.Path);
+        viewModel.SearchQuery = "private phrase";
+        await viewModel.SearchAsync();
+        var revokedHit = Assert.Single(viewModel.SearchHits);
+        viewModel.SelectedHit = revokedHit;
+        Assert.True(await viewModel.OpenSelectedHitAsync());
+        viewModel.SelectedSource = Assert.Single(viewModel.Sources);
+
+        var cleanupObserved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var oldSearchEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseOldSearch = new TaskCompletionSource<IReadOnlyList<WorkspaceStore.SearchHit>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var searchCalls = 0;
+        viewModel.SearchOperationOverride = async (_, _, _, _) =>
+        {
+            if (Interlocked.Increment(ref searchCalls) == 1)
+            {
+                oldSearchEntered.TrySetResult();
+                return await releaseOldSearch.Task;
+            }
+            return Array.Empty<WorkspaceStore.SearchHit>();
+        };
+        var openEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseOpen = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        viewModel.OpenHitBeforeCommitOverride = async _ =>
+        {
+            openEntered.TrySetResult();
+            await releaseOpen.Task;
+        };
+        var oldSearch = viewModel.SearchAsync();
+        var oldOpen = viewModel.OpenSelectedHitAsync();
+        await Task.WhenAll(oldSearchEntered.Task, openEntered.Task).WaitAsync(TimeSpan.FromSeconds(3));
+        viewModel.RevokedSourceCleanupOverride = async (_, _, _) =>
+        {
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                Assert.Empty(viewModel.SearchHits);
+                Assert.Null(viewModel.SelectedHit);
+                Assert.Null(viewModel.SelectedDocument);
+                Assert.Null(viewModel.MarkdownPreview);
+                Assert.Empty(viewModel.Sources);
+            });
+            cleanupObserved.TrySetResult();
+            throw new OperationCanceledException("Synthetic interrupted derived-index cleanup.");
+        };
+        await viewModel.RevokeSelectedSourceAsync();
+        await cleanupObserved.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        releaseOldSearch.TrySetResult(new[] { revokedHit });
+        releaseOpen.TrySetResult();
+        await oldSearch.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.False(await oldOpen.WaitAsync(TimeSpan.FromSeconds(3)));
+        Assert.Empty(viewModel.SearchHits);
+        Assert.Null(viewModel.SelectedDocument);
+        viewModel.SearchOperationOverride = null;
+        viewModel.OpenHitBeforeCommitOverride = null;
+
+        await viewModel.ImportFolderAsync(liveSource.Path);
+        viewModel.SearchQuery = "delayed phrase";
+        await viewModel.SearchAsync();
+        var delayedHit = Assert.Single(viewModel.SearchHits);
+        var searchEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseSearch = new TaskCompletionSource<IReadOnlyList<WorkspaceStore.SearchHit>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        viewModel.SearchOperationOverride = async (_, _, _, _) =>
+        {
+            searchEntered.TrySetResult();
+            return await releaseSearch.Task;
+        };
+        var staleWorkspaceSearch = viewModel.SearchAsync();
+        await searchEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        await viewModel.OpenWorkspaceAsync(nextWorkspace.Path);
+        releaseSearch.TrySetResult(new[] { delayedHit });
+        await staleWorkspaceSearch.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal(nextWorkspace.Path, viewModel.WorkspacePath);
+        Assert.Empty(viewModel.SearchHits);
+        Assert.False(wrongThreadMutation);
+
+        window.Close();
+        await viewModel.DisposeSourceWatchersAsync();
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task UnavailableSavedSourceDoesNotBlockWorkspaceOrOtherSourceAndStorageCannotBeImported()
+    {
+        SetupHeadless();
+
+        using var workspace = new TemporaryDirectory();
+        using var allowed = new TemporaryDirectory();
+        using var missingParent = new TemporaryDirectory();
+        var missing = Path.Combine(missingParent.Path, "will-disappear");
+        Directory.CreateDirectory(missing);
+        await File.WriteAllTextAsync(Path.Combine(missing, "cached.md"), "cached missingtoken content");
+        await File.WriteAllTextAsync(Path.Combine(allowed.Path, "allowed.md"), "accessible source token");
+        var viewModel = new WorkspaceViewModel();
+        var window = new MainWindow(viewModel);
+        window.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        await viewModel.OpenWorkspaceAsync(workspace.Path);
+
+        await viewModel.ImportFolderAsync(workspace.Path);
+        Assert.Equal(ScanStatus.Excluded, viewModel.Scan?.Status);
+        Assert.Empty(viewModel.Sources);
+
+        var id = WorkspaceId.Parse((await File.ReadAllTextAsync(Path.Combine(workspace.Path, ".maiksb-workspace-id"))).Trim());
+        var store = await WorkspaceStore.OpenAsync(workspace.Path, id);
+        var missingId = Guid.NewGuid().ToString("N");
+        var allowedId = Guid.NewGuid().ToString("N");
+        var overlappingId = Guid.NewGuid().ToString("N");
+        await store.GrantSourceAsync(missingId, missing);
+        await store.GrantSourceAsync(allowedId, allowed.Path);
+        await store.IndexCompleteSourceAsync(missingId, await new MarkdownSourceScanner().ScanAsync(missing));
+        var allowedScan = await new MarkdownSourceScanner().ScanAsync(allowed.Path);
+        await store.IndexCompleteSourceAsync(allowedId, allowedScan);
+        Directory.Delete(missing, recursive: true);
+        await File.WriteAllTextAsync(Path.Combine(workspace.Path, "accidental.md"), "workspace storage token");
+        await store.GrantSourceAsync(overlappingId, workspace.Path);
+        await store.IndexCompleteSourceAsync(overlappingId, await new MarkdownSourceScanner().ScanAsync(workspace.Path));
+
+        await viewModel.OpenWorkspaceAsync(workspace.Path);
+        Assert.True(viewModel.IsWorkspaceOpen);
+        if (!OperatingSystem.IsWindows())
+        {
+            var workspaceAlias = Path.Combine(missingParent.Path, "workspace-link");
+            Directory.CreateSymbolicLink(workspaceAlias, workspace.Path);
+            await Assert.ThrowsAsync<IOException>(() => viewModel.OpenWorkspaceAsync(workspaceAlias));
+            Assert.Equal(workspace.Path, viewModel.WorkspacePath);
+        }
+        Assert.Equal(2, viewModel.Sources.Count);
+        Assert.DoesNotContain(viewModel.Sources, grant => string.Equals(grant.Root, workspace.Path, StringComparison.Ordinal));
+        Assert.DoesNotContain((await store.GetEnabledSourcesAsync()).Select(grant => grant.SourceId), sourceId => sourceId == overlappingId);
+        viewModel.SearchQuery = "accessible token";
+        await viewModel.SearchAsync();
+        Assert.Equal(allowedId, Assert.Single(viewModel.SearchHits).SourceId);
+        viewModel.SearchQuery = "missingtoken";
+        await viewModel.SearchAsync();
+        Assert.Empty(viewModel.SearchHits);
+        viewModel.SelectedSource = viewModel.Sources.Single(grant => grant.SourceId == missingId);
+        await viewModel.ReindexAsync();
+        Assert.Equal(ScanStatus.Unreachable, viewModel.Scan?.Status);
+        viewModel.SearchQuery = "workspace storage token";
+        await viewModel.SearchAsync();
+        Assert.Empty(viewModel.SearchHits);
+
+        window.Close();
+        await viewModel.DisposeSourceWatchersAsync();
     }
 
     private sealed class ControlledFolderPicker(string? folder) : IMarkdownFolderPicker

@@ -195,6 +195,9 @@ public sealed class MarkdownSourceScanner
         }
     }
 
+    /// <summary>Validates an explicit workspace directory with the scanner's no-link path checks.</summary>
+    internal static void ValidateExplicitRoot(string path) => EnsureRegularPath(Path.GetFullPath(path));
+
     private sealed class LimitException(string code) : Exception { public string Code { get; } = code; }
 
 }

@@ -3,7 +3,7 @@ using MaiksB.Studio.Persistence;
 namespace MaiksB.Studio.Sources;
 
 /// <summary>Treats watcher notifications as hints and converges through the bounded scanner.</summary>
-public sealed class MarkdownSourceReconciler : IDisposable
+public sealed class MarkdownSourceReconciler : IDisposable, IAsyncDisposable
 {
     private readonly WorkspaceStore _store;
     private readonly MarkdownSourceScanner _scanner;
@@ -12,9 +12,12 @@ public sealed class MarkdownSourceReconciler : IDisposable
     private readonly FileSystemWatcher _watcher;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private int _disposed;
+    private readonly object _disposeGate = new();
+    private Task? _disposeTask;
     private int _dirty;
     private int _signalWorker;
     private readonly CancellationTokenSource _lifetime = new();
+    private readonly Task _periodicTask;
 
     /// <summary>Starts watching one already-granted source; watcher errors trigger the same full reconciliation.</summary>
     public MarkdownSourceReconciler(WorkspaceStore store, WorkspaceStore.SourceGrant grant, MarkdownSourceScanner? scanner = null)
@@ -23,7 +26,7 @@ public sealed class MarkdownSourceReconciler : IDisposable
         _watcher = new FileSystemWatcher(_root) { IncludeSubdirectories = true, NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size, EnableRaisingEvents = true };
         _watcher.Changed += Signal; _watcher.Created += Signal; _watcher.Deleted += Signal; _watcher.Renamed += Signal;
         _watcher.Error += (_, _) => SignalForReconciliation();
-        _ = RunPeriodicCatchUpAsync();
+        _periodicTask = RunPeriodicCatchUpAsync();
     }
 
     /// <summary>For a file event, overflow recovery, startup catch-up or explicit manual reindex.</summary>
@@ -46,6 +49,7 @@ public sealed class MarkdownSourceReconciler : IDisposable
     /// <summary>Simulates a duplicate, lost-event recovery, or overflow notification with no trusted path payload.</summary>
     public void SignalForReconciliation()
     {
+        if (Volatile.Read(ref _disposed) != 0) return;
         Volatile.Write(ref _dirty, 1);
         if (Interlocked.CompareExchange(ref _signalWorker, 1, 0) == 0) _ = ReconcileFromSignalAsync();
     }
@@ -79,8 +83,28 @@ public sealed class MarkdownSourceReconciler : IDisposable
     /// <inheritdoc />
     public void Dispose()
     {
+        _ = DisposeAsync();
+    }
+
+    private void Stop()
+    {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         _watcher.Dispose(); _lifetime.Cancel();
-        _gate.Wait(); _gate.Release();
+    }
+
+    /// <summary>Stops reconciliation without blocking the UI thread on an in-flight scan.</summary>
+    public ValueTask DisposeAsync()
+    {
+        lock (_disposeGate) return new ValueTask(_disposeTask ??= DisposeCoreAsync());
+    }
+
+    private async Task DisposeCoreAsync()
+    {
+        Stop();
+        await _periodicTask.ConfigureAwait(false);
+        await _gate.WaitAsync().ConfigureAwait(false);
+        _gate.Release();
+        _gate.Dispose();
+        _lifetime.Dispose();
     }
 }

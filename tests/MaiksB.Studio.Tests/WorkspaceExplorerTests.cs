@@ -54,8 +54,9 @@ public sealed class WorkspaceExplorerTests
             var revised = Assert.Single(await a.SearchAsync("revised"));
             Assert.NotEqual(hitsA[0].Revision, revised.Revision);
 
+            await a.DisableSourceAsync(idA);
             using var interrupted = new CancellationTokenSource(); interrupted.Cancel();
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => a.RevokeSourceAsync(idA, interrupted.Token));
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => a.CleanupRevokedSourceAsync(idA, interrupted.Token));
             a = await WorkspaceStore.OpenAsync(data, WorkspaceId.Parse(await ReadWorkspaceId(a)));
             Assert.Empty(await a.SearchAsync("revised"));
             await a.GrantSourceAsync(idA, sourceA);
@@ -96,6 +97,31 @@ public sealed class WorkspaceExplorerTests
 
     [Fact]
     [Trait("Suite", "Integration")]
+    public async Task SearchScopesAuthorizedSourcesBeforeApplyingResultLimit()
+    {
+        var data = NewRoot(); var stale = NewRoot(); var allowed = NewRoot();
+        try
+        {
+            for (var i = 0; i < 30; i++)
+                await File.WriteAllTextAsync(Path.Combine(stale, $"stale-{i:D2}.md"), "opal scope sentinel stale");
+            await File.WriteAllTextAsync(Path.Combine(allowed, "allowed.md"), "opal scope sentinel allowed");
+            var store = await WorkspaceStore.OpenAsync(data, WorkspaceId.Create());
+            var staleId = Guid.NewGuid().ToString("N"); var allowedId = Guid.NewGuid().ToString("N");
+            await store.GrantSourceAsync(staleId, stale); await store.GrantSourceAsync(allowedId, allowed);
+            await store.IndexCompleteSourceAsync(staleId, await CompleteScan(stale));
+            await store.IndexCompleteSourceAsync(allowedId, await CompleteScan(allowed));
+            await store.DisableSourceAsync(staleId); // Deliberately leave its thirty derived rows behind.
+
+            var hits = await store.SearchAsync("opal scope sentinel", limit: 1);
+            var hit = Assert.Single(hits);
+            Assert.Equal(allowedId, hit.SourceId);
+            Assert.Equal("allowed.md", hit.RelativePath);
+        }
+        finally { Directory.Delete(data, true); Directory.Delete(stale, true); Directory.Delete(allowed, true); }
+    }
+
+    [Fact]
+    [Trait("Suite", "Integration")]
     public async Task DuplicateHintsAndLostHintsConvergeWithoutDeletingOnIncompleteScan()
     {
         var data = NewRoot(); var source = NewRoot();
@@ -127,7 +153,12 @@ public sealed class WorkspaceExplorerTests
             Assert.Equal(ScanStatus.Incomplete, incomplete.Status);
             Assert.Single(await store.SearchAsync("unannounced"));
         }
-        finally { limited?.Dispose(); reconciler?.Dispose(); Directory.Delete(data, true); Directory.Delete(source, true); }
+        finally
+        {
+            if (limited is not null) await limited.DisposeAsync();
+            if (reconciler is not null) await reconciler.DisposeAsync();
+            Directory.Delete(data, true); Directory.Delete(source, true);
+        }
     }
 
     private static string NewRoot()
