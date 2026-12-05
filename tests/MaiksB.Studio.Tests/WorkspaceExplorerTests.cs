@@ -19,7 +19,7 @@ public sealed class WorkspaceExplorerTests
             var store = await WorkspaceStore.OpenAsync(data, id);
             await File.WriteAllTextAsync(Path.Combine(source, "note.md"), "sqlite fts5 ready");
             var sourceId = Guid.NewGuid().ToString("N"); await store.GrantSourceAsync(sourceId, source);
-            await store.IndexCompleteSourceAsync(sourceId, await new MarkdownSourceScanner().ScanAsync(source));
+            await store.IndexCompleteSourceAsync(sourceId, await CompleteScan(source));
             Assert.Single(await store.SearchAsync("fts5"));
         }
         finally { Directory.Delete(data, true); Directory.Delete(source, true); }
@@ -39,8 +39,8 @@ public sealed class WorkspaceExplorerTests
             await a.SetAsync("authoritative", "preserve");
             var idA = Guid.NewGuid().ToString("N"); var idB = Guid.NewGuid().ToString("N");
             await a.GrantSourceAsync(idA, sourceA); await b.GrantSourceAsync(idB, sourceB);
-            var scanA = await new MarkdownSourceScanner().ScanAsync(sourceA);
-            var scanB = await new MarkdownSourceScanner().ScanAsync(sourceB);
+            var scanA = await CompleteScan(sourceA);
+            var scanB = await CompleteScan(sourceB);
             await a.IndexCompleteSourceAsync(idA, scanA); await b.IndexCompleteSourceAsync(idB, scanB);
             var hitsA = await a.SearchAsync("cobalt notebook"); var hitsB = await b.SearchAsync("cobalt notebook");
             Assert.Single(hitsA); Assert.Single(hitsB);
@@ -49,7 +49,7 @@ public sealed class WorkspaceExplorerTests
             Assert.NotEqual(hitsA[0].Revision, hitsB[0].Revision);
             Assert.Contains("[cobalt]", hitsA[0].Snippet);
             await File.WriteAllTextAsync(Path.Combine(sourceA, "same.md"), "cobalt notebook revised");
-            var changed = await new MarkdownSourceScanner().ScanAsync(sourceA);
+            var changed = await CompleteScan(sourceA);
             await a.IndexCompleteSourceAsync(idA, changed);
             var revised = Assert.Single(await a.SearchAsync("revised"));
             Assert.NotEqual(hitsA[0].Revision, revised.Revision);
@@ -78,7 +78,7 @@ public sealed class WorkspaceExplorerTests
             var id = WorkspaceId.Create(); var store = await WorkspaceStore.OpenAsync(data, id); var sourceId = Guid.NewGuid().ToString("N");
             await store.SetAsync("user-note", "must-survive-index-rebuild");
             await store.GrantSourceAsync(sourceId, source);
-            await store.IndexCompleteSourceAsync(sourceId, await new MarkdownSourceScanner().ScanAsync(source));
+            await store.IndexCompleteSourceAsync(sourceId, await CompleteScan(source));
             var partial = new MarkdownScanResult(ScanStatus.Incomplete, Array.Empty<MarkdownDocument>(), "test", Path.GetFullPath(source));
             await Assert.ThrowsAsync<InvalidOperationException>(() => store.IndexCompleteSourceAsync(sourceId, partial));
             Assert.True(Assert.Single(await store.SearchAsync("persistent")).Snippet.Length <= 320);
@@ -141,6 +141,20 @@ public sealed class WorkspaceExplorerTests
             if (info.Exists && info.ResolveLinkTarget(returnFinalTarget: true) is { } target) current = target.FullName;
         }
         return current;
+    }
+
+    private static async Task<MarkdownScanResult> CompleteScan(string root)
+    {
+        var markdownPath = Directory.EnumerateFiles(root, "*.md", SearchOption.AllDirectories).First();
+        if (!OperatingSystem.IsWindows())
+        {
+            var recognized = NativeUnixFileType.TryGetKind(markdownPath, out var nativeKind);
+            Assert.True(recognized && nativeKind == NativeUnixFileType.RegularFile,
+                $"Native file kind was recognized={recognized}, kind=0x{nativeKind:x}, architecture={System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture}.");
+        }
+        var result = await new MarkdownSourceScanner().ScanAsync(root);
+        Assert.True(result.Status == ScanStatus.Complete, $"Synthetic root scan returned {result.Status}: {result.ErrorCode}.");
+        return result;
     }
 
     private static void CreateVersionTwo(string path, string id, string role, string dataTable)
