@@ -1,6 +1,6 @@
 # Entwicklungsrichtlinien
 
-**Version 1.0.0 – 2026-12-05**<br>
+**Version 1.0.1 – 2026-12-05**<br>
 Diese verbindliche Richtlinie gilt für neue und geänderte Projektteile, menschliche Beiträge, Agenten-Delegationen und Reviews. Sie ergänzt [AGENTS.md](../AGENTS.md), [CONTRIBUTING.md](../CONTRIBUTING.md), [Architektur](architektur.md), [Bedrohungsmodell](bedrohungsmodell.md), [Teststrategie](teststrategie.md), ADRs und den jeweiligen Issue-Scope. Eigentümervorgaben, Sicherheits-, Lizenz-, Kosten- und Git-Regeln bleiben maßgeblich.
 
 ## Verantwortlichkeiten und Abhängigkeiten
@@ -17,56 +17,110 @@ Use Cases müssen unabhängig von Desktop-UI und technischer Infrastruktur aufru
 
 ## C#- und MVVM-Beispiele
 
-Der positive Ausschnitt zeigt die Richtung: Das ViewModel spricht einen Use-Case-Vertrag an und exponiert nur Präsentationszustand. Der Use Case kennt keine UI- oder Infrastrukturtypen. Die Infrastrukturimplementierung wird am Composition Root registriert.
+Der positive Ausschnitt zeigt eine lesende Suche ohne persistente Effekte. Ein getypter Use-Case-Ausgang unterscheidet Erfolg (auch mit null Treffern), erwarteten Fehler und Abbruch. Das ViewModel überträgt diese Ergebnisse in bindbaren Präsentationszustand. Der Use Case kennt keine UI- oder Infrastrukturtypen. Die Infrastrukturimplementierung wird am Composition Root registriert.
 
 ```csharp
-/// <summary>Beschreibt das Ergebnis eines Quellenimports.</summary>
-public sealed record ImportResult(int ImportedCount);
+using System;
+using System.Collections.Generic;
+using System.Reactive.Disposables;
+using System.Reactive.Linq;
+using ReactiveUI;
 
-/// <summary>Importiert eine ausdrücklich ausgewählte Markdown-Quelle in einen Workspace.</summary>
-public interface IImportMarkdown
+/// <summary>Beschreibt das fachliche Ergebnis einer lesenden Suche.</summary>
+public abstract record SearchOutcome;
+
+/// <summary>Die Suche war erfolgreich; eine leere Trefferliste ist ein reguläres Ergebnis.</summary>
+/// <param name="Hits">Die gefundenen Treffer; darf leer sein.</param>
+public sealed record SearchSucceeded(IReadOnlyList<string> Hits) : SearchOutcome;
+
+/// <summary>Die Suche wurde auf Anforderung abgebrochen.</summary>
+public sealed record SearchCancelled : SearchOutcome;
+
+/// <summary>Die Suche konnte aus einem erwarteten fachlichen Grund nicht ausgeführt werden.</summary>
+/// <param name="UserMessage">Eine sichere, für die Oberfläche geeignete Meldung.</param>
+public sealed record SearchFailed(string UserMessage) : SearchOutcome;
+
+/// <summary>Führt eine lesende Dokumentsuche aus.</summary>
+public interface ISearchDocuments
 {
-    /// <summary>Führt den Import aus und berücksichtigt den Abbruch der aufrufenden Aktion.</summary>
-    Task<ImportResult> ExecuteAsync(string selectedRoot, CancellationToken cancellationToken);
+    /// <summary>Gibt Erfolg, erwarteten Fehler oder Abbruch als getyptes Ergebnis zurück.</summary>
+    Task<SearchOutcome> ExecuteAsync(string query, CancellationToken cancellationToken);
 }
 
-/// <summary>Koordiniert den UI-unabhängigen Markdown-Import.</summary>
-public sealed class ImportMarkdownService(ISourceScanner scanner, IWorkspaceWriter writer)
-    : IImportMarkdown
+/// <summary>Zeigt Suchergebnisse und den Ausführungszustand der Suche an.</summary>
+public sealed class SearchViewModel : ReactiveObject, IActivatableViewModel
 {
-    /// <inheritdoc />
-    public async Task<ImportResult> ExecuteAsync(
-        string selectedRoot, CancellationToken cancellationToken)
+    private readonly ISearchDocuments _searchDocuments;
+    private IReadOnlyList<string> _hits = Array.Empty<string>();
+    private string _status = "Bereit";
+
+    /// <summary>Erstellt das Präsentationsmodell mit dem Such-Use-Case.</summary>
+    /// <param name="searchDocuments">Der UI-unabhängige Such-Use-Case.</param>
+    public SearchViewModel(ISearchDocuments searchDocuments)
     {
-        var scan = await scanner.ScanAsync(selectedRoot, cancellationToken);
-        if (!scan.IsComplete)
-            return new ImportResult(0);
+        _searchDocuments = searchDocuments;
+        Search = ReactiveCommand.CreateFromTask<string, SearchOutcome>(
+            (query, cancellationToken) => _searchDocuments.ExecuteAsync(query, cancellationToken));
 
-        await writer.SaveAsync(scan.Documents, cancellationToken);
-        return new ImportResult(scan.Documents.Count);
+        this.WhenActivated(disposables =>
+        {
+            Search.IsExecuting
+                .Where(isExecuting => isExecuting)
+                .Subscribe(_ =>
+                {
+                    Hits = Array.Empty<string>();
+                    Status = "Suche läuft.";
+                })
+                .DisposeWith(disposables);
+            Search.Subscribe(ApplyOutcome).DisposeWith(disposables);
+            Search.ThrownExceptions
+                .Subscribe(_ => Status = "Unerwarteter Fehler bei der Suche.")
+                .DisposeWith(disposables);
+        });
     }
-}
 
-/// <summary>Stellt den Importzustand für die View dar.</summary>
-public sealed class ImportViewModel(IImportMarkdown import) : ReactiveObject
-{
-    private string _status = string.Empty;
+    /// <summary>Verwaltet Abbruch und Ressourcen während der View-Aktivierung.</summary>
+    public ViewModelActivator Activator { get; } = new();
 
-    /// <summary>Zeigt den aktuellen Status in der Oberfläche.</summary>
+    /// <summary>Zeigt die fachliche Suchmeldung an.</summary>
     public string Status
     {
         get => _status;
         private set => this.RaiseAndSetIfChanged(ref _status, value);
     }
 
-    /// <summary>Startet einen Import für den ausdrücklich ausgewählten Quellenpfad.</summary>
-    public ReactiveCommand<string, ImportResult> Import { get; } =
-        ReactiveCommand.CreateFromTask<string, ImportResult>(
-            (root, cancellationToken) => import.ExecuteAsync(root, cancellationToken));
+    /// <summary>Enthält die Treffer der letzten erfolgreichen Suche.</summary>
+    public IReadOnlyList<string> Hits
+    {
+        get => _hits;
+        private set => this.RaiseAndSetIfChanged(ref _hits, value);
+    }
+
+    /// <summary>Startet die Suche; die View bindet Busy-Zustand und Ausführbarkeit an den Command.</summary>
+    public ReactiveCommand<string, SearchOutcome> Search { get; }
+
+    private void ApplyOutcome(SearchOutcome outcome)
+    {
+        switch (outcome)
+        {
+            case SearchSucceeded success:
+                Hits = success.Hits;
+                Status = success.Hits.Count == 0 ? "Keine Treffer." : "Suche abgeschlossen.";
+                break;
+            case SearchCancelled:
+                Status = "Suche abgebrochen.";
+                break;
+            case SearchFailed failure:
+                Status = failure.UserMessage;
+                break;
+        }
+    }
 }
 ```
 
-Der View-Adapter darf einen nativen Ordnerdialog anzeigen und den ausgewählten Wert an den Command übergeben. Bei Aktivierungs-Subscriptions werden ReactiveUI-Mechanismen wie `WhenActivated` und Disposable-Lebenszyklen verwendet. `IsExecuting`, `CanExecute`, Fehler- und Abbruchzustände werden bevorzugt über ReactiveCommand statt manuell synchronisierte Buttonzustände modelliert.
+Die View bindet ihren Busy-Indikator und die Suchschaltfläche an `Search.IsExecuting` (bzw. `Search.CanExecute`); `ReactiveCommand` aktualisiert diese Signale. Die Use-Case-Implementierung wandelt eine angeforderte Cancellation in `SearchCancelled` um und gibt erwartete Fehler als `SearchFailed` zurück. Unerwartete Exceptions werden über `ThrownExceptions` beobachtet und nicht als leerer Erfolg ausgegeben. Die Aktivierungs-Subscriptions werden über `WhenActivated` bei Deaktivierung entsorgt. Der Ausschnitt zeigt keine konkrete XAML-Bindung und keinen separaten Cancel-Command; diese sind bei Bedarf im UI-Adapter bzw. Use Case zu ergänzen.
+
+Die verwendeten Signaturen wurden gegen `Avalonia.ReactiveUI` 11.3.9 und die dadurch gelockte `ReactiveUI`-Version 20.1.1 geprüft. Der positive Ausschnitt wurde zusätzlich in einem temporären Scratch-Projekt mit Referenz auf das Desktopprojekt kompiliert; er ist ein API-Beispiel, kein vollständiger Produkt-Use-Case.
 
 ```csharp
 // Nicht zulässig: ViewModel hängt an Avalonia und erzeugt View-Controls.
@@ -112,7 +166,7 @@ Diese Gates können Quelltext kompilieren und getestetes Verhalten bestätigen, 
 
 ### Nach #20 sinnvoll automatisierbar
 
-Nach #20 und sobald konkrete, stabile Projektgrenzen sowie passende Tests existieren, kann #20 ein schlankes Architekturtest-Gate hinzufügen: verbieten, dass Model/Application-Projekte Avalonia-, SQLite- oder konkrete Infrastructure-Assemblies referenzieren; erlaubte Referenzrichtung der Projekte prüfen; ausgewählte kritische Referenzregeln durch Tests absichern. Es soll nur Regeln automatisieren, die aus freigegebener Architektur folgen und bei Verstoß verständlich fehlschlagen. Kostenpflichtige Tools und unnötige Pakete sind ausgeschlossen. Analyzer-Konfiguration wird nur ergänzt, wenn sie den konkreten Code verlässlich verbessert und ohne Paket-/Lizenzrisiko auskommt. Keine vorgezogenen Änderungen an Projektgrenzen im Rahmen dieser Richtlinie.
+**Lieferreihenfolge:** #20 entscheidet zuerst die Sollarchitektur und stellt die erforderlichen Projektgrenzen her. Sobald diese Grenzen bestehen, ergänzt #20 vor den Refactorings #21–#24 ein schlankes Architekturtest-Gate: Model-/Application-Projekte dürfen keine Avalonia-, SQLite- oder konkreten Infrastructure-Assemblies referenzieren; erlaubte Projektreferenzen werden geprüft und kritische Regeln verständlich getestet. Automatisiert werden nur Regeln, die aus der freigegebenen Architektur folgen. Kostenpflichtige Tools und unnötige Pakete sind ausgeschlossen. Analyzer-Konfiguration kommt nur hinzu, wenn sie den konkreten Code verlässlich verbessert und ohne Paket-/Lizenzrisiko auskommt. Dieser Richtlinienauftrag nimmt keine Projektgrenzen oder Codeänderungen vorweg.
 
 ### Im Review zu prüfen
 
@@ -129,6 +183,15 @@ Eine Änderung ist erst fertig, wenn:
 5. Fehler, Abbruch, Threading und Ressourcenfreigabe angemessen behandelt werden; Sicherheits- und Isolationsinvarianten erhalten sind.
 6. Relevante Architektur-/ADR-, Bedrohungsmodell-, Lizenz-, SBOM- und Nutzerdokumentation synchronisiert ist.
 7. Diff und Links geprüft sind, CI-Ergebnis vorliegt und eine menschlich nachvollziehbare Architekturprüfung dokumentiert ist.
+
+## Review-Checkliste und PR-Nachweis
+
+- [ ] **Scope lesen:** Issue-Kriterien und PR-Zusammenfassung vergleichen; Abweichungen im PR-Review benennen.
+- [ ] **Abhängigkeit nachverfolgen:** Geänderte Aufrufkette von View/Host bis Use Case und Adapter öffnen; im PR-Feld „Architekturprüfung“ eine repräsentative Datei-/Projektkette notieren.
+- [ ] **Testaussagen prüfen:** Testnamen und Assertions für geändertes Verhalten ansehen; im PR-Feld „Tests“ Befehle, Ergebnisse und nicht geprüfte Plattformen festhalten.
+- [ ] **Fehlerpfade durchgehen:** Erfolgs-, leeres, erwartetes Fehler- und Abbruchverhalten samt Freigabe-/Ressourcenfolgen verfolgen; das Ergebnis unter „Sicherheit/Fehlerbehandlung“ vermerken.
+- [ ] **Änderungskontext abgleichen:** Diff, Verweise und betroffene ADR-/Bedrohungsmodell-/Lizenznachweise prüfen; im PR-Feld „Entscheidungen“ nötige Aktualisierungen oder „keine Ausnahme“ eintragen.
+- [ ] **Gates und Restpunkte prüfen:** CI-Status sowie ungelöste Reviewbefunde ansehen; offene Punkte im PR als konkrete Nacharbeit mit Zuständigkeit festhalten.
 
 ## Begründete Ausnahmen
 
