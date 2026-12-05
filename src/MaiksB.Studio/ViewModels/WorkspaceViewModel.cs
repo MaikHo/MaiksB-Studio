@@ -173,10 +173,10 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
     }
 
     /// <summary>Request passed from a bound command to the native folder-picker adapter.</summary>
-    public sealed record FolderPickerRequest(bool OpenWorkspace, CancellationToken CancellationToken, TaskCompletionSource PickerCompletion);
+    public sealed record FolderPickerRequest(bool OpenWorkspace, CancellationToken CancellationToken);
 
     /// <summary>ReactiveUI boundary for the native folder-picker adapter.</summary>
-    public Interaction<FolderPickerRequest, string?> PickFolder { get; } = new();
+    public Interaction<FolderPickerRequest, Task<string?>> PickFolder { get; } = new();
 
     /// <summary>Whether an operation lifecycle is active.</summary>
     public bool IsBusy { get => _isBusy; private set => this.RaiseAndSetIfChanged(ref _isBusy, value); }
@@ -354,16 +354,31 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
 
     private async Task<string?> HandleFolderPickerAsync(bool openWorkspace, CancellationToken token, OperationSession session)
     {
-        var pickerCompletion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pending = await PickFolder.Handle(new FolderPickerRequest(openWorkspace, token));
         try
         {
-            return await PickFolder.Handle(new FolderPickerRequest(openWorkspace, token, pickerCompletion));
+            return await pending.WaitAsync(token);
         }
-        finally
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
-            try { await pickerCompletion.Task.WaitAsync(session.Lifetime.Token); }
-            catch (OperationCanceledException) when (session.Lifetime.IsCancellationRequested) { }
+            if (!session.Token.IsCancellationRequested)
+            {
+                try { await pending.WaitAsync(session.Token); }
+                catch (OperationCanceledException) when (session.Token.IsCancellationRequested) { }
+                catch (Exception) { /* Cancellation owns this result; the adapter failure is data-free. */ }
+            }
+            else
+            {
+                _ = ObservePickerCompletionAsync(pending);
+            }
+            throw;
         }
+    }
+
+    private static async Task ObservePickerCompletionAsync(Task<string?> pending)
+    {
+        try { await pending.ConfigureAwait(false); }
+        catch (Exception) { /* Observe late adapter failures without retaining their data. */ }
     }
 
     private void CancelOperation()

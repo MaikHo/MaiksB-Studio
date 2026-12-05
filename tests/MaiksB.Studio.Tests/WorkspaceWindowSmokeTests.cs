@@ -723,6 +723,41 @@ public sealed class WorkspaceWindowSmokeTests
         window.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
     }
 
+    /// <summary>Picker interaction failures before adapter startup fail fast and allow a same-session retry.</summary>
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task MissingPickerHandlerFailsSafelyAndAllowsRetry()
+    {
+        SetupHeadless();
+        using var source = new TemporaryDirectory();
+        await File.WriteAllTextAsync(Path.Combine(source.Path, "retry.md"), "retry succeeds");
+        var viewModel = new WorkspaceViewModel();
+        using var activated = viewModel.Activator.Activate();
+        viewModel.ActivateOperations();
+
+        await viewModel.ImportSourceCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(3));
+
+        Assert.False(viewModel.IsBusy);
+        Assert.Equal(WorkspaceViewModel.ExplorerOperationError.Unexpected, viewModel.OperationError);
+        Assert.Equal(viewModel.Copy.ScanFailed, viewModel.OperationErrorMessage);
+        Assert.Equal(ScanStatus.Failed, viewModel.Scan?.Status);
+
+        var pickerCalls = 0;
+        using var handler = viewModel.PickFolder.RegisterHandler(context =>
+        {
+            pickerCalls++;
+            context.SetOutput(Task.FromResult<string?>(source.Path));
+        });
+        await viewModel.ImportSourceCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(3));
+
+        Assert.Equal(1, pickerCalls);
+        Assert.False(viewModel.IsBusy);
+        Assert.Null(viewModel.OperationError);
+        Assert.Equal(ScanStatus.Complete, viewModel.Scan?.Status);
+        await viewModel.DisposeSourceWatchersAsync();
+        viewModel.DeactivateOperations();
+    }
+
     /// <summary>Cancellation during workspace preparation disposes only new adapters and retains the old workspace watchers.</summary>
     [AvaloniaFact]
     [Trait("Suite", "Headless")]
