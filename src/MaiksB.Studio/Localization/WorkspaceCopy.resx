@@ -15,4 +15,5 @@
   <data name="ScanUnreachable" xml:space="preserve"><value>Ordner nicht erreichbar. Bestehende Einträge bleiben erhalten.</value></data>
   <data name="ScanFailed" xml:space="preserve"><value>Scan fehlgeschlagen. Bestehende Einträge bleiben erhalten.</value></data>
   <data name="ScanCancelled" xml:space="preserve"><value>Scan abgebrochen. Bestehende Einträge bleiben erhalten.</value></data>
+  <data name="CancelImport" xml:space="preserve"><value>Import abbrechen</value></data>
 </root>

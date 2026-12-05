@@ -19,6 +19,9 @@
         <Button x:Name="ImportButton" Click="ImportFolderClick">
           <TextBlock Text="{Binding Copy.ImportFolder}" />
         </Button>
+        <Button x:Name="CancelImportButton" IsEnabled="False" Click="CancelImportClick">
+          <TextBlock Text="{Binding Copy.CancelImport}" />
+        </Button>
         <Button x:Name="LanguageButton" Command="{Binding ToggleLanguage}">
           <TextBlock Text="{Binding Copy.LanguageButton}" />
         </Button>
