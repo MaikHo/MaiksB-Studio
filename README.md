@@ -1,8 +1,25 @@
 # Maik’s B-Studio
 
-Eine lokale Wissenswerkbank für Linux und macOS. Lokale Markdown-Ordner werden lesend eingebunden, nach Workspaces getrennt und offline durchsuchbar gemacht. KI und MCP sind optionale Ausbaustufen, keine Voraussetzungen.
+Eine lokale Wissenswerkbank für Linux, macOS und Windows. Dieses Projekt enthält die startfähige Avalonia-Desktop-Shell mit einem leeren Workspace, deutscher und englischer Oberfläche sowie testbarem ReactiveUI-Zustand. Es gibt noch keine Persistenz, Indexierung, Telemetrie, Modellanbindung oder Netzwerkfunktion.
 
-**Stand:** Projektfundament. Noch keine installierbare Anwendung. Windows ist als sekundäre Plattform vorgesehen; getestet wird je Ausbaustufe.
+## Entwickeln
+
+Benötigt wird .NET SDK 10.0.404. Für eine native Desktop-Sitzung:
+
+```sh
+dotnet run --project src/MaiksB.Studio
+```
+
+Gesperrte Abhängigkeiten, Release-Build und getrennte Testläufe:
+
+```sh
+dotnet restore MaiksB.Studio.sln --locked-mode
+dotnet build MaiksB.Studio.sln --configuration Release --no-restore
+dotnet test tests/MaiksB.Studio.Tests/MaiksB.Studio.Tests.csproj --configuration Release --no-build --filter "Suite=Unit"
+dotnet test tests/MaiksB.Studio.Tests/MaiksB.Studio.Tests.csproj --configuration Release --no-build --filter "Suite=Headless"
+```
+
+Unit- und Headless-Tests benötigen keine native GUI. Für einen nativen Start müssen das passende .NET-10-Runtime-Paket, Avalonias Betriebssystembibliotheken und eine Desktop-Sitzung verfügbar sein. CI-Builds, Headless-Tests und native GUI-Starts werden getrennt gewertet; native Starts werden in [`docs/teststrategie.md`](docs/teststrategie.md) pro Plattform protokolliert.
 
 - [Produktvision](docs/produktvision.md) und [Roadmap](docs/roadmap.md)
 - [Architektur](docs/architektur.md), [Bedrohungsmodell](docs/bedrohungsmodell.md) und [Teststrategie](docs/teststrategie.md)

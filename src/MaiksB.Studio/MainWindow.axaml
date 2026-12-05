@@ -1,0 +1,32 @@
+<rxui:ReactiveWindow xmlns="https://github.com/avaloniaui"
+                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                     xmlns:rxui="using:Avalonia.ReactiveUI"
+                     xmlns:vm="using:MaiksB.Studio.ViewModels"
+                     x:Class="MaiksB.Studio.MainWindow"
+                     x:DataType="vm:WorkspaceViewModel"
+                     Title="Maik’s B-Studio"
+                     Width="900"
+                     Height="620"
+                     MinWidth="560"
+                     MinHeight="400">
+  <Grid RowDefinitions="Auto,*" Margin="28">
+    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+      <StackPanel Spacing="4">
+        <TextBlock FontSize="22" FontWeight="SemiBold" Text="{Binding Copy.AppTitle}" />
+        <TextBlock Opacity="0.72" Text="{Binding Copy.WorkspaceLabel}" />
+      </StackPanel>
+      <Button x:Name="LanguageButton" Grid.Column="1" Command="{Binding ToggleLanguage}">
+        <TextBlock Text="{Binding Copy.LanguageButton}" />
+      </Button>
+    </Grid>
+    <Border Grid.Row="1" Margin="0,24,0,0" Padding="28" CornerRadius="12"
+            BorderThickness="1" BorderBrush="{DynamicResource ThemeBorderLowBrush}">
+      <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10">
+        <TextBlock x:Name="EmptyStateTitle" HorizontalAlignment="Center"
+                   FontSize="20" FontWeight="SemiBold" Text="{Binding Copy.EmptyTitle}" />
+        <TextBlock HorizontalAlignment="Center" TextAlignment="Center" MaxWidth="520"
+                   Text="{Binding Copy.EmptyDescription}" TextWrapping="Wrap" />
+      </StackPanel>
+    </Border>
+  </Grid>
+</rxui:ReactiveWindow>

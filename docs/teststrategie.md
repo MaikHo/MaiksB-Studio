@@ -4,6 +4,38 @@
 - **Integration:** reale SQLite-Dateien, Neustart, Zugriffskonkurrenz, FTS5, zwei getrennte Workspace-Ablagen, unerreichbare Quellen, unvollständiger Scan, widerrufene Lesefreigabe. Synthetische Fixtures; öffentliche Test-Repos nur bewusst und optional.
 - **UI:** Avalonia Headless für Bindings und Interaktion. Native Desktop-Starts und visuelle Bedienung separat pro Plattform mit Befund dokumentieren.
 - **Provider/MCP:** lokale Stubs für Verträge und Fehler; Live-Integrationen separat und ohne Modellkosten. MCP-Berechtigungen positiv und negativ testen. Keine Private-Daten-Fixtures.
-- **CI:** Standardrunner, minimale Rechte, gepinnte Actions, Locked Restore. Build, Headless-Tests und native Runs getrennt berichten; Distribution inkl. Paket-/Lizenzprüfung und SBOM.
+- **CI:** GitHub-Standardrunner für Linux, macOS und Windows, minimale `contents: read`-Berechtigung, Actions auf vollständigen Commit-SHAs, Locked Restore. Build, Unit-Tests, Headless-Smoke und native Runs getrennt berichten; Distribution inkl. Paket-/Lizenzprüfung und SBOM.
 
-Aktuell gibt es noch keine Anwendungstests. Für dieses Fundament werden lediglich Dateien, interne Links und der GitHub-Diff überprüft.
+## Issue #2 Nachweis (Cloud, Debian 13, linux-x64)
+
+| Prüfschritt | Befehl | Ergebnis |
+|---|---|---|
+| SDK | `.NET SDK 10.0.404`, Runtime 10.0.15 | Vorhanden; im temporären Benutzerbereich installiert |
+| Locked Restore | `dotnet restore MaiksB.Studio.sln --locked-mode` | Exit 0; Lockfiles für `linux-x64`, `osx-x64`, `osx-arm64` und `win-x64` |
+| Release-Build | `dotnet build MaiksB.Studio.sln --configuration Release --no-restore` | Exit 0; 0 Warnungen, 0 Fehler |
+| Unit | `dotnet test ... --filter "Suite=Unit"` | 1 bestanden, 0 fehlgeschlagen |
+| Avalonia Headless | `dotnet test ... --filter "Suite=Headless"` | 1 bestanden, 0 fehlgeschlagen; XAML-Fenster und deutscher Leerzustand geprüft |
+| Paket-Audit | `dotnet list MaiksB.Studio.sln package --include-transitive --vulnerable` | Exit 0; aktuell keine anfälligen Pakete |
+| SBOM | `python3 tools/create-sbom.py --packages /tmp/nuget-cache --output artifacts/maiksb-studio.spdx.json` | Exit 0; SPDX 2.3, 46 NuGet-Pakete, deterministischer SHA-256 `508b339adc9a4d927bff7e037f12155dcff5d06194d2bf3a89d34b8bfe2eea94` |
+| Plattformmatrix | GitHub Actions `ubuntu-latest`, `macos-latest`, `windows-latest` | Push-Run [`47532803373`](https://github.com/MaikHo/MaiksB-Studio/actions/runs/47532803373) auf Commit `d698b7c`; alle drei Build-/Unit-Jobs erfolgreich |
+| CI-Headless | Avalonia-Smoke-Job auf `ubuntu-latest` | Im selben Push-Run erfolgreich |
+| Native GUI | Normaler `dotnet run` in nativer Sitzung | Nicht nachgewiesen: der separate Cloud-Desktop-Terminalcontainer hat kein `dotnet`; kein GUI-Start wurde behauptet |
+
+Die lokalen Build- und Testbefunde gelten ausschließlich für Linux x64. GitHub CI bestätigt Build und Unit-Tests auf Linux, macOS und Windows, zusätzlich den Headless-Smoke auf Linux. Ein Headless-Smoke ist kein nativer Start. Native Starts auf jeder Plattform bleiben bis zu den jeweiligen Desktop-Läufen offen. `artifacts/maiksb-studio.spdx.json` ist der reproduzierbare gelockte NuGet-Graph, kein Scan eines noch nicht veröffentlichten RID-Artefakts.
+
+## ReactiveUI-Lebenszyklus (Review #13/#15)
+
+Die verwendete `Avalonia.ReactiveUI`-Version ist 11.3.9. Ihr Nuspec pinnt `ReactiveUI` 20.1.1; die Paketquelle weist den Avalonia-Commit `4e302560fc9f84de1fe64360e29165574cf2ea65` aus. In dieser Version ruft [`ReactiveWindow<TViewModel>`](https://github.com/AvaloniaUI/Avalonia/blob/4e302560fc9f84de1fe64360e29165574cf2ea65/src/Avalonia.ReactiveUI/ReactiveWindow.cs) im Konstruktor selbst `this.WhenActivated(...)` auf. [`AvaloniaActivationForViewFetcher`](https://github.com/AvaloniaUI/Avalonia/blob/4e302560fc9f84de1fe64360e29165574cf2ea65/src/Avalonia.ReactiveUI/AvaloniaActivationForViewFetcher.cs) verwendet für `Control` `Loaded`/`Unloaded` und `DistinctUntilChanged`; das Upstream-Window-Testmuster zeigt `Show()` als Aktivierung und `Close()` als Deaktivierung ([Test](https://github.com/AvaloniaUI/Avalonia/blob/4e302560fc9f84de1fe64360e29165574cf2ea65/tests/Avalonia.ReactiveUI.UnitTests/AvaloniaActivationForViewFetcherTest.cs)). `Opened`/`Closed`-Handler in `MainWindow` waren somit ein zweiter Aktivierungseigentümer. Sie wurden entfernt; Avalonia/ReactiveUI verwaltet nun allein den Lebenszyklus.
+
+Die aufgelöste `ReactiveUI`-Version 20.1.1 entspricht Commit `b5149620adef1abc99816bc3a9798bd39f8195fe`. [`ViewForMixins`](https://github.com/reactiveui/ReactiveUI/blob/b5149620adef1abc99816bc3a9798bd39f8195fe/src/ReactiveUI/Activation/ViewForMixins.cs) ruft `Activator.Activate()` für das ViewModel beim Aktivierungsereignis auf und entsorgt den Aktivierungstoken bei Deaktivierung. [`ViewModelActivator`](https://github.com/reactiveui/ReactiveUI/blob/b5149620adef1abc99816bc3a9798bd39f8195fe/src/ReactiveUI/Activation/ViewModelActivator.cs) verwendet einen Referenzzähler; registrierte `WhenActivated`-Disposables werden beim Übergang auf inaktiv entsorgt und bei erneuter Aktivierung neu angelegt. Die Lifecycle-Ereignisse melden Übergänge 0→1/1→0, nicht jeden internen Referenzzähler-Aufruf. Die einzelne Zuständigkeit folgt daher aus Quellcode und dem entfernten zweiten Aufruf; die Tests prüfen die sichtbaren Aktivierungs-, Freigabe- und Subscription-Effekte.
+
+Ausgeführte Regressionstests auf Linux x64 mit .NET SDK 10.0.404:
+
+| Befehl | Ergebnis |
+|---|---|
+| `dotnet test tests/MaiksB.Studio.Tests/MaiksB.Studio.Tests.csproj --configuration Release --filter "Suite=Unit" --no-restore` | Exit 0; 2 bestanden. Prüft einmalige Copy-Benachrichtigungen, keine Aktualisierung nach Deaktivierung, Synchronisierung des aktuellen Zustands bei Reaktivierung und exakt eine Lieferung pro Aktivierungs-Subscription. |
+| `dotnet test tests/MaiksB.Studio.Tests/MaiksB.Studio.Tests.csproj --configuration Release --filter "Suite=Headless" --no-restore` | Exit 0; 1 bestanden. Prüft das echte Fenster mit `Show`/`Close`, Aktivierungs-/Deaktivierungsübergänge und aktuellen UI-Text in einem erneut erstellten Fenster nach Zustandsänderung während Inaktivität. |
+
+Der Unit-Test trennt den `ViewModelActivator`-Zyklus vom Headless-Window-Lifecycle, weil ersterer direkt durch den Activator gesteuert wird und letzterer über den Avalonia-Control-Fetcher läuft. Der Probe-Test zählt die ausgelieferten Werte bewusst vor einem idempotenten UI-Setter; eine nicht entsorgte oder doppelt registrierte Subscription lässt diese Zählung fehlschlagen.
+
+Fehlermutation geprüft: vorübergehend wurde im Subscription-Probe-ViewModel ein zweiter identischer `WhenActivated`-Block registriert. Der isolierte Probe-Test schlug erwartungsgemäß fehl (Exit 1, erwartet 1 Wert, tatsächlich 2); die Mutation wurde vor dem finalen grünen Lauf entfernt.
