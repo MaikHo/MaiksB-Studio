@@ -16,7 +16,7 @@ public interface ISearchIndex
     /// <param name="limit">Maximum result count, from 1 through 50.</param>
     /// <param name="cancellationToken">Cancels before or during query execution.</param>
     /// <param name="sourceScope">Allowed opaque source IDs; null means all currently enabled sources.</param>
-    /// <returns>Results revalidated against the authoritative source grants.</returns>
+    /// <returns>Results from the requested scope; the adapter rechecks authoritative grants after the FTS query.</returns>
     Task<IReadOnlyList<SearchHit>> SearchAsync(string query, int limit = 20,
         CancellationToken cancellationToken = default, IReadOnlyCollection<string>? sourceScope = null);
 }
@@ -30,7 +30,7 @@ public sealed class SearchDocuments
     /// <param name="limit">Maximum number of results.</param>
     /// <param name="sourceScope">Source IDs authorized by the calling workflow.</param>
     /// <param name="cancellationToken">Cooperative cancellation token.</param>
-    /// <returns>Revision-bound results from the index adapter.</returns>
+    /// <returns>Revision-bound results. The caller must still validate current workspace and source epochs before presentation.</returns>
     public Task<IReadOnlyList<SearchHit>> ExecuteAsync(ISearchIndex index, string query, int limit,
         IReadOnlyCollection<string> sourceScope, CancellationToken cancellationToken = default)
     {

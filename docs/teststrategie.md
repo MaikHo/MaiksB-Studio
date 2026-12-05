@@ -107,16 +107,16 @@ Such-Scope-Parameter sind gebunden und vor SQL-`LIMIT` auf aktive, nicht widerru
 
 ## Issue #20: Core-Grenze und Architekturgate
 
-Verifiziert am 2026-12-05 in der Cloud-Umgebung Debian 13, Linux x64, .NET SDK 10.0.404. Das Core-Testprojekt referenziert nur `MaiksB.Studio.Core`; seine wiederhergestellten Assets enthalten weder Avalonia- noch SQLite-Pakete. Zwei Use-Case-Tests rufen den Suchport mit einem Fake auf und prüfen Query, Limit, Grant-Scope und Cancellation. Das Architektur-Gate prüft reale Projekt-/Paketassets und direkte-Avalonia- sowie transitive Core→Zwischenprojekt→SQLite-Negativ-Fixtures.
+Verifiziert am 2026-12-05 in der Cloud-Umgebung Debian 13, Linux x64, .NET SDK 10.0.404. Das Core-Testprojekt referenziert nur `MaiksB.Studio.Core`; seine wiederhergestellten Assets und die gebaute Testassembly enthalten weder Avalonia- noch SQLite-Referenzen oder deren Paketfamilien. Zwei Use-Case-Tests rufen den Suchport mit einem Fake auf und prüfen Query, Limit, Grant-Scope und Cancellation. Das Architektur-Gate verlangt vorhandene Restore-Assets und prüft echte Projekt-/Paketgraphen, Core-Target-/Framework- und Assemblygrenzen sowie synthetische MSBuild-/Asset-Fixtures mit transitiver `Avalonia.Base`-Abhängigkeit, expliziter AssemblyReference und fehlenden Assets.
 
 | Prüfschritt | Befehl | Ergebnis |
 |---|---|---|
 | Locked Restore | `dotnet restore MaiksB.Studio.sln --locked-mode` | Exit 0; fünf SDK-Projekte, Lockfiles vorhanden, keine neue Paketversion |
 | Release-Build | `dotnet build MaiksB.Studio.sln --configuration Release --no-restore` | Exit 0; 0 Warnungen, 0 Fehler |
-| Core + Architektur-Gate | `dotnet test tests/MaiksB.Studio.Core.Tests/MaiksB.Studio.Core.Tests.csproj --configuration Release --no-build` | 4 bestanden: 2 Fake-Port-Tests, reale Referenzgraphprüfung und direkte/transitive Negativ-Fixtures |
+| Core + Architektur-Gate | `dotnet test tests/MaiksB.Studio.Core.Tests/MaiksB.Studio.Core.Tests.csproj --configuration Release --no-build` | 5 bestanden: 2 Fake-Port-Tests, reale Referenzgraphprüfung, direkte Fixture und transitive Asset-/Assembly-/fehlende-Assets-Negativfälle |
 | Bestehende Unit-/Integration-Suite | `dotnet test tests/MaiksB.Studio.Tests/MaiksB.Studio.Tests.csproj --configuration Release --no-build --filter "Suite=Unit\|Suite=Integration"` | 40 bestanden; einschließlich FTS-Scope vor `LIMIT`, Widerruf, verspäteter Suche und Reconciliation |
 | Avalonia Headless | `dotnet test tests/MaiksB.Studio.Tests/MaiksB.Studio.Tests.csproj --configuration Release --no-build --filter "Suite=Headless"` | 3 bestanden; sichere Markdown-Inertheit und UI-Lebenszyklus-/Widerrufsregressionen |
-| Gesamte Suite | `dotnet test MaiksB.Studio.sln --configuration Release --no-build --no-restore` | 47 bestanden, 0 fehlgeschlagen |
+| Gesamte Suite | `dotnet test MaiksB.Studio.sln --configuration Release --no-build --no-restore` | 48 bestanden, 0 fehlgeschlagen |
 | SBOM-Generator-Test | `python3 -m unittest tools/test_create_sbom.py` | 1 bestanden; target-genaue Projekt-/Paketkanten |
 | SPDX SBOM | `python3 tools/create-sbom.py --packages /workspace/.maiksb-tools/.nuget/packages --output /tmp/maiksb-studio-architecture-gate.spdx.json` | Exit 0; 53 NuGet-Pakete, 5 Projekte, SHA-256 `e4deabf9f94ca9b2222d49d387bbee56f12b6bf28762e14820ec420077f68e5e` |
 | Paket-Audit | `dotnet list MaiksB.Studio.sln package --include-transitive --vulnerable` | Keine anfälligen Pakete in allen fünf Projekten gemeldet |

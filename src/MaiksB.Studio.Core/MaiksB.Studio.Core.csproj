@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
     <RootNamespace>MaiksB.Studio.Core</RootNamespace>
     <AssemblyName>MaiksB.Studio.Core</AssemblyName>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
