@@ -1,10 +1,11 @@
 # Drittanbieterhinweise
 
-Diese Anwendung nutzt die direkten und transitiven Pakete in [`DEPENDENCIES.md`](DEPENDENCIES.md). Die gelockten Laufzeit- und Testpakete sind MIT oder Apache-2.0, mit einer BSD-3-Clause-Lizenz für ANGLE. Es werden keine Modelle, Icons, Fonts oder Inhalte gebündelt.
+Diese Anwendung nutzt die direkten und transitiven Pakete in [`DEPENDENCIES.md`](DEPENDENCIES.md). Die gelockten Pakete sind MIT, Apache-2.0, BSD-2-Clause (Markdig) oder BSD-3-Clause (ANGLE). Es werden keine Modelle, Icons, Fonts oder Inhalte gebündelt.
 
 ## Lizenztexte
 
 - MIT: [`licenses/MIT.txt`](licenses/MIT.txt)
+- Markdig 1.6.0: BSD-2-Clause; [`licenses/BSD-2-Clause.txt`](licenses/BSD-2-Clause.txt)
 - Apache-2.0: [`licenses/Apache-2.0.txt`](licenses/Apache-2.0.txt)
 - SQLitePCLRaw 2.1.13 (einschließlich nativer e_sqlite3-Pakete): Apache-2.0; SQLite selbst ist gemeinfrei, siehe [`licenses/SQLite-Copyright.txt`](licenses/SQLite-Copyright.txt)
 - BSD-3-Clause: [`licenses/BSD-3-Clause.txt`](licenses/BSD-3-Clause.txt)

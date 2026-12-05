@@ -8,7 +8,7 @@
   <data name="WorkspaceLabel" xml:space="preserve"><value>Workspace</value></data>
   <data name="LanguageButton" xml:space="preserve"><value>Deutsch</value></data>
   <data name="EmptyTitle" xml:space="preserve"><value>No workspace is open yet</value></data>
-  <data name="EmptyDescription" xml:space="preserve"><value>Choose a local folder later to see your Markdown files here.</value></data>
+  <data name="EmptyDescription" xml:space="preserve"><value>Open a local workspace, then explicitly select a Markdown folder.</value></data>
   <data name="ImportFolder" xml:space="preserve"><value>Select Markdown folder</value></data>
   <data name="ScanComplete" xml:space="preserve"><value>Scan complete: {0} Markdown files.</value></data>
   <data name="ScanIncomplete" xml:space="preserve"><value>Scan incomplete. Existing entries are kept.</value></data>
@@ -16,5 +16,17 @@
   <data name="ScanExcluded" xml:space="preserve"><value>Folder excluded. Existing entries are kept.</value></data>
   <data name="ScanFailed" xml:space="preserve"><value>Scan failed. Existing entries are kept.</value></data>
   <data name="ScanCancelled" xml:space="preserve"><value>Scan cancelled. Existing entries are kept.</value></data>
-  <data name="CancelImport" xml:space="preserve"><value>Cancel import</value></data>
+  <data name="CancelImport" xml:space="preserve"><value>Cancel selection</value></data>
+  <data name="OpenWorkspace" xml:space="preserve"><value>Open workspace</value></data>
+  <data name="Search" xml:space="preserve"><value>Search</value></data>
+  <data name="SearchPlaceholder" xml:space="preserve"><value>Enter up to 8 terms</value></data>
+  <data name="Reindex" xml:space="preserve"><value>Reconcile now</value></data>
+  <data name="Revoke" xml:space="preserve"><value>Revoke source</value></data>
+  <data name="OpenResult" xml:space="preserve"><value>Open result</value></data>
+  <data name="Sources" xml:space="preserve"><value>Granted sources</value></data>
+  <data name="WorkspaceClosed" xml:space="preserve"><value>No workspace is open</value></data>
+  <data name="SearchResults" xml:space="preserve"><value>Search results: {0}</value></data>
+  <data name="IndexRefreshed" xml:space="preserve"><value>Document changed; the index was refreshed.</value></data>
+  <data name="MarkdownTab" xml:space="preserve"><value>Markdown</value></data>
+  <data name="SearchResultsTab" xml:space="preserve"><value>Search results</value></data>
 </root>

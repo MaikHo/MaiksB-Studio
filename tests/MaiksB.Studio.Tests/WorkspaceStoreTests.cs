@@ -274,7 +274,7 @@ public sealed class WorkspaceStoreTests
             using var migrated = SqliteTestConnectionFactory.Open(workspacePath, SqliteOpenMode.ReadOnly);
             using var version = migrated.CreateCommand();
             version.CommandText = "PRAGMA user_version;";
-            Assert.Equal(2L, (long)version.ExecuteScalar()!);
+            Assert.Equal(3L, (long)version.ExecuteScalar()!);
         }
         finally { Directory.Delete(root, recursive: true); }
     }

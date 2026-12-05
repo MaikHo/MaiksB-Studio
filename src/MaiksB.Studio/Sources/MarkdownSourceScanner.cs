@@ -195,6 +195,9 @@ public sealed class MarkdownSourceScanner
         }
     }
 
+    /// <summary>Validates an explicit workspace directory with the scanner's no-link path checks.</summary>
+    internal static void ValidateExplicitRoot(string path) => EnsureRegularPath(Path.GetFullPath(path));
+
     private sealed class LimitException(string code) : Exception { public string Code { get; } = code; }
 
 }
@@ -222,7 +225,11 @@ internal static class NativeUnixFileType
             case NativeUnixPlatform.Linux when architecture == System.Runtime.InteropServices.Architecture.X64:
                 modeOffset = 24;
                 return true;
-            case NativeUnixPlatform.MacOS when architecture is System.Runtime.InteropServices.Architecture.X64 or System.Runtime.InteropServices.Architecture.Arm64:
+            case NativeUnixPlatform.MacOS when architecture == System.Runtime.InteropServices.Architecture.X64:
+                modeOffset = 8;
+                modeIs16Bit = true;
+                return true;
+            case NativeUnixPlatform.MacOS when architecture == System.Runtime.InteropServices.Architecture.Arm64:
                 modeOffset = 4;
                 modeIs16Bit = true;
                 return true;

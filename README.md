@@ -1,6 +1,6 @@
 # Maik’s B-Studio
 
-Eine lokale Wissenswerkbank für Linux, macOS und Windows. Dieses Projekt enthält die startfähige Avalonia-Desktop-Shell mit einem leeren Workspace, deutscher und englischer Oberfläche sowie testbarem ReactiveUI-Zustand. Es gibt noch keine Persistenz, Indexierung, Telemetrie, Modellanbindung oder Netzwerkfunktion.
+Eine lokale Wissenswerkbank für Linux, macOS und Windows. Die Avalonia-Shell öffnet lokal ausgewählte Workspaces und lesende Markdown-Quellen. Sie zeigt Markdown als native Controls an und bietet begrenzte lokale FTS5-Suche, manuellen Abgleich und Quellenwiderruf. Es gibt keine Telemetrie, Modellanbindung oder Netzwerkfunktion.
 
 ## Entwickeln
 
@@ -16,6 +16,7 @@ Gesperrte Abhängigkeiten, Release-Build und getrennte Testläufe:
 dotnet restore MaiksB.Studio.sln --locked-mode
 dotnet build MaiksB.Studio.sln --configuration Release --no-restore
 dotnet test tests/MaiksB.Studio.Tests/MaiksB.Studio.Tests.csproj --configuration Release --no-build --filter "Suite=Unit"
+dotnet test tests/MaiksB.Studio.Tests/MaiksB.Studio.Tests.csproj --configuration Release --no-build --filter "Suite=Integration"
 dotnet test tests/MaiksB.Studio.Tests/MaiksB.Studio.Tests.csproj --configuration Release --no-build --filter "Suite=Headless"
 ```
 

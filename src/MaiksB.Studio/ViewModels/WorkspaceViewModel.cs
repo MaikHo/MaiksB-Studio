@@ -5,6 +5,11 @@ using System.Reactive.Disposables;
 using MaiksB.Studio.Localization;
 using MaiksB.Studio.Sources;
 using Avalonia.Threading;
+using Avalonia.Controls;
+using MaiksB.Studio.Persistence;
+using System.Collections.ObjectModel;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace MaiksB.Studio.ViewModels;
 
@@ -31,7 +36,19 @@ public enum UiLanguage
 /// <param name="ScanExcluded">Message shown for a selected but excluded source.</param>
 /// <param name="ScanFailed">Failed scan message.</param>
 /// <param name="ScanCancelled">Cancelled scan message.</param>
-/// <param name="CancelImport">The active import cancel action.</param>
+/// <param name="CancelImport">The active folder-picker cancel action.</param>
+/// <param name="OpenWorkspace">The explicit workspace folder action.</param>
+/// <param name="Search">The local full-text search action.</param>
+/// <param name="SearchPlaceholder">The bounded query hint.</param>
+/// <param name="Reindex">The selected-source reconciliation action.</param>
+/// <param name="Revoke">The selected-source revocation action.</param>
+/// <param name="OpenResult">The revision-checked result action.</param>
+/// <param name="Sources">The granted-source list heading.</param>
+/// <param name="WorkspaceClosed">The no-workspace status.</param>
+/// <param name="SearchResults">Localized result count.</param>
+/// <param name="IndexRefreshed">Localized stale-revision result.</param>
+/// <param name="MarkdownTab">The source document tab.</param>
+/// <param name="SearchResultsTab">The search result tab.</param>
 public sealed record WorkspaceCopy(
     string AppTitle,
     string WorkspaceLabel,
@@ -45,7 +62,19 @@ public sealed record WorkspaceCopy(
     string ScanExcluded,
     string ScanFailed,
     string ScanCancelled,
-    string CancelImport)
+    string CancelImport,
+    string OpenWorkspace,
+    string Search,
+    string SearchPlaceholder,
+    string Reindex,
+    string Revoke,
+    string OpenResult,
+    string Sources,
+    string WorkspaceClosed,
+    string SearchResults,
+    string IndexRefreshed,
+    string MarkdownTab,
+    string SearchResultsTab)
 {
     /// <summary>Returns the shell text from the localized resources for the requested language.</summary>
     /// <param name="language">The selected interface language.</param>
@@ -72,11 +101,23 @@ public sealed record WorkspaceCopy(
             WorkspaceResources.GetString(nameof(ScanExcluded), culture),
             WorkspaceResources.GetString(nameof(ScanFailed), culture),
             WorkspaceResources.GetString(nameof(ScanCancelled), culture),
-            WorkspaceResources.GetString(nameof(CancelImport), culture));
+            WorkspaceResources.GetString(nameof(CancelImport), culture),
+            WorkspaceResources.GetString(nameof(OpenWorkspace), culture),
+            WorkspaceResources.GetString(nameof(Search), culture),
+            WorkspaceResources.GetString(nameof(SearchPlaceholder), culture),
+            WorkspaceResources.GetString(nameof(Reindex), culture),
+            WorkspaceResources.GetString(nameof(Revoke), culture),
+            WorkspaceResources.GetString(nameof(OpenResult), culture),
+            WorkspaceResources.GetString(nameof(Sources), culture),
+            WorkspaceResources.GetString(nameof(WorkspaceClosed), culture),
+            WorkspaceResources.GetString(nameof(SearchResults), culture),
+            WorkspaceResources.GetString(nameof(IndexRefreshed), culture),
+            WorkspaceResources.GetString(nameof(MarkdownTab), culture),
+            WorkspaceResources.GetString(nameof(SearchResultsTab), culture));
     }
 }
 
-/// <summary>Reactive, testable state for the empty workspace screen.</summary>
+/// <summary>Reactive, testable state for the local workspace explorer.</summary>
 public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
 {
     private readonly MarkdownSourceScanner _scanner;
@@ -85,6 +126,24 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
     private MarkdownScanResult? _lastCompleteScan;
     private UiLanguage _language = UiLanguage.Deutsch;
     private WorkspaceCopy _copy = WorkspaceCopy.For(UiLanguage.Deutsch);
+    private MarkdownDocument? _selectedDocument;
+    private WorkspaceStore? _store;
+    private string? _workspacePath;
+    private string _searchQuery = string.Empty;
+    private WorkspaceStore.SourceGrant? _selectedSource;
+    private WorkspaceStore.SearchHit? _selectedHit;
+    private string _explorerStatus = string.Empty;
+    private readonly Dictionary<string, MarkdownSourceReconciler> _reconcilers = new(StringComparer.Ordinal);
+    private readonly object _stateGate = new();
+    private readonly Dictionary<string, int> _sourceEpochs = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _excludedSourceIds = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _revokingSourceIds = new(StringComparer.Ordinal);
+    private int _workspaceEpoch;
+    private string? _selectedDocumentSourceId;
+
+    internal Func<WorkspaceStore, string, CancellationToken, Task>? RevokedSourceCleanupOverride { get; set; }
+    internal Func<WorkspaceStore, string, int, CancellationToken, Task<IReadOnlyList<WorkspaceStore.SearchHit>>>? SearchOperationOverride { get; set; }
+    internal Func<CancellationToken, Task>? OpenHitBeforeCommitOverride { get; set; }
 
     /// <summary>Creates the shell state and its language-toggle command.</summary>
     public WorkspaceViewModel() : this(new MarkdownSourceScanner()) { }
@@ -120,11 +179,357 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
         {
             this.RaiseAndSetIfChanged(ref _scan, value);
             this.RaisePropertyChanged(nameof(ScanSummary));
+            if (value?.Status == ScanStatus.Complete) SelectedDocument = value.Documents.FirstOrDefault();
         }
     }
 
+    /// <summary>Document selected from the last complete scan.</summary>
+    public MarkdownDocument? SelectedDocument
+    {
+        get => _selectedDocument;
+        set { this.RaiseAndSetIfChanged(ref _selectedDocument, value); this.RaisePropertyChanged(nameof(MarkdownPreview)); }
+    }
+
+    /// <summary>Native Avalonia controls built from a safe Markdown AST; never HTML.</summary>
+    public Control? MarkdownPreview => SelectedDocument is null ? null : SafeMarkdownView.Create(SelectedDocument.Content);
+
     /// <summary>Gets the latest complete result; failed or cancelled attempts never replace it.</summary>
     public MarkdownScanResult? LastCompleteScan => _lastCompleteScan;
+
+    /// <summary>Explicitly opened local workspace root. It contains only the opaque identity marker and the two stores.</summary>
+    public string? WorkspacePath { get => _workspacePath; private set => this.RaiseAndSetIfChanged(ref _workspacePath, value); }
+    /// <summary>Safe local display name of the open workspace.</summary>
+    public string WorkspaceHeader => WorkspacePath is null ? Copy.EmptyTitle : Path.GetFileName(WorkspacePath);
+    /// <summary>Whether an explicit local workspace is open.</summary>
+    public bool IsWorkspaceOpen => _store is not null;
+    /// <summary>Enabled source grants in the current workspace.</summary>
+    public ObservableCollection<WorkspaceStore.SourceGrant> Sources { get; } = new();
+    /// <summary>Current bounded full-text search results.</summary>
+    public ObservableCollection<WorkspaceStore.SearchHit> SearchHits { get; } = new();
+    /// <summary>Selected granted source.</summary>
+    public WorkspaceStore.SourceGrant? SelectedSource { get => _selectedSource; set => this.RaiseAndSetIfChanged(ref _selectedSource, value); }
+    /// <summary>Selected search result.</summary>
+    public WorkspaceStore.SearchHit? SelectedHit { get => _selectedHit; set => this.RaiseAndSetIfChanged(ref _selectedHit, value); }
+    /// <summary>Search expression, limited by the store to eight literal terms.</summary>
+    public string SearchQuery { get => _searchQuery; set => this.RaiseAndSetIfChanged(ref _searchQuery, value); }
+    /// <summary>Localized-neutral status for workspace and search operations.</summary>
+    public string ExplorerStatus { get => _explorerStatus; private set => this.RaiseAndSetIfChanged(ref _explorerStatus, value); }
+    /// <summary>Shows a localized safe error without logging the path or query.</summary>
+    public void ReportExplorerError()
+    {
+        if (Dispatcher.UIThread.CheckAccess()) ExplorerStatus = Copy.ScanFailed;
+        else Dispatcher.UIThread.Post(() => ExplorerStatus = Copy.ScanFailed);
+    }
+
+    /// <summary>Stops watcher and periodic reconciliation jobs when the explorer window closes.</summary>
+    public void DisposeSourceWatchers()
+    {
+        MarkdownSourceReconciler[] reconcilers;
+        lock (_stateGate) { reconcilers = _reconcilers.Values.ToArray(); _reconcilers.Clear(); }
+        foreach (var reconciler in reconcilers) reconciler.Dispose();
+    }
+
+    /// <summary>Stops all reconciliation tasks asynchronously without blocking a window transition.</summary>
+    public async Task DisposeSourceWatchersAsync()
+    {
+        var reconcilers = await OnUiAsync(() =>
+        {
+            lock (_stateGate) { var values = _reconcilers.Values.ToArray(); _reconcilers.Clear(); return values; }
+        });
+        foreach (var reconciler in reconcilers) reconciler.Dispose();
+        foreach (var reconciler in reconcilers)
+        {
+            try { await reconciler.DisposeAsync().ConfigureAwait(false); }
+            catch (Exception) { }
+        }
+    }
+
+    /// <summary>Opens only the folder explicitly selected by the user; a random ID is kept in a local marker for reopening.</summary>
+    public async Task OpenWorkspaceAsync(string root, CancellationToken cancellationToken = default)
+    {
+        var epoch = Interlocked.Increment(ref _workspaceEpoch);
+        var fullRoot = Path.GetFullPath(root);
+        if (!Directory.Exists(fullRoot)) throw new DirectoryNotFoundException("Der ausgewählte Workspace-Ordner ist nicht verfügbar.");
+        MarkdownSourceScanner.ValidateExplicitRoot(fullRoot);
+        var marker = Path.Combine(fullRoot, ".maiksb-workspace-id");
+        string id;
+        try { id = (await File.ReadAllTextAsync(marker, cancellationToken)).Trim(); WorkspaceId.Parse(id); }
+        catch (FileNotFoundException)
+        {
+            id = WorkspaceId.Create().Value;
+            try { await using var file = new FileStream(marker, FileMode.CreateNew, FileAccess.Write, FileShare.None); await using var writer = new StreamWriter(file); await writer.WriteAsync(id.AsMemory(), cancellationToken); }
+            catch (IOException) { id = (await File.ReadAllTextAsync(marker, cancellationToken)).Trim(); WorkspaceId.Parse(id); }
+        }
+        var store = await WorkspaceStore.OpenAsync(fullRoot, WorkspaceId.Parse(id), cancellationToken);
+        var grants = await store.GetEnabledSourcesAsync(cancellationToken);
+        var visibleGrants = new List<WorkspaceStore.SourceGrant>();
+        var newReconcilers = new Dictionary<string, MarkdownSourceReconciler>(StringComparer.Ordinal);
+        var unavailableIds = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var grant in grants)
+        {
+            if (RootsOverlap(fullRoot, grant.Root))
+            {
+                unavailableIds.Add(grant.SourceId);
+                try
+                {
+                    await store.DisableSourceAsync(grant.SourceId, cancellationToken).ConfigureAwait(false);
+                    try { await store.CleanupRevokedSourceAsync(grant.SourceId, cancellationToken).ConfigureAwait(false); }
+                    catch (Exception) { /* Excluded grants stay hidden even if stale index cleanup is unavailable. */ }
+                }
+                catch (Exception) { /* Keep the unsafe scope hidden and still open the explicit workspace. */ }
+                continue;
+            }
+            visibleGrants.Add(grant);
+            if (!Directory.Exists(grant.Root))
+            {
+                unavailableIds.Add(grant.SourceId);
+                continue;
+            }
+            try { newReconcilers[grant.SourceId] = new MarkdownSourceReconciler(store, grant, _scanner); }
+            catch (Exception error) when (IsSourceUnavailable(error)) { unavailableIds.Add(grant.SourceId); }
+        }
+        if (epoch != Volatile.Read(ref _workspaceEpoch))
+        {
+            foreach (var reconciler in newReconcilers.Values) await reconciler.DisposeAsync().ConfigureAwait(false);
+            return;
+        }
+        await DisposeSourceWatchersAsync().ConfigureAwait(false);
+        if (epoch != Volatile.Read(ref _workspaceEpoch))
+        {
+            foreach (var reconciler in newReconcilers.Values) await reconciler.DisposeAsync().ConfigureAwait(false);
+            return;
+        }
+        await OnUiAsync(() =>
+        {
+            if (epoch != Volatile.Read(ref _workspaceEpoch)) return;
+            lock (_stateGate)
+            {
+                _store = store;
+                _excludedSourceIds.Clear();
+                _revokingSourceIds.Clear();
+                foreach (var sourceId in unavailableIds) _excludedSourceIds.Add(sourceId);
+                _sourceEpochs.Clear();
+            }
+            WorkspacePath = fullRoot;
+            Sources.Clear(); SearchHits.Clear();
+            Scan = null; SelectedDocument = null; _selectedDocumentSourceId = null;
+            SelectedHit = null; SelectedSource = null;
+            _lastCompleteScan = null; this.RaisePropertyChanged(nameof(LastCompleteScan));
+            foreach (var grant in visibleGrants) Sources.Add(grant);
+            lock (_stateGate)
+                foreach (var (sourceId, reconciler) in newReconcilers) _reconcilers[sourceId] = reconciler;
+            this.RaisePropertyChanged(nameof(IsWorkspaceOpen));
+            this.RaisePropertyChanged(nameof(WorkspaceHeader));
+            ExplorerStatus = Copy.WorkspaceLabel + ": " + Path.GetFileName(fullRoot);
+        });
+    }
+
+    /// <summary>Indexes a source only after explicit picker selection and a complete bounded scan.</summary>
+    public async Task ImportFolderAsync(string folder, CancellationToken cancellationToken = default)
+    {
+        var (store, epoch) = CaptureWorkspace();
+        if (store is null)
+        {
+            var preview = await _scanner.ScanAsync(folder, cancellationToken, _scanProgress).ConfigureAwait(false);
+            await ApplyScanResultAsync(preview, epoch: epoch);
+            return;
+        }
+        var root = Path.GetFullPath(folder);
+        var workspaceRoot = await OnUiAsync(() => WorkspacePath);
+        if (workspaceRoot is not null && RootsOverlap(root, workspaceRoot))
+        {
+            await ApplyScanResultAsync(new MarkdownScanResult(ScanStatus.Excluded, Array.Empty<MarkdownDocument>(), "workspace-source-overlap"), epoch: epoch, expectedStore: store);
+            return;
+        }
+        var result = await _scanner.ScanAsync(root, cancellationToken, _scanProgress).ConfigureAwait(false);
+        if (!IsCurrent(store, epoch)) return;
+        string? sourceId = null;
+        if (result.Status == ScanStatus.Complete)
+        {
+            var existingGrants = await store.GetEnabledSourcesAsync(cancellationToken).ConfigureAwait(false);
+            if (!IsCurrent(store, epoch)) return;
+            var grant = existingGrants.FirstOrDefault(item => SamePath(item.Root, root));
+            if (grant is null)
+            {
+                grant = new WorkspaceStore.SourceGrant(Guid.NewGuid().ToString("N"), root);
+                await store.GrantSourceAsync(grant.SourceId, root, cancellationToken).ConfigureAwait(false);
+                if (!IsCurrent(store, epoch)) return;
+                await OnUiAsync(() => { if (IsCurrent(store, epoch)) Sources.Add(grant); });
+                try
+                {
+                    var reconciler = new MarkdownSourceReconciler(store, grant, _scanner);
+                    lock (_stateGate) _reconcilers[grant.SourceId] = reconciler;
+                }
+                catch (Exception error) when (IsSourceUnavailable(error)) { lock (_stateGate) _excludedSourceIds.Add(grant.SourceId); }
+            }
+            sourceId = grant.SourceId;
+            await store.IndexCompleteSourceAsync(grant.SourceId, result, cancellationToken).ConfigureAwait(false);
+        }
+        await ApplyScanResultAsync(result, sourceId, epoch, store);
+    }
+
+    /// <summary>Searches only this workspace, with scope fixed to its opaque identity.</summary>
+    public async Task SearchAsync(CancellationToken cancellationToken = default)
+    {
+        var (store, epoch) = CaptureWorkspace();
+        if (store is null) { await OnUiAsync(() => ExplorerStatus = Copy.WorkspaceClosed); return; }
+        var query = await OnUiAsync(() => SearchQuery);
+        var initiallyEnabled = await store.GetEnabledSourcesAsync(cancellationToken).ConfigureAwait(false);
+        if (!IsCurrent(store, epoch)) return;
+        HashSet<string> excluded;
+        Dictionary<string, int> sourceEpochs;
+        lock (_stateGate)
+        {
+            excluded = new HashSet<string>(_excludedSourceIds, StringComparer.Ordinal);
+            excluded.UnionWith(_revokingSourceIds);
+            sourceEpochs = initiallyEnabled.Where(source => !excluded.Contains(source.SourceId))
+                .ToDictionary(source => source.SourceId, source => _sourceEpochs.GetValueOrDefault(source.SourceId), StringComparer.Ordinal);
+        }
+        var allowedIds = sourceEpochs.Keys.ToArray();
+        var limit = 20;
+        var hits = SearchOperationOverride is { } searchOverride
+            ? await searchOverride(store, query, limit, cancellationToken).ConfigureAwait(false)
+            : await store.SearchAsync(query, limit, cancellationToken, allowedIds).ConfigureAwait(false);
+        if (!IsCurrent(store, epoch)) return;
+        var revalidated = (await store.GetEnabledSourcesAsync(cancellationToken).ConfigureAwait(false))
+            .Select(source => source.SourceId).ToHashSet(StringComparer.Ordinal);
+        var safeHits = hits.Where(hit => revalidated.Contains(hit.SourceId) &&
+            sourceEpochs.ContainsKey(hit.SourceId)).Take(limit).ToArray();
+        await OnUiAsync(() =>
+        {
+            if (!IsCurrent(store, epoch)) return;
+            lock (_stateGate)
+                safeHits = safeHits.Where(hit => sourceEpochs.TryGetValue(hit.SourceId, out var captured) &&
+                    _sourceEpochs.GetValueOrDefault(hit.SourceId) == captured && !_excludedSourceIds.Contains(hit.SourceId) &&
+                    !_revokingSourceIds.Contains(hit.SourceId)).ToArray();
+            SearchHits.Clear(); foreach (var hit in safeHits) SearchHits.Add(hit);
+            if (SelectedHit is not null && !safeHits.Contains(SelectedHit)) SelectedHit = null;
+            ExplorerStatus = string.Format(Copy.SearchResults, safeHits.Length);
+        });
+    }
+
+    /// <summary>Reconciles the selected source through the same bounded full scan as watcher hints.</summary>
+    public async Task ReindexAsync(CancellationToken cancellationToken = default)
+    {
+        var grant = await OnUiAsync(() => SelectedSource);
+        if (grant is null) return;
+        var (store, epoch) = CaptureWorkspace();
+        if (store is null) return;
+        MarkdownSourceReconciler? reconciler;
+        lock (_stateGate) _reconcilers.TryGetValue(grant.SourceId, out reconciler);
+        if (reconciler is null)
+        {
+            await ApplyScanResultAsync(new MarkdownScanResult(ScanStatus.Unreachable, Array.Empty<MarkdownDocument>(), "source-unavailable"), grant.SourceId, epoch, store);
+            return;
+        }
+        var result = await reconciler.ReconcileAsync(cancellationToken).ConfigureAwait(false);
+        if (!IsCurrent(store, epoch) || !await IsGrantEnabledAsync(store, grant.SourceId, cancellationToken).ConfigureAwait(false)) return;
+        await ApplyScanResultAsync(result, grant.SourceId, epoch, store);
+    }
+
+    /// <summary>Hides the source authoritatively before removing it from the UI and retryable index cleanup.</summary>
+    public async Task RevokeSelectedSourceAsync(CancellationToken cancellationToken = default)
+    {
+        var (store, epoch) = CaptureWorkspace();
+        var grant = await OnUiAsync(() => SelectedSource);
+        if (store is null || grant is null) return;
+        lock (_stateGate)
+        {
+            _revokingSourceIds.Add(grant.SourceId);
+            _sourceEpochs[grant.SourceId] = _sourceEpochs.GetValueOrDefault(grant.SourceId) + 1;
+        }
+        try { await store.DisableSourceAsync(grant.SourceId, cancellationToken).ConfigureAwait(false); }
+        catch
+        {
+            lock (_stateGate)
+            {
+                _revokingSourceIds.Remove(grant.SourceId);
+                _sourceEpochs[grant.SourceId] = _sourceEpochs.GetValueOrDefault(grant.SourceId) + 1;
+            }
+            throw;
+        }
+        lock (_stateGate) _sourceEpochs[grant.SourceId] = _sourceEpochs.GetValueOrDefault(grant.SourceId) + 1;
+        MarkdownSourceReconciler? reconciler = null;
+        await OnUiAsync(() =>
+        {
+            if (!IsCurrent(store, epoch)) return;
+            Sources.Remove(grant);
+            for (var i = SearchHits.Count - 1; i >= 0; i--)
+                if (SearchHits[i].SourceId == grant.SourceId) SearchHits.RemoveAt(i);
+            if (SelectedHit?.SourceId == grant.SourceId) SelectedHit = null;
+            if (SelectedSource?.SourceId == grant.SourceId) SelectedSource = null;
+            if (_selectedDocumentSourceId == grant.SourceId)
+            {
+                Scan = null; SelectedDocument = null; _selectedDocumentSourceId = null;
+            }
+            lock (_stateGate) _reconcilers.Remove(grant.SourceId, out reconciler);
+        });
+        if (reconciler is not null)
+        {
+            reconciler.Dispose();
+            try { await reconciler.DisposeAsync().ConfigureAwait(false); }
+            catch (Exception) { }
+        }
+        try
+        {
+            if (RevokedSourceCleanupOverride is { } cleanup) await cleanup(store, grant.SourceId, cancellationToken).ConfigureAwait(false);
+            else await store.CleanupRevokedSourceAsync(grant.SourceId, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception) { /* A disabled grant stays hidden; a later workspace open/rebuild can retry cleanup. */ }
+        if (IsCurrent(store, epoch)) await SearchAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Opens a hit only if current source permission and file revision still match the indexed revision.</summary>
+    public async Task<bool> OpenSelectedHitAsync(CancellationToken cancellationToken = default)
+    {
+        var (store, epoch) = CaptureWorkspace();
+        var hit = await OnUiAsync(() => SelectedHit);
+        if (store is null || hit is null) return false;
+        int sourceEpoch;
+        lock (_stateGate)
+        {
+            if (_excludedSourceIds.Contains(hit.SourceId)) return false;
+            sourceEpoch = _sourceEpochs.GetValueOrDefault(hit.SourceId);
+        }
+        var enabledSources = await store.GetEnabledSourcesAsync(cancellationToken).ConfigureAwait(false);
+        if (!IsCurrent(store, epoch)) return false;
+        var grant = enabledSources.FirstOrDefault(source => source.SourceId == hit.SourceId);
+        if (grant is null) return false;
+        var scan = await _scanner.ScanAsync(grant.Root, cancellationToken).ConfigureAwait(false);
+        if (!IsCurrent(store, epoch)) return false;
+        if (!(await store.GetEnabledSourcesAsync(cancellationToken).ConfigureAwait(false)).Any(source => source.SourceId == hit.SourceId)) return false;
+        lock (_stateGate)
+            if (_sourceEpochs.GetValueOrDefault(hit.SourceId) != sourceEpoch || _excludedSourceIds.Contains(hit.SourceId) || _revokingSourceIds.Contains(hit.SourceId)) return false;
+        var document = scan.Status == ScanStatus.Complete ? scan.Documents.FirstOrDefault(item => item.RelativePath == hit.RelativePath) : null;
+        if (document is null) return false;
+        var revision = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(document.Content))).ToLowerInvariant();
+        if (!string.Equals(revision, hit.Revision, StringComparison.Ordinal))
+        {
+            MarkdownSourceReconciler? reconciler;
+            lock (_stateGate) _reconcilers.TryGetValue(grant.SourceId, out reconciler);
+            if (reconciler is not null) await reconciler.ReconcileAsync(cancellationToken).ConfigureAwait(false);
+            await OnUiAsync(() => { if (IsCurrent(store, epoch)) ExplorerStatus = Copy.IndexRefreshed; });
+            return false;
+        }
+        if (OpenHitBeforeCommitOverride is { } beforeCommit)
+            await beforeCommit(cancellationToken).ConfigureAwait(false);
+        if (!IsCurrent(store, epoch) ||
+            !(await store.GetEnabledSourcesAsync(cancellationToken).ConfigureAwait(false)).Any(source => source.SourceId == hit.SourceId)) return false;
+        lock (_stateGate)
+            if (_sourceEpochs.GetValueOrDefault(hit.SourceId) != sourceEpoch || _excludedSourceIds.Contains(hit.SourceId) || _revokingSourceIds.Contains(hit.SourceId)) return false;
+        await ApplyScanResultAsync(scan, grant.SourceId, epoch, store, sourceEpoch).ConfigureAwait(false);
+        var opened = false;
+        await OnUiAsync(() =>
+        {
+            lock (_stateGate)
+                if (_sourceEpochs.GetValueOrDefault(hit.SourceId) != sourceEpoch || _excludedSourceIds.Contains(hit.SourceId) || _revokingSourceIds.Contains(hit.SourceId)) return;
+            if (!IsCurrent(store, epoch)) return;
+            SelectedDocument = document;
+            _selectedDocumentSourceId = hit.SourceId;
+            opened = true;
+        });
+        return opened;
+    }
 
     /// <summary>Gets a localized summary without exposing local paths.</summary>
     public string ScanSummary => Scan is null ? string.Empty : Scan.Status switch
@@ -137,36 +542,80 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
         _ => Copy.ScanFailed
     };
 
-    /// <summary>Scans the selected source folder without modifying it.</summary>
-    public async Task ImportFolderAsync(string folder, CancellationToken cancellationToken = default)
-    {
-        var result = await _scanner.ScanAsync(folder, cancellationToken, _scanProgress).ConfigureAwait(false);
-        await ApplyScanResultAsync(result);
-    }
-
     /// <summary>Shows a safe UI outcome for a picker failure, cancellation, or invalid URI.</summary>
-    public Task RecordImportOutcomeAsync(ScanStatus status, string? errorCode = null) =>
-        ApplyScanResultAsync(new MarkdownScanResult(status, Array.Empty<MarkdownDocument>(), errorCode));
+    public async Task RecordImportOutcomeAsync(ScanStatus status, string? errorCode = null) =>
+        await ApplyScanResultAsync(new MarkdownScanResult(status, Array.Empty<MarkdownDocument>(), errorCode), epoch: Volatile.Read(ref _workspaceEpoch));
 
-    private async Task ApplyScanResultAsync(MarkdownScanResult result)
+    private async Task ApplyScanResultAsync(MarkdownScanResult result, string? sourceId = null, int? epoch = null,
+        WorkspaceStore? expectedStore = null, int? expectedSourceEpoch = null)
     {
         void Apply()
         {
+            if (epoch.HasValue && (epoch.Value != Volatile.Read(ref _workspaceEpoch) ||
+                (expectedStore is not null && !ReferenceEquals(CaptureWorkspace().Store, expectedStore)))) return;
+            if (sourceId is not null && expectedSourceEpoch.HasValue)
+            {
+                lock (_stateGate)
+                    if (_sourceEpochs.GetValueOrDefault(sourceId) != expectedSourceEpoch.Value ||
+                        _excludedSourceIds.Contains(sourceId) || _revokingSourceIds.Contains(sourceId)) return;
+            }
             Scan = result;
             if (result.Status == ScanStatus.Complete)
             {
+                _selectedDocumentSourceId = sourceId;
                 _lastCompleteScan = result;
                 this.RaisePropertyChanged(nameof(LastCompleteScan));
             }
         }
 
-        if (Dispatcher.UIThread.CheckAccess())
-        {
-            Apply();
-            return;
-        }
-        await Dispatcher.UIThread.InvokeAsync(Apply);
+        await OnUiAsync(Apply);
     }
+
+    private Task OnUiAsync(Action action)
+    {
+        if (Dispatcher.UIThread.CheckAccess()) { action(); return Task.CompletedTask; }
+        return Dispatcher.UIThread.InvokeAsync(action).GetTask();
+    }
+
+    private Task<T> OnUiAsync<T>(Func<T> action)
+    {
+        if (Dispatcher.UIThread.CheckAccess()) return Task.FromResult(action());
+        return Dispatcher.UIThread.InvokeAsync(action).GetTask();
+    }
+
+    private (WorkspaceStore? Store, int Epoch) CaptureWorkspace()
+    {
+        lock (_stateGate) return (_store, Volatile.Read(ref _workspaceEpoch));
+    }
+
+    private bool IsCurrent(WorkspaceStore store, int epoch)
+    {
+        lock (_stateGate) return epoch == Volatile.Read(ref _workspaceEpoch) && ReferenceEquals(_store, store);
+    }
+
+    private static async Task<bool> IsGrantEnabledAsync(WorkspaceStore store, string sourceId, CancellationToken cancellationToken) =>
+        (await store.GetEnabledSourcesAsync(cancellationToken).ConfigureAwait(false)).Any(source => source.SourceId == sourceId);
+
+    private static bool SamePath(string left, string right) => string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(left)),
+        Path.TrimEndingDirectorySeparator(Path.GetFullPath(right)), PathComparison);
+
+    private static bool RootsOverlap(string left, string right) => IsWithin(left, right) || IsWithin(right, left);
+
+    private static bool IsWithin(string parent, string candidate)
+    {
+        var normalizedParent = Path.TrimEndingDirectorySeparator(Path.GetFullPath(parent));
+        var normalizedCandidate = Path.TrimEndingDirectorySeparator(Path.GetFullPath(candidate));
+        if (string.Equals(normalizedParent, normalizedCandidate, PathComparison)) return true;
+        var prefix = Path.EndsInDirectorySeparator(normalizedParent) ? normalizedParent : normalizedParent + Path.DirectorySeparatorChar;
+        return normalizedCandidate.StartsWith(prefix, PathComparison);
+    }
+
+    private static StringComparison PathComparison => OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
+        ? StringComparison.OrdinalIgnoreCase
+        : StringComparison.Ordinal;
+
+    private static bool IsSourceUnavailable(Exception error) => error is IOException or UnauthorizedAccessException or
+        ArgumentException or InvalidOperationException or PlatformNotSupportedException;
 
     /// <summary>Gets or sets the selected interface language.</summary>
     public UiLanguage Language
@@ -183,6 +632,7 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
         {
             this.RaiseAndSetIfChanged(ref _copy, value);
             this.RaisePropertyChanged(nameof(ScanSummary));
+            this.RaisePropertyChanged(nameof(WorkspaceHeader));
         }
     }
 }

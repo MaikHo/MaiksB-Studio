@@ -12,13 +12,14 @@ Die Projektlizenz ist MIT. Paketversionen stehen zentral in `Directory.Packages.
 | Desktop | Avalonia.Themes.Fluent | 11.3.9 | MIT |
 | Desktop | Microsoft.Extensions.DependencyInjection | 10.0.2 | MIT |
 | Desktop | Microsoft.Data.Sqlite | 10.0.15 | MIT |
+| Desktop | Markdig | 1.6.0 | BSD-2-Clause |
 | Desktop | Tmds.DBus.Protocol | 0.21.3 | MIT |
 | Tests | Avalonia.Headless.XUnit | 11.3.9 | MIT |
 | Tests | Microsoft.NET.Test.Sdk | 18.0.1 | MIT |
 | Tests | xunit | 2.9.3 | Apache-2.0 |
 | Tests | xunit.runner.visualstudio | 3.1.5 | Apache-2.0 |
 
-`Tmds.DBus.Protocol` ist als direkte Abhängigkeitsüberschreibung gepinnt, weil Avalonia 11.3.9 sonst die anfällige Version 0.21.2 einzieht. Version 0.21.3 ist der vom Upstream veröffentlichte Rückport der Sicherheitskorrektur für GHSA-xrw6-gwf8-vvr9.
+`Tmds.DBus.Protocol` ist als direkte Abhängigkeitsüberschreibung gepinnt, weil Avalonia 11.3.9 sonst die anfällige Version 0.21.2 einzieht. Version 0.21.3 ist der vom Upstream veröffentlichte Rückport der Sicherheitskorrektur für GHSA-xrw6-gwf8-vvr9. Markdig 1.6.0 wurde anhand seines konkreten NuGet-Stands (BSD-2-Clause, keine zusätzlichen Dependencies für net10.0) und des Upstream-Repositories geprüft. Die Pipeline verwendet ausschließlich den Kernparser und `DisableHtml`; keine Erweiterungen, HTML-Ausgabe, Diagrammverarbeitung oder Linkaktivierung.
 
 ## Transitive Abhängigkeiten
 
