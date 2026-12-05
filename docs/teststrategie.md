@@ -36,6 +36,19 @@ Ausgeführte Regressionstests auf Linux x64 mit .NET SDK 10.0.404:
 | `dotnet test tests/MaiksB.Studio.Tests/MaiksB.Studio.Tests.csproj --configuration Release --filter "Suite=Unit" --no-restore` | Exit 0; 2 bestanden. Prüft einmalige Copy-Benachrichtigungen, keine Aktualisierung nach Deaktivierung, Synchronisierung des aktuellen Zustands bei Reaktivierung und exakt eine Lieferung pro Aktivierungs-Subscription. |
 | `dotnet test tests/MaiksB.Studio.Tests/MaiksB.Studio.Tests.csproj --configuration Release --filter "Suite=Headless" --no-restore` | Exit 0; 1 bestanden. Prüft das echte Fenster mit `Show`/`Close`, Aktivierungs-/Deaktivierungsübergänge und aktuellen UI-Text in einem erneut erstellten Fenster nach Zustandsänderung während Inaktivität. |
 
+## Issue #12: Lokalisierungsressourcen
+
+Verifiziert am 2026-12-05 auf Linux x64 mit .NET SDK 10.0.404 (Cache und SDK in `/tmp`):
+
+| Befehl | Ergebnis |
+|---|---|
+| `dotnet restore MaiksB.Studio.sln --locked-mode` | Exit 0; beide Projekte wiederhergestellt, Lockfiles unverändert. |
+| `dotnet build MaiksB.Studio.sln --configuration Release --no-restore` | Exit 0; 0 Warnungen, 0 Fehler. |
+| `dotnet test tests/MaiksB.Studio.Tests/MaiksB.Studio.Tests.csproj --configuration Release --no-build --filter "Suite=Unit"` | Exit 0; 7 bestanden, 0 fehlgeschlagen, 0 übersprungen. Inklusive deutscher und englischer Ressourcen, neutralem Kultur-Fallback und fehlenden Schlüsseln. |
+| `dotnet test tests/MaiksB.Studio.Tests/MaiksB.Studio.Tests.csproj --configuration Release --no-build --filter "Suite=Headless"` | Exit 0; 1 bestanden, 0 fehlgeschlagen, 0 übersprungen. |
+
+Der Testhost meldet nach den erfolgreichen Läufen, dass `VSTEST_ARTIFACTS_DIRECTORY` nicht gesetzt ist und daher ein privates temporäres Verzeichnis verwendet wird. Das ändert den Exitcode oder Testerfolg nicht. Es wurden keine Paketversionen und keine Lockfiles geändert. Ein nativer GUI-Start sowie Builds auf macOS und Windows wurden in dieser Umgebung nicht ausgeführt.
+
 Der Unit-Test trennt den `ViewModelActivator`-Zyklus vom Headless-Window-Lifecycle, weil ersterer direkt durch den Activator gesteuert wird und letzterer über den Avalonia-Control-Fetcher läuft. Der Probe-Test zählt die ausgelieferten Werte bewusst vor einem idempotenten UI-Setter; eine nicht entsorgte oder doppelt registrierte Subscription lässt diese Zählung fehlschlagen.
 
 Fehlermutation geprüft: vorübergehend wurde im Subscription-Probe-ViewModel ein zweiter identischer `WhenActivated`-Block registriert. Der isolierte Probe-Test schlug erwartungsgemäß fehl (Exit 1, erwartet 1 Wert, tatsächlich 2); die Mutation wurde vor dem finalen grünen Lauf entfernt.

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="AppTitle" xml:space="preserve"><value>Maik’s B-Studio</value></data>
+  <data name="WorkspaceLabel" xml:space="preserve"><value>Workspace</value></data>
+  <data name="LanguageButton" xml:space="preserve"><value>Deutsch</value></data>
+  <data name="EmptyTitle" xml:space="preserve"><value>No workspace is open yet</value></data>
+  <data name="EmptyDescription" xml:space="preserve"><value>Choose a local folder later to see your Markdown files here.</value></data>
+</root>

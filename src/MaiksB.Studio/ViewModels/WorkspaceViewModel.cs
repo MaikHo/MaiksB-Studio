@@ -2,6 +2,7 @@ using System.Reactive;
 using System.Reactive.Linq;
 using ReactiveUI;
 using System.Reactive.Disposables;
+using MaiksB.Studio.Localization;
 
 namespace MaiksB.Studio.ViewModels;
 
@@ -28,19 +29,25 @@ public sealed record WorkspaceCopy(
     string EmptyTitle,
     string EmptyDescription)
 {
-    /// <summary>Returns the fixed shell text for the requested language.</summary>
+    /// <summary>Returns the shell text from the localized resources for the requested language.</summary>
     /// <param name="language">The selected interface language.</param>
     /// <returns>Localized labels for the workspace shell.</returns>
-    public static WorkspaceCopy For(UiLanguage language) => language switch
+    public static WorkspaceCopy For(UiLanguage language)
     {
-        UiLanguage.Deutsch => new(
-            "Maik’s B-Studio", "Arbeitsbereich", "English", "Noch kein Arbeitsbereich geöffnet",
-            "Wähle später einen lokalen Ordner, um hier deine Markdown-Dateien zu sehen."),
-        UiLanguage.English => new(
-            "Maik’s B-Studio", "Workspace", "Deutsch", "No workspace is open yet",
-            "Choose a local folder later to see your Markdown files here."),
-        _ => throw new ArgumentOutOfRangeException(nameof(language), language, "Unknown interface language.")
-    };
+        var culture = language switch
+        {
+            UiLanguage.Deutsch => WorkspaceResources.GermanCulture,
+            UiLanguage.English => WorkspaceResources.EnglishCulture,
+            _ => throw new ArgumentOutOfRangeException(nameof(language), language, "Unknown interface language.")
+        };
+
+        return new WorkspaceCopy(
+            WorkspaceResources.GetString(nameof(AppTitle), culture),
+            WorkspaceResources.GetString(nameof(WorkspaceLabel), culture),
+            WorkspaceResources.GetString(nameof(LanguageButton), culture),
+            WorkspaceResources.GetString(nameof(EmptyTitle), culture),
+            WorkspaceResources.GetString(nameof(EmptyDescription), culture));
+    }
 }
 
 /// <summary>Reactive, testable state for the empty workspace screen.</summary>
