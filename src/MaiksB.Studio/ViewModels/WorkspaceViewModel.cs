@@ -362,19 +362,12 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
-            if (!session.Token.IsCancellationRequested)
-            {
-                try { await pending.WaitAsync(session.Token); }
-                catch (OperationCanceledException) when (session.Token.IsCancellationRequested)
-                {
-                    _ = ObservePickerCompletionAsync(pending);
-                }
-                catch (Exception) { /* Cancellation owns this result; the adapter failure is data-free. */ }
-            }
-            else
+            try { await pending.WaitAsync(session.Token); }
+            catch (OperationCanceledException) when (session.Token.IsCancellationRequested)
             {
                 _ = ObservePickerCompletionAsync(pending);
             }
+            catch (Exception) { /* Awaiting the completed picker observes its failure; cancellation owns the result. */ }
             throw;
         }
     }
