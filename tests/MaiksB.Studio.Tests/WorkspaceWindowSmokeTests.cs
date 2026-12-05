@@ -9,6 +9,10 @@ using Microsoft.Extensions.DependencyInjection;
 using MaiksB.Studio.Sources;
 using MaiksB.Studio.Persistence;
 using System.Collections.Specialized;
+using System.Reactive.Threading.Tasks;
+using System.Reactive;
+using ReactiveUI;
+using System.Reactive.Linq;
 
 namespace MaiksB.Studio.Tests;
 
@@ -21,6 +25,22 @@ public sealed class WorkspaceWindowSmokeTests
 {
     private static readonly object AvaloniaSetupLock = new();
     private static bool _avaloniaReady;
+
+    private static bool CanExecute(System.Windows.Input.ICommand command) => command.CanExecute(Unit.Default);
+
+    private static Task WaitForCanExecute(System.Windows.Input.ICommand command, bool expected) =>
+        ((ReactiveCommand<Unit, Unit>)command).CanExecute.FirstAsync(value => value == expected).ToTask()
+            .WaitAsync(TimeSpan.FromSeconds(3));
+
+    private static Task<Unit> ExecuteBoundCommand(System.Windows.Input.ICommand command) =>
+        ((ReactiveCommand<Unit, Unit>)command).Execute().ToTask();
+
+    private static void ExecuteBoundCommandDetached(System.Windows.Input.ICommand command)
+    {
+        void Execute() => ((ReactiveCommand<Unit, Unit>)command).Execute().Subscribe();
+        if (Dispatcher.UIThread.CheckAccess()) Execute();
+        else Dispatcher.UIThread.InvokeAsync(Execute).GetAwaiter().GetResult();
+    }
 
     private static void SetupHeadless()
     {
@@ -104,43 +124,51 @@ public sealed class WorkspaceWindowSmokeTests
         await File.WriteAllTextAsync(Path.Combine(pickerSource.Path, "selected.md"), "synthetic");
         var picker = new ControlledFolderPicker(pickerSource.Path);
         MainWindow? pickerWindow = null;
+        System.Windows.Input.ICommand? cancelCommand = null;
         var cancelNextScannedEntry = false;
+        Exception? cancelCallbackError = null;
         var progress = new InlineProgress(_ =>
         {
             if (!cancelNextScannedEntry) return;
             cancelNextScannedEntry = false;
-            pickerWindow!.CancelImport();
+            try { ExecuteBoundCommandDetached(cancelCommand!); }
+            catch (Exception error) { cancelCallbackError = error; }
         });
         var pickerViewModel = new WorkspaceViewModel(new MarkdownSourceScanner(), progress);
         pickerWindow = new MainWindow(pickerViewModel, picker);
         pickerWindow.Show();
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        await pickerWindow.BeginImportAsync();
+        cancelCommand = pickerWindow.FindControl<Button>("CancelImportButton")!.Command;
+        await ExecuteBoundCommand(pickerWindow.FindControl<Button>("ImportButton")!.Command!);
         Assert.Equal(ScanStatus.Complete, pickerViewModel.LastCompleteScan?.Status);
 
         picker.WaitForCancellation = true;
-        var activeImport = pickerWindow.BeginImportAsync();
+        var activeImport = ExecuteBoundCommand(pickerWindow.FindControl<Button>("ImportButton")!.Command!);
         await picker.CalledAgain.Task.WaitAsync(TimeSpan.FromSeconds(3));
-        Assert.False(pickerWindow.FindControl<Button>("ImportButton")!.IsEnabled);
-        Assert.True(pickerWindow.FindControl<Button>("CancelImportButton")!.IsEnabled);
-        await pickerWindow.BeginImportAsync();
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.False(CanExecute(pickerWindow.FindControl<Button>("ImportButton")!.Command!));
+        Assert.True(CanExecute(pickerWindow.FindControl<Button>("CancelImportButton")!.Command!));
+        await ExecuteBoundCommand(pickerWindow.FindControl<Button>("ImportButton")!.Command!);
         Assert.Equal(2, picker.CallCount);
-        pickerWindow.CancelImport();
+        ExecuteBoundCommandDetached(pickerWindow.FindControl<Button>("CancelImportButton")!.Command!);
         await activeImport;
-        Assert.Equal(ScanStatus.Cancelled, pickerViewModel.Scan?.Status);
+        await WaitForCanExecute(pickerWindow.FindControl<Button>("ImportButton")!.Command!, true);
+        Assert.True(pickerViewModel.Scan?.Status == ScanStatus.Cancelled, pickerViewModel.Scan?.ErrorCode);
         Assert.Equal(ScanStatus.Complete, pickerViewModel.LastCompleteScan?.Status);
         Assert.Equal("Scan abgebrochen. Bestehende Einträge bleiben erhalten.", pickerViewModel.ScanSummary);
         pickerViewModel.Language = UiLanguage.English;
         Assert.Equal("Scan cancelled. Existing entries are kept.", pickerViewModel.ScanSummary);
-        Assert.True(pickerWindow.FindControl<Button>("ImportButton")!.IsEnabled);
-        Assert.False(pickerWindow.FindControl<Button>("CancelImportButton")!.IsEnabled);
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.True(CanExecute(pickerWindow.FindControl<Button>("ImportButton")!.Command!));
+        Assert.False(pickerViewModel.IsBusy);
         picker.WaitForCancellation = false;
         cancelNextScannedEntry = true;
-        await pickerWindow.BeginImportAsync();
-        Assert.Equal(ScanStatus.Cancelled, pickerViewModel.Scan?.Status);
+        await ExecuteBoundCommand(pickerWindow.FindControl<Button>("ImportButton")!.Command!);
+        Assert.Null(cancelCallbackError);
+        Assert.True(pickerViewModel.Scan?.Status == ScanStatus.Cancelled, pickerViewModel.Scan?.ErrorCode);
         Assert.Equal(ScanStatus.Complete, pickerViewModel.LastCompleteScan?.Status);
         picker.Failure = new InvalidOperationException("synthetic picker failure");
-        await pickerWindow.BeginImportAsync();
+        await ExecuteBoundCommand(pickerWindow.FindControl<Button>("ImportButton")!.Command!);
         Assert.Equal(ScanStatus.Failed, pickerViewModel.Scan?.Status);
         Assert.Equal(ScanStatus.Complete, pickerViewModel.LastCompleteScan?.Status);
         pickerWindow.Close();
@@ -151,11 +179,11 @@ public sealed class WorkspaceWindowSmokeTests
         var closeWindow = new MainWindow(closeViewModel, closePicker);
         closeWindow.Show();
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        var closingImport = closeWindow.BeginImportAsync();
+        var closingImport = ExecuteBoundCommand(closeWindow.FindControl<Button>("ImportButton")!.Command!);
         await closePicker.Called.Task.WaitAsync(TimeSpan.FromSeconds(3));
         closeWindow.Close();
         await closingImport;
-        Assert.Equal(ScanStatus.Cancelled, closeViewModel.Scan?.Status);
+        Assert.Null(closeViewModel.Scan);
 
         using var workspaceFolder = new TemporaryDirectory();
         using var sourceFolder = new TemporaryDirectory();
@@ -167,24 +195,29 @@ public sealed class WorkspaceWindowSmokeTests
         Assert.NotNull(explorerWindow.FindControl<Button>("OpenWorkspaceButton"));
         Assert.NotNull(explorerWindow.FindControl<Button>("SearchButton"));
         Assert.NotNull(explorerWindow.FindControl<Button>("RevokeButton"));
-        await explorerWindow.BeginWorkspaceOpenAsync();
+        await ExecuteBoundCommand(explorerWindow.FindControl<Button>("OpenWorkspaceButton")!.Command!);
         Assert.True(explorerViewModel.IsWorkspaceOpen);
-        await explorerWindow.BeginImportAsync();
+        await ExecuteBoundCommand(explorerWindow.FindControl<Button>("ImportButton")!.Command!);
         Assert.Single(explorerViewModel.Sources);
         explorerViewModel.SearchQuery = "crimson notebook";
-        await explorerViewModel.SearchAsync();
+        await ExecuteBoundCommand(explorerWindow.FindControl<Button>("SearchButton")!.Command!);
         var firstHit = Assert.Single(explorerViewModel.SearchHits);
         explorerViewModel.SelectedHit = firstHit;
-        Assert.True(await explorerViewModel.OpenSelectedHitAsync());
+        await WaitForCanExecute(explorerWindow.FindControl<Button>("OpenResultButton")!.Command!, true);
+        await ExecuteBoundCommand(explorerWindow.FindControl<Button>("OpenResultButton")!.Command!);
+        Assert.NotNull(explorerViewModel.SelectedDocument);
         Assert.Contains("offline crimson notebook", Assert.IsType<StackPanel>(explorerViewModel.MarkdownPreview).Children.OfType<TextBlock>().Single().Text);
         await File.WriteAllTextAsync(notePath, "offline amber notebook");
-        Assert.False(await explorerViewModel.OpenSelectedHitAsync());
+        await ExecuteBoundCommand(explorerWindow.FindControl<Button>("OpenResultButton")!.Command!);
+        Assert.Equal(explorerViewModel.Copy.IndexRefreshed, explorerViewModel.ExplorerStatus);
         explorerViewModel.SearchQuery = "amber notebook";
-        await explorerViewModel.SearchAsync();
+        await ExecuteBoundCommand(explorerWindow.FindControl<Button>("SearchButton")!.Command!);
         Assert.Single(explorerViewModel.SearchHits);
         explorerViewModel.SelectedSource = Assert.Single(explorerViewModel.Sources);
-        await explorerViewModel.ReindexAsync();
-        await explorerViewModel.RevokeSelectedSourceAsync();
+        await WaitForCanExecute(explorerWindow.FindControl<Button>("ReindexButton")!.Command!, true);
+        await ExecuteBoundCommand(explorerWindow.FindControl<Button>("ReindexButton")!.Command!);
+        await WaitForCanExecute(explorerWindow.FindControl<Button>("RevokeButton")!.Command!, true);
+        await ExecuteBoundCommand(explorerWindow.FindControl<Button>("RevokeButton")!.Command!);
         Assert.Empty(explorerViewModel.Sources);
         Assert.Empty(explorerViewModel.SearchHits);
         Assert.Null(explorerViewModel.SelectedDocument);
@@ -293,6 +326,106 @@ public sealed class WorkspaceWindowSmokeTests
         await viewModel.DisposeSourceWatchersAsync();
     }
 
+    /// <summary>Executes the command installed on the XAML button and checks shared operation state.</summary>
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task BoundCommandsSerializeWorkAndReportSafeUnexpectedFailures()
+    {
+        SetupHeadless();
+        using var workspace = new TemporaryDirectory();
+        using var source = new TemporaryDirectory();
+        await File.WriteAllTextAsync(Path.Combine(source.Path, "note.md"), "synthetic search text");
+        var viewModel = new WorkspaceViewModel();
+        var window = new MainWindow(viewModel);
+        window.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        await viewModel.OpenWorkspaceAsync(workspace.Path);
+        await viewModel.ImportFolderAsync(source.Path);
+
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource<IReadOnlyList<SearchHit>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        viewModel.SearchOperationOverride = async (_, _, _, cancellationToken) =>
+        {
+            entered.TrySetResult();
+            return await release.Task.WaitAsync(cancellationToken);
+        };
+        var searchButton = window.FindControl<Button>("SearchButton")!;
+        Assert.Same(viewModel.SearchCommand, searchButton.Command);
+        var searching = ExecuteBoundCommand(searchButton.Command!);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.True(viewModel.IsBusy);
+        Assert.False(CanExecute(searchButton.Command!));
+        Assert.False(CanExecute(window.FindControl<Button>("ReindexButton")!.Command!));
+        Assert.True(CanExecute(window.FindControl<Button>("CancelImportButton")!.Command!));
+        await ExecuteBoundCommand(window.FindControl<Button>("ReindexButton")!.Command!);
+        Assert.True(viewModel.IsBusy);
+
+        release.TrySetResult(Array.Empty<SearchHit>());
+        await searching.WaitAsync(TimeSpan.FromSeconds(3));
+        await WaitForCanExecute(searchButton.Command!, true);
+        Assert.False(viewModel.IsBusy);
+
+        var cancelEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancelRelease = new TaskCompletionSource<IReadOnlyList<SearchHit>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        viewModel.SearchOperationOverride = async (_, _, _, cancellationToken) =>
+        {
+            cancelEntered.TrySetResult();
+            return await cancelRelease.Task.WaitAsync(cancellationToken);
+        };
+        var cancellableSearch = ExecuteBoundCommand(searchButton.Command!);
+        await cancelEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.True(viewModel.IsBusy);
+        ExecuteBoundCommandDetached(window.FindControl<Button>("CancelImportButton")!.Command!);
+        await cancellableSearch.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.False(viewModel.IsBusy);
+        await WaitForCanExecute(searchButton.Command!, true);
+
+        viewModel.SearchOperationOverride = (_, _, _, _) => throw new Exception("/private/path/secret.md");
+        await ExecuteBoundCommand(searchButton.Command!);
+        Assert.Equal(WorkspaceViewModel.ExplorerOperationError.Unexpected, viewModel.OperationError);
+        Assert.Equal(viewModel.Copy.ScanFailed, viewModel.OperationErrorMessage);
+        Assert.True(viewModel.HasOperationError);
+        Assert.DoesNotContain("secret.md", viewModel.ExplorerStatus, StringComparison.Ordinal);
+        Assert.False(viewModel.IsBusy);
+        viewModel.SearchOperationOverride = (_, _, _, _) => Task.FromResult<IReadOnlyList<SearchHit>>(Array.Empty<SearchHit>());
+        await ExecuteBoundCommand(searchButton.Command!);
+        Assert.Null(viewModel.OperationError);
+        Assert.False(viewModel.IsBusy);
+        window.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+    }
+
+    /// <summary>Discards a picker result that arrives after window deactivation and permits a later activation.</summary>
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task LatePickerSelectionAfterDeactivationIsIgnoredAndReactivationWorks()
+    {
+        SetupHeadless();
+        using var source = new TemporaryDirectory();
+        await File.WriteAllTextAsync(Path.Combine(source.Path, "late.md"), "late selection must be ignored");
+        var picker = new DelayedFolderPicker();
+        var viewModel = new WorkspaceViewModel();
+        var window = new MainWindow(viewModel, picker);
+        window.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+
+        var import = ExecuteBoundCommand(window.FindControl<Button>("ImportButton")!.Command!);
+        await picker.Called.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.True(viewModel.IsBusy);
+        window.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.False(viewModel.IsBusy);
+        picker.Complete(source.Path);
+        await import.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Null(viewModel.Scan);
+        Assert.Empty(viewModel.Sources);
+
+        var secondWindow = new MainWindow(viewModel, picker);
+        secondWindow.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        await WaitForCanExecute(secondWindow.FindControl<Button>("ImportButton")!.Command!, true);
+        Assert.True(CanExecute(secondWindow.FindControl<Button>("ImportButton")!.Command!));
+        await ExecuteBoundCommand(secondWindow.FindControl<Button>("ImportButton")!.Command!);
+        Assert.Equal(ScanStatus.Complete, viewModel.Scan?.Status);
+        secondWindow.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+    }
+
     [AvaloniaFact]
     [Trait("Suite", "Headless")]
     public async Task UnavailableSavedSourceDoesNotBlockWorkspaceOrOtherSourceAndStorageCannotBeImported()
@@ -382,6 +515,18 @@ public sealed class WorkspaceWindowSmokeTests
     {
         private int _next;
         public Task<string?> PickFolderAsync(string title, CancellationToken cancellationToken) => Task.FromResult<string?>(folders[_next++]);
+    }
+
+    private sealed class DelayedFolderPicker : IMarkdownFolderPicker
+    {
+        private readonly TaskCompletionSource<string?> _selection = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Called { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public void Complete(string folder) => _selection.TrySetResult(folder);
+        public Task<string?> PickFolderAsync(string title, CancellationToken cancellationToken)
+        {
+            Called.TrySetResult();
+            return _selection.Task;
+        }
     }
 
     private sealed class TemporaryDirectory : IDisposable

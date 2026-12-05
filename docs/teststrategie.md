@@ -122,3 +122,28 @@ Verifiziert am 2026-12-05 in der Cloud-Umgebung Debian 13, Linux x64, .NET SDK 1
 | Paket-Audit | `dotnet list MaiksB.Studio.sln package --include-transitive --vulnerable` | Keine anfälligen Pakete in allen fünf Projekten gemeldet |
 
 Die Source- und Search-Workflows wurden nicht neu orchestriert. Die Tests belegen Regressionserhalt im berührten Pfad, aber nicht die künftige Extraktion der Workspace-Epochen oder Widerrufskoordination. Lokale Prüfungen gelten für Linux x64; macOS x64/arm64 und Windows laufen über die erweiterte CI-Matrix. Ein nativer Desktopstart wurde nicht ausgeführt.
+
+## Issue #21: Reactive Commands und Operationslebenszyklus
+
+`MainWindow.axaml` bindet alle Nutzeraktionen an Commands des `WorkspaceViewModel`; der Code-Behind enthält nur die typed ReactiveUI-Interaction zum Ordnerdialog, den Lifecycle-Hook und Watcher-Disposal beim Schließen. Die Interaction ist hier sinnvoller als ein Command-Parameter mit ausgewähltem Ordner: der Ordner entsteht erst nach einer nativen UI-Interaktion, also kann ihn XAML nicht als vorliegenden Wert binden. Die eingebaute ReactiveUI-Interaction übergibt eine minimale getypte Picker-Anfrage samt Abbruchtoken und vermeidet eine zusätzliche eigene Framework-Abstraktion. Die einzige native Picker-Implementierung bleibt `AvaloniaMarkdownFolderPicker`.
+
+Das ViewModel teilt einen Busy-Zustand und `CanExecute`-Stream über offene Picker-/Workspace-/Quellen-/Such-/Index-/Widerrufs-/Trefferoperationen. Cancel beendet das aktive Operations-CTS, nicht die ganze Aktivierung, damit Retry danach möglich bleibt. Deaktivierung und `Closing` beenden das verknüpfte Lifetime-Token; die Aktivierungsepoche unterdrückt verspätete Status- und Busy-Updates, während Workspace-/Source-Epochen weiter die bestehende fachliche Isolation schützen. Da Avalonia keinen Abbruchtoken für den nativen Dialog anbietet, beendet Cancel nicht dessen Anzeige; ein nach Deaktivierung zurückgegebener Ordner wird vor fachlicher Ausführung verworfen. Picker-/Callback-Ausnahmen werden ohne Details oder Pfade in den generischen vorhandenen UI-Fehlertext überführt.
+
+Der Headless-Test führt tatsächlich die auf XAML-Buttons installierten Commands aus. Deterministisch blockierte Fakes prüfen gemeinsame `CanExecute`-/Busy-Sperre, Cancel, Rückkehr zu Idle, Retry nach sicherem Callbackfehler sowie eine absichtlich nicht abbrechende Picker-Task, deren nach Schließen verspätete Auswahl nicht importiert wird; eine neue Fensteraktivierung kann danach wieder importieren. Die Regressionen auf Widerruf, Workspacewechsel, Quellenepoche, Inertheit und Storage/Workspace-Ausschlüsse bleiben erhalten. Das belegt Command-/Binding- und Fensterlebenszyklus-Verhalten unter Avalonia Headless, keinen nativen OS-Dialogschluss oder visuelle GUI-Ausführung. ReactiveUI 20.1.1 ist durch `src/MaiksB.Studio/packages.lock.json` (transitiv über Avalonia.ReactiveUI 11.3.9) belegt; es wurde keine Abhängigkeit geändert.
+
+Abnahme lokal am 2026-12-05, Debian 13 / Linux x64 / .NET SDK 10.0.404. Die Umgebungsvariablen zeigen auf den vorinstallierten Workspace-Cache; Lockfiles blieben unverändert.
+
+```sh
+export DOTNET_ROOT=/workspace/.maiksb-tools/dotnet/10.0.404 DOTNET_CLI_HOME=/tmp/.dotnet NUGET_PACKAGES=/workspace/.maiksb-tools/.nuget/packages DOTNET_CLI_TELEMETRY_OPTOUT=1
+/workspace/.maiksb-tools/dotnet/10.0.404/dotnet restore MaiksB.Studio.sln --locked-mode
+/workspace/.maiksb-tools/dotnet/10.0.404/dotnet build MaiksB.Studio.sln --configuration Release --no-restore
+/workspace/.maiksb-tools/dotnet/10.0.404/dotnet test tests/MaiksB.Studio.Tests/MaiksB.Studio.Tests.csproj --configuration Release --no-build --no-restore --filter 'Suite=Headless'
+/workspace/.maiksb-tools/dotnet/10.0.404/dotnet test tests/MaiksB.Studio.Core.Tests/MaiksB.Studio.Core.Tests.csproj --configuration Release --no-build --no-restore
+/workspace/.maiksb-tools/dotnet/10.0.404/dotnet test MaiksB.Studio.sln --configuration Release --no-build --no-restore
+python3 -m unittest tools/test_create_sbom.py
+python3 tools/create-sbom.py --packages /workspace/.maiksb-tools/.nuget/packages --output /tmp/maiksb-studio-issue21.spdx.json
+/workspace/.maiksb-tools/dotnet/10.0.404/dotnet list MaiksB.Studio.sln package --include-transitive --vulnerable
+git diff --check
+```
+
+Locked Restore und Build waren erfolgreich, der Release-Build hatte 0 Warnungen/Fehler. Headless: 5/5; Core- und Architektur-Gate: 5/5; Gesamtlösung: 50/50 (5 Core, 45 Desktop-Tests). SBOM-Test: 1/1; SPDX 2.3 enthält 53 NuGet-Pakete und 5 Projekte. Paket-Audit meldete in keinem der fünf Projekte anfällige Pakete. `git diff --check` war sauber. Native GUI-Ausführung ist nicht Teil dieses Headless-Nachweises und wurde lokal nicht ausgeführt; macOS/Windows hängen von der PR-CI-Matrix ab.

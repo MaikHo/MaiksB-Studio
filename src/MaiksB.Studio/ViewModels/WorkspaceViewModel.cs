@@ -2,6 +2,7 @@ using System.Reactive;
 using System.Reactive.Linq;
 using ReactiveUI;
 using System.Reactive.Disposables;
+using System.Reactive.Concurrency;
 using MaiksB.Studio.Localization;
 using MaiksB.Studio.Sources;
 using Avalonia.Threading;
@@ -143,6 +144,66 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
     private readonly HashSet<string> _revokingSourceIds = new(StringComparer.Ordinal);
     private int _workspaceEpoch;
     private string? _selectedDocumentSourceId;
+    private CancellationTokenSource? _operationLifetime;
+    private CancellationTokenSource? _activeOperation;
+    private int _activationEpoch;
+    private bool _isBusy;
+    private ExplorerOperationError? _operationError;
+
+    /// <summary>Describes a safe, presentation-level error category.</summary>
+    public enum ExplorerOperationError
+    {
+        /// <summary>An expected operation failure with a safe localized user message.</summary>
+        Expected,
+        /// <summary>An unexpected failure reported without exception or document data.</summary>
+        Unexpected
+    }
+
+    /// <summary>Request passed from a bound command to the native folder-picker adapter.</summary>
+    public sealed record FolderPickerRequest(bool OpenWorkspace, CancellationToken CancellationToken);
+
+    /// <summary>ReactiveUI boundary for the native folder-picker adapter.</summary>
+    public Interaction<FolderPickerRequest, string?> PickFolder { get; } = new();
+
+    /// <summary>Whether an operation lifecycle is active.</summary>
+    public bool IsBusy { get => _isBusy; private set => this.RaiseAndSetIfChanged(ref _isBusy, value); }
+
+    /// <summary>Safe presentation error category; no exception details or paths are retained.</summary>
+    public ExplorerOperationError? OperationError
+    {
+        get => _operationError;
+        private set
+        {
+            this.RaiseAndSetIfChanged(ref _operationError, value);
+            this.RaisePropertyChanged(nameof(HasOperationError));
+            this.RaisePropertyChanged(nameof(HasExplorerStatus));
+            this.RaisePropertyChanged(nameof(OperationErrorMessage));
+        }
+    }
+
+    /// <summary>Whether the latest operation failed and should show its safe localized message.</summary>
+    public bool HasOperationError => OperationError.HasValue;
+
+    /// <summary>Whether ordinary explorer status should be shown instead of the operation error.</summary>
+    public bool HasExplorerStatus => !HasOperationError;
+
+    /// <summary>Localized, data-free message for the current operation error.</summary>
+    public string OperationErrorMessage => HasOperationError ? Copy.ScanFailed : string.Empty;
+
+    /// <summary>Opens the workspace selected through the native picker.</summary>
+    public ReactiveCommand<Unit, Unit> OpenWorkspaceCommand { get; }
+    /// <summary>Imports the source selected through the native picker.</summary>
+    public ReactiveCommand<Unit, Unit> ImportSourceCommand { get; }
+    /// <summary>Executes the bounded workspace search.</summary>
+    public ReactiveCommand<Unit, Unit> SearchCommand { get; }
+    /// <summary>Reconciles the selected source.</summary>
+    public ReactiveCommand<Unit, Unit> ReindexCommand { get; }
+    /// <summary>Revokes the selected source.</summary>
+    public ReactiveCommand<Unit, Unit> RevokeCommand { get; }
+    /// <summary>Opens the selected, revision-checked result.</summary>
+    public ReactiveCommand<Unit, Unit> OpenResultCommand { get; }
+    /// <summary>Cancels the active command operation.</summary>
+    public ReactiveCommand<Unit, Unit> CancelOperationCommand { get; }
 
     internal Func<WorkspaceStore, string, CancellationToken, Task>? RevokedSourceCleanupOverride { get; set; }
     internal Func<WorkspaceStore, string, int, CancellationToken, Task<IReadOnlyList<SearchHit>>>? SearchOperationOverride { get; set; }
@@ -167,20 +228,125 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
         _searchDocuments = searchDocuments;
         _storeFactory = storeFactory;
         _scanProgress = scanProgress;
+        var idle = this.WhenAnyValue(model => model.IsBusy).Select(busy => !busy);
+        var hasSelectedSource = this.WhenAnyValue(model => model.SelectedSource).Select(source => source is not null);
+        var hasSelectedHit = this.WhenAnyValue(model => model.SelectedHit).Select(hit => hit is not null);
+        OpenWorkspaceCommand = ReactiveCommand.CreateFromTask(token => OpenWorkspaceFromPickerAsync(token), idle);
+        ImportSourceCommand = ReactiveCommand.CreateFromTask(token => ImportSourceFromPickerAsync(token), idle);
+        SearchCommand = ReactiveCommand.CreateFromTask(token => RunOperationAsync(ct => SearchAsync(ct), token), idle);
+        ReindexCommand = ReactiveCommand.CreateFromTask(token => RunOperationAsync(ct => ReindexAsync(ct), token),
+            idle.CombineLatest(hasSelectedSource, (canRun, hasSelection) => canRun && hasSelection));
+        RevokeCommand = ReactiveCommand.CreateFromTask(token => RunOperationAsync(ct => RevokeSelectedSourceAsync(ct), token),
+            idle.CombineLatest(hasSelectedSource, (canRun, hasSelection) => canRun && hasSelection));
+        OpenResultCommand = ReactiveCommand.CreateFromTask(token => RunOperationAsync(async ct => { await OpenSelectedHitAsync(ct); }, token),
+            idle.CombineLatest(hasSelectedHit, (canRun, hasSelection) => canRun && hasSelection));
+        // Cancellation only touches a thread-safe token source and must reach an in-flight scan immediately.
+        CancelOperationCommand = ReactiveCommand.Create(CancelOperation, this.WhenAnyValue(model => model.IsBusy),
+            outputScheduler: ImmediateScheduler.Instance);
         ToggleLanguage = ReactiveCommand.Create(() =>
         {
             Language = Language == UiLanguage.Deutsch ? UiLanguage.English : UiLanguage.Deutsch;
         });
 
         this.WhenActivated(disposables =>
+        {
             this.WhenAnyValue(viewModel => viewModel.Language)
                 .Select(WorkspaceCopy.For)
                 .Subscribe(copy => Copy = copy)
-                .DisposeWith(disposables));
+                .DisposeWith(disposables);
+            foreach (var command in new[] { OpenWorkspaceCommand, ImportSourceCommand, SearchCommand, ReindexCommand, RevokeCommand, OpenResultCommand })
+                command.ThrownExceptions.Subscribe(_ => ReportOperationError(ExplorerOperationError.Unexpected)).DisposeWith(disposables);
+        });
     }
 
     /// <summary>Gets the activation owner for view-bound subscriptions.</summary>
     public ViewModelActivator Activator { get; } = new();
+
+    /// <summary>Starts a new view-owned operation lifetime.</summary>
+    public void ActivateOperations()
+    {
+        Interlocked.Increment(ref _activationEpoch);
+        var previousLifetime = Interlocked.Exchange(ref _operationLifetime, new CancellationTokenSource());
+        previousLifetime?.Cancel();
+        previousLifetime?.Dispose();
+        Interlocked.Exchange(ref _activeOperation, null)?.Cancel();
+        IsBusy = false;
+    }
+
+    /// <summary>Cancels view-owned work and discards results that complete after deactivation.</summary>
+    public void DeactivateOperations()
+    {
+        Interlocked.Increment(ref _activationEpoch);
+        Interlocked.Exchange(ref _operationLifetime, null)?.Cancel();
+        Interlocked.Exchange(ref _activeOperation, null)?.Cancel();
+        IsBusy = false;
+    }
+
+    private async Task RunOperationAsync(Func<CancellationToken, Task> operation, CancellationToken commandToken)
+    {
+        var lifetime = Volatile.Read(ref _operationLifetime);
+        if (lifetime is null || IsBusy) return;
+        var epoch = Volatile.Read(ref _activationEpoch);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token, commandToken);
+        Interlocked.Exchange(ref _activeOperation, linked);
+        IsBusy = true;
+        if (OperationError.HasValue) ExplorerStatus = string.Empty;
+        OperationError = null;
+        try { await operation(linked.Token); }
+        catch (OperationCanceledException) when (linked.IsCancellationRequested) { }
+        catch (Exception error) { if (epoch == Volatile.Read(ref _activationEpoch)) ReportOperationError(ClassifyOperationError(error)); }
+        finally
+        {
+            Interlocked.CompareExchange(ref _activeOperation, null, linked);
+            if (epoch == Volatile.Read(ref _activationEpoch)) IsBusy = false;
+        }
+    }
+
+    private Task OpenWorkspaceFromPickerAsync(CancellationToken commandToken) => RunOperationAsync(async token =>
+    {
+        var folder = await PickFolder.Handle(new FolderPickerRequest(true, token));
+        token.ThrowIfCancellationRequested();
+        if (folder is not null) await OpenWorkspaceAsync(folder, token);
+    }, commandToken);
+
+    private Task ImportSourceFromPickerAsync(CancellationToken commandToken) => RunOperationAsync(async token =>
+    {
+        try
+        {
+            var folder = await PickFolder.Handle(new FolderPickerRequest(false, token));
+            token.ThrowIfCancellationRequested();
+            if (folder is not null) await ImportFolderAsync(folder, token);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            if (Volatile.Read(ref _operationLifetime) is not null)
+                await RecordImportOutcomeAsync(ScanStatus.Cancelled, "cancelled");
+        }
+        catch (Exception) when (token.IsCancellationRequested)
+        {
+            if (Volatile.Read(ref _operationLifetime) is not null)
+                await RecordImportOutcomeAsync(ScanStatus.Cancelled, "cancelled");
+        }
+        catch (Exception error)
+        {
+            await RecordImportOutcomeAsync(ScanStatus.Failed, "picker-or-adapter-error");
+            ReportOperationError(ClassifyOperationError(error));
+        }
+    }, commandToken);
+
+    private void CancelOperation() => Volatile.Read(ref _activeOperation)?.Cancel();
+
+    private void ReportOperationError(ExplorerOperationError error)
+    {
+        if (!Dispatcher.UIThread.CheckAccess()) { Dispatcher.UIThread.Post(() => ReportOperationError(error)); return; }
+        OperationError = error;
+        ExplorerStatus = Copy.ScanFailed;
+    }
+
+    private static ExplorerOperationError ClassifyOperationError(Exception error) =>
+        error is ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException
+            ? ExplorerOperationError.Expected
+            : ExplorerOperationError.Unexpected;
 
     /// <summary>Gets the command that switches between German and English.</summary>
     public ReactiveCommand<Unit, Unit> ToggleLanguage { get; }
@@ -228,13 +394,6 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
     public string SearchQuery { get => _searchQuery; set => this.RaiseAndSetIfChanged(ref _searchQuery, value); }
     /// <summary>Localized-neutral status for workspace and search operations.</summary>
     public string ExplorerStatus { get => _explorerStatus; private set => this.RaiseAndSetIfChanged(ref _explorerStatus, value); }
-    /// <summary>Shows a localized safe error without logging the path or query.</summary>
-    public void ReportExplorerError()
-    {
-        if (Dispatcher.UIThread.CheckAccess()) ExplorerStatus = Copy.ScanFailed;
-        else Dispatcher.UIThread.Post(() => ExplorerStatus = Copy.ScanFailed);
-    }
-
     /// <summary>Stops watcher and periodic reconciliation jobs when the explorer window closes.</summary>
     public void DisposeSourceWatchers()
     {
@@ -302,12 +461,14 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
             try { newReconcilers[grant.SourceId] = new MarkdownSourceReconciler(store, grant, _scanner); }
             catch (Exception error) when (IsSourceUnavailable(error)) { unavailableIds.Add(grant.SourceId); }
         }
+        cancellationToken.ThrowIfCancellationRequested();
         if (epoch != Volatile.Read(ref _workspaceEpoch))
         {
             foreach (var reconciler in newReconcilers.Values) await reconciler.DisposeAsync().ConfigureAwait(false);
             return;
         }
         await DisposeSourceWatchersAsync().ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
         if (epoch != Volatile.Read(ref _workspaceEpoch))
         {
             foreach (var reconciler in newReconcilers.Values) await reconciler.DisposeAsync().ConfigureAwait(false);
@@ -356,6 +517,7 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
             return;
         }
         var result = await _scanner.ScanAsync(root, cancellationToken, _scanProgress).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
         if (!IsCurrent(store, epoch)) return;
         string? sourceId = null;
         if (result.Status == ScanStatus.Complete)
@@ -409,6 +571,7 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
             .Select(source => source.SourceId).ToHashSet(StringComparer.Ordinal);
         var safeHits = hits.Where(hit => revalidated.Contains(hit.SourceId) &&
             sourceEpochs.ContainsKey(hit.SourceId)).Take(limit).ToArray();
+        cancellationToken.ThrowIfCancellationRequested();
         await OnUiAsync(() =>
         {
             if (!IsCurrent(store, epoch)) return;
@@ -437,6 +600,7 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
             return;
         }
         var result = await reconciler.ReconcileAsync(cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
         if (!IsCurrent(store, epoch) || !await IsGrantEnabledAsync(store, grant.SourceId, cancellationToken).ConfigureAwait(false)) return;
         await ApplyScanResultAsync(result, grant.SourceId, epoch, store);
     }
@@ -527,8 +691,10 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
         }
         if (OpenHitBeforeCommitOverride is { } beforeCommit)
             await beforeCommit(cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
         if (!IsCurrent(store, epoch) ||
             !(await store.GetEnabledSourcesAsync(cancellationToken).ConfigureAwait(false)).Any(source => source.SourceId == hit.SourceId)) return false;
+        cancellationToken.ThrowIfCancellationRequested();
         lock (_stateGate)
             if (_sourceEpochs.GetValueOrDefault(hit.SourceId) != sourceEpoch || _excludedSourceIds.Contains(hit.SourceId) || _revokingSourceIds.Contains(hit.SourceId)) return false;
         await ApplyScanResultAsync(scan, grant.SourceId, epoch, store, sourceEpoch).ConfigureAwait(false);
@@ -647,6 +813,7 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
             this.RaiseAndSetIfChanged(ref _copy, value);
             this.RaisePropertyChanged(nameof(ScanSummary));
             this.RaisePropertyChanged(nameof(WorkspaceHeader));
+            this.RaisePropertyChanged(nameof(OperationErrorMessage));
         }
     }
 }

@@ -16,11 +16,11 @@
         <TextBlock Opacity="0.72" Text="{Binding Copy.WorkspaceLabel}" />
       </StackPanel>
       <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10">
-        <Button x:Name="OpenWorkspaceButton" Click="OpenWorkspaceClick"><TextBlock Text="{Binding Copy.OpenWorkspace}" /></Button>
-        <Button x:Name="ImportButton" Click="ImportFolderClick">
+        <Button x:Name="OpenWorkspaceButton" Command="{Binding OpenWorkspaceCommand}"><TextBlock Text="{Binding Copy.OpenWorkspace}" /></Button>
+        <Button x:Name="ImportButton" Command="{Binding ImportSourceCommand}">
           <TextBlock Text="{Binding Copy.ImportFolder}" />
         </Button>
-        <Button x:Name="CancelImportButton" IsEnabled="False" Click="CancelImportClick">
+        <Button x:Name="CancelImportButton" Command="{Binding CancelOperationCommand}">
           <TextBlock Text="{Binding Copy.CancelImport}" />
         </Button>
         <Button x:Name="LanguageButton" Command="{Binding ToggleLanguage}">
@@ -30,8 +30,12 @@
     </Grid>
     <Grid Grid.Row="1" ColumnDefinitions="*,Auto,2*" ColumnSpacing="10">
       <TextBox x:Name="SearchBox" Watermark="{Binding Copy.SearchPlaceholder}" Text="{Binding SearchQuery, Mode=TwoWay}" />
-      <Button Grid.Column="1" x:Name="SearchButton" Click="SearchClick"><TextBlock Text="{Binding Copy.Search}" /></Button>
-      <TextBlock Grid.Column="2" VerticalAlignment="Center" Text="{Binding ExplorerStatus}" TextTrimming="CharacterEllipsis" />
+      <Button Grid.Column="1" x:Name="SearchButton" Command="{Binding SearchCommand}"><TextBlock Text="{Binding Copy.Search}" /></Button>
+      <Grid Grid.Column="2">
+        <TextBlock VerticalAlignment="Center" Text="{Binding ExplorerStatus}" TextTrimming="CharacterEllipsis" IsVisible="{Binding HasExplorerStatus}" />
+        <TextBlock VerticalAlignment="Center" Text="{Binding OperationErrorMessage}" TextTrimming="CharacterEllipsis" IsVisible="{Binding HasOperationError}" />
+        <ProgressBar Height="3" VerticalAlignment="Bottom" IsIndeterminate="True" IsVisible="{Binding IsBusy}" />
+      </Grid>
     </Grid>
     <Border Grid.Row="2" Padding="16" CornerRadius="12"
             BorderThickness="1" BorderBrush="{DynamicResource ThemeBorderLowBrush}">
@@ -42,8 +46,8 @@
           <ListBox x:CompileBindings="False" ItemsSource="{Binding Sources}" SelectedItem="{Binding SelectedSource, Mode=TwoWay}">
             <ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Root}" TextWrapping="Wrap" MaxHeight="48" /></DataTemplate></ListBox.ItemTemplate>
           </ListBox>
-          <Button x:Name="ReindexButton" Click="ReindexClick"><TextBlock Text="{Binding Copy.Reindex}" /></Button>
-          <Button x:Name="RevokeButton" Click="RevokeClick"><TextBlock Text="{Binding Copy.Revoke}" /></Button>
+          <Button x:Name="ReindexButton" Command="{Binding ReindexCommand}"><TextBlock Text="{Binding Copy.Reindex}" /></Button>
+          <Button x:Name="RevokeButton" Command="{Binding RevokeCommand}"><TextBlock Text="{Binding Copy.Revoke}" /></Button>
         </StackPanel>
         <StackPanel Grid.Row="1" Grid.Column="1" Spacing="8">
           <TextBlock x:Name="EmptyStateTitle" FontSize="18" FontWeight="SemiBold" Text="{Binding WorkspaceHeader}" />
@@ -60,7 +64,7 @@
               </ListBox>
             </TabItem>
           </TabControl>
-          <Button x:Name="OpenResultButton" Click="OpenResultClick"><TextBlock Text="{Binding Copy.OpenResult}" /></Button>
+          <Button x:Name="OpenResultButton" Command="{Binding OpenResultCommand}"><TextBlock Text="{Binding Copy.OpenResult}" /></Button>
         </StackPanel>
         <ScrollViewer Grid.Row="1" Grid.Column="2" VerticalScrollBarVisibility="Auto">
           <ContentControl Content="{Binding MarkdownPreview}" />
