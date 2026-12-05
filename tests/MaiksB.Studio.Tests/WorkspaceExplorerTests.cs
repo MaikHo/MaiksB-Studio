@@ -129,7 +129,18 @@ public sealed class WorkspaceExplorerTests
         finally { Directory.Delete(data, true); Directory.Delete(source, true); }
     }
 
-    private static string NewRoot() { var root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")); Directory.CreateDirectory(root); return root; }
+    private static string NewRoot()
+    {
+        var root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")); Directory.CreateDirectory(root);
+        var full = Path.GetFullPath(root); var current = Path.GetPathRoot(full)!;
+        foreach (var part in Path.GetRelativePath(current, full).Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+        {
+            current = Path.Combine(current, part);
+            var info = new DirectoryInfo(current);
+            if (info.Exists && info.ResolveLinkTarget(returnFinalTarget: true) is { } target) current = target.FullName;
+        }
+        return current;
+    }
 
     private static void CreateVersionTwo(string path, string id, string role, string dataTable)
     {
