@@ -7,7 +7,7 @@
     ]
   },
   "dataLicense": "CC0-1.0",
-  "documentNamespace": "https://spdx.org/spdxdocs/maiksb-studio-4fb96430108bfe31675099f0103433c3d30dd2cd405f26f81cdd99d7b2a5d54e",
+  "documentNamespace": "https://spdx.org/spdxdocs/maiksb-studio-73ac0589e53201547c807a4cc42143a946dda0dc089095fe27aac487e79dc810",
   "name": "MaiksB-Studio-NuGet-SBOM",
   "packages": [
     {
@@ -533,6 +533,31 @@
       "name": "MaiksB.Studio.Tests",
       "primaryPackagePurpose": "APPLICATION",
       "versionInfo": "0.1.0"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-Markdig-1.6.0",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "ac91290df3ccf30adf5d482435e8e38366c937d6dc8b2e38b95c91c0a508fbdd829d299b68b7894cb3d870276f80ce1116c2ab86cf1dd87da13bbf32669325de"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0, net10.0/linux-x64, net10.0/osx-arm64, net10.0/osx-x64, net10.0/win-x64",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/markdig/1.6.0/markdig.1.6.0.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/Markdig@1.6.0",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "BSD-2-Clause",
+      "name": "Markdig",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "1.6.0"
     },
     {
       "SPDXID": "SPDXRef-Package-MicroCom.Runtime-0.11.0",
@@ -2453,6 +2478,36 @@
     {
       "comment": "Resolved for net10.0/win-x64",
       "relatedSpdxElement": "SPDXRef-Package-Avalonia.Themes.Fluent-11.3.9",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio-0.1.0"
+    },
+    {
+      "comment": "Resolved for net10.0",
+      "relatedSpdxElement": "SPDXRef-Package-Markdig-1.6.0",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio-0.1.0"
+    },
+    {
+      "comment": "Resolved for net10.0/linux-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Markdig-1.6.0",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio-0.1.0"
+    },
+    {
+      "comment": "Resolved for net10.0/osx-arm64",
+      "relatedSpdxElement": "SPDXRef-Package-Markdig-1.6.0",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio-0.1.0"
+    },
+    {
+      "comment": "Resolved for net10.0/osx-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Markdig-1.6.0",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio-0.1.0"
+    },
+    {
+      "comment": "Resolved for net10.0/win-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Markdig-1.6.0",
       "relationshipType": "DEPENDS_ON",
       "spdxElementId": "SPDXRef-Package-MaiksB.Studio-0.1.0"
     },

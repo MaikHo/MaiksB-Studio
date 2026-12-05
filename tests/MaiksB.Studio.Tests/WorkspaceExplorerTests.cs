@@ -1,0 +1,144 @@
+using MaiksB.Studio.Persistence;
+using MaiksB.Studio.Sources;
+using Microsoft.Data.Sqlite;
+
+namespace MaiksB.Studio.Tests;
+
+public sealed class WorkspaceExplorerTests
+{
+    [Fact]
+    [Trait("Suite", "Integration")]
+    public async Task RecognizedVersionTwoPairMigratesAndInitializesFts5()
+    {
+        var data = NewRoot(); var source = NewRoot();
+        try
+        {
+            var id = WorkspaceId.Create(); var directory = Path.Combine(data, id.Value); Directory.CreateDirectory(directory);
+            CreateVersionTwo(Path.Combine(directory, "workspace.sqlite"), id.Value, "workspace", "workspace_values");
+            CreateVersionTwo(Path.Combine(directory, "index.sqlite"), id.Value, "index", "index_entries");
+            var store = await WorkspaceStore.OpenAsync(data, id);
+            await File.WriteAllTextAsync(Path.Combine(source, "note.md"), "sqlite fts5 ready");
+            var sourceId = Guid.NewGuid().ToString("N"); await store.GrantSourceAsync(sourceId, source);
+            await store.IndexCompleteSourceAsync(sourceId, await new MarkdownSourceScanner().ScanAsync(source));
+            Assert.Single(await store.SearchAsync("fts5"));
+        }
+        finally { Directory.Delete(data, true); Directory.Delete(source, true); }
+    }
+
+    [Fact]
+    [Trait("Suite", "Integration")]
+    public async Task FtsIsWorkspaceScopedRevisionBoundAndRevocationHidesBeforeCleanup()
+    {
+        var data = NewRoot(); var sourceA = NewRoot(); var sourceB = NewRoot();
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(sourceA, "same.md"), "cobalt notebook alpha");
+            await File.WriteAllTextAsync(Path.Combine(sourceB, "same.md"), "cobalt notebook beta");
+            var a = await WorkspaceStore.OpenAsync(data, WorkspaceId.Create());
+            var b = await WorkspaceStore.OpenAsync(data, WorkspaceId.Create());
+            await a.SetAsync("authoritative", "preserve");
+            var idA = Guid.NewGuid().ToString("N"); var idB = Guid.NewGuid().ToString("N");
+            await a.GrantSourceAsync(idA, sourceA); await b.GrantSourceAsync(idB, sourceB);
+            var scanA = await new MarkdownSourceScanner().ScanAsync(sourceA);
+            var scanB = await new MarkdownSourceScanner().ScanAsync(sourceB);
+            await a.IndexCompleteSourceAsync(idA, scanA); await b.IndexCompleteSourceAsync(idB, scanB);
+            var hitsA = await a.SearchAsync("cobalt notebook"); var hitsB = await b.SearchAsync("cobalt notebook");
+            Assert.Single(hitsA); Assert.Single(hitsB);
+            Assert.NotEqual(hitsA[0].SourceId, hitsB[0].SourceId);
+            Assert.Equal(Path.GetFileName(Path.GetDirectoryName(a.WorkspaceFilePath)!), hitsA[0].WorkspaceId);
+            Assert.NotEqual(hitsA[0].Revision, hitsB[0].Revision);
+            Assert.Contains("[cobalt]", hitsA[0].Snippet);
+            await File.WriteAllTextAsync(Path.Combine(sourceA, "same.md"), "cobalt notebook revised");
+            var changed = await new MarkdownSourceScanner().ScanAsync(sourceA);
+            await a.IndexCompleteSourceAsync(idA, changed);
+            var revised = Assert.Single(await a.SearchAsync("revised"));
+            Assert.NotEqual(hitsA[0].Revision, revised.Revision);
+
+            using var interrupted = new CancellationTokenSource(); interrupted.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => a.RevokeSourceAsync(idA, interrupted.Token));
+            a = await WorkspaceStore.OpenAsync(data, WorkspaceId.Parse(await ReadWorkspaceId(a)));
+            Assert.Empty(await a.SearchAsync("revised"));
+            await a.GrantSourceAsync(idA, sourceA);
+            Assert.Empty(await a.SearchAsync("revised"));
+            await a.RevokeSourceAsync(idA);
+            Assert.Empty(await a.SearchAsync("revised"));
+            Assert.Equal("preserve", await a.GetAsync("authoritative"));
+        }
+        finally { Directory.Delete(data, true); Directory.Delete(sourceA, true); Directory.Delete(sourceB, true); }
+    }
+
+    [Fact]
+    [Trait("Suite", "Integration")]
+    public async Task IncompleteScanCannotReplaceAndQueryBoundsAreEnforced()
+    {
+        var data = NewRoot(); var source = NewRoot();
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(source, "note.md"), "persistent phrase " + new string('x', 1000));
+            var id = WorkspaceId.Create(); var store = await WorkspaceStore.OpenAsync(data, id); var sourceId = Guid.NewGuid().ToString("N");
+            await store.SetAsync("user-note", "must-survive-index-rebuild");
+            await store.GrantSourceAsync(sourceId, source);
+            await store.IndexCompleteSourceAsync(sourceId, await new MarkdownSourceScanner().ScanAsync(source));
+            var partial = new MarkdownScanResult(ScanStatus.Incomplete, Array.Empty<MarkdownDocument>(), "test", Path.GetFullPath(source));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => store.IndexCompleteSourceAsync(sourceId, partial));
+            Assert.True(Assert.Single(await store.SearchAsync("persistent")).Snippet.Length <= 320);
+            await Assert.ThrowsAsync<ArgumentException>(() => store.SearchAsync("cobalt*"));
+            await Assert.ThrowsAsync<ArgumentException>(() => store.SearchAsync(new string('a', 129)));
+            await Assert.ThrowsAsync<ArgumentException>(() => store.SearchAsync("one two three four five six seven eight nine"));
+            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => store.SearchAsync("persistent", 51));
+            await store.RebuildIndexAsync();
+            Assert.Empty(await store.SearchAsync("persistent"));
+            Assert.Equal("must-survive-index-rebuild", await store.GetAsync("user-note"));
+            Assert.NotNull(await store.GetEnabledSourcesAsync());
+        }
+        finally { Directory.Delete(data, true); Directory.Delete(source, true); }
+    }
+
+    [Fact]
+    [Trait("Suite", "Integration")]
+    public async Task DuplicateHintsAndLostHintsConvergeWithoutDeletingOnIncompleteScan()
+    {
+        var data = NewRoot(); var source = NewRoot();
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(source, "note.md"), "initial content");
+            var store = await WorkspaceStore.OpenAsync(data, WorkspaceId.Create()); var sourceId = Guid.NewGuid().ToString("N");
+            await store.GrantSourceAsync(sourceId, source);
+            var grant = Assert.Single(await store.GetEnabledSourcesAsync());
+            using var reconciler = new MarkdownSourceReconciler(store, grant);
+            await reconciler.ReconcileAsync();
+            Assert.Single(await store.SearchAsync("initial"));
+
+            await File.WriteAllTextAsync(Path.Combine(source, "note.md"), "updated content");
+            reconciler.SignalForReconciliation(); reconciler.SignalForReconciliation();
+            var afterDuplicateHints = await reconciler.ReconcileAsync();
+            Assert.Equal(ScanStatus.Complete, afterDuplicateHints.Status);
+            Assert.Empty(await store.SearchAsync("initial")); Assert.Single(await store.SearchAsync("updated"));
+
+            await File.WriteAllTextAsync(Path.Combine(source, "note.md"), "unannounced content");
+            // Simulates a lost event: startup/manual reconciliation scans the same complete root.
+            await reconciler.ReconcileAsync();
+            Assert.Single(await store.SearchAsync("unannounced"));
+
+            await File.WriteAllTextAsync(Path.Combine(source, "too-large.md"), "123456789");
+            using var limited = new MarkdownSourceReconciler(store, grant, new MarkdownSourceScanner(new MarkdownScanLimits(MaxFileBytes: 4)));
+            var incomplete = await limited.ReconcileAsync();
+            Assert.Equal(ScanStatus.Incomplete, incomplete.Status);
+            Assert.Single(await store.SearchAsync("unannounced"));
+        }
+        finally { Directory.Delete(data, true); Directory.Delete(source, true); }
+    }
+
+    private static string NewRoot() { var root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")); Directory.CreateDirectory(root); return root; }
+
+    private static void CreateVersionTwo(string path, string id, string role, string dataTable)
+    {
+        using var connection = SqliteTestConnectionFactory.Open(path); connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = $"CREATE TABLE workspace_identity(id TEXT NOT NULL,kind TEXT NOT NULL); CREATE TABLE {dataTable}(key TEXT PRIMARY KEY NOT NULL,value TEXT NOT NULL); INSERT INTO workspace_identity(id,kind) VALUES($id,$role); PRAGMA user_version=2;";
+        command.Parameters.AddWithValue("$id", id); command.Parameters.AddWithValue("$role", role); command.ExecuteNonQuery();
+    }
+
+    // File path is a stable workspace identity source only in this synthetic test fixture.
+    private static Task<string> ReadWorkspaceId(WorkspaceStore store) => Task.FromResult(Path.GetFileName(Path.GetDirectoryName(store.WorkspaceFilePath)!));
+}

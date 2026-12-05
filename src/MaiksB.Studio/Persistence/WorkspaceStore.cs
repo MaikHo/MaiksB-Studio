@@ -1,11 +1,14 @@
 using Microsoft.Data.Sqlite;
+using System.Security.Cryptography;
+using System.Text;
+using MaiksB.Studio.Sources;
 
 namespace MaiksB.Studio.Persistence;
 
 /// <summary>Small local store with separate authoritative workspace and rebuildable index files.</summary>
 public sealed class WorkspaceStore
 {
-    private const int SchemaVersion = 2;
+    private const int SchemaVersion = 3;
     private const int LegacySchemaVersion = 1;
     private static readonly TimeSpan BusyTimeout = TimeSpan.FromSeconds(2);
     private readonly string _workspacePath;
@@ -127,11 +130,139 @@ public sealed class WorkspaceStore
         using var transaction = connection.BeginTransaction(deferred: false);
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = "DELETE FROM index_entries;";
+        command.CommandText = "DELETE FROM index_entries; DELETE FROM search_fts;";
         command.ExecuteNonQuery();
         cancellationToken.ThrowIfCancellationRequested();
         transaction.Commit();
     }, cancellationToken);
+
+    /// <summary>Explicitly grants one source root in authoritative workspace storage.</summary>
+    public Task GrantSourceAsync(string sourceId, string root, CancellationToken cancellationToken = default) => Task.Run(() =>
+    {
+        ValidateSource(sourceId, root);
+        var fullRoot = Path.GetFullPath(root);
+        var existed = false;
+        using (var connection = OpenVerified(_workspacePath, DatabaseKind.Workspace))
+        using (var transaction = connection.BeginTransaction(deferred: false))
+        {
+            using var lookup = connection.CreateCommand(); lookup.Transaction = transaction;
+            lookup.CommandText = "SELECT root FROM source_grants WHERE source_id=$id;"; lookup.Parameters.AddWithValue("$id", sourceId);
+            var previousRoot = lookup.ExecuteScalar() as string;
+            if (previousRoot is not null && !string.Equals(previousRoot, fullRoot, StringComparison.Ordinal))
+                throw new InvalidOperationException("Eine Quellen-ID ist unveränderlich an ihre ausgewählte Wurzel gebunden.");
+            existed = previousRoot is not null;
+            using var command = connection.CreateCommand(); command.Transaction = transaction;
+            command.CommandText = existed
+                ? "UPDATE source_grants SET enabled=0 WHERE source_id=$id;"
+                : "INSERT INTO source_grants(source_id,root,enabled) VALUES($id,$root,1);";
+            command.Parameters.AddWithValue("$id", sourceId); command.Parameters.AddWithValue("$root", fullRoot); command.ExecuteNonQuery();
+            transaction.Commit();
+        }
+        if (existed)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            using (var index = OpenVerified(_indexPath, DatabaseKind.Index))
+            using (var cleanup = index.CreateCommand())
+            {
+                cleanup.CommandText = "DELETE FROM search_fts WHERE source_id=$id;";
+                cleanup.Parameters.AddWithValue("$id", sourceId); cleanup.ExecuteNonQuery();
+            }
+            cancellationToken.ThrowIfCancellationRequested();
+            using var connection = OpenVerified(_workspacePath, DatabaseKind.Workspace);
+            using var activate = connection.CreateCommand(); activate.CommandText = "UPDATE source_grants SET enabled=1 WHERE source_id=$id AND root=$root;";
+            activate.Parameters.AddWithValue("$id", sourceId); activate.Parameters.AddWithValue("$root", fullRoot); activate.ExecuteNonQuery();
+        }
+    }, cancellationToken);
+
+    /// <summary>Revokes a source before best-effort, idempotent derived-index cleanup.</summary>
+    public Task RevokeSourceAsync(string sourceId, CancellationToken cancellationToken = default) => Task.Run(() =>
+    {
+        using (var connection = OpenVerified(_workspacePath, DatabaseKind.Workspace))
+        using (var transaction = connection.BeginTransaction(deferred: false))
+        using (var command = connection.CreateCommand())
+        {
+            command.Transaction = transaction; command.CommandText = "UPDATE source_grants SET enabled=0 WHERE source_id=$id;";
+            command.Parameters.AddWithValue("$id", sourceId); command.ExecuteNonQuery(); transaction.Commit();
+        }
+        cancellationToken.ThrowIfCancellationRequested();
+        using var index = OpenVerified(_indexPath, DatabaseKind.Index);
+        using var cleanup = index.CreateCommand(); cleanup.CommandText = "DELETE FROM search_fts WHERE source_id=$id;";
+        cleanup.Parameters.AddWithValue("$id", sourceId); cleanup.ExecuteNonQuery();
+    });
+
+    /// <summary>Replaces one source's derived records only after a complete scan of that same root.</summary>
+    public Task IndexCompleteSourceAsync(string sourceId, MarkdownScanResult scan, CancellationToken cancellationToken = default) => Task.Run(() =>
+    {
+        if (scan.Status != ScanStatus.Complete || scan.SourcePath is null) throw new InvalidOperationException("Nur ein vollständiger Scan darf abgeglichen werden.");
+        var root = GetEnabledSourceRoot(sourceId);
+        if (!string.Equals(Path.GetFullPath(root), Path.GetFullPath(scan.SourcePath), StringComparison.Ordinal)) throw new InvalidOperationException("Scan und Freigabequelle stimmen nicht überein.");
+        using var connection = OpenVerified(_indexPath, DatabaseKind.Index);
+        using var transaction = connection.BeginTransaction(deferred: false);
+        Execute(connection, transaction, "DELETE FROM search_fts WHERE source_id=$id;", ("$id", sourceId));
+        foreach (var document in scan.Documents)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (document.RelativePath.Length > 1024) throw new InvalidOperationException("Relativer Dokumentpfad überschreitet das Indexlimit.");
+            var revision = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(document.Content))).ToLowerInvariant();
+            Execute(connection, transaction, "INSERT INTO search_fts(source_id,relative_path,revision,content) VALUES($id,$path,$rev,$content);",
+                ("$id", sourceId), ("$path", document.RelativePath), ("$rev", revision), ("$content", document.Content));
+        }
+        transaction.Commit();
+    }, cancellationToken);
+
+    /// <summary>Runs a bounded AND search against this workspace and rechecks authoritative grants.</summary>
+    public Task<IReadOnlyList<SearchHit>> SearchAsync(string query, int limit = 20, CancellationToken cancellationToken = default) => Task.Run<IReadOnlyList<SearchHit>>(() =>
+    {
+        var expression = SearchExpression(query);
+        if (limit is < 1 or > 50) throw new ArgumentOutOfRangeException(nameof(limit));
+        using var index = OpenVerified(_indexPath, DatabaseKind.Index);
+        using var command = index.CreateCommand();
+        command.CommandText = "SELECT f.source_id,f.relative_path,f.revision,snippet(search_fts,3,'[',']','…',12) FROM search_fts f WHERE search_fts MATCH $q ORDER BY rank LIMIT $limit;";
+        command.Parameters.AddWithValue("$q", expression); command.Parameters.AddWithValue("$limit", limit);
+        var hits = new List<SearchHit>(); using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            var snippet = reader.GetString(3);
+            if (snippet.Length > 320) snippet = snippet[..320];
+            hits.Add(new SearchHit(_workspaceId.Value, reader.GetString(0), reader.GetString(1), reader.GetString(2), snippet));
+        }
+        reader.Close();
+        return hits.Where(hit => IsSourceEnabled(hit.SourceId)).ToArray();
+    }, cancellationToken);
+
+    /// <summary>Returns enabled sources only; path remains local and is not suitable for logs.</summary>
+    public Task<IReadOnlyList<SourceGrant>> GetEnabledSourcesAsync(CancellationToken cancellationToken = default) => Task.Run<IReadOnlyList<SourceGrant>>(() =>
+    {
+        using var connection = OpenVerified(_workspacePath, DatabaseKind.Workspace); using var command = connection.CreateCommand();
+        command.CommandText = "SELECT source_id,root FROM source_grants WHERE enabled=1 ORDER BY source_id;";
+        using var reader = command.ExecuteReader(); var list = new List<SourceGrant>(); while (reader.Read()) list.Add(new(reader.GetString(0), reader.GetString(1))); return list;
+    }, cancellationToken);
+
+    private string GetEnabledSourceRoot(string id)
+    {
+        using var connection = OpenVerified(_workspacePath, DatabaseKind.Workspace); using var command = connection.CreateCommand();
+        command.CommandText = "SELECT root FROM source_grants WHERE source_id=$id AND enabled=1;"; command.Parameters.AddWithValue("$id", id);
+        return command.ExecuteScalar() as string ?? throw new InvalidOperationException("Quelle ist nicht freigegeben.");
+    }
+    private bool IsSourceEnabled(string id)
+    {
+        using var connection = OpenVerified(_workspacePath, DatabaseKind.Workspace); using var command = connection.CreateCommand();
+        command.CommandText = "SELECT 1 FROM source_grants WHERE source_id=$id AND enabled=1;"; command.Parameters.AddWithValue("$id", id); return command.ExecuteScalar() is not null;
+    }
+    private static void ValidateSource(string id, string root)
+    { if (!Guid.TryParseExact(id, "N", out _) || string.IsNullOrWhiteSpace(root)) throw new ArgumentException("Ungültige Quellenidentität oder Wurzel."); }
+    private static string SearchExpression(string query)
+    {
+        if (string.IsNullOrWhiteSpace(query) || query.Length > 128 || query.Any(c => !(char.IsLetterOrDigit(c) || char.IsWhiteSpace(c)))) throw new ArgumentException("Suche: 1–128 Buchstaben/Ziffern, durch Leerzeichen getrennt.", nameof(query));
+        var terms = query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        if (terms.Length is < 1 or > 8) throw new ArgumentException("Maximal acht Suchbegriffe.", nameof(query));
+        return string.Join(" AND ", terms.Select(term => "\"" + term + "\""));
+    }
+
+    /// <summary>One opaque source grant.</summary>
+    public sealed record SourceGrant(string SourceId, string Root);
+    /// <summary>One revision-bound search result.</summary>
+    public sealed record SearchHit(string WorkspaceId, string SourceId, string RelativePath, string Revision, string Snippet);
 
     /// <summary>Runs database I/O off the caller/UI thread through Task.Run APIs.</summary>
     public string WorkspaceFilePath => _workspacePath;
@@ -211,6 +342,8 @@ public sealed class WorkspaceStore
                 ValidateLegacySchema(connection, transaction, id, kind);
             else if (version == SchemaVersion)
                 ValidateCurrentSchema(connection, transaction, id, kind);
+            else if (version == 2)
+                ValidateVersionTwoSchema(connection, transaction, id, kind);
             else
                 throw UnsupportedSchema(version);
             transaction.Commit();
@@ -243,8 +376,8 @@ public sealed class WorkspaceStore
                 Execute(connection, transaction,
                     "CREATE TABLE workspace_identity (id TEXT NOT NULL, kind TEXT NOT NULL);" +
                     (kind == DatabaseKind.Workspace
-                        ? "CREATE TABLE workspace_values (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);"
-                        : "CREATE TABLE index_entries (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);"));
+                ? "CREATE TABLE workspace_values (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL); CREATE TABLE source_grants (source_id TEXT PRIMARY KEY NOT NULL, root TEXT NOT NULL, enabled INTEGER NOT NULL CHECK(enabled IN (0,1)));"
+                        : "CREATE TABLE index_entries (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL); CREATE VIRTUAL TABLE search_fts USING fts5(source_id UNINDEXED, relative_path UNINDEXED, revision UNINDEXED, content, tokenize='unicode61');"));
                 Execute(connection, transaction,
                     "INSERT INTO workspace_identity(id, kind) VALUES($id, $kind);",
                     ("$id", id.Value), ("$kind", KindName(kind)));
@@ -258,11 +391,22 @@ public sealed class WorkspaceStore
                     "ALTER TABLE workspace_identity ADD COLUMN kind TEXT NOT NULL DEFAULT 'workspace';");
                 Execute(connection, transaction,
                     "UPDATE workspace_identity SET kind = $kind;", ("$kind", KindName(kind)));
+                Execute(connection, transaction, kind == DatabaseKind.Workspace
+                    ? "CREATE TABLE source_grants (source_id TEXT PRIMARY KEY NOT NULL, root TEXT NOT NULL, enabled INTEGER NOT NULL CHECK(enabled IN (0,1)));"
+                    : "CREATE VIRTUAL TABLE search_fts USING fts5(source_id UNINDEXED, relative_path UNINDEXED, revision UNINDEXED, content, tokenize='unicode61');");
                 Execute(connection, transaction, $"PRAGMA user_version = {SchemaVersion};");
             }
             else if (version == SchemaVersion)
             {
                 ValidateCurrentSchema(connection, transaction, id, kind);
+            }
+            else if (version == 2)
+            {
+                ValidateVersionTwoSchema(connection, transaction, id, kind);
+                Execute(connection, transaction, kind == DatabaseKind.Workspace
+                    ? "CREATE TABLE source_grants (source_id TEXT PRIMARY KEY NOT NULL, root TEXT NOT NULL, enabled INTEGER NOT NULL CHECK(enabled IN (0,1)));"
+                    : "CREATE VIRTUAL TABLE search_fts USING fts5(source_id UNINDEXED, relative_path UNINDEXED, revision UNINDEXED, content, tokenize='unicode61');");
+                Execute(connection, transaction, $"PRAGMA user_version = {SchemaVersion};");
             }
             else
             {
@@ -305,7 +449,28 @@ public sealed class WorkspaceStore
         EnsureIdentity(connection, transaction, id, kind, isLegacy: false);
         if (ObjectExists(connection, transaction, oppositeTable)) throw WrongKind(kind);
         EnsureColumns(connection, transaction, expectedTable, "key", "value");
-        EnsureObjectSet(connection, transaction, "workspace_identity", expectedTable);
+        var expected = kind == DatabaseKind.Workspace
+            ? new[] { "workspace_identity", expectedTable, "source_grants" }
+            : new[] { "workspace_identity", expectedTable, "search_fts", "search_fts_config", "search_fts_content", "search_fts_data", "search_fts_docsize", "search_fts_idx" };
+        var actual = ReadSchemaObjects(connection, transaction);
+        if (actual.Any(item => item.Type != "table" || !expected.Contains(item.Name, StringComparer.Ordinal)) ||
+            expected.Any(name => !actual.Any(item => item.Name == name)))
+            throw new WorkspaceDatabaseException("Die SQLite-Datei enthält kein vollständiges, unterstütztes Studio-Schema. Sie wurde nicht geändert.");
+        if (kind == DatabaseKind.Workspace) EnsureColumns(connection, transaction, "source_grants", "source_id", "root", "enabled");
+        else
+        {
+            EnsureColumns(connection, transaction, "search_fts", "source_id", "relative_path", "revision", "content");
+        }
+    }
+
+    private static void ValidateVersionTwoSchema(SqliteConnection connection, SqliteTransaction transaction,
+        WorkspaceId id, DatabaseKind kind)
+    {
+        var table = kind == DatabaseKind.Workspace ? "workspace_values" : "index_entries";
+        EnsureColumns(connection, transaction, "workspace_identity", "id", "kind");
+        EnsureIdentity(connection, transaction, id, kind, isLegacy: false);
+        EnsureColumns(connection, transaction, table, "key", "value");
+        EnsureObjectSet(connection, transaction, "workspace_identity", table);
     }
 
     private static void EnsureObjectSet(SqliteConnection connection, SqliteTransaction? transaction,

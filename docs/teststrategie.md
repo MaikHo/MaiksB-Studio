@@ -82,3 +82,19 @@ Die Fixtures verwenden nun durchgängig `SqliteTestConnectionFactory` mit `Sqlit
 Der Scanner hat getrennte Statuswerte für `Complete` (einschließlich tatsächlich leer), `Excluded` (Quelle nicht traversiert), `Incomplete` (Limit), `Unreachable`, `Failed` und `Cancelled`. `MarkdownReconciliation.RemovalsFor` verlangt einen vollständigen Scan derselben ordinal verglichenen absoluten Quelle. Das ViewModel behält den letzten vollständigen Scan bei Fehler und Abbruch. Tests verwenden nur temporäre synthetische Dateien und prüfen Allowlist/Ausschlüsse, Fehler versus leer, alle inspizierten Einträge im Mengenlimit, Größenlimit, Abbruch nach Eintritt in den laufenden Scan, Wechsel eines zuvor regulären Verzeichnisses zu Link/fehlend, Datei-/Verzeichnislinks, explizite `.git`-Wurzel, case-variant Quellen, UTF-8-Pfad-Marshalling und plattformspezifische Spezialdateien. Die Temp-Wurzeln lösen vorhandene Alias-/Symlink-Komponenten auf (unter macOS etwa `/var` → `/private/var`) und werden danach auf dem tatsächlich getesteten Pfad geprüft.
 
 Auf Linux x64 und macOS x64/arm64 wird für beobachtete Einträge zusätzlich `lstat` mit explizitem UTF-8-Argument-Marshalling und ABI-spezifischen `st_mode`-Offsets genutzt; unbekannte Unix-Systeme/Architekturen werden beim Scan abgelehnt. Windows verwendet native .NET-Dateiattribute. Der Linux-FIFO-Test wird auf Windows und macOS ausdrücklich übersprungen. Link-/Reparse-Tests laufen nur auf Plattformen, auf denen der Testjob sie wirklich ausführt. Keine dieser Prüfungen ist handlebasierte Isolation gegen gleichzeitige lokale Manipulation; Wechsel zwischen den Prüfungen und Dateioperationen bleiben eine dokumentierte Plattformgrenze.
+
+## Issue #5: Offline-Explorer und FTS5
+
+Die neuen Integrationstests verwenden ausschließlich synthetische Markdown-Dateien und temporäre Datenbanken. Sie prüfen getrennte Treffer für gleiche Dateinamen in zwei Workspaces, Revisionswechsel nach Inhaltserneuerung, Query-/Trefferlimits, Widerruf mit vor der Indexbereinigung abgebrochenem Lauf plus Wiederöffnung, doppelte Ereignishinweise, manuellen Catch-up bei simuliert verlorenem Hinweis, sowie dass ein unvollständiger Scan den bisherigen Index nicht entfernt. `RebuildIndexAsync` leert nur den Index; ein autoritativer Workspace-Wert bleibt erhalten. Headless prüft Markdown in nativen Textcontrols und dass Links, Bilder, HTML und Mermaid nicht ausgeführt werden.
+
+Die Plattformmatrix testet FTS5 über das gelockte `SQLitePCLRaw.bundle_e_sqlite3` auf `ubuntu-latest` (linux-x64), `macos-15-intel` (osx-x64), `macos-latest` (arm64) und `windows-latest` (win-x64). Lokal ausgeführt auf Debian 13/linux-x64 mit .NET SDK 10.0.404:
+
+| Prüfschritt | Befehl | Ergebnis |
+|---|---|---|
+| Locked Restore | `dotnet restore MaiksB.Studio.sln --locked-mode` | Exit 0; beide Projekte |
+| Release-Build | `dotnet build MaiksB.Studio.sln --configuration Release --no-restore` | Exit 0; 0 Warnungen, 0 Fehler |
+| Gesamte Testsuite | `dotnet test MaiksB.Studio.sln --configuration Release --no-build --no-restore` | Exit 0; 40 bestanden |
+| Paketaudit | `dotnet list MaiksB.Studio.sln package --include-transitive --vulnerable` | Keine anfälligen Pakete gemeldet |
+| SBOM | `python3 tools/create-sbom.py --packages /workspace/.maiksb-tools/.nuget/packages --output artifacts/maiksb-studio.spdx.json` | SPDX 2.3, 53 Pakete, SHA-256 `7a6d54f4a57b931c3d55a51ed6520159c164cc4e466973ba2f36de2b03758c2a` |
+
+Native GUI, macOS und Windows wurden in diesem Lauf nicht gestartet. Die gemeinsame lokale Dateisystemgrenze bleibt wie in ADR 0003 beschrieben ohne handlebasierte TOCTOU-Abwehr.

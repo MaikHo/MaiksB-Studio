@@ -10,7 +10,11 @@ using MaiksB.Studio.Sources;
 
 namespace MaiksB.Studio.Tests;
 
+[CollectionDefinition("Avalonia headless", DisableParallelization = true)]
+public sealed class AvaloniaHeadlessCollection { }
+
 /// <summary>Checks that the Avalonia window loads under the headless platform.</summary>
+[Collection("Avalonia headless")]
 public sealed class WorkspaceWindowSmokeTests
 {
     /// <summary>Checks automatic activation, deactivation, and state refresh through real headless windows.</summary>
@@ -22,6 +26,15 @@ public sealed class WorkspaceWindowSmokeTests
             .UseHeadless(new AvaloniaHeadlessPlatformOptions())
             .UseReactiveUI()
             .SetupWithoutStarting();
+
+        var markdownView = Assert.IsType<StackPanel>(SafeMarkdownView.Create("# Safe heading\n\nVisible [label](https://example.invalid)\n\n<img src=\"https://example.invalid/pixel\">\n\n```mermaid\ngraph TD\n```"));
+        var rendered = markdownView.Children.OfType<TextBlock>().Select(block => block.Text ?? string.Empty).ToArray();
+        Assert.Contains(rendered, text => text.Contains("Safe heading", StringComparison.Ordinal));
+        Assert.Contains(rendered, text => text.Contains("Visible label", StringComparison.Ordinal));
+        Assert.Contains(rendered, text => text.Contains("graph TD", StringComparison.Ordinal));
+        Assert.DoesNotContain(rendered, text => text.Contains("https://", StringComparison.Ordinal));
+        Assert.DoesNotContain(rendered, text => text.Contains("<img", StringComparison.OrdinalIgnoreCase));
+        Assert.All(markdownView.Children, child => Assert.IsType<TextBlock>(child));
 
         using var services = DesktopServices.CreateProvider();
         var window = services.GetRequiredService<MainWindow>();
@@ -128,6 +141,40 @@ public sealed class WorkspaceWindowSmokeTests
         closeWindow.Close();
         await closingImport;
         Assert.Equal(ScanStatus.Cancelled, closeViewModel.Scan?.Status);
+
+        using var workspaceFolder = new TemporaryDirectory();
+        using var sourceFolder = new TemporaryDirectory();
+        var notePath = Path.Combine(sourceFolder.Path, "same-name.md");
+        await File.WriteAllTextAsync(notePath, "offline crimson notebook");
+        var explorerViewModel = new WorkspaceViewModel();
+        var explorerWindow = new MainWindow(explorerViewModel, new SequenceFolderPicker(workspaceFolder.Path, sourceFolder.Path));
+        explorerWindow.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.NotNull(explorerWindow.FindControl<Button>("OpenWorkspaceButton"));
+        Assert.NotNull(explorerWindow.FindControl<Button>("SearchButton"));
+        Assert.NotNull(explorerWindow.FindControl<Button>("RevokeButton"));
+        await explorerWindow.BeginWorkspaceOpenAsync();
+        Assert.True(explorerViewModel.IsWorkspaceOpen);
+        await explorerWindow.BeginImportAsync();
+        Assert.Single(explorerViewModel.Sources);
+        explorerViewModel.SearchQuery = "crimson notebook";
+        await explorerViewModel.SearchAsync();
+        var firstHit = Assert.Single(explorerViewModel.SearchHits);
+        explorerViewModel.SelectedHit = firstHit;
+        Assert.True(await explorerViewModel.OpenSelectedHitAsync());
+        Assert.Contains("offline crimson notebook", Assert.IsType<StackPanel>(explorerViewModel.MarkdownPreview).Children.OfType<TextBlock>().Single().Text);
+        await File.WriteAllTextAsync(notePath, "offline amber notebook");
+        Assert.False(await explorerViewModel.OpenSelectedHitAsync());
+        explorerViewModel.SearchQuery = "amber notebook";
+        await explorerViewModel.SearchAsync();
+        Assert.Single(explorerViewModel.SearchHits);
+        explorerViewModel.SelectedSource = Assert.Single(explorerViewModel.Sources);
+        await explorerViewModel.ReindexAsync();
+        await explorerViewModel.RevokeSelectedSourceAsync();
+        Assert.Empty(explorerViewModel.Sources);
+        Assert.Empty(explorerViewModel.SearchHits);
+        Assert.Null(explorerViewModel.SelectedDocument);
+        Assert.Null(explorerViewModel.MarkdownPreview);
+        explorerWindow.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
     }
 
     private sealed class ControlledFolderPicker(string? folder) : IMarkdownFolderPicker
@@ -147,6 +194,12 @@ public sealed class WorkspaceWindowSmokeTests
             if (WaitForCancellation) await Task.Delay(Timeout.Infinite, cancellationToken);
             return folder;
         }
+    }
+
+    private sealed class SequenceFolderPicker(params string[] folders) : IMarkdownFolderPicker
+    {
+        private int _next;
+        public Task<string?> PickFolderAsync(string title, CancellationToken cancellationToken) => Task.FromResult<string?>(folders[_next++]);
     }
 
     private sealed class TemporaryDirectory : IDisposable
