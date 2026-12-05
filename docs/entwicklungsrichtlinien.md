@@ -122,7 +122,7 @@ public sealed class SearchViewModel : ReactiveObject, IActivatableViewModel
 
 Die XAML-Schaltfläche bindet `Command` an `Search`; ReactiveCommand stellt dafür `ICommand`-`CanExecute`-Verhalten bereit. `Search.IsExecuting` ist ein `IObservable<bool>`, kein direkt bindbarer CLR-Wert. Ein Busy-Indikator kann an ein daraus abgeleitetes, exponiertes bindbares Property gebunden werden, etwa über ReactiveUI `ToProperty`. Die Use-Case-Implementierung wandelt eine angeforderte Cancellation in `SearchCancelled` um und gibt erwartete Fehler als `SearchFailed` zurück. Unerwartete Exceptions werden über `ThrownExceptions` beobachtet und nicht als leerer Erfolg ausgegeben.
 
-`WhenActivated` entsorgt hier nur die registrierten Subscriptions. Es bricht keine laufende Suchoperation ab und schützt nicht vor verspäteten Ergebnissen. Produktionscode muss Cancellation oder einen Schutz vor Ergebnissen nach Deaktivierung separat verdrahten und testen. Der Ausschnitt zeigt diese Verdrahtung und keinen separaten Cancel-Command.
+`WhenActivated` entsorgt hier nur die registrierten Subscriptions. Es bricht keine laufende Suchoperation ab und schützt nicht vor verspäteten Ergebnissen. Produktionscode muss Cancellation oder einen Schutz vor Ergebnissen nach Deaktivierung separat verdrahten und testen. Der Ausschnitt zeigt weder diese Verdrahtung noch einen separaten Cancel-Command.
 
 Die verwendeten Signaturen wurden gegen `Avalonia.ReactiveUI` 11.3.9 und die dadurch gelockte `ReactiveUI`-Version 20.1.1 geprüft. Der positive Ausschnitt wurde zusätzlich in einem temporären Scratch-Projekt mit Referenz auf das Desktopprojekt kompiliert; er ist ein API-Beispiel, kein vollständiger Produkt-Use-Case.
 
