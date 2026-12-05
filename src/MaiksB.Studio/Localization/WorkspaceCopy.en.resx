@@ -9,4 +9,10 @@
   <data name="LanguageButton" xml:space="preserve"><value>Deutsch</value></data>
   <data name="EmptyTitle" xml:space="preserve"><value>No workspace is open yet</value></data>
   <data name="EmptyDescription" xml:space="preserve"><value>Choose a local folder later to see your Markdown files here.</value></data>
+  <data name="ImportFolder" xml:space="preserve"><value>Select Markdown folder</value></data>
+  <data name="ScanComplete" xml:space="preserve"><value>Scan complete: {0} Markdown files.</value></data>
+  <data name="ScanIncomplete" xml:space="preserve"><value>Scan incomplete. Existing entries are kept.</value></data>
+  <data name="ScanUnreachable" xml:space="preserve"><value>Folder unavailable. Existing entries are kept.</value></data>
+  <data name="ScanFailed" xml:space="preserve"><value>Scan failed. Existing entries are kept.</value></data>
+  <data name="ScanCancelled" xml:space="preserve"><value>Scan cancelled. Existing entries are kept.</value></data>
 </root>

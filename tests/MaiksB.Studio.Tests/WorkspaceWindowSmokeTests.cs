@@ -15,7 +15,7 @@ public sealed class WorkspaceWindowSmokeTests
     /// <summary>Checks automatic activation, deactivation, and state refresh through real headless windows.</summary>
     [AvaloniaFact]
     [Trait("Suite", "Headless")]
-    public void WindowLoadsAndShowsEmptyWorkspace()
+    public async Task WindowLoadsAndShowsEmptyWorkspace()
     {
         AppBuilder.Configure<App>()
             .UseHeadless(new AvaloniaHeadlessPlatformOptions())
@@ -40,6 +40,16 @@ public sealed class WorkspaceWindowSmokeTests
 
         window.FindControl<Button>("LanguageButton")!.Command!.Execute(null);
         Assert.Equal("No workspace is open yet", window.FindControl<TextBlock>("EmptyStateTitle")?.Text);
+        Assert.Equal("Select Markdown folder", window.FindControl<Button>("ImportButton")?.Content is TextBlock pickerLabel ? pickerLabel.Text : null);
+        var source = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(source);
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(source, "note.md"), "synthetic");
+            await viewModel.ImportFolderAsync(source);
+            Assert.Equal("Scan complete: 1 Markdown files.", window.FindControl<TextBlock>("ScanSummary")?.Text);
+        }
+        finally { Directory.Delete(source, recursive: true); }
         window.Close();
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
 

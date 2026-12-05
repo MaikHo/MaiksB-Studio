@@ -1,6 +1,8 @@
 using Avalonia.ReactiveUI;
 using Avalonia.Markup.Xaml;
 using MaiksB.Studio.ViewModels;
+using Avalonia.Controls;
+using Avalonia.Platform.Storage;
 
 namespace MaiksB.Studio;
 
@@ -19,5 +21,16 @@ public sealed partial class MainWindow : ReactiveWindow<WorkspaceViewModel>
         AvaloniaXamlLoader.Load(this);
         ViewModel = viewModel;
         DataContext = viewModel;
+    }
+
+    private async void ImportFolderClick(object? sender, Avalonia.Interactivity.RoutedEventArgs args)
+    {
+        var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+        {
+            AllowMultiple = false,
+            Title = ViewModel?.Copy.ImportFolder
+        });
+        if (folders.Count == 1 && folders[0].Path.IsFile)
+            await ViewModel!.ImportFolderAsync(folders[0].Path.LocalPath);
     }
 }
