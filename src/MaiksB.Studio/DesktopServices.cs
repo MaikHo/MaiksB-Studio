@@ -6,11 +6,11 @@ using MaiksB.Studio.Persistence;
 
 namespace MaiksB.Studio;
 
-/// <summary>Builds the small application service graph.</summary>
+/// <summary>Composes the desktop service graph and its application-level ownership.</summary>
 public static class DesktopServices
 {
     /// <summary>Creates the disposable root provider for one application lifetime.</summary>
-    /// <returns>A provider containing the desktop window and its view model.</returns>
+    /// <returns>A validated provider owning shared services for one desktop application lifetime.</returns>
     public static ServiceProvider CreateProvider()
     {
         var services = new ServiceCollection();
@@ -19,6 +19,10 @@ public static class DesktopServices
         services.AddSingleton<IWorkspaceStoreFactory, WorkspaceStoreFactory>();
         services.AddTransient<WorkspaceViewModel>();
         services.AddTransient<MainWindow>();
-        return services.BuildServiceProvider(validateScopes: true);
+        return services.BuildServiceProvider(new ServiceProviderOptions
+        {
+            ValidateScopes = true,
+            ValidateOnBuild = true
+        });
     }
 }
