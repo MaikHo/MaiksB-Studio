@@ -26,6 +26,7 @@ public sealed partial class MainWindow : ReactiveWindow<WorkspaceViewModel>
         DataContext = viewModel;
         _folderPicker = folderPicker ?? new AvaloniaMarkdownFolderPicker(this);
         Closing += (_, _) => _activeImport?.Cancel();
+        Closed += (_, _) => ViewModel?.DisposeSourceWatchers();
     }
 
     private async void ImportFolderClick(object? sender, Avalonia.Interactivity.RoutedEventArgs args)

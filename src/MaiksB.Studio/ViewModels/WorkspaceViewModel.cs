@@ -207,6 +207,13 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
     /// <summary>Shows a localized safe error without logging the path or query.</summary>
     public void ReportExplorerError() => ExplorerStatus = Copy.ScanFailed;
 
+    /// <summary>Stops watcher and periodic reconciliation jobs when the explorer window closes.</summary>
+    public void DisposeSourceWatchers()
+    {
+        foreach (var reconciler in _reconcilers.Values) reconciler.Dispose();
+        _reconcilers.Clear();
+    }
+
     /// <summary>Opens only the folder explicitly selected by the user; a random ID is kept in a local marker for reopening.</summary>
     public async Task OpenWorkspaceAsync(string root, CancellationToken cancellationToken = default)
     {

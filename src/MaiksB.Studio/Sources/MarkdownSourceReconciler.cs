@@ -30,12 +30,14 @@ public sealed class MarkdownSourceReconciler : IDisposable
     public async Task<MarkdownScanResult> ReconcileAsync(CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        using var operation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _lifetime.Token);
+        await _gate.WaitAsync(operation.Token).ConfigureAwait(false);
         try
         {
-            var scan = await _scanner.ScanAsync(_root, cancellationToken).ConfigureAwait(false);
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+            var scan = await _scanner.ScanAsync(_root, operation.Token).ConfigureAwait(false);
             if (scan.Status == ScanStatus.Complete)
-                await _store.IndexCompleteSourceAsync(_sourceId, scan, cancellationToken).ConfigureAwait(false);
+                await _store.IndexCompleteSourceAsync(_sourceId, scan, operation.Token).ConfigureAwait(false);
             return scan;
         }
         finally { _gate.Release(); }
@@ -78,6 +80,7 @@ public sealed class MarkdownSourceReconciler : IDisposable
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
-        _watcher.Dispose(); _lifetime.Cancel(); _lifetime.Dispose();
+        _watcher.Dispose(); _lifetime.Cancel();
+        _gate.Wait(); _gate.Release();
     }
 }

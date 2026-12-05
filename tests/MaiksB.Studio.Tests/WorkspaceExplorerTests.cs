@@ -99,13 +99,14 @@ public sealed class WorkspaceExplorerTests
     public async Task DuplicateHintsAndLostHintsConvergeWithoutDeletingOnIncompleteScan()
     {
         var data = NewRoot(); var source = NewRoot();
+        MarkdownSourceReconciler? reconciler = null; MarkdownSourceReconciler? limited = null;
         try
         {
             await File.WriteAllTextAsync(Path.Combine(source, "note.md"), "initial content");
             var store = await WorkspaceStore.OpenAsync(data, WorkspaceId.Create()); var sourceId = Guid.NewGuid().ToString("N");
             await store.GrantSourceAsync(sourceId, source);
             var grant = Assert.Single(await store.GetEnabledSourcesAsync());
-            using var reconciler = new MarkdownSourceReconciler(store, grant);
+            reconciler = new MarkdownSourceReconciler(store, grant);
             await reconciler.ReconcileAsync();
             Assert.Single(await store.SearchAsync("initial"));
 
@@ -121,12 +122,12 @@ public sealed class WorkspaceExplorerTests
             Assert.Single(await store.SearchAsync("unannounced"));
 
             await File.WriteAllTextAsync(Path.Combine(source, "too-large.md"), "123456789");
-            using var limited = new MarkdownSourceReconciler(store, grant, new MarkdownSourceScanner(new MarkdownScanLimits(MaxFileBytes: 4)));
+            limited = new MarkdownSourceReconciler(store, grant, new MarkdownSourceScanner(new MarkdownScanLimits(MaxFileBytes: 4)));
             var incomplete = await limited.ReconcileAsync();
             Assert.Equal(ScanStatus.Incomplete, incomplete.Status);
             Assert.Single(await store.SearchAsync("unannounced"));
         }
-        finally { Directory.Delete(data, true); Directory.Delete(source, true); }
+        finally { limited?.Dispose(); reconciler?.Dispose(); Directory.Delete(data, true); Directory.Delete(source, true); }
     }
 
     private static string NewRoot()
