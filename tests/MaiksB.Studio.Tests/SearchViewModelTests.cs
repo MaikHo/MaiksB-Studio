@@ -69,6 +69,53 @@ public sealed class SearchViewModelTests
 
     [Fact]
     [Trait("Suite", "Unit")]
+    public async Task SearchStatusTracksLanguageAcrossResultsAndReactivationDuringOperation()
+    {
+        var dispatcher = new InlineSearchDispatcher();
+        var source = new SourceGrant("source-one", "/synthetic/source", true);
+        var session = new SearchSession("workspace-one", [source]);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource<IReadOnlyList<SearchHit>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        session.Search = async (_, _, _, _, token) =>
+        {
+            Interlocked.Increment(ref calls);
+            entered.TrySetResult();
+            return await release.Task.WaitAsync(token);
+        };
+        var (viewModel, _, workspace) = Create(dispatcher, session, source);
+        var activated = viewModel.Activator.Activate();
+
+        var searching = Execute(viewModel.SearchCommand);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        workspace.Language = UiLanguage.English;
+        release.TrySetResult([new SearchHit(session.Id, source.SourceId, "note.md", "revision-1", "match")]);
+        await searching.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal("Search results: 1", viewModel.Status);
+
+        session.Search = (_, _, _, _, _) =>
+        {
+            Interlocked.Increment(ref calls);
+            return Task.FromResult<IReadOnlyList<SearchHit>>([]);
+        };
+        await Execute(viewModel.SearchCommand);
+        Assert.Empty(viewModel.Results);
+        Assert.Equal("Search results: 0", viewModel.Status);
+
+        activated.Dispose();
+        workspace.Language = UiLanguage.Deutsch;
+        using var reactivated = viewModel.Activator.Activate();
+        Assert.Equal("Suchergebnisse: 0", viewModel.Status);
+        Assert.Equal(2, calls);
+        workspace.Language = UiLanguage.English;
+        Assert.Equal("Search results: 0", viewModel.Status);
+        workspace.Language = UiLanguage.Deutsch;
+        Assert.Equal("Suchergebnisse: 0", viewModel.Status);
+        Assert.Equal(2, calls);
+    }
+
+    [Fact]
+    [Trait("Suite", "Unit")]
     public async Task BusyRejectedSearchDoesNotClearItsPreviousMessage()
     {
         var dispatcher = new InlineSearchDispatcher();

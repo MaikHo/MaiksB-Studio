@@ -282,6 +282,14 @@ public sealed class WorkspaceWindowSmokeTests
 
         Assert.False(await explorer.OpenSelectedHitAsync(hitA));
         Assert.Equal(DocumentViewModel.DocumentOperationError.Expected, explorer.OperationError);
+        var documentStatus = FindDocumentControl<TextBlock>(window, "DocumentStatus")!;
+        Assert.Equal(explorer.DocumentStatus, documentStatus.Text);
+        workspaceViewModel.Language = UiLanguage.English;
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.Equal("Scan failed. Existing entries are kept.", documentStatus.Text);
+        workspaceViewModel.Language = UiLanguage.Deutsch;
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.Equal(explorer.DocumentStatus, documentStatus.Text);
         Assert.NotNull(explorer.SelectedDocument);
         Assert.Equal(ScanStatus.Complete, explorer.Scan?.Status);
         Assert.Single(explorerSearch.Results);
@@ -734,6 +742,57 @@ public sealed class WorkspaceWindowSmokeTests
         await File.WriteAllTextAsync(notePath, "offline amber notebook");
         await ExecuteBoundCommand(FindDocumentControl<Button>(explorerWindow, "OpenResultButton")!.Command!, firstHit);
         Assert.Equal(explorerViewModel.Copy.IndexRefreshed, explorerViewModel.DocumentStatus);
+        var documentStatusText = FindDocumentControl<TextBlock>(explorerWindow, "DocumentStatus")!;
+        var searchStatusText = explorerWindow.FindControl<SearchView>("SearchInputView")!.FindControl<TextBlock>("SearchStatus")!;
+        Assert.Equal(explorerViewModel.DocumentStatus, documentStatusText.Text);
+        Assert.Equal(explorerViewModelSearch.Status, searchStatusText.Text);
+        explorerViewModelWorkspace.Language = UiLanguage.English;
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.Equal("Document changed; the index was refreshed.", explorerViewModel.DocumentStatus);
+        Assert.Equal(explorerViewModel.DocumentStatus, documentStatusText.Text);
+        explorerViewModelWorkspace.Language = UiLanguage.Deutsch;
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.Equal(explorerViewModel.Copy.IndexRefreshed, explorerViewModel.DocumentStatus);
+        Assert.Equal(explorerViewModel.DocumentStatus, documentStatusText.Text);
+
+        var reactivatedSearchView = explorerWindow.FindControl<SearchView>("SearchInputView")!;
+        var documentView = explorerWindow.FindControl<DocumentView>("DocumentView")!;
+        var searchParent = Assert.IsAssignableFrom<Panel>(reactivatedSearchView.Parent);
+        var documentParent = Assert.IsAssignableFrom<Panel>(documentView.Parent);
+        var searchIndex = searchParent.Children.IndexOf(reactivatedSearchView);
+        var documentIndex = documentParent.Children.IndexOf(documentView);
+        var searchDeactivated = 0;
+        var documentDeactivated = 0;
+        var searchActivated = 0;
+        var documentActivated = 0;
+        var operationAdmissions = 0;
+        using var searchActivation = explorerViewModelSearch.Activator.Activated.Subscribe(_ => searchActivated++);
+        using var searchDeactivation = explorerViewModelSearch.Activator.Deactivated.Subscribe(_ => searchDeactivated++);
+        using var documentActivation = explorerViewModel.Activator.Activated.Subscribe(_ => documentActivated++);
+        using var documentDeactivation = explorerViewModel.Activator.Deactivated.Subscribe(_ => documentDeactivated++);
+        using var operationObservation = explorerViewModel.Operations.WhenAnyValue(owner => owner.IsBusy)
+            .Subscribe(isBusy => { if (isBusy) operationAdmissions++; });
+
+        searchParent.Children.Remove(reactivatedSearchView);
+        documentParent.Children.Remove(documentView);
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.True(searchDeactivated > 0);
+        Assert.True(documentDeactivated > 0);
+        explorerViewModelWorkspace.Language = UiLanguage.English;
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        searchParent.Children.Insert(searchIndex, reactivatedSearchView);
+        documentParent.Children.Insert(documentIndex, documentView);
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+
+        Assert.True(searchActivated > 0);
+        Assert.True(documentActivated > 0);
+        Assert.Equal("Search results: 1", searchStatusText.Text);
+        Assert.Equal("Document changed; the index was refreshed.", documentStatusText.Text);
+        Assert.Equal(0, operationAdmissions);
+        explorerViewModelWorkspace.Language = UiLanguage.Deutsch;
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.Equal("Suchergebnisse: 1", searchStatusText.Text);
+        Assert.Equal(explorerViewModel.Copy.IndexRefreshed, documentStatusText.Text);
         explorerViewModelSearch.SearchQuery = "amber notebook";
         await ExecuteBoundCommand(FindSearchButton(explorerWindow).Command!);
         Assert.Single(explorerViewModelSearch.Results);
@@ -961,6 +1020,15 @@ public sealed class WorkspaceWindowSmokeTests
         Assert.Equal(success, status.Text);
         Assert.Null(viewModelSearch.OperationError);
 
+        viewModelWorkspace.Language = UiLanguage.English;
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.Equal("Search results: 1", viewModelSearch.Status);
+        Assert.Equal(viewModelSearch.Status, status.Text);
+        viewModelWorkspace.Language = UiLanguage.Deutsch;
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.Equal(success, viewModelSearch.Status);
+        Assert.Equal(success, status.Text);
+
         sessionFactory.SearchIndex = store => new DelegateSearchIndex(store,
             (_, _, _, _) => throw new MaiksB.Studio.Core.Search.SearchWorkspaceMismatchException());
         await ExecuteSearch(viewModel, viewModelSearch);
@@ -969,6 +1037,12 @@ public sealed class WorkspaceWindowSmokeTests
         Assert.Equal(viewModel.Copy.ScanFailed, viewModelSearch.Status);
         Assert.Equal(viewModelSearch.Status, status.Text);
         Assert.Equal(SearchViewModel.SearchOperationError.Expected, viewModelSearch.OperationError);
+        viewModelWorkspace.Language = UiLanguage.English;
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.Equal("Scan failed. Existing entries are kept.", viewModelSearch.Status);
+        Assert.Equal(viewModelSearch.Status, status.Text);
+        viewModelWorkspace.Language = UiLanguage.Deutsch;
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
 
         sessionFactory.SearchIndex = null;
         await ExecuteSearch(viewModel, viewModelSearch);
@@ -983,6 +1057,12 @@ public sealed class WorkspaceWindowSmokeTests
         Assert.Equal(0, tabs.SelectedIndex);
         Assert.Equal(viewModel.Copy.ScanFailed, status.Text);
         Assert.Equal(SearchViewModel.SearchOperationError.Unexpected, viewModelSearch.OperationError);
+        viewModelWorkspace.Language = UiLanguage.English;
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.Equal("Scan failed. Existing entries are kept.", viewModelSearch.Status);
+        Assert.Equal(viewModelSearch.Status, status.Text);
+        viewModelWorkspace.Language = UiLanguage.Deutsch;
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
         window.Close();
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
         await viewModelSources.DisposeWatchersAsync();
