@@ -1,13 +1,15 @@
 using Microsoft.Data.Sqlite;
 using System.Security.Cryptography;
 using System.Text;
+using MaiksB.Studio.Core;
 using MaiksB.Studio.Sources;
 using MaiksB.Studio.Core.Search;
+using MaiksB.Studio.Core.Workspaces;
 
 namespace MaiksB.Studio.Persistence;
 
 /// <summary>Small local store with separate authoritative workspace and rebuildable index files.</summary>
-public sealed class WorkspaceStore : ISearchIndex, ISourceGrantStore, ISourceIndexer
+public sealed class WorkspaceStore : IWorkspaceSession
 {
     private const int SchemaVersion = 3;
     private const int MaxSourcesPerWorkspace = 512;

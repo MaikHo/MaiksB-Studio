@@ -1,4 +1,5 @@
 using MaiksB.Studio.Core.Search;
+using MaiksB.Studio.Core.Workspaces;
 using MaiksB.Studio.Persistence;
 using MaiksB.Studio.Sources;
 using MaiksB.Studio.ViewModels;
@@ -12,9 +13,11 @@ internal static class WorkspaceViewModelFixture
         MarkdownSourceScanner? scanner = null, ImportMarkdownSource? importMarkdownSource = null)
     {
         var actualScanner = scanner ?? new MarkdownSourceScanner();
+        var openWorkspace = new OpenWorkspace(new WorkspaceIdentityResolver(), new WorkspaceStoreFactory(),
+            new WorkspaceResourcesFactory(actualScanner));
         var viewModel = new WorkspaceViewModel(actualScanner,
             new SearchDocuments(), importMarkdownSource ?? new ImportMarkdownSource(actualScanner),
-            new WorkspaceStoreFactory(), scanProgress)
+            openWorkspace, scanProgress)
         {
             SearchQuery = "synthetic query"
         };

@@ -1,12 +1,14 @@
-using MaiksB.Studio.Persistence;
+using MaiksB.Studio.Sources;
+using MaiksB.Studio.Core.Workspaces;
 
 namespace MaiksB.Studio.Sources;
 
 /// <summary>Treats watcher notifications as hints and converges through the bounded scanner.</summary>
-public sealed class MarkdownSourceReconciler : IDisposable, IAsyncDisposable
+public sealed class MarkdownSourceReconciler : ISourceReconciler
 {
-    private readonly WorkspaceStore _store;
-    private readonly MarkdownSourceScanner _scanner;
+    private readonly ISourceIndexer _indexer;
+    private readonly IMarkdownSourceScanner _scanner;
+    private readonly string _workspaceId;
     private readonly string _sourceId;
     private readonly string _root;
     private readonly FileSystemWatcher _watcher;
@@ -20,9 +22,10 @@ public sealed class MarkdownSourceReconciler : IDisposable, IAsyncDisposable
     private readonly Task _periodicTask;
 
     /// <summary>Starts watching one already-granted source; watcher errors trigger the same full reconciliation.</summary>
-    public MarkdownSourceReconciler(WorkspaceStore store, SourceGrant grant, MarkdownSourceScanner? scanner = null)
+    public MarkdownSourceReconciler(ISourceIndexer indexer, string workspaceId, SourceGrant grant,
+        IMarkdownSourceScanner scanner)
     {
-        _store = store; _scanner = scanner ?? new MarkdownSourceScanner(); _sourceId = grant.SourceId; _root = grant.Root;
+        _indexer = indexer; _workspaceId = workspaceId; _scanner = scanner; _sourceId = grant.SourceId; _root = grant.Root;
         _watcher = new FileSystemWatcher(_root) { IncludeSubdirectories = true, NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size, EnableRaisingEvents = true };
         _watcher.Changed += Signal; _watcher.Created += Signal; _watcher.Deleted += Signal; _watcher.Renamed += Signal;
         _watcher.Error += (_, _) => SignalForReconciliation();
@@ -40,7 +43,7 @@ public sealed class MarkdownSourceReconciler : IDisposable, IAsyncDisposable
             ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
             var scan = await _scanner.ScanAsync(_root, operation.Token).ConfigureAwait(false);
             if (scan.Status == ScanStatus.Complete)
-                await _store.IndexCompleteSourceAsync(_sourceId, scan, operation.Token).ConfigureAwait(false);
+                await _indexer.IndexCompleteSourceAsync(_workspaceId, _sourceId, scan, operation.Token).ConfigureAwait(false);
             return scan;
         }
         finally { _gate.Release(); }

@@ -1,0 +1,185 @@
+using MaiksB.Studio.Core;
+using MaiksB.Studio.Core.Search;
+using MaiksB.Studio.Sources;
+using MaiksB.Studio.Core.Workspaces;
+
+namespace MaiksB.Studio.Core.Tests;
+
+public sealed class OpenWorkspaceTests
+{
+    [Fact]
+    public async Task PrepareAsync_ExplicitlyResolvesAndOpensThenExcludesOverlappingGrantBeforeResources()
+    {
+        var events = new List<string>();
+        var id = WorkspaceId.Create();
+        var grants = new[]
+        {
+            new SourceGrant("overlap", "/workspace/notes", true),
+            new SourceGrant("visible", "/sources/notes", true)
+        };
+        var session = new FakeSession(id.Value, grants, events);
+        var resourcesFactory = new FakeResourcesFactory(events);
+        var useCase = new OpenWorkspace(new FakeIdentityResolver(new("/workspace", id), events),
+            new FakeSessionFactory(session, events), resourcesFactory);
+
+        await using var preparation = await useCase.PrepareAsync("/workspace");
+
+        Assert.Equal(new[] { "resolve:/workspace", $"open:{id.Value}", "grants", "disable:overlap", "cleanup:overlap", "resources:visible" }, events);
+        Assert.Equal(id, preparation.Id);
+        Assert.Equal("/workspace", preparation.Root);
+        Assert.Equal("visible", Assert.Single(preparation.VisibleSources).SourceId);
+        Assert.Contains("overlap", preparation.ExcludedSourceIds);
+        Assert.Same(session, preparation.Resources.Session);
+        Assert.False(preparation.Resources.IsDisposed);
+        Assert.False(session.Enabled.Single(grant => grant.SourceId == "overlap").IsEnabled);
+    }
+
+    [Fact]
+    public async Task PrepareAsync_RejectsMismatchedBoundSessionAndNeverCreatesHostResources()
+    {
+        var resources = new FakeResourcesFactory([]);
+        var useCase = new OpenWorkspace(new FakeIdentityResolver(new("/workspace", WorkspaceId.Create()), []),
+            new FakeSessionFactory(new FakeSession(WorkspaceId.Create().Value, [], []), []), resources);
+
+        await Assert.ThrowsAsync<WorkspaceOpenRejectedException>(() => useCase.PrepareAsync("/workspace"));
+
+        Assert.False(resources.Created);
+    }
+
+    [Fact]
+    public async Task PrepareAsync_IdentityResolutionMustRemainBoundToHostSelectedRoot()
+    {
+        var resources = new FakeResourcesFactory([]);
+        var useCase = new OpenWorkspace(new FakeIdentityResolver(new("/other-workspace", WorkspaceId.Create()), []),
+            new FakeSessionFactory(new FakeSession("unused", [], []), []), resources);
+
+        await Assert.ThrowsAsync<WorkspaceOpenRejectedException>(() => useCase.PrepareAsync("/workspace"));
+
+        Assert.False(resources.Created);
+    }
+
+    [Fact]
+    public async Task PrepareAsync_UntransferredResourcesAreDisposedAndTransferredOwnerHasSingleHostOwner()
+    {
+        var resourcesFactory = new FakeResourcesFactory([]);
+        var id = WorkspaceId.Create();
+        var useCase = new OpenWorkspace(new FakeIdentityResolver(new("/workspace", id), []),
+            new FakeSessionFactory(new FakeSession(id.Value, [], []), []), resourcesFactory);
+        var preparation = await useCase.PrepareAsync("/workspace");
+        var unclaimed = preparation.Resources;
+
+        await preparation.DisposeAsync();
+
+        Assert.True(unclaimed.IsDisposed);
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => Task.FromResult(preparation.Resources));
+
+        var transferredPreparation = await useCase.PrepareAsync("/workspace");
+        var hostOwner = transferredPreparation.TransferResources();
+        await transferredPreparation.DisposeAsync();
+        Assert.False(hostOwner.IsDisposed);
+        await hostOwner.DisposeAsync();
+        Assert.True(hostOwner.IsDisposed);
+    }
+
+    [Fact]
+    public async Task PrepareAsync_CancellationAfterGrantReadPublishesNoResources()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var id = WorkspaceId.Create();
+        var grantsRead = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var session = new FakeSession(id.Value, [], [])
+        {
+            AfterGrantRead = () =>
+            {
+                grantsRead.TrySetResult();
+                cancellation.Cancel();
+            }
+        };
+        var resources = new FakeResourcesFactory([]);
+        var useCase = new OpenWorkspace(new FakeIdentityResolver(new("/workspace", id), []),
+            new FakeSessionFactory(session, []), resources);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => useCase.PrepareAsync("/workspace", cancellation.Token));
+
+        await grantsRead.Task;
+        Assert.False(resources.Created);
+    }
+
+    private sealed class FakeIdentityResolver(WorkspaceIdentityResolution result, List<string> events) : IWorkspaceIdentityResolver
+    {
+        public Task<WorkspaceIdentityResolution> ResolveAsync(string selectedRoot, CancellationToken cancellationToken)
+        {
+            events.Add("resolve:" + selectedRoot);
+            return Task.FromResult(result);
+        }
+    }
+
+    private sealed class FakeSessionFactory(IWorkspaceSession session, List<string> events) : IWorkspaceSessionFactory
+    {
+        public Task<IWorkspaceSession> OpenAsync(string root, WorkspaceId id, CancellationToken cancellationToken)
+        {
+            events.Add("open:" + id.Value);
+            return Task.FromResult(session);
+        }
+    }
+
+    private sealed class FakeResourcesFactory(List<string> events) : IWorkspaceResourcesFactory
+    {
+        public bool Created { get; private set; }
+        public IWorkspaceResources Create(IWorkspaceSession session, IReadOnlyList<SourceGrant> grants,
+            CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Created = true;
+            events.Add("resources:" + string.Join(",", grants.Select(grant => grant.SourceId)));
+            return new FakeResources(session);
+        }
+    }
+
+    private sealed class FakeSession(string id, IReadOnlyList<SourceGrant> grants, List<string> events) : IWorkspaceSession
+    {
+        private readonly List<SourceGrant> _grants = grants.ToList();
+        public string Id { get; } = id;
+        public Action? AfterGrantRead { get; init; }
+        public IReadOnlyList<SourceGrant> Enabled => _grants;
+        public Task<IReadOnlyList<SourceGrant>> GetEnabledSourcesAsync(CancellationToken cancellationToken = default)
+        {
+            events.Add("grants");
+            var snapshot = _grants.ToArray();
+            AfterGrantRead?.Invoke();
+            return Task.FromResult<IReadOnlyList<SourceGrant>>(snapshot);
+        }
+        public Task DisableSourceAsync(string sourceId, CancellationToken cancellationToken = default)
+        {
+            events.Add("disable:" + sourceId);
+            var index = _grants.FindIndex(grant => grant.SourceId == sourceId);
+            if (index >= 0) _grants[index] = _grants[index] with { IsEnabled = false };
+            return Task.CompletedTask;
+        }
+        public Task CleanupRevokedSourceAsync(string sourceId, CancellationToken cancellationToken = default)
+        { events.Add("cleanup:" + sourceId); return Task.CompletedTask; }
+        public Task<IReadOnlyCollection<string>> GetEnabledSourceIdsAsync(string workspaceId, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyCollection<string>>(_grants.Where(grant => grant.IsEnabled).Select(grant => grant.SourceId).ToArray());
+        public Task<IReadOnlyList<SearchHit>> SearchAsync(string workspaceId, string query, int limit,
+            IReadOnlyCollection<string> sourceScope, CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<SearchHit>>([]);
+        public Task<IReadOnlyList<SourceGrant>> GetSourceGrantsAsync(string workspaceId, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<SourceGrant>>(_grants.ToArray());
+        public Task GrantSourceAsync(string workspaceId, string sourceId, string root, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task IndexCompleteSourceAsync(string workspaceId, string sourceId, MarkdownScanResult scan, CancellationToken cancellationToken) => Task.CompletedTask;
+    }
+
+    private sealed class FakeResources(IWorkspaceSession session) : IWorkspaceResources
+    {
+        private int _disposed;
+        public IWorkspaceSession Session { get; } = session;
+        public IReadOnlyCollection<string> UnavailableSourceIds => Array.Empty<string>();
+        public bool IsDisposed => Volatile.Read(ref _disposed) != 0;
+        public ISourceReconciler? GetReconciler(string sourceId) => null;
+        public bool TryAddReconciler(SourceGrant grant) => !IsDisposed;
+        public ISourceReconciler? RemoveReconciler(string sourceId) => null;
+        public void StopWatchers() { }
+        public ValueTask StopWatchersAsync() => ValueTask.CompletedTask;
+        public void Dispose() => Interlocked.Exchange(ref _disposed, 1);
+        public ValueTask DisposeAsync() { Dispose(); return ValueTask.CompletedTask; }
+    }
+}

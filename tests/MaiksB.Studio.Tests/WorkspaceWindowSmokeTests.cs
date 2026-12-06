@@ -5,8 +5,10 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
 using Avalonia.ReactiveUI;
 using MaiksB.Studio.ViewModels;
-using Microsoft.Extensions.DependencyInjection;
+using MaiksB.Studio.Core;
 using MaiksB.Studio.Sources;
+using MaiksB.Studio.Core.Workspaces;
+using Microsoft.Extensions.DependencyInjection;
 using MaiksB.Studio.Persistence;
 using System.Collections.Specialized;
 using System.Reactive.Threading.Tasks;
@@ -89,8 +91,8 @@ public sealed class WorkspaceWindowSmokeTests
 
         var viewModelConstructors = typeof(WorkspaceViewModel).GetConstructors();
         var viewModelConstructor = Assert.Single(viewModelConstructors);
-        Assert.Equal(new[] { typeof(MarkdownSourceScanner), typeof(MaiksB.Studio.Core.Search.SearchDocuments),
-            typeof(ImportMarkdownSource), typeof(IWorkspaceStoreFactory), typeof(IProgress<string>) },
+        Assert.Equal(new[] { typeof(IMarkdownSourceScanner), typeof(MaiksB.Studio.Core.Search.SearchDocuments),
+            typeof(ImportMarkdownSource), typeof(OpenWorkspace), typeof(IProgress<string>) },
             viewModelConstructor.GetParameters().Select(parameter => parameter.ParameterType));
         var windowConstructor = Assert.Single(typeof(MainWindow).GetConstructors());
         Assert.Equal(new[] { typeof(WorkspaceViewModel) },
@@ -99,10 +101,10 @@ public sealed class WorkspaceWindowSmokeTests
         using var services = DesktopServices.CreateProvider();
         var scanner = services.GetRequiredService<MarkdownSourceScanner>();
         var search = services.GetRequiredService<MaiksB.Studio.Core.Search.SearchDocuments>();
-        var storeFactory = services.GetRequiredService<IWorkspaceStoreFactory>();
+        var storeFactory = services.GetRequiredService<IWorkspaceSessionFactory>();
         Assert.Same(scanner, services.GetRequiredService<MarkdownSourceScanner>());
         Assert.Same(search, services.GetRequiredService<MaiksB.Studio.Core.Search.SearchDocuments>());
-        Assert.Same(storeFactory, services.GetRequiredService<IWorkspaceStoreFactory>());
+        Assert.Same(storeFactory, services.GetRequiredService<IWorkspaceSessionFactory>());
 
         var window = services.GetRequiredService<MainWindow>();
         var viewModel = Assert.IsType<WorkspaceViewModel>(window.ViewModel);
@@ -904,19 +906,21 @@ public sealed class WorkspaceWindowSmokeTests
         await seed.ImportFolderAsync(nextSource.Path);
         await seed.DisposeSourceWatchersAsync();
 
-        IReadOnlyCollection<MarkdownSourceReconciler>? preparedReconcilers = null;
+        WorkspaceOpenPreparation? preparedWorkspace = null;
         var prepared = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        viewModel.WorkspaceOpenPreparedOverride = async reconcilers =>
+        viewModel.WorkspaceOpenPreparedOverride = async preparedWorkspaceValue =>
         {
-            preparedReconcilers = reconcilers;
+            preparedWorkspace = preparedWorkspaceValue;
             prepared.TrySetResult();
             await release.Task;
         };
         using var cancellation = new CancellationTokenSource();
         var opening = viewModel.OpenWorkspaceAsync(nextWorkspace.Path, cancellation.Token);
         await prepared.Task.WaitAsync(TimeSpan.FromSeconds(3));
-        Assert.NotEmpty(preparedReconcilers!);
+        Assert.NotEmpty(preparedWorkspace!.VisibleSources);
+        var preparedReconciler = Assert.IsAssignableFrom<ISourceReconciler>(
+            preparedWorkspace.Resources.GetReconciler(Assert.Single(preparedWorkspace.VisibleSources).SourceId));
         cancellation.Cancel();
         release.TrySetResult();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => opening);
@@ -925,8 +929,114 @@ public sealed class WorkspaceWindowSmokeTests
         Assert.Equal(currentSource.Path, Assert.Single(viewModel.Sources).Root);
         await viewModel.ReindexAsync();
         Assert.Equal(ScanStatus.Complete, viewModel.Scan?.Status);
-        foreach (var reconciler in preparedReconcilers!)
-            await Assert.ThrowsAsync<ObjectDisposedException>(() => reconciler.ReconcileAsync());
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => preparedReconciler.ReconcileAsync());
+        window.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        await viewModel.DisposeSourceWatchersAsync();
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task NewerWorkspacePublicationWinsAndDisposesOlderPreparedOwner()
+    {
+        SetupHeadless();
+        using var currentWorkspace = new TemporaryDirectory();
+        using var currentSource = new TemporaryDirectory();
+        using var staleWorkspace = new TemporaryDirectory();
+        using var staleSource = new TemporaryDirectory();
+        using var winnerWorkspace = new TemporaryDirectory();
+        using var winnerSource = new TemporaryDirectory();
+        await File.WriteAllTextAsync(Path.Combine(currentSource.Path, "current.md"), "current root remains active");
+        await File.WriteAllTextAsync(Path.Combine(staleSource.Path, "stale.md"), "stale prepared root");
+        await File.WriteAllTextAsync(Path.Combine(winnerSource.Path, "winner.md"), "winner prepared root");
+
+        var staleSeed = WorkspaceViewModelFixture.Create();
+        await staleSeed.OpenWorkspaceAsync(staleWorkspace.Path);
+        await staleSeed.ImportFolderAsync(staleSource.Path);
+        await staleSeed.DisposeSourceWatchersAsync();
+        var winnerSeed = WorkspaceViewModelFixture.Create();
+        await winnerSeed.OpenWorkspaceAsync(winnerWorkspace.Path);
+        await winnerSeed.ImportFolderAsync(winnerSource.Path);
+        await winnerSeed.DisposeSourceWatchersAsync();
+
+        var viewModel = WorkspaceViewModelFixture.Create();
+        var window = new MainWindow(viewModel);
+        window.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        await viewModel.OpenWorkspaceAsync(currentWorkspace.Path);
+        await viewModel.ImportFolderAsync(currentSource.Path);
+        viewModel.SelectedSource = Assert.Single(viewModel.Sources);
+
+        WorkspaceOpenPreparation? stalePreparation = null;
+        IWorkspaceResources? staleOwner = null;
+        var stalePrepared = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseStale = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        viewModel.WorkspaceOpenPreparedOverride = async preparation =>
+        {
+            if (preparation.Root != staleWorkspace.Path) return;
+            stalePreparation = preparation;
+            staleOwner = preparation.Resources;
+            stalePrepared.TrySetResult();
+            await releaseStale.Task;
+        };
+
+        var olderOpen = viewModel.OpenWorkspaceAsync(staleWorkspace.Path);
+        await stalePrepared.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal(currentWorkspace.Path, viewModel.WorkspacePath);
+        await viewModel.ReindexAsync();
+        Assert.Equal(ScanStatus.Complete, viewModel.Scan?.Status);
+
+        await viewModel.OpenWorkspaceAsync(winnerWorkspace.Path);
+        releaseStale.TrySetResult();
+        await olderOpen.WaitAsync(TimeSpan.FromSeconds(3));
+
+        Assert.Equal(winnerWorkspace.Path, viewModel.WorkspacePath);
+        Assert.Equal(winnerSource.Path, Assert.Single(viewModel.Sources).Root);
+        Assert.True(stalePreparation is not null);
+        Assert.True(staleOwner!.IsDisposed);
+        window.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        await viewModel.DisposeSourceWatchersAsync();
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task WorkspacePublicationCallbackFaultDisposesPreparationAndKeepsActiveOwner()
+    {
+        SetupHeadless();
+        using var currentWorkspace = new TemporaryDirectory();
+        using var currentSource = new TemporaryDirectory();
+        using var rejectedWorkspace = new TemporaryDirectory();
+        using var rejectedSource = new TemporaryDirectory();
+        await File.WriteAllTextAsync(Path.Combine(currentSource.Path, "current.md"), "current owner survives fault");
+        await File.WriteAllTextAsync(Path.Combine(rejectedSource.Path, "rejected.md"), "prepared owner is discarded");
+
+        var seed = WorkspaceViewModelFixture.Create();
+        await seed.OpenWorkspaceAsync(rejectedWorkspace.Path);
+        await seed.ImportFolderAsync(rejectedSource.Path);
+        await seed.DisposeSourceWatchersAsync();
+
+        var viewModel = WorkspaceViewModelFixture.Create();
+        var window = new MainWindow(viewModel);
+        window.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        await viewModel.OpenWorkspaceAsync(currentWorkspace.Path);
+        await viewModel.ImportFolderAsync(currentSource.Path);
+        viewModel.SelectedSource = Assert.Single(viewModel.Sources);
+
+        WorkspaceOpenPreparation? failedPreparation = null;
+        IWorkspaceResources? failedOwner = null;
+        viewModel.WorkspaceOpenPreparedOverride = preparation =>
+        {
+            failedPreparation = preparation;
+            failedOwner = preparation.Resources;
+            throw new InvalidOperationException("synthetic callback fault");
+        };
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => viewModel.OpenWorkspaceAsync(rejectedWorkspace.Path));
+
+        Assert.Equal(currentWorkspace.Path, viewModel.WorkspacePath);
+        Assert.Equal(currentSource.Path, Assert.Single(viewModel.Sources).Root);
+        Assert.True(failedPreparation is not null);
+        Assert.True(failedOwner!.IsDisposed);
+        await viewModel.ReindexAsync();
+        Assert.Equal(ScanStatus.Complete, viewModel.Scan?.Status);
         window.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
         await viewModel.DisposeSourceWatchersAsync();
     }
@@ -1098,7 +1208,7 @@ public sealed class WorkspaceWindowSmokeTests
         {
             var workspaceAlias = Path.Combine(missingParent.Path, "workspace-link");
             Directory.CreateSymbolicLink(workspaceAlias, workspace.Path);
-            await Assert.ThrowsAsync<IOException>(() => viewModel.OpenWorkspaceAsync(workspaceAlias));
+            await Assert.ThrowsAsync<WorkspaceOpenRejectedException>(() => viewModel.OpenWorkspaceAsync(workspaceAlias));
             Assert.Equal(workspace.Path, viewModel.WorkspacePath);
         }
         Assert.Equal(2, viewModel.Sources.Count);
@@ -1213,13 +1323,13 @@ public sealed class WorkspaceWindowSmokeTests
         }
     }
 
-    private sealed class CommitThenDelayAcknowledgementIndexer(WorkspaceStore store, TaskCompletionSource committed,
+    private sealed class CommitThenDelayAcknowledgementIndexer(ISourceIndexer store, TaskCompletionSource committed,
         TaskCompletionSource releaseAcknowledgement) : ISourceIndexer
     {
         public async Task IndexCompleteSourceAsync(string workspaceId, string sourceId, MarkdownScanResult scan,
             CancellationToken cancellationToken)
         {
-            await ((ISourceIndexer)store).IndexCompleteSourceAsync(workspaceId, sourceId, scan, cancellationToken);
+            await store.IndexCompleteSourceAsync(workspaceId, sourceId, scan, cancellationToken);
             committed.TrySetResult();
             await releaseAcknowledgement.Task;
         }

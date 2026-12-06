@@ -1,4 +1,5 @@
 using MaiksB.Studio.Persistence;
+using MaiksB.Studio.Core;
 using Microsoft.Data.Sqlite;
 using System.Diagnostics;
 
