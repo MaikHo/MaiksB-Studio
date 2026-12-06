@@ -129,8 +129,8 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
 
     private Task OpenWorkspaceFromPickerAsync(CancellationToken commandToken) => _operations.RunAsync(async (token, session) =>
     {
-        var pending = await PickFolder.Handle(new WorkspacePickerRequest(token));
-        var folder = await pending.AwaitSelectionAsync(token, session.Token);
+        var folder = await _operations.PickFolderAsync(
+            async () => await PickFolder.Handle(new WorkspacePickerRequest(token)), token, session.Token);
         token.ThrowIfCancellationRequested();
         if (folder is not null) await OpenWorkspaceCoreAsync(folder, token, session);
     }, commandToken, (error, session, token) =>

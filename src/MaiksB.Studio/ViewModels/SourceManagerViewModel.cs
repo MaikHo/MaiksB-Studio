@@ -190,8 +190,8 @@ public sealed class SourceManagerViewModel : ReactiveObject, IActivatableViewMod
         {
             try
             {
-                var pending = await PickFolder.Handle(new SourcePickerRequest(token));
-                var folder = await pending.AwaitSelectionAsync(token, session.Token);
+                var folder = await _operations.PickFolderAsync(
+                    async () => await PickFolder.Handle(new SourcePickerRequest(token)), token, session.Token);
                 token.ThrowIfCancellationRequested();
                 if (folder is null || !_workspace.IsCurrent(capture.Store, capture.Epoch)) return;
                 await ImportFolderCoreAsync(folder, token, session, capture);
