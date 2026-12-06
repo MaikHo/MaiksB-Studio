@@ -30,6 +30,7 @@ Markdown wird mit Markdig 1.6.0 und deaktiviertem HTML in AST geparst und als na
 - [ADR 0008: Core importiert explizit ausgewählte Quellen](adr/0008.md)
 - [ADR 0011: Reindexierung und Watcher teilen einen Reconciliation-Use-Case](adr/0011.md)
 - [ADR 0012: Core validiert und öffnet revision-gebundene Suchtreffer](adr/0012.md)
+- [ADR 0013: Gebundene SQLite-Rollen](adr/0013.md)
 
 Entscheidungen werden versioniert revidiert. Ungeprüfte Plattform- und Paketannahmen bleiben als solche kenntlich.
 
@@ -46,3 +47,7 @@ Der native Ordnerdialog bleibt ein fenstergebundener `IMarkdownFolderPicker`-Ada
 Parameterlose View-/ViewModel-Konstruktoren für IDE-Preview wurden nicht beibehalten: im Projekt wurde kein konkreter Preview-Bedarf festgestellt, und ein produktiver Default würde die Composition Root umgehen. `x:DataType` löst diesen Preview-Bedarf nicht. Die Previewer-Unterstützung ist daher nicht zugesichert; falls ein konkreter Bedarf entsteht, muss eine isolierte Design-Time-Lösung ohne produktiven Infrastruktur-Fallback separat begründet werden.
 
 ReactiveUI bleibt Besitzer der UI-Commands und Busy-Zustände; Avalonias Dispatcher bleibt Übergabepunkt zum UI-Thread; Microsoft DI bleibt Composition Root. Ein eigener Scheduler, Event-Bus, Service Locator oder Fenster-Factory-Graph würde dieselben Mechanismen duplizieren. Die Öffnung kennt weder konkrete SQLite- noch Watchertypen. Allgemeine Reconciliation und die MainWindow-Schließverkabelung sind nicht vollständig aus dem Presenter herausgelöst.
+
+## SQLite-Rollen #23
+
+Unter der bestehenden gebundenen `IWorkspaceSession`-Fassade sind die Infrastructure-Zuständigkeiten jetzt aufgeteilt: `WorkspaceDatabaseFiles` bindet die Workspace-ID, festen Dateinamen, Rollenprüfung, Connection-Konfiguration, Schemainitialisierung und Fehlerabbildung; `WorkspaceValuesStore` enthält SQL für autoritative Werte/Grants; `DerivedIndexStore` enthält SQL für Index-/FTS-Daten. Die Fassade koordiniert nur Cross-Role-Sequenzen: Grant-Reaktivierung, Cleanup mit erneutem Grantcheck, vollständiges Quellenindexieren und Suche mit Grant-Scope vor und nach der Abfrage. Beide SQL-Rollen können keine beliebigen DB-Pfade auswählen. Der konkrete Testadapter ist intern; Core-Verträge bleiben SQLite-frei. Keine neue Assembly, Pakete oder Schemaänderung. Siehe [ADR 0013](adr/0013.md).

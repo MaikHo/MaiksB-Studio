@@ -1,0 +1,357 @@
+using Microsoft.Data.Sqlite;
+using MaiksB.Studio.Core;
+using MaiksB.Studio.Persistence;
+
+namespace MaiksB.Studio.Persistence;
+
+/// <summary>Owns the two role-bound SQLite files and their shared connection/schema policy.</summary>
+internal sealed class WorkspaceDatabaseFiles
+{
+    private enum DatabaseKind { Workspace, Index }
+    private const int SchemaVersion = 3;
+    private const int LegacySchemaVersion = 1;
+    private static readonly TimeSpan BusyTimeout = TimeSpan.FromSeconds(2);
+    private readonly string _workspacePath;
+    private readonly string _indexPath;
+    private readonly WorkspaceId _workspaceId;
+
+    private WorkspaceDatabaseFiles(string workspacePath, string indexPath, WorkspaceId workspaceId) =>
+        (_workspacePath, _indexPath, _workspaceId) = (workspacePath, indexPath, workspaceId);
+
+    internal static WorkspaceDatabaseFiles OpenAndInitialize(string localDataRoot, WorkspaceId workspaceId,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        ArgumentException.ThrowIfNullOrWhiteSpace(localDataRoot);
+        if (string.IsNullOrEmpty(workspaceId.Value))
+            throw new ArgumentException("Eine gültige Workspace-ID ist erforderlich.", nameof(workspaceId));
+        var directory = Path.Combine(Path.GetFullPath(localDataRoot), workspaceId.Value);
+        Directory.CreateDirectory(directory);
+        var workspacePath = Path.Combine(directory, "workspace.sqlite");
+        var indexPath = Path.Combine(directory, "index.sqlite");
+        if (File.Exists(workspacePath)) ValidateDatabase(workspacePath, workspaceId, DatabaseKind.Workspace);
+        if (File.Exists(indexPath)) ValidateDatabase(indexPath, workspaceId, DatabaseKind.Index);
+        Initialize(workspacePath, workspaceId, DatabaseKind.Workspace);
+        Initialize(indexPath, workspaceId, DatabaseKind.Index);
+        return new WorkspaceDatabaseFiles(workspacePath, indexPath, workspaceId);
+    }
+
+    internal string WorkspaceFilePath => _workspacePath;
+    internal static void ValidateKey(string key)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(key);
+        if (key.Length > 256) throw new ArgumentException("Der Schlüssel ist zu lang.", nameof(key));
+    }
+    internal SqliteConnection OpenWorkspace() => OpenVerified(_workspacePath, DatabaseKind.Workspace);
+    internal SqliteConnection OpenIndex() => OpenVerified(_indexPath, DatabaseKind.Index);
+
+    private static SqliteConnection Open(string path, SqliteOpenMode mode)
+    {
+        var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = path,
+            Mode = mode,
+            Pooling = false,
+            DefaultTimeout = (int)BusyTimeout.TotalSeconds
+        }.ToString());
+        try
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = $"PRAGMA busy_timeout = {(int)BusyTimeout.TotalMilliseconds}; PRAGMA foreign_keys = ON;";
+            command.ExecuteNonQuery();
+            return connection;
+        }
+        catch
+        {
+            connection.Dispose();
+            throw;
+        }
+    }
+
+    private SqliteConnection OpenVerified(string path, DatabaseKind expectedKind)
+    {
+        try
+        {
+            var connection = Open(path, SqliteOpenMode.ReadWrite);
+            try
+            {
+                var version = ReadSchemaVersion(connection);
+                if (version != SchemaVersion)
+                    throw UnsupportedSchema(version);
+                ValidateCurrentSchema(connection, _workspaceId, expectedKind);
+                return connection;
+            }
+            catch
+            {
+                connection.Dispose();
+                throw;
+            }
+        }
+        catch (WorkspaceDatabaseException)
+        {
+            throw;
+        }
+        catch (SqliteException exception)
+        {
+            throw ExplainSqliteError(exception);
+        }
+    }
+
+    private static void ValidateDatabase(string path, WorkspaceId id, DatabaseKind kind)
+    {
+        // A zero-byte file is demonstrably empty. SQLite will initialize it after the pair preflight.
+        if (new FileInfo(path).Length == 0) return;
+        try
+        {
+            using var connection = Open(path, SqliteOpenMode.ReadOnly);
+            var version = ReadSchemaVersion(connection);
+            if (version > SchemaVersion) throw UnsupportedSchema(version);
+            if (version == 0)
+            {
+                var objects = ReadSchemaObjects(connection);
+                if (objects.Count != 0)
+                    throw new WorkspaceDatabaseException("Die vorhandene SQLite-Datei enthält bereits eigene Tabellen oder Objekte, aber keine Studio-Schemamarkierung. Sie wurde nicht geändert.");
+                return;
+            }
+
+            using var transaction = connection.BeginTransaction(deferred: true);
+            if (version == LegacySchemaVersion)
+                ValidateLegacySchema(connection, transaction, id, kind);
+            else if (version == SchemaVersion)
+                ValidateCurrentSchema(connection, transaction, id, kind);
+            else if (version == 2)
+                ValidateVersionTwoSchema(connection, transaction, id, kind);
+            else
+                throw UnsupportedSchema(version);
+            transaction.Commit();
+        }
+        catch (WorkspaceDatabaseException)
+        {
+            throw;
+        }
+        catch (SqliteException exception)
+        {
+            throw ExplainSqliteError(exception);
+        }
+    }
+
+    private static void Initialize(string path, WorkspaceId id, DatabaseKind kind)
+    {
+        try
+        {
+            using var connection = Open(path, SqliteOpenMode.ReadWriteCreate);
+            using var transaction = connection.BeginTransaction(deferred: false);
+            var version = ReadSchemaVersion(connection, transaction);
+            if (version > SchemaVersion) throw UnsupportedSchema(version);
+
+            if (version == 0)
+            {
+                var objects = ReadSchemaObjects(connection, transaction);
+                if (objects.Count != 0)
+                    throw new WorkspaceDatabaseException("Die vorhandene SQLite-Datei enthält bereits eigene Tabellen oder Objekte, aber keine Studio-Schemamarkierung. Sie wurde nicht geändert.");
+
+                Execute(connection, transaction,
+                    "CREATE TABLE workspace_identity (id TEXT NOT NULL, kind TEXT NOT NULL);" +
+                    (kind == DatabaseKind.Workspace
+                ? "CREATE TABLE workspace_values (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL); CREATE TABLE source_grants (source_id TEXT PRIMARY KEY NOT NULL, root TEXT NOT NULL, enabled INTEGER NOT NULL CHECK(enabled IN (0,1)));"
+                        : "CREATE TABLE index_entries (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL); CREATE VIRTUAL TABLE search_fts USING fts5(source_id UNINDEXED, relative_path UNINDEXED, revision UNINDEXED, content, tokenize='unicode61');"));
+                Execute(connection, transaction,
+                    "INSERT INTO workspace_identity(id, kind) VALUES($id, $kind);",
+                    ("$id", id.Value), ("$kind", KindName(kind)));
+                Execute(connection, transaction, $"PRAGMA user_version = {SchemaVersion};");
+            }
+            else if (version == LegacySchemaVersion)
+            {
+                // Version 1 had no role marker. Infer it only from the complete, known legacy table set.
+                ValidateLegacySchema(connection, transaction, id, kind);
+                Execute(connection, transaction,
+                    "ALTER TABLE workspace_identity ADD COLUMN kind TEXT NOT NULL DEFAULT 'workspace';");
+                Execute(connection, transaction,
+                    "UPDATE workspace_identity SET kind = $kind;", ("$kind", KindName(kind)));
+                Execute(connection, transaction, kind == DatabaseKind.Workspace
+                    ? "CREATE TABLE source_grants (source_id TEXT PRIMARY KEY NOT NULL, root TEXT NOT NULL, enabled INTEGER NOT NULL CHECK(enabled IN (0,1)));"
+                    : "CREATE VIRTUAL TABLE search_fts USING fts5(source_id UNINDEXED, relative_path UNINDEXED, revision UNINDEXED, content, tokenize='unicode61');");
+                Execute(connection, transaction, $"PRAGMA user_version = {SchemaVersion};");
+            }
+            else if (version == SchemaVersion)
+            {
+                ValidateCurrentSchema(connection, transaction, id, kind);
+            }
+            else if (version == 2)
+            {
+                ValidateVersionTwoSchema(connection, transaction, id, kind);
+                Execute(connection, transaction, kind == DatabaseKind.Workspace
+                    ? "CREATE TABLE source_grants (source_id TEXT PRIMARY KEY NOT NULL, root TEXT NOT NULL, enabled INTEGER NOT NULL CHECK(enabled IN (0,1)));"
+                    : "CREATE VIRTUAL TABLE search_fts USING fts5(source_id UNINDEXED, relative_path UNINDEXED, revision UNINDEXED, content, tokenize='unicode61');");
+                Execute(connection, transaction, $"PRAGMA user_version = {SchemaVersion};");
+            }
+            else
+            {
+                throw UnsupportedSchema(version);
+            }
+
+            transaction.Commit();
+        }
+        catch (WorkspaceDatabaseException)
+        {
+            throw;
+        }
+        catch (SqliteException exception)
+        {
+            throw ExplainSqliteError(exception);
+        }
+    }
+
+    private static void ValidateLegacySchema(SqliteConnection connection, SqliteTransaction transaction,
+        WorkspaceId id, DatabaseKind kind)
+    {
+        var expectedTable = kind == DatabaseKind.Workspace ? "workspace_values" : "index_entries";
+        var oppositeTable = kind == DatabaseKind.Workspace ? "index_entries" : "workspace_values";
+        if (ObjectExists(connection, transaction, oppositeTable)) throw WrongKind(kind);
+        EnsureColumns(connection, transaction, "workspace_identity", "id");
+        EnsureColumns(connection, transaction, expectedTable, "key", "value");
+        EnsureObjectSet(connection, transaction, "workspace_identity", expectedTable);
+        EnsureIdentity(connection, transaction, id, kind, isLegacy: true);
+    }
+
+    private static void ValidateCurrentSchema(SqliteConnection connection, WorkspaceId id, DatabaseKind kind) =>
+        ValidateCurrentSchema(connection, null, id, kind);
+
+    private static void ValidateCurrentSchema(SqliteConnection connection, SqliteTransaction? transaction,
+        WorkspaceId id, DatabaseKind kind)
+    {
+        var expectedTable = kind == DatabaseKind.Workspace ? "workspace_values" : "index_entries";
+        var oppositeTable = kind == DatabaseKind.Workspace ? "index_entries" : "workspace_values";
+        EnsureColumns(connection, transaction, "workspace_identity", "id", "kind");
+        EnsureIdentity(connection, transaction, id, kind, isLegacy: false);
+        if (ObjectExists(connection, transaction, oppositeTable)) throw WrongKind(kind);
+        EnsureColumns(connection, transaction, expectedTable, "key", "value");
+        var expected = kind == DatabaseKind.Workspace
+            ? new[] { "workspace_identity", expectedTable, "source_grants" }
+            : new[] { "workspace_identity", expectedTable, "search_fts", "search_fts_config", "search_fts_content", "search_fts_data", "search_fts_docsize", "search_fts_idx" };
+        var actual = ReadSchemaObjects(connection, transaction);
+        if (actual.Any(item => item.Type != "table" || !expected.Contains(item.Name, StringComparer.Ordinal)) ||
+            expected.Any(name => !actual.Any(item => item.Name == name)))
+            throw new WorkspaceDatabaseException("Die SQLite-Datei enthält kein vollständiges, unterstütztes Studio-Schema. Sie wurde nicht geändert.");
+        if (kind == DatabaseKind.Workspace) EnsureColumns(connection, transaction, "source_grants", "source_id", "root", "enabled");
+        else
+        {
+            EnsureColumns(connection, transaction, "search_fts", "source_id", "relative_path", "revision", "content");
+        }
+    }
+
+    private static void ValidateVersionTwoSchema(SqliteConnection connection, SqliteTransaction transaction,
+        WorkspaceId id, DatabaseKind kind)
+    {
+        var table = kind == DatabaseKind.Workspace ? "workspace_values" : "index_entries";
+        EnsureColumns(connection, transaction, "workspace_identity", "id", "kind");
+        EnsureIdentity(connection, transaction, id, kind, isLegacy: false);
+        EnsureColumns(connection, transaction, table, "key", "value");
+        EnsureObjectSet(connection, transaction, "workspace_identity", table);
+    }
+
+    private static void EnsureObjectSet(SqliteConnection connection, SqliteTransaction? transaction,
+        params string[] expectedTables)
+    {
+        var objects = ReadSchemaObjects(connection, transaction);
+        if (objects.Count != expectedTables.Length ||
+            objects.Any(item => item.Type != "table" || !expectedTables.Contains(item.Name, StringComparer.Ordinal)))
+            throw new WorkspaceDatabaseException("Die SQLite-Datei enthält kein vollständiges, unterstütztes Studio-Schema. Sie wurde nicht geändert.");
+    }
+
+    private static void EnsureColumns(SqliteConnection connection, SqliteTransaction? transaction,
+        string table, params string[] expectedColumns)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = $"PRAGMA table_info('{table}');";
+        using var reader = command.ExecuteReader();
+        var columns = new List<string>();
+        while (reader.Read()) columns.Add(reader.GetString(1));
+        if (!columns.SequenceEqual(expectedColumns, StringComparer.Ordinal))
+            throw new WorkspaceDatabaseException("Die SQLite-Datei enthält beschädigte oder unbekannte Studio-Metadaten. Sie wurde nicht geändert.");
+    }
+
+    private static void EnsureIdentity(SqliteConnection connection, SqliteTransaction? transaction,
+        WorkspaceId expectedId, DatabaseKind expectedKind, bool isLegacy)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = isLegacy
+            ? "SELECT id FROM workspace_identity;"
+            : "SELECT id, kind FROM workspace_identity;";
+        using var reader = command.ExecuteReader();
+        if (!reader.Read())
+            throw new WorkspaceDatabaseException("Die SQLite-Datei enthält keine Workspace-Zuordnung und wurde nicht geändert.");
+        var actualId = reader.GetString(0);
+        var actualKind = isLegacy ? KindName(expectedKind) : reader.GetString(1);
+        if (reader.Read())
+            throw new WorkspaceDatabaseException("Die SQLite-Datei enthält mehr als eine Workspace-Zuordnung und wurde nicht geändert.");
+        if (!string.Equals(actualId, expectedId.Value, StringComparison.Ordinal))
+            throw new WorkspaceDatabaseException("Die SQLite-Datei gehört zu einer anderen Workspace-ID und wurde nicht geöffnet.");
+        if (!string.Equals(actualKind, KindName(expectedKind), StringComparison.Ordinal))
+            throw UnexpectedKind(expectedKind, actualKind);
+    }
+
+    private static bool ObjectExists(SqliteConnection connection, SqliteTransaction? transaction, string name)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT 1 FROM sqlite_schema WHERE name = $name LIMIT 1;";
+        command.Parameters.AddWithValue("$name", name);
+        return command.ExecuteScalar() is not null;
+    }
+
+    private static List<(string Type, string Name)> ReadSchemaObjects(SqliteConnection connection,
+        SqliteTransaction? transaction = null)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT type, name FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name;";
+        using var reader = command.ExecuteReader();
+        var objects = new List<(string Type, string Name)>();
+        while (reader.Read()) objects.Add((reader.GetString(0), reader.GetString(1)));
+        return objects;
+    }
+
+    private static int ReadSchemaVersion(SqliteConnection connection, SqliteTransaction? transaction = null) =>
+        Convert.ToInt32(Scalar(connection, "PRAGMA user_version;", transaction));
+
+    private static WorkspaceDatabaseException UnsupportedSchema(int version) =>
+        new($"Die Datenbank verwendet Schema {version}; unterstützt wird {SchemaVersion}. Die Datenbankdatei wurde von der Anwendung nicht geändert.");
+
+    private static WorkspaceDatabaseException WrongKind(DatabaseKind expectedKind) =>
+        new($"Die Datenbankdatei enthält die Rolle '{KindName(expectedKind == DatabaseKind.Workspace ? DatabaseKind.Index : DatabaseKind.Workspace)}', erwartet wird '{KindName(expectedKind)}'. Die Datei wurde nicht geändert.");
+
+    private static WorkspaceDatabaseException UnexpectedKind(DatabaseKind expectedKind, string actualKind) =>
+        new($"Die Datenbankdatei enthält die Rolle '{actualKind}', erwartet wird '{KindName(expectedKind)}'. Die Datei wurde nicht geändert.");
+
+    private static string KindName(DatabaseKind kind) => kind == DatabaseKind.Workspace ? "workspace" : "index";
+
+    internal static WorkspaceDatabaseException ExplainSqliteError(SqliteException exception) => exception.SqliteErrorCode switch
+    {
+        11 or 26 => new("Die Datei ist keine lesbare SQLite-Datenbank oder ihre SQLite-Struktur ist beschädigt. Die Anwendung hat keine Studio-Änderungen daran vorgenommen.", exception),
+        5 or 6 => new("Die SQLite-Datenbank ist belegt. Der Zugriff wurde nach höchstens zwei Sekunden abgebrochen; Workspace-Daten wurden nicht geschrieben.", exception),
+        _ => new("Die SQLite-Datei ist beschädigt oder enthält kein unterstütztes Studio-Schema. Die Anwendung hat keine Studio-Änderungen daran vorgenommen.", exception)
+    };
+
+    private static object? Scalar(SqliteConnection connection, string sql, SqliteTransaction? transaction = null)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = sql;
+        return command.ExecuteScalar();
+    }
+
+    internal static void Execute(SqliteConnection connection, SqliteTransaction transaction, string sql,
+        params (string Name, string Value)[] parameters)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = sql;
+        foreach (var (name, value) in parameters) command.Parameters.AddWithValue(name, value);
+        command.ExecuteNonQuery();
+    }
+
+}
