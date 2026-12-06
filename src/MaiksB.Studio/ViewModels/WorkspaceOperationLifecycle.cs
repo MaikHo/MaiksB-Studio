@@ -88,6 +88,30 @@ public sealed class WorkspaceOperationLifecycle : ReactiveObject
         throw new AggregateException("Window deactivation completed with observer or cancellation failures.", failures);
     }
 
+    /// <summary>Invalidates the current window session and waits until its active operations have released their linked tokens.</summary>
+    internal Task DeactivateAndDrainAsync()
+    {
+        VerifyUiThread();
+        var session = _session;
+        Exception? deactivationFailure = null;
+        try { Deactivate(); }
+        catch (Exception error) { deactivationFailure = error; }
+        return AwaitSessionDrainAsync(session, deactivationFailure);
+    }
+
+    /// <summary>Captures the native picker slot that must finish before the desktop can close.</summary>
+    internal Task WaitForNativePickerCompletionAsync()
+    {
+        VerifyUiThread();
+        return _nativePickerCompletion;
+    }
+
+    private static async Task AwaitSessionDrainAsync(WorkspaceOperationSession? session, Exception? deactivationFailure)
+    {
+        if (session is not null) await session.DrainCompletion.Task.ConfigureAwait(false);
+        if (deactivationFailure is not null) ExceptionDispatchInfo.Capture(deactivationFailure).Throw();
+    }
+
     internal async Task RunAsync(Func<CancellationToken, WorkspaceOperationSession, Task> operation,
         CancellationToken commandToken, Action<Exception, WorkspaceOperationSession, CancellationToken> onError,
         Action? onStarted = null)
@@ -205,6 +229,7 @@ public sealed class WorkspaceOperationLifecycle : ReactiveObject
         {
             session.IsDisposed = true;
             session.Lifetime.Dispose();
+            session.DrainCompletion.TrySetResult();
         }
     }
 
@@ -245,4 +270,5 @@ internal sealed class WorkspaceOperationSession
     public bool IsCancelling { get; set; }
     public bool UserRequestedCancellation { get; set; }
     public List<CancellationTokenSource> DeferredOperationDisposals { get; } = new();
+    public TaskCompletionSource DrainCompletion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 }

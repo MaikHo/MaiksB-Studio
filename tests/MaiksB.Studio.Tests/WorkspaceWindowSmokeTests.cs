@@ -403,11 +403,23 @@ public sealed class WorkspaceWindowSmokeTests
 
         window.Show();
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        var closeRequests = 0;
+        window.CloseRequested += () => closeRequests++;
         Assert.Equal("Maik’s B-Studio", window.Title);
         Assert.Same(viewModelSearch.SearchCommand, FindSearchButton(window).Command);
         Assert.Equal("Noch kein Arbeitsbereich geöffnet", FindDocumentControl<TextBlock>(window, "EmptyStateTitle")!.Text);
         window.Close();
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.Equal(1, closeRequests);
+        Assert.True(window.IsVisible);
+        window.Close();
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.Equal(2, closeRequests);
+        Assert.True(window.IsVisible);
+        window.ApproveClose();
+        window.Close();
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.False(window.IsVisible);
         await window.ViewModel.Sources.DisposeWatchersAsync();
     }
 

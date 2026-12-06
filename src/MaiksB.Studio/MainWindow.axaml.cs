@@ -13,6 +13,9 @@ namespace MaiksB.Studio;
 public sealed partial class MainWindow : ReactiveWindow<DesktopShellViewModel>
 {
     private readonly IMarkdownFolderPicker _folderPicker;
+    private bool _closeApproved;
+
+    internal event Action? CloseRequested;
 
     /// <summary>Creates the production window from the specialized module instances.</summary>
     public MainWindow(WorkspaceViewModel workspace, SearchViewModel search, DocumentViewModel document,
@@ -50,7 +53,7 @@ public sealed partial class MainWindow : ReactiveWindow<DesktopShellViewModel>
         _folderPicker = folderPickerFactory(this);
         this.WhenActivated(disposables =>
         {
-            ViewModel.Operations.Deactivate();
+            ViewModel!.Operations.Deactivate();
             ViewModel.Operations.Activate();
             ViewModel.Presentation.CaptureOwner().Resources?.Activate();
             Disposable.Create(ViewModel.Operations.Deactivate).DisposeWith(disposables);
@@ -66,7 +69,23 @@ public sealed partial class MainWindow : ReactiveWindow<DesktopShellViewModel>
                 context.SetOutput(pending);
             }).DisposeWith(disposables);
         });
-        Closing += (_, _) => ViewModel.Operations.Deactivate();
-        Closed += (_, _) => _ = sourceManager.DisposeWatchersAsync();
+        Closing += OnClosing;
     }
+
+    private void OnClosing(object? sender, WindowClosingEventArgs args)
+    {
+        if (_closeApproved) return;
+        if (CloseRequested is null)
+        {
+            // Headless view fixtures have no application lifetime to coordinate. Production App wires this
+            // adapter before showing the window and owns the asynchronous shutdown sequence.
+            ViewModel!.Operations.Deactivate();
+            return;
+        }
+
+        args.Cancel = true;
+        CloseRequested.Invoke();
+    }
+
+    internal void ApproveClose() => _closeApproved = true;
 }
