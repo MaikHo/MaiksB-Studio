@@ -128,7 +128,7 @@ public sealed class MarkdownSourceScanner : IMarkdownSourceScanner
             .Any(IsExcludedDirectory);
     }
 
-    private static bool IsRegularFile(string path, FileAttributes attributes)
+    internal static bool IsRegularFile(string path, FileAttributes attributes)
     {
         if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint | FileAttributes.Device)) != 0) return false;
         if (OperatingSystem.IsWindows()) return true;

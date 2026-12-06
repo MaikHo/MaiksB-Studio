@@ -1,4 +1,5 @@
 using MaiksB.Studio.Persistence;
+using MaiksB.Studio.Core;
 using MaiksB.Studio.Core.Search;
 using MaiksB.Studio.Sources;
 using Microsoft.Data.Sqlite;
@@ -199,7 +200,7 @@ public sealed class WorkspaceExplorerTests
             var store = await WorkspaceStore.OpenAsync(data, WorkspaceId.Create()); var sourceId = Guid.NewGuid().ToString("N");
             await store.GrantSourceAsync(sourceId, source);
             var grant = Assert.Single(await store.GetEnabledSourcesAsync());
-            reconciler = new MarkdownSourceReconciler(store, grant);
+            reconciler = new MarkdownSourceReconciler((ISourceIndexer)store, store.Id, grant, new MarkdownSourceScanner());
             await reconciler.ReconcileAsync();
             Assert.Single(await SearchScopeAsync(store, "initial"));
 
@@ -215,7 +216,8 @@ public sealed class WorkspaceExplorerTests
             Assert.Single(await SearchScopeAsync(store, "unannounced"));
 
             await File.WriteAllTextAsync(Path.Combine(source, "too-large.md"), "123456789");
-            limited = new MarkdownSourceReconciler(store, grant, new MarkdownSourceScanner(new MarkdownScanLimits(MaxFileBytes: 4)));
+            var limitedScanner = new MarkdownSourceScanner(new MarkdownScanLimits(MaxFileBytes: 4));
+            limited = new MarkdownSourceReconciler((ISourceIndexer)store, store.Id, grant, limitedScanner);
             var incomplete = await limited.ReconcileAsync();
             Assert.Equal(ScanStatus.Incomplete, incomplete.Status);
             Assert.Single(await SearchScopeAsync(store, "unannounced"));

@@ -1,4 +1,4 @@
-namespace MaiksB.Studio.Persistence;
+namespace MaiksB.Studio.Core;
 
 /// <summary>Stable opaque identifier used as the only workspace directory component.</summary>
 public readonly record struct WorkspaceId
@@ -19,6 +19,22 @@ public readonly record struct WorkspaceId
             !string.Equals(parsed.ToString("N"), value, StringComparison.Ordinal))
             throw new ArgumentException("Die Workspace-ID muss eine kanonische UUID sein.", nameof(value));
         return new WorkspaceId(value);
+    }
+
+    /// <summary>Tests whether a string is already in canonical workspace identity form.</summary>
+    public static bool TryParse(string? value, out WorkspaceId id)
+    {
+        if (value is not null)
+        {
+            try
+            {
+                id = Parse(value);
+                return true;
+            }
+            catch (ArgumentException) { }
+        }
+        id = default;
+        return false;
     }
 
     /// <inheritdoc />

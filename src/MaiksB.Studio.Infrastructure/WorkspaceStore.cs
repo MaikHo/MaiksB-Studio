@@ -1,13 +1,15 @@
 using Microsoft.Data.Sqlite;
 using System.Security.Cryptography;
 using System.Text;
+using MaiksB.Studio.Core;
 using MaiksB.Studio.Sources;
 using MaiksB.Studio.Core.Search;
+using MaiksB.Studio.Core.Workspaces;
 
 namespace MaiksB.Studio.Persistence;
 
 /// <summary>Small local store with separate authoritative workspace and rebuildable index files.</summary>
-public sealed class WorkspaceStore : ISearchIndex, ISourceGrantStore, ISourceIndexer
+public sealed class WorkspaceStore : IWorkspaceSession
 {
     private const int SchemaVersion = 3;
     private const int MaxSourcesPerWorkspace = 512;
@@ -201,22 +203,32 @@ public sealed class WorkspaceStore : ISearchIndex, ISourceGrantStore, ISourceInd
     /// <summary>Disables one source in the authoritative workspace database.</summary>
     public Task DisableSourceAsync(string sourceId, CancellationToken cancellationToken = default) => Task.Run(() =>
     {
-        using (var connection = OpenVerified(_workspacePath, DatabaseKind.Workspace))
-        using (var transaction = connection.BeginTransaction(deferred: false))
-        using (var command = connection.CreateCommand())
+        try
         {
-            command.Transaction = transaction; command.CommandText = "UPDATE source_grants SET enabled=0 WHERE source_id=$id;";
-            command.Parameters.AddWithValue("$id", sourceId); command.ExecuteNonQuery(); transaction.Commit();
+            using (var connection = OpenVerified(_workspacePath, DatabaseKind.Workspace))
+            using (var transaction = connection.BeginTransaction(deferred: false))
+            using (var command = connection.CreateCommand())
+            {
+                command.Transaction = transaction; command.CommandText = "UPDATE source_grants SET enabled=0 WHERE source_id=$id;";
+                command.Parameters.AddWithValue("$id", sourceId); command.ExecuteNonQuery(); transaction.Commit();
+            }
         }
+        catch (WorkspaceDatabaseException) { throw; }
+        catch (SqliteException exception) { throw ExplainSqliteError(exception); }
     }, cancellationToken);
 
     /// <summary>Removes stale derived records after authoritative revocation; safe to retry.</summary>
     public Task CleanupRevokedSourceAsync(string sourceId, CancellationToken cancellationToken = default) => Task.Run(() =>
     {
-        cancellationToken.ThrowIfCancellationRequested();
-        using var index = OpenVerified(_indexPath, DatabaseKind.Index);
-        using var cleanup = index.CreateCommand(); cleanup.CommandText = "DELETE FROM search_fts WHERE source_id=$id;";
-        cleanup.Parameters.AddWithValue("$id", sourceId); cleanup.ExecuteNonQuery();
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            using var index = OpenVerified(_indexPath, DatabaseKind.Index);
+            using var cleanup = index.CreateCommand(); cleanup.CommandText = "DELETE FROM search_fts WHERE source_id=$id;";
+            cleanup.Parameters.AddWithValue("$id", sourceId); cleanup.ExecuteNonQuery();
+        }
+        catch (WorkspaceDatabaseException) { throw; }
+        catch (SqliteException exception) { throw ExplainSqliteError(exception); }
     });
 
     /// <summary>Revokes a source and then attempts idempotent derived-index cleanup.</summary>

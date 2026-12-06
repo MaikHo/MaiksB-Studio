@@ -1,11 +1,11 @@
 using MaiksB.Studio.Core.Search;
-using MaiksB.Studio.Persistence;
+using MaiksB.Studio.Core.Workspaces;
 
 namespace MaiksB.Studio.Tests;
 
 /// <summary>Deterministic test adapter at the real workspace-bound search port.</summary>
-internal sealed class DelegateSearchIndex(WorkspaceStore workspace,
-    Func<WorkspaceStore, string, int, CancellationToken, Task<IReadOnlyList<SearchHit>>> search) : ISearchIndex
+internal sealed class DelegateSearchIndex(IWorkspaceSession workspace,
+    Func<IWorkspaceSession, string, int, CancellationToken, Task<IReadOnlyList<SearchHit>>> search) : ISearchIndex
 {
     public async Task<IReadOnlyCollection<string>> GetEnabledSourceIdsAsync(string workspaceId, CancellationToken cancellationToken)
     {

@@ -1,7 +1,9 @@
+using MaiksB.Studio.Core.Workspaces;
+
 namespace MaiksB.Studio.Persistence;
 
 /// <summary>Explains why an existing database cannot safely be used.</summary>
-public sealed class WorkspaceDatabaseException : Exception
+public sealed class WorkspaceDatabaseException : WorkspacePersistenceException
 {
     /// <summary>Creates a readable database validation error.</summary>
     public WorkspaceDatabaseException(string message) : base(message) { }

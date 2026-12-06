@@ -3,6 +3,7 @@ using MaiksB.Studio.ViewModels;
 using MaiksB.Studio.Sources;
 using MaiksB.Studio.Core.Search;
 using MaiksB.Studio.Persistence;
+using MaiksB.Studio.Core.Workspaces;
 
 namespace MaiksB.Studio;
 
@@ -18,7 +19,10 @@ public static class DesktopServices
         services.AddSingleton<IMarkdownSourceScanner>(provider => provider.GetRequiredService<MarkdownSourceScanner>());
         services.AddSingleton<ImportMarkdownSource>();
         services.AddSingleton<SearchDocuments>();
-        services.AddSingleton<IWorkspaceStoreFactory, WorkspaceStoreFactory>();
+        services.AddSingleton<IWorkspaceIdentityResolver, WorkspaceIdentityResolver>();
+        services.AddSingleton<IWorkspaceSessionFactory, WorkspaceStoreFactory>();
+        services.AddSingleton<IWorkspaceResourcesFactory, WorkspaceResourcesFactory>();
+        services.AddSingleton<OpenWorkspace>();
         services.AddTransient<WorkspaceViewModel>();
         services.AddTransient<MainWindow>();
         return services.BuildServiceProvider(new ServiceProviderOptions
