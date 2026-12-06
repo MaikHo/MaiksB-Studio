@@ -128,6 +128,48 @@ public sealed class DesktopShutdownCoordinatorTests
 
     [Fact]
     [Trait("Suite", "Unit")]
+    public async Task SecondCloseWaitsForOperationFromTimedOutShutdown()
+    {
+        var dispatcher = new InlineUiDispatcher();
+        var time = new ManualTimeProvider();
+        var operations = new WorkspaceOperationLifecycle(dispatcher);
+        operations.Activate();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseOperation = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var operation = operations.RunAsync(async (_, _) =>
+        {
+            entered.TrySetResult();
+            await releaseOperation.Task;
+        }, CancellationToken.None, (_, _, _) => { });
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+
+        var resources = new ControlledResources();
+        resources.ReleaseStop.TrySetResult();
+        var coordinator = new DesktopShutdownCoordinator(operations, () => resources, dispatcher,
+            TimeSpan.FromSeconds(10), time);
+        var firstClose = coordinator.RequestShutdownAsync();
+        await resources.StopStarted.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        time.Advance(TimeSpan.FromSeconds(11));
+
+        Assert.Equal(DesktopShutdownResult.WaitingForCleanup, await firstClose.WaitAsync(TimeSpan.FromSeconds(3)));
+        Assert.Equal(0, resources.DisposeAsyncCalls);
+
+        var secondClose = coordinator.RequestShutdownAsync();
+        Assert.False(secondClose.IsCompleted);
+        Assert.Equal(0, resources.DisposeAsyncCalls);
+        time.Advance(TimeSpan.FromSeconds(11));
+        Assert.Equal(DesktopShutdownResult.WaitingForCleanup, await secondClose.WaitAsync(TimeSpan.FromSeconds(3)));
+        Assert.Equal(0, resources.DisposeAsyncCalls);
+
+        releaseOperation.TrySetResult();
+        await operation.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal(DesktopShutdownResult.ReadyToExit,
+            await coordinator.RequestShutdownAsync().WaitAsync(TimeSpan.FromSeconds(3)));
+        Assert.Equal(1, resources.DisposeAsyncCalls);
+    }
+
+    [Fact]
+    [Trait("Suite", "Unit")]
     public async Task PendingTerminalDisposalRemainsTrackedAcrossBoundedRetries()
     {
         var dispatcher = new InlineUiDispatcher();
