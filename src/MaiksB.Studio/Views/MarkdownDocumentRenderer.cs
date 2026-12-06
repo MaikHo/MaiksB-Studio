@@ -251,7 +251,11 @@ internal sealed class MarkdownDocumentRenderer
     {
         Background = Brushes.LightGray,
         Padding = new Thickness(8),
-        Child = new TextBlock { Text = content, FontFamily = new FontFamily("monospace"), TextWrapping = TextWrapping.NoWrap }
+        Child = new ScrollViewer
+        {
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+            Content = new TextBlock { Text = content, FontFamily = new FontFamily("monospace"), TextWrapping = TextWrapping.NoWrap }
+        }
     });
 
     private void AddFallback(Panel target, MarkdownObject node, string source)
