@@ -21,6 +21,7 @@ public static class DesktopServices
         services.AddSingleton<ImportMarkdownSource>();
         services.AddSingleton<ReconcileSource>();
         services.AddSingleton<SearchDocuments>();
+        services.AddSingleton<OpenSearchHit>();
         services.AddSingleton<IWorkspaceIdentityResolver, WorkspaceIdentityResolver>();
         services.AddSingleton<IWorkspaceSessionFactory, WorkspaceStoreFactory>();
         services.AddSingleton<IWorkspaceResourcesFactory, WorkspaceResourcesFactory>();

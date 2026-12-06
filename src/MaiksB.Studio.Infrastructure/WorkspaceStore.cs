@@ -1,6 +1,4 @@
 using Microsoft.Data.Sqlite;
-using System.Security.Cryptography;
-using System.Text;
 using MaiksB.Studio.Core;
 using MaiksB.Studio.Sources;
 using MaiksB.Studio.Core.Search;
@@ -272,7 +270,7 @@ public sealed class WorkspaceStore : IWorkspaceSession
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (document.RelativePath.Length > 1024) throw new InvalidOperationException("Relativer Dokumentpfad überschreitet das Indexlimit.");
-            var revision = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(document.Content))).ToLowerInvariant();
+            var revision = DocumentRevision.Compute(document.Content);
             Execute(connection, transaction, "INSERT INTO search_fts(source_id,relative_path,revision,content) VALUES($id,$path,$rev,$content);",
                 ("$id", sourceId), ("$path", document.RelativePath), ("$rev", revision), ("$content", document.Content));
         }

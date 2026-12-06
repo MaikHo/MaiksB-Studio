@@ -93,8 +93,9 @@ public sealed class WorkspaceWindowSmokeTests
 
         var viewModelConstructors = typeof(WorkspaceViewModel).GetConstructors();
         var viewModelConstructor = Assert.Single(viewModelConstructors);
-        Assert.Equal(new[] { typeof(IMarkdownSourceScanner), typeof(MaiksB.Studio.Core.Search.SearchDocuments),
-            typeof(ImportMarkdownSource), typeof(OpenWorkspace), typeof(RevokeSource), typeof(IProgress<string>) },
+        Assert.Equal(new[] { typeof(MaiksB.Studio.Core.Search.SearchDocuments),
+            typeof(ImportMarkdownSource), typeof(OpenWorkspace), typeof(RevokeSource),
+            typeof(OpenSearchHit), typeof(IProgress<string>) },
             viewModelConstructor.GetParameters().Select(parameter => parameter.ParameterType));
         var windowConstructor = Assert.Single(typeof(MainWindow).GetConstructors());
         Assert.Equal(new[] { typeof(WorkspaceViewModel) },
@@ -103,9 +104,11 @@ public sealed class WorkspaceWindowSmokeTests
         using var services = DesktopServices.CreateProvider();
         var scanner = services.GetRequiredService<MarkdownSourceScanner>();
         var search = services.GetRequiredService<MaiksB.Studio.Core.Search.SearchDocuments>();
+        var openSearchHit = services.GetRequiredService<OpenSearchHit>();
         var storeFactory = services.GetRequiredService<IWorkspaceSessionFactory>();
         Assert.Same(scanner, services.GetRequiredService<MarkdownSourceScanner>());
         Assert.Same(search, services.GetRequiredService<MaiksB.Studio.Core.Search.SearchDocuments>());
+        Assert.Same(openSearchHit, services.GetRequiredService<OpenSearchHit>());
         Assert.Same(storeFactory, services.GetRequiredService<IWorkspaceSessionFactory>());
 
         var window = services.GetRequiredService<MainWindow>();
@@ -308,8 +311,10 @@ public sealed class WorkspaceWindowSmokeTests
         await File.WriteAllTextAsync(Path.Combine(source.Path, "private.md"), "private phrase revoked");
         await File.WriteAllTextAsync(Path.Combine(liveSource.Path, "live.md"), "delayed phrase allowed");
         var revocationScanner = new RevocationBarrierScanner();
+        var delayedOpenScanner = new DelayedOpenHitScanner(new MarkdownSourceScanner());
         var resourcesFactory = new DrainBarrierWorkspaceResourcesFactory(new WorkspaceResourcesFactory(revocationScanner));
-        var viewModel = WorkspaceViewModelFixture.Create(scanner: revocationScanner, resourcesFactory: resourcesFactory);
+        var viewModel = WorkspaceViewModelFixture.Create(scanner: revocationScanner, resourcesFactory: resourcesFactory,
+            openHitScanner: delayedOpenScanner);
         var window = new MainWindow(viewModel);
         window.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
         var wrongThreadMutation = false;
@@ -338,16 +343,10 @@ public sealed class WorkspaceWindowSmokeTests
             }
             return Array.Empty<SearchHit>();
         });
-        var openEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var releaseOpen = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        viewModel.OpenHitBeforeCommitOverride = async _ =>
-        {
-            openEntered.TrySetResult();
-            await releaseOpen.Task;
-        };
+        delayedOpenScanner.BlockNextScan();
         var oldSearch = viewModel.SearchAsync();
         var oldOpen = viewModel.OpenSelectedHitAsync();
-        await Task.WhenAll(oldSearchEntered.Task, openEntered.Task).WaitAsync(TimeSpan.FromSeconds(3));
+        await Task.WhenAll(oldSearchEntered.Task, delayedOpenScanner.ScanEntered.Task).WaitAsync(TimeSpan.FromSeconds(3));
         revocationScanner.BlockNextScan();
         var inFlightReindex = viewModel.ReindexAsync();
         await revocationScanner.ScanStarted.Task.WaitAsync(TimeSpan.FromSeconds(3));
@@ -372,7 +371,7 @@ public sealed class WorkspaceWindowSmokeTests
         catch (OperationCanceledException) { }
         catch (InvalidOperationException) { }
         releaseOldSearch.TrySetResult(new[] { revokedHit });
-        releaseOpen.TrySetResult();
+        delayedOpenScanner.ReleaseScan.TrySetResult();
         await oldSearch.WaitAsync(TimeSpan.FromSeconds(3));
         Assert.False(await oldOpen.WaitAsync(TimeSpan.FromSeconds(3)));
         Assert.Empty(viewModel.SearchHits);
@@ -382,7 +381,6 @@ public sealed class WorkspaceWindowSmokeTests
         await viewModel.SearchAsync();
         Assert.Empty(viewModel.SearchHits);
         viewModel.SearchIndexOverride = null;
-        viewModel.OpenHitBeforeCommitOverride = null;
 
         await viewModel.ImportFolderAsync(liveSource.Path);
         viewModel.SearchQuery = "delayed phrase";
@@ -405,6 +403,48 @@ public sealed class WorkspaceWindowSmokeTests
         Assert.False(wrongThreadMutation);
 
         window.Close();
+        await viewModel.DisposeSourceWatchersAsync();
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task DelayedOpenHitAfterWorkspaceSwitchCannotPublishOldDocumentOrScan()
+    {
+        SetupHeadless();
+
+        using var workspaceA = new TemporaryDirectory();
+        using var workspaceB = new TemporaryDirectory();
+        using var source = new TemporaryDirectory();
+        await File.WriteAllTextAsync(Path.Combine(source.Path, "note.md"), "workspace A open hit marker");
+        var delayedScanner = new DelayedOpenHitScanner(new MarkdownSourceScanner());
+        var viewModel = WorkspaceViewModelFixture.Create(openHitScanner: delayedScanner);
+        var window = new MainWindow(viewModel);
+        window.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        await viewModel.OpenWorkspaceAsync(workspaceA.Path);
+        await viewModel.ImportFolderAsync(source.Path);
+        viewModel.SearchQuery = "workspace A open hit";
+        await viewModel.SearchAsync();
+        viewModel.SelectedHit = Assert.Single(viewModel.SearchHits);
+        delayedScanner.BlockNextScan();
+
+        var openingOldHit = viewModel.OpenSelectedHitAsync();
+        await delayedScanner.ScanEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        await viewModel.OpenWorkspaceAsync(workspaceB.Path);
+        Assert.Equal(Path.GetFullPath(workspaceB.Path), viewModel.WorkspacePath);
+        Assert.Null(viewModel.SelectedDocument);
+        Assert.Null(viewModel.Scan);
+        Assert.Null(viewModel.LastCompleteScan);
+        delayedScanner.ReleaseScan.TrySetResult();
+
+        Assert.False(await openingOldHit.WaitAsync(TimeSpan.FromSeconds(3)));
+        Assert.Equal(Path.GetFullPath(workspaceB.Path), viewModel.WorkspacePath);
+        Assert.Null(viewModel.SelectedDocument);
+        Assert.Null(viewModel.Scan);
+        Assert.Null(viewModel.LastCompleteScan);
+        Assert.Empty(viewModel.SearchHits);
+        Assert.DoesNotContain("workspace A open hit marker", viewModel.ExplorerStatus, StringComparison.Ordinal);
+
+        window.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
         await viewModel.DisposeSourceWatchersAsync();
     }
 
@@ -1629,6 +1669,25 @@ public sealed class WorkspaceWindowSmokeTests
                 ScanReleased.TrySetResult();
             }
             return await _inner.ScanAsync(root, cancellationToken, inspectedEntries);
+        }
+    }
+
+    private sealed class DelayedOpenHitScanner(IMarkdownSourceScanner inner) : IMarkdownSourceScanner
+    {
+        private int _blockNext;
+        public TaskCompletionSource ScanEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource ReleaseScan { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public void BlockNextScan() => Interlocked.Exchange(ref _blockNext, 1);
+
+        public async Task<MarkdownScanResult> ScanAsync(string root, CancellationToken cancellationToken = default,
+            IProgress<string>? inspectedEntries = null)
+        {
+            if (Interlocked.Exchange(ref _blockNext, 0) == 1)
+            {
+                ScanEntered.TrySetResult();
+                await ReleaseScan.Task;
+            }
+            return await inner.ScanAsync(root, CancellationToken.None, inspectedEntries);
         }
     }
 

@@ -10,8 +10,6 @@ using MaiksB.Studio.Core.Workspaces;
 using MaiksB.Studio.Core.Search;
 using MaiksB.Studio.Core.Sources;
 using System.Collections.ObjectModel;
-using System.Security.Cryptography;
-using System.Text;
 
 namespace MaiksB.Studio.ViewModels;
 
@@ -161,11 +159,11 @@ public sealed record WorkspaceCopy(
 /// <summary>Reactive, testable state for the local workspace explorer.</summary>
 public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
 {
-    private readonly IMarkdownSourceScanner _scanner;
     private readonly SearchDocuments _searchDocuments;
     private readonly ImportMarkdownSource _importMarkdownSource;
     private readonly OpenWorkspace _openWorkspace;
     private readonly RevokeSource _revokeSource;
+    private readonly OpenSearchHit _openSearchHit;
     private readonly IProgress<string>? _scanProgress;
     private MarkdownScanResult? _scan;
     private MarkdownScanResult? _lastCompleteScan;
@@ -279,27 +277,27 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
     internal Func<IWorkspaceSession, ISourceIndexer>? SourceIndexerOverride { get; set; }
     internal Action? BeforeImportUiCommitOverride { get; set; }
     internal Func<IWorkspaceSession, ISearchIndex>? SearchIndexOverride { get; set; }
-    internal Func<CancellationToken, Task>? OpenHitBeforeCommitOverride { get; set; }
     internal Func<WorkspaceOpenPreparation, Task>? WorkspaceOpenPreparedOverride { get; set; }
     internal Action? SearchResultsQueuedOverride { get; set; }
     internal Action? PickerCompletionObservedOverride { get; set; }
 
     /// <summary>Creates presentation state with its explicit scan, search, and workspace adapter dependencies.</summary>
-    /// <param name="scanner">The bounded read-only Markdown scanner.</param>
     /// <param name="searchDocuments">The UI-independent read-only search use case.</param>
     /// <param name="importMarkdownSource">The UI-independent explicit source-import use case.</param>
     /// <param name="openWorkspace">The UI-independent explicit workspace preparation use case.</param>
     /// <param name="revokeSource">The UI-independent, workspace-bound source revocation use case.</param>
+    /// <param name="openSearchHit">The UI-independent workspace- and grant-bound hit-opening use case.</param>
     /// <param name="scanProgress">Optional progress sink for explicit scans.</param>
-    public WorkspaceViewModel(IMarkdownSourceScanner scanner, SearchDocuments searchDocuments,
+    public WorkspaceViewModel(SearchDocuments searchDocuments,
         ImportMarkdownSource importMarkdownSource,
-        OpenWorkspace openWorkspace, RevokeSource revokeSource, IProgress<string>? scanProgress = null)
+        OpenWorkspace openWorkspace, RevokeSource revokeSource, OpenSearchHit openSearchHit,
+        IProgress<string>? scanProgress = null)
     {
-        _scanner = scanner ?? throw new ArgumentNullException(nameof(scanner));
         _searchDocuments = searchDocuments ?? throw new ArgumentNullException(nameof(searchDocuments));
         _importMarkdownSource = importMarkdownSource ?? throw new ArgumentNullException(nameof(importMarkdownSource));
         _openWorkspace = openWorkspace ?? throw new ArgumentNullException(nameof(openWorkspace));
         _revokeSource = revokeSource ?? throw new ArgumentNullException(nameof(revokeSource));
+        _openSearchHit = openSearchHit ?? throw new ArgumentNullException(nameof(openSearchHit));
         _scanProgress = scanProgress;
         var idle = this.WhenAnyValue(model => model.IsBusy).Select(busy => !busy);
         var hasSelectedSource = this.WhenAnyValue(model => model.SelectedSource).Select(source => source is not null);
@@ -1104,84 +1102,157 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
 
     private async Task<bool> OpenSelectedHitCoreAsync(CancellationToken cancellationToken, OperationSession? operationSession)
     {
-        var (store, epoch) = CaptureWorkspace();
-        var hit = await OnUiAsync(() => SelectedHit);
-        if (store is null || hit is null) return false;
-        int sourceEpoch;
-        lock (_stateGate)
+        var capture = await OnUiAsync(() =>
         {
-            if (IsSourceExcludedLocked(hit.SourceId)) return false;
-            sourceEpoch = _sourceEpochs.GetValueOrDefault(hit.SourceId);
-        }
-        var enabledSources = await store.GetEnabledSourcesAsync(cancellationToken).ConfigureAwait(false);
-        if (!IsCurrent(store, epoch)) return false;
-        var grant = enabledSources.FirstOrDefault(source => source.SourceId == hit.SourceId);
-        if (grant is null) return false;
-        var scan = await _scanner.ScanAsync(grant.Root, cancellationToken).ConfigureAwait(false);
-        if (!IsCurrent(store, epoch)) return false;
-        if (!(await store.GetEnabledSourcesAsync(cancellationToken).ConfigureAwait(false)).Any(source => source.SourceId == hit.SourceId)) return false;
-        lock (_stateGate)
-            if (_sourceEpochs.GetValueOrDefault(hit.SourceId) != sourceEpoch || IsSourceExcludedLocked(hit.SourceId) || _revokingSourceIds.Contains(hit.SourceId)) return false;
-        var document = scan.Status == ScanStatus.Complete ? scan.Documents.FirstOrDefault(item => item.RelativePath == hit.RelativePath) : null;
-        if (document is null) return false;
-        var revision = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(document.Content))).ToLowerInvariant();
-        if (!string.Equals(revision, hit.Revision, StringComparison.Ordinal))
-        {
-            ISourceReconciler? reconciler;
-            IWorkspaceResources? owner;
             lock (_stateGate)
             {
-                owner = _workspaceResources;
-                reconciler = owner is not null && ReferenceEquals(owner.Session, store) ? owner.GetReconciler(grant.SourceId) : null;
+                var hit = SelectedHit;
+                var scope = Sources.Where(grant => grant.IsEnabled && !_revokingSourceIds.Contains(grant.SourceId) &&
+                    !IsSourceExcludedLocked(grant.SourceId)).ToArray();
+                return (Store: _store, Owner: _workspaceResources, Epoch: Volatile.Read(ref _workspaceEpoch),
+                    Hit: hit, SourceEpoch: hit is null ? 0 : _sourceEpochs.GetValueOrDefault(hit.SourceId),
+                    AuthorizedScope: scope);
             }
-            if (reconciler is null || owner is null) return false;
-            var reconciliation = await reconciler.ReconcileAsync(grant, cancellationToken).ConfigureAwait(false);
-            cancellationToken.ThrowIfCancellationRequested();
-            if (reconciliation.Disposition != SourceReconciliationDisposition.Indexed || reconciliation.Scan is null)
-            {
-                var status = GetReconciliationStatus(reconciliation);
-                if (status is not null)
-                    await SetReconciliationStatusAsync(status, store, epoch, grant.SourceId, sourceEpoch,
-                        owner, grant.Root, allowUnavailableSelectedSource: false, requireSelectedSource: false,
-                        expectedHit: hit, operationSession, cancellationToken);
+        });
+        var store = capture.Store;
+        var owner = capture.Owner;
+        var hit = capture.Hit;
+        var epoch = capture.Epoch;
+        var sourceEpoch = capture.SourceEpoch;
+        if (store is null || owner is null || hit is null || !ReferenceEquals(owner.Session, store) ||
+            !CanApplyOperationResult(operationSession, cancellationToken)) return false;
+
+        var result = await _openSearchHit.ExecuteAsync(store, store.Id, hit, capture.AuthorizedScope, cancellationToken)
+            .ConfigureAwait(false);
+        if (cancellationToken.IsCancellationRequested || !IsCurrent(store, epoch) ||
+            !CanApplyOperationResult(operationSession, cancellationToken)) return false;
+
+        switch (result.Disposition)
+        {
+            case OpenSearchHitDisposition.Opened when result.Grant is { } grant && result.Scan is { } scan && result.Document is { } document:
+                return await CommitOpenedHitAsync(hit, grant, scan, document, store, owner, epoch, sourceEpoch,
+                    operationSession, cancellationToken);
+            case OpenSearchHitDisposition.Stale when result.Grant is { } staleGrant:
+                return await ReconcileStaleHitAsync(hit, staleGrant, store, owner, epoch, sourceEpoch,
+                    operationSession, cancellationToken);
+            case OpenSearchHitDisposition.Unavailable when result.ScanStatus is { } status && status != ScanStatus.Cancelled:
+                Func<WorkspaceCopy, string> message = status switch
+                {
+                    ScanStatus.Incomplete => copy => copy.ScanIncomplete,
+                    ScanStatus.Unreachable => copy => copy.ScanUnreachable,
+                    ScanStatus.Excluded => copy => copy.ScanExcluded,
+                    _ => copy => copy.ScanFailed
+                };
+                await SetReconciliationStatusAsync(message, store, epoch, hit.SourceId, sourceEpoch, owner,
+                    result.Grant?.Root ?? string.Empty, allowUnavailableSelectedSource: false,
+                    requireSelectedSource: false, expectedHit: hit, operationSession, cancellationToken);
                 return false;
-            }
-            if (!IsCurrent(store, epoch) || !CanApplyOperationResult(operationSession, cancellationToken)) return false;
-            var currentGrant = (await store.GetSourceGrantsAsync(store.Id, cancellationToken).ConfigureAwait(false))
-                .FirstOrDefault(item => item.IsEnabled && item.SourceId == grant.SourceId);
-            cancellationToken.ThrowIfCancellationRequested();
-            if (!IsCurrent(store, epoch) || currentGrant is null || !SourcePathRules.SamePath(currentGrant.Root, grant.Root)) return false;
-            await OnUiAsync(() =>
-            {
-                lock (_stateGate)
-                    if (!ReferenceEquals(_workspaceResources, owner) || _sourceEpochs.GetValueOrDefault(hit.SourceId) != sourceEpoch ||
-                        _excludedSourceIds.Contains(hit.SourceId) || _revokingSourceIds.Contains(hit.SourceId) ||
-                        owner.UnavailableSourceIds.Contains(hit.SourceId) || !Equals(SelectedHit, hit)) return;
-                if (!IsCurrent(store, epoch) || !CanApplyOperationResult(operationSession, cancellationToken)) return;
-                ExplorerStatus = Copy.IndexRefreshed;
-            });
-            return false;
+            case OpenSearchHitDisposition.ExpectedFailure:
+                await SetOpenHitErrorAsync(ExplorerOperationError.Expected, hit, store, owner, epoch, sourceEpoch,
+                    operationSession, cancellationToken);
+                return false;
+            case OpenSearchHitDisposition.UnexpectedFailure:
+                await SetOpenHitErrorAsync(ExplorerOperationError.Unexpected, hit, store, owner, epoch, sourceEpoch,
+                    operationSession, cancellationToken);
+                return false;
+            default:
+                return false;
         }
-        if (OpenHitBeforeCommitOverride is { } beforeCommit)
-            await beforeCommit(cancellationToken).ConfigureAwait(false);
-        cancellationToken.ThrowIfCancellationRequested();
-        if (!IsCurrent(store, epoch) ||
-            !(await store.GetEnabledSourcesAsync(cancellationToken).ConfigureAwait(false)).Any(source => source.SourceId == hit.SourceId)) return false;
-        cancellationToken.ThrowIfCancellationRequested();
-        lock (_stateGate)
-            if (_sourceEpochs.GetValueOrDefault(hit.SourceId) != sourceEpoch || IsSourceExcludedLocked(hit.SourceId) || _revokingSourceIds.Contains(hit.SourceId)) return false;
-        await ApplyScanResultAsync(scan, grant.SourceId, epoch, store, sourceEpoch, operationSession, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<bool> CommitOpenedHitAsync(SearchHit hit, SourceGrant grant, MarkdownScanResult scan,
+        MarkdownDocument document, IWorkspaceSession store, IWorkspaceResources owner, int epoch, int sourceEpoch,
+        OperationSession? operationSession, CancellationToken cancellationToken)
+    {
         var opened = false;
         await OnUiAsync(() =>
         {
-            lock (_stateGate)
-                if (_sourceEpochs.GetValueOrDefault(hit.SourceId) != sourceEpoch || IsSourceExcludedLocked(hit.SourceId) || _revokingSourceIds.Contains(hit.SourceId)) return;
             if (!IsCurrent(store, epoch) || !CanApplyOperationResult(operationSession, cancellationToken)) return;
-            SelectedDocument = document;
+            lock (_stateGate)
+            {
+                if (!ReferenceEquals(_workspaceResources, owner) || !ReferenceEquals(owner.Session, store) ||
+                    _sourceEpochs.GetValueOrDefault(hit.SourceId) != sourceEpoch || IsSourceExcludedLocked(hit.SourceId) ||
+                    _revokingSourceIds.Contains(hit.SourceId) || !Equals(SelectedHit, hit) ||
+                    !Sources.Any(source => source.IsEnabled && source.SourceId == hit.SourceId &&
+                        SourcePathRules.SamePath(source.Root, grant.Root))) return;
+            }
+            if (cancellationToken.IsCancellationRequested) return;
+            Scan = scan;
             _selectedDocumentSourceId = hit.SourceId;
+            _lastCompleteScan = scan;
+            this.RaisePropertyChanged(nameof(LastCompleteScan));
+            if (hit.SourceId == _pendingIndexSourceId)
+            {
+                _pendingIndexSourceId = null;
+                _lastImportDisposition = null;
+                this.RaisePropertyChanged(nameof(ScanSummary));
+            }
+            SelectedDocument = document;
             opened = true;
         });
         return opened;
+    }
+
+    private async Task<bool> ReconcileStaleHitAsync(SearchHit hit, SourceGrant grant, IWorkspaceSession store,
+        IWorkspaceResources owner, int epoch, int sourceEpoch, OperationSession? operationSession,
+        CancellationToken cancellationToken)
+    {
+        ISourceReconciler? reconciler;
+        lock (_stateGate)
+        {
+            if (!ReferenceEquals(_workspaceResources, owner) || !ReferenceEquals(owner.Session, store) ||
+                _sourceEpochs.GetValueOrDefault(hit.SourceId) != sourceEpoch || IsSourceExcludedLocked(hit.SourceId) ||
+                _revokingSourceIds.Contains(hit.SourceId) || !Equals(SelectedHit, hit)) return false;
+            reconciler = owner.GetReconciler(grant.SourceId);
+        }
+        if (reconciler is null) return false;
+
+        var result = await reconciler.ReconcileAsync(grant, cancellationToken).ConfigureAwait(false);
+        if (cancellationToken.IsCancellationRequested || !IsCurrent(store, epoch) ||
+            !CanApplyOperationResult(operationSession, cancellationToken)) return false;
+        if (result.Disposition != SourceReconciliationDisposition.Indexed || result.Scan is null)
+        {
+            var status = GetReconciliationStatus(result);
+            if (status is not null)
+                await SetReconciliationStatusAsync(status, store, epoch, hit.SourceId, sourceEpoch, owner,
+                    grant.Root, allowUnavailableSelectedSource: false, requireSelectedSource: false,
+                    expectedHit: hit, operationSession, cancellationToken);
+            return false;
+        }
+
+        var currentGrant = (await store.GetSourceGrantsAsync(store.Id, cancellationToken).ConfigureAwait(false))
+            .FirstOrDefault(item => item.IsEnabled && item.SourceId == grant.SourceId);
+        if (cancellationToken.IsCancellationRequested || !IsCurrent(store, epoch) || currentGrant is null ||
+            !SourcePathRules.SamePath(currentGrant.Root, grant.Root) ||
+            !CanApplyOperationResult(operationSession, cancellationToken)) return false;
+
+        await OnUiAsync(() =>
+        {
+            if (!IsCurrent(store, epoch) || !CanApplyOperationResult(operationSession, cancellationToken)) return;
+            lock (_stateGate)
+                if (!ReferenceEquals(_workspaceResources, owner) || _sourceEpochs.GetValueOrDefault(hit.SourceId) != sourceEpoch ||
+                    IsSourceExcludedLocked(hit.SourceId) || _revokingSourceIds.Contains(hit.SourceId) ||
+                    !Equals(SelectedHit, hit) || !Sources.Any(source => source.IsEnabled && source.SourceId == hit.SourceId &&
+                        SourcePathRules.SamePath(source.Root, grant.Root))) return;
+            ExplorerStatus = Copy.IndexRefreshed;
+        });
+        return false;
+    }
+
+    private async Task SetOpenHitErrorAsync(ExplorerOperationError error, SearchHit hit, IWorkspaceSession store,
+        IWorkspaceResources owner, int epoch, int sourceEpoch, OperationSession? operationSession,
+        CancellationToken cancellationToken)
+    {
+        await OnUiAsync(() =>
+        {
+            if (!IsCurrent(store, epoch) || !CanApplyOperationResult(operationSession, cancellationToken)) return;
+            lock (_stateGate)
+                if (!ReferenceEquals(_workspaceResources, owner) || _sourceEpochs.GetValueOrDefault(hit.SourceId) != sourceEpoch ||
+                    IsSourceExcludedLocked(hit.SourceId) || _revokingSourceIds.Contains(hit.SourceId) ||
+                    !Equals(SelectedHit, hit)) return;
+            OperationError = error;
+            ExplorerStatus = Copy.ScanFailed;
+        });
     }
 
     /// <summary>Gets a localized summary without exposing local paths.</summary>

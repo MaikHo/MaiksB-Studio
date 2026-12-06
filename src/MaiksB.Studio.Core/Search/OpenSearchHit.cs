@@ -1,0 +1,144 @@
+using System.Security.Cryptography;
+using System.Text;
+using MaiksB.Studio.Core.Sources;
+using MaiksB.Studio.Core.Workspaces;
+using MaiksB.Studio.Sources;
+
+namespace MaiksB.Studio.Core.Search;
+
+/// <summary>Safe outcome of opening one revision-bound search result.</summary>
+public enum OpenSearchHitDisposition
+{
+    /// <summary>The hit still matches a document in a complete scan bound to its active grant.</summary>
+    Opened,
+    /// <summary>A complete bound scan no longer contains the relative path or its content revision changed.</summary>
+    Stale,
+    /// <summary>The bounded scan could not provide an eligible complete result.</summary>
+    Unavailable,
+    /// <summary>The explicit workspace, host scope, or active grant did not authorize this hit.</summary>
+    NotAuthorized,
+    /// <summary>The operation was cancelled by its caller.</summary>
+    Cancelled,
+    /// <summary>A known workspace persistence failure prevented validation.</summary>
+    ExpectedFailure,
+    /// <summary>An unexpected scanner or adapter failure prevented a safe result.</summary>
+    UnexpectedFailure
+}
+
+/// <summary>Result of validating a hit; document data is present only for an opened result.</summary>
+/// <param name="Disposition">The safe, typed opening outcome.</param>
+/// <param name="Grant">The active grant rechecked before and after the scan.</param>
+/// <param name="Scan">The complete root-bound scan for a matching opened document.</param>
+/// <param name="Document">The exact relative-path document whose revision was checked.</param>
+/// <param name="ScanStatus">A safe scan category for unavailable scans.</param>
+public sealed record OpenSearchHitResult(OpenSearchHitDisposition Disposition, SourceGrant? Grant = null,
+    MarkdownScanResult? Scan = null, MarkdownDocument? Document = null, ScanStatus? ScanStatus = null);
+
+/// <summary>Checks a search hit against explicit workspace/source authority and one complete bounded scan.</summary>
+public sealed class OpenSearchHit
+{
+    private readonly IMarkdownSourceScanner _scanner;
+
+    /// <summary>Creates the UI-independent hit-opening workflow.</summary>
+    public OpenSearchHit(IMarkdownSourceScanner scanner) =>
+        _scanner = scanner ?? throw new ArgumentNullException(nameof(scanner));
+
+    /// <summary>Opens only a hit inside the explicit workspace and host scope after rechecking its active grant.</summary>
+    public async Task<OpenSearchHitResult> ExecuteAsync(IWorkspaceSourceGrantReader session, string workspaceId, SearchHit hit,
+        IReadOnlyCollection<SourceGrant> authorizedSourceScope, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(hit);
+        ArgumentNullException.ThrowIfNull(authorizedSourceScope);
+
+        if (cancellationToken.IsCancellationRequested)
+            return new(OpenSearchHitDisposition.Cancelled);
+        if (string.IsNullOrWhiteSpace(workspaceId) ||
+            !string.Equals(session.WorkspaceId, workspaceId, StringComparison.Ordinal) ||
+            !string.Equals(hit.WorkspaceId, workspaceId, StringComparison.Ordinal) ||
+            string.IsNullOrWhiteSpace(hit.SourceId) || string.IsNullOrWhiteSpace(hit.RelativePath) ||
+            string.IsNullOrWhiteSpace(hit.Revision))
+            return new(OpenSearchHitDisposition.NotAuthorized);
+
+        var authorizedGrant = authorizedSourceScope.FirstOrDefault(grant => grant.IsEnabled &&
+            string.Equals(grant.SourceId, hit.SourceId, StringComparison.Ordinal));
+        if (authorizedGrant is null || string.IsNullOrWhiteSpace(authorizedGrant.Root))
+            return new(OpenSearchHitDisposition.NotAuthorized);
+
+        try
+        {
+            var grants = await session.ReadSourceGrantsAsync(workspaceId, cancellationToken).ConfigureAwait(false);
+            if (cancellationToken.IsCancellationRequested)
+                return new(OpenSearchHitDisposition.Cancelled);
+            var currentGrant = FindMatchingGrant(grants, authorizedGrant);
+            if (currentGrant is null)
+                return new(OpenSearchHitDisposition.NotAuthorized);
+
+            var scan = await _scanner.ScanAsync(currentGrant.Root, cancellationToken).ConfigureAwait(false);
+            if (cancellationToken.IsCancellationRequested)
+                return new(OpenSearchHitDisposition.Cancelled);
+
+            grants = await session.ReadSourceGrantsAsync(workspaceId, cancellationToken).ConfigureAwait(false);
+            if (cancellationToken.IsCancellationRequested)
+                return new(OpenSearchHitDisposition.Cancelled);
+            currentGrant = FindMatchingGrant(grants, authorizedGrant);
+            if (currentGrant is null)
+                return new(OpenSearchHitDisposition.NotAuthorized);
+
+            if (scan.Status != ScanStatus.Complete)
+                return new(OpenSearchHitDisposition.Unavailable, currentGrant, ScanStatus: scan.Status);
+            if (scan.SourcePath is null || !SameRoot(scan.SourcePath, currentGrant.Root))
+                return new(OpenSearchHitDisposition.Unavailable, currentGrant, ScanStatus: ScanStatus.Failed);
+
+            var documents = Array.AsReadOnly(scan.Documents.ToArray());
+            var document = documents.FirstOrDefault(item => string.Equals(item.RelativePath, hit.RelativePath, StringComparison.Ordinal));
+            if (cancellationToken.IsCancellationRequested)
+                return new(OpenSearchHitDisposition.Cancelled);
+            if (document is null || !string.Equals(DocumentRevision.Compute(document.Content), hit.Revision, StringComparison.Ordinal))
+                return new(OpenSearchHitDisposition.Stale, currentGrant);
+
+            var boundScan = scan with { Documents = documents, SourcePath = currentGrant.Root };
+            return new(OpenSearchHitDisposition.Opened, currentGrant, boundScan, document, ScanStatus: ScanStatus.Complete);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return new(OpenSearchHitDisposition.Cancelled);
+        }
+        catch (WorkspacePersistenceException)
+        {
+            return new(OpenSearchHitDisposition.ExpectedFailure);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return new(OpenSearchHitDisposition.ExpectedFailure);
+        }
+        catch
+        {
+            return new(OpenSearchHitDisposition.UnexpectedFailure);
+        }
+    }
+
+    private static SourceGrant? FindMatchingGrant(IReadOnlyList<SourceGrant> grants, SourceGrant expected)
+    {
+        var current = grants.FirstOrDefault(grant => string.Equals(grant.SourceId, expected.SourceId, StringComparison.Ordinal));
+        return current is { IsEnabled: true } && SameRoot(current.Root, expected.Root) ? current : null;
+    }
+
+    private static bool SameRoot(string left, string right)
+    {
+        try { return SourcePathRules.SamePath(left, right); }
+        catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException)
+        { return false; }
+    }
+}
+
+/// <summary>Computes the content revision stored with and compared against SQLite search hits.</summary>
+public static class DocumentRevision
+{
+    /// <summary>Returns the lowercase hexadecimal SHA-256 revision of UTF-8 document content.</summary>
+    public static string Compute(string content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(content))).ToLowerInvariant();
+    }
+}

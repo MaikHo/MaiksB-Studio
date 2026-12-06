@@ -15,16 +15,33 @@ public interface IWorkspaceIdentityResolver
     Task<WorkspaceIdentityResolution> ResolveAsync(string selectedRoot, CancellationToken cancellationToken);
 }
 
-/// <summary>Workspace-bound authority and derived-index boundary needed only for source reconciliation.</summary>
+/// <summary>Workspace-bound reader for current source grants.</summary>
+public interface IWorkspaceSourceGrantReader
+{
+    /// <summary>Opaque identity of this reader's workspace.</summary>
+    string WorkspaceId { get; }
+
+    /// <summary>Reads all enabled and disabled source grants for the explicitly named workspace.</summary>
+    Task<IReadOnlyList<SourceGrant>> ReadSourceGrantsAsync(string workspaceId, CancellationToken cancellationToken);
+}
+
+/// <summary>Workspace-bound grant and derived-index boundary used by source reconciliation.</summary>
 public interface IWorkspaceReconciliationSession : ISourceGrantStore, ISourceIndexer
 {
-    /// <summary>Opaque identity of this session's workspace.</summary>
+    /// <summary>Opaque identity of the reconciliation session's workspace.</summary>
     string Id { get; }
 }
 
 /// <summary>Workspace-bound persistence session, exposing only application contracts to its host.</summary>
-public interface IWorkspaceSession : ISearchIndex, IWorkspaceReconciliationSession
+public interface IWorkspaceSession : ISearchIndex, IWorkspaceReconciliationSession, IWorkspaceSourceGrantReader
 {
+    /// <inheritdoc />
+    string IWorkspaceSourceGrantReader.WorkspaceId => Id;
+
+    /// <inheritdoc />
+    Task<IReadOnlyList<SourceGrant>> IWorkspaceSourceGrantReader.ReadSourceGrantsAsync(string workspaceId,
+        CancellationToken cancellationToken) => ((ISourceGrantStore)this).GetSourceGrantsAsync(workspaceId, cancellationToken);
+
     /// <summary>Reads enabled authorizations from the explicitly bound workspace.</summary>
     Task<IReadOnlyList<SourceGrant>> GetEnabledSourcesAsync(CancellationToken cancellationToken = default);
 
