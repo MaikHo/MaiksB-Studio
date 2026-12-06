@@ -9,6 +9,13 @@ namespace MaiksB.Studio.Tests;
 internal static class WorkspaceViewModelFixture
 {
     public static WorkspaceViewModel Create(IProgress<string>? scanProgress = null,
-        MarkdownSourceScanner? scanner = null) =>
-        new(scanner ?? new MarkdownSourceScanner(), new SearchDocuments(), new WorkspaceStoreFactory(), scanProgress);
+        MarkdownSourceScanner? scanner = null)
+    {
+        var viewModel = new WorkspaceViewModel(scanner ?? new MarkdownSourceScanner(),
+            new SearchDocuments(), new WorkspaceStoreFactory(), scanProgress)
+        {
+            SearchQuery = "synthetic query"
+        };
+        return viewModel;
+    }
 }

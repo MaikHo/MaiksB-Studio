@@ -17,12 +17,17 @@ public sealed class WorkspaceStore : ISearchIndex
     private readonly string _indexPath;
     private readonly WorkspaceId _workspaceId;
 
+    internal Func<CancellationToken, Task>? SearchQueryCompletedOverride { get; set; }
+
     private WorkspaceStore(string workspacePath, string indexPath, WorkspaceId workspaceId)
     {
         _workspacePath = workspacePath;
         _indexPath = indexPath;
         _workspaceId = workspaceId;
     }
+
+    /// <summary>Opaque identity of the workspace to which this store is bound.</summary>
+    public string Id => _workspaceId.Value;
 
     /// <summary>Opens or creates files under an explicit local data root and opaque ID.</summary>
     public static Task<WorkspaceStore> OpenAsync(string localDataRoot, WorkspaceId workspaceId,
@@ -232,14 +237,24 @@ public sealed class WorkspaceStore : ISearchIndex
         transaction.Commit();
     }, cancellationToken);
 
-    /// <summary>Runs a bounded AND search against this workspace and rechecks authoritative grants.</summary>
-    public Task<IReadOnlyList<SearchHit>> SearchAsync(string query, int limit = 20, CancellationToken cancellationToken = default,
-        IReadOnlyCollection<string>? sourceScope = null) => Task.Run<IReadOnlyList<SearchHit>>(() =>
+    /// <summary>Returns active grants from this workspace after checking the requested identity.</summary>
+    public Task<IReadOnlyCollection<string>> GetEnabledSourceIdsAsync(string workspaceId, CancellationToken cancellationToken) => Task.Run<IReadOnlyCollection<string>>(() =>
     {
+        EnsureSearchWorkspace(workspaceId);
+        return GetEnabledSourceIds(cancellationToken);
+    }, cancellationToken);
+
+    /// <summary>Runs a bounded AND search within an explicit scope and rechecks active grants after querying.</summary>
+    public Task<IReadOnlyList<SearchHit>> SearchAsync(string workspaceId, string query, int limit,
+        IReadOnlyCollection<string> sourceScope, CancellationToken cancellationToken) => Task.Run<IReadOnlyList<SearchHit>>(async () =>
+    {
+        EnsureSearchWorkspace(workspaceId);
+        ArgumentNullException.ThrowIfNull(sourceScope);
         var expression = SearchExpression(query);
-        if (limit is < 1 or > 50) throw new ArgumentOutOfRangeException(nameof(limit));
-        var scope = sourceScope?.ToHashSet(StringComparer.Ordinal);
-        var initiallyEnabled = GetEnabledSourceIds(cancellationToken).Where(id => scope is null || scope.Contains(id)).ToArray();
+        SearchQueryRules.ValidateLimit(limit);
+        var scope = sourceScope.ToHashSet(StringComparer.Ordinal);
+        if (scope.Count == 0) return Array.Empty<SearchHit>();
+        var initiallyEnabled = GetEnabledSourceIds(cancellationToken).Where(scope.Contains).ToArray();
         if (initiallyEnabled.Length == 0) return Array.Empty<SearchHit>();
         using var index = OpenVerified(_indexPath, DatabaseKind.Index);
         using var command = index.CreateCommand();
@@ -255,9 +270,23 @@ public sealed class WorkspaceStore : ISearchIndex
             hits.Add(new SearchHit(_workspaceId.Value, reader.GetString(0), reader.GetString(1), reader.GetString(2), snippet));
         }
         reader.Close();
+        if (SearchQueryCompletedOverride is { } queryCompleted)
+            await queryCompleted(cancellationToken).ConfigureAwait(false);
         var currentlyEnabled = GetEnabledSourceIds(cancellationToken).ToHashSet(StringComparer.Ordinal);
-        return hits.Where(hit => currentlyEnabled.Contains(hit.SourceId)).Take(limit).ToArray();
+        return hits.Where(hit => scope.Contains(hit.SourceId) && currentlyEnabled.Contains(hit.SourceId)).Take(limit).ToArray();
     }, cancellationToken);
+
+    private void EnsureWorkspace(string workspaceId)
+    {
+        if (!string.Equals(_workspaceId.Value, workspaceId, StringComparison.Ordinal))
+            throw new InvalidOperationException("Der Suchadapter ist an einen anderen Workspace gebunden.");
+    }
+
+    private void EnsureSearchWorkspace(string workspaceId)
+    {
+        if (!string.Equals(_workspaceId.Value, workspaceId, StringComparison.Ordinal))
+            throw new SearchWorkspaceMismatchException();
+    }
 
     /// <summary>Returns enabled sources only; path remains local and is not suitable for logs.</summary>
     public Task<IReadOnlyList<SourceGrant>> GetEnabledSourcesAsync(CancellationToken cancellationToken = default) => Task.Run<IReadOnlyList<SourceGrant>>(() =>
@@ -285,13 +314,8 @@ public sealed class WorkspaceStore : ISearchIndex
     }
     private static void ValidateSource(string id, string root)
     { if (!Guid.TryParseExact(id, "N", out _) || string.IsNullOrWhiteSpace(root)) throw new ArgumentException("Ungültige Quellenidentität oder Wurzel."); }
-    private static string SearchExpression(string query)
-    {
-        if (string.IsNullOrWhiteSpace(query) || query.Length > 128 || query.Any(c => !(char.IsLetterOrDigit(c) || char.IsWhiteSpace(c)))) throw new ArgumentException("Suche: 1–128 Buchstaben/Ziffern, durch Leerzeichen getrennt.", nameof(query));
-        var terms = query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        if (terms.Length is < 1 or > 8) throw new ArgumentException("Maximal acht Suchbegriffe.", nameof(query));
-        return string.Join(" AND ", terms.Select(term => "\"" + term + "\""));
-    }
+    private static string SearchExpression(string query) =>
+        string.Join(" AND ", SearchQueryRules.ValidateQuery(query).Select(term => "\"" + term + "\""));
 
     /// <summary>One opaque source grant.</summary>
     public sealed record SourceGrant(string SourceId, string Root);

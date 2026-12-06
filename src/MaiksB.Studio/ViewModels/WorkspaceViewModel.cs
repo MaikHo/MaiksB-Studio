@@ -219,7 +219,7 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
     public ReactiveCommand<Unit, Unit> CancelOperationCommand { get; }
 
     internal Func<WorkspaceStore, string, CancellationToken, Task>? RevokedSourceCleanupOverride { get; set; }
-    internal Func<WorkspaceStore, string, int, CancellationToken, Task<IReadOnlyList<SearchHit>>>? SearchOperationOverride { get; set; }
+    internal Func<WorkspaceStore, ISearchIndex>? SearchIndexOverride { get; set; }
     internal Func<CancellationToken, Task>? OpenHitBeforeCommitOverride { get; set; }
     internal Func<IReadOnlyCollection<MarkdownSourceReconciler>, Task>? WorkspaceOpenPreparedOverride { get; set; }
     internal Action? SearchResultsQueuedOverride { get; set; }
@@ -699,7 +699,7 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
         var (store, epoch) = CaptureWorkspace();
         if (store is null) { await OnUiAsync(() => { if (CanApplyOperationResult(operationSession, cancellationToken)) ExplorerStatus = Copy.WorkspaceClosed; }); return; }
         var query = await OnUiAsync(() => SearchQuery);
-        var initiallyEnabled = await store.GetEnabledSourcesAsync(cancellationToken).ConfigureAwait(false);
+        var visibleSourceIds = await OnUiAsync(() => Sources.Select(source => source.SourceId).ToArray());
         if (!IsCurrent(store, epoch)) return;
         HashSet<string> excluded;
         Dictionary<string, int> sourceEpochs;
@@ -707,19 +707,43 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
         {
             excluded = new HashSet<string>(_excludedSourceIds, StringComparer.Ordinal);
             excluded.UnionWith(_revokingSourceIds);
-            sourceEpochs = initiallyEnabled.Where(source => !excluded.Contains(source.SourceId))
-                .ToDictionary(source => source.SourceId, source => _sourceEpochs.GetValueOrDefault(source.SourceId), StringComparer.Ordinal);
+            sourceEpochs = visibleSourceIds.Where(sourceId => !excluded.Contains(sourceId))
+                .Distinct(StringComparer.Ordinal)
+                .ToDictionary(sourceId => sourceId, sourceId => _sourceEpochs.GetValueOrDefault(sourceId), StringComparer.Ordinal);
         }
         var allowedIds = sourceEpochs.Keys.ToArray();
         var limit = 20;
-        var hits = SearchOperationOverride is { } searchOverride
-            ? await searchOverride(store, query, limit, cancellationToken).ConfigureAwait(false)
-            : await _searchDocuments.ExecuteAsync(store, query, limit, allowedIds, cancellationToken).ConfigureAwait(false);
+        var searchIndex = SearchIndexOverride?.Invoke(store) ?? store;
+        SearchOutcome outcome;
+        try
+        {
+            outcome = await _searchDocuments.ExecuteAsync(searchIndex, store.Id, query, limit, allowedIds, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { return; }
+        catch
+        {
+            await OnUiAsync(() =>
+            {
+                if (!IsCurrent(store, epoch) || !CanApplyOperationResult(operationSession, cancellationToken)) return;
+                OperationError = ExplorerOperationError.Unexpected;
+                ExplorerStatus = Copy.ScanFailed;
+            });
+            return;
+        }
+        if (outcome is SearchCancelled) return;
+        if (outcome is SearchFailed)
+        {
+            await OnUiAsync(() =>
+            {
+                if (!IsCurrent(store, epoch) || !CanApplyOperationResult(operationSession, cancellationToken)) return;
+                OperationError = ExplorerOperationError.Expected;
+                ExplorerStatus = Copy.ScanFailed;
+            });
+            return;
+        }
+        var hits = ((SearchSucceeded)outcome).Hits;
         if (!IsCurrent(store, epoch)) return;
-        var revalidated = (await store.GetEnabledSourcesAsync(cancellationToken).ConfigureAwait(false))
-            .Select(source => source.SourceId).ToHashSet(StringComparer.Ordinal);
-        var safeHits = hits.Where(hit => revalidated.Contains(hit.SourceId) &&
-            sourceEpochs.ContainsKey(hit.SourceId)).Take(limit).ToArray();
+        var safeHits = hits.Where(hit => sourceEpochs.ContainsKey(hit.SourceId)).Take(limit).ToArray();
         cancellationToken.ThrowIfCancellationRequested();
         var applyResults = OnUiAsync(() =>
         {

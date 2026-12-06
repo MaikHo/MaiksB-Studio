@@ -300,7 +300,7 @@ public sealed class WorkspaceWindowSmokeTests
         var oldSearchEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseOldSearch = new TaskCompletionSource<IReadOnlyList<SearchHit>>(TaskCreationOptions.RunContinuationsAsynchronously);
         var searchCalls = 0;
-        viewModel.SearchOperationOverride = async (_, _, _, _) =>
+        viewModel.SearchIndexOverride = store => new DelegateSearchIndex(store, async (_, _, _, _) =>
         {
             if (Interlocked.Increment(ref searchCalls) == 1)
             {
@@ -308,7 +308,7 @@ public sealed class WorkspaceWindowSmokeTests
                 return await releaseOldSearch.Task;
             }
             return Array.Empty<SearchHit>();
-        };
+        });
         var openEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseOpen = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         viewModel.OpenHitBeforeCommitOverride = async _ =>
@@ -340,7 +340,7 @@ public sealed class WorkspaceWindowSmokeTests
         Assert.False(await oldOpen.WaitAsync(TimeSpan.FromSeconds(3)));
         Assert.Empty(viewModel.SearchHits);
         Assert.Null(viewModel.SelectedDocument);
-        viewModel.SearchOperationOverride = null;
+        viewModel.SearchIndexOverride = null;
         viewModel.OpenHitBeforeCommitOverride = null;
 
         await viewModel.ImportFolderAsync(liveSource.Path);
@@ -349,11 +349,11 @@ public sealed class WorkspaceWindowSmokeTests
         var delayedHit = Assert.Single(viewModel.SearchHits);
         var searchEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseSearch = new TaskCompletionSource<IReadOnlyList<SearchHit>>(TaskCreationOptions.RunContinuationsAsynchronously);
-        viewModel.SearchOperationOverride = async (_, _, _, _) =>
+        viewModel.SearchIndexOverride = store => new DelegateSearchIndex(store, async (_, _, _, _) =>
         {
             searchEntered.TrySetResult();
             return await releaseSearch.Task;
-        };
+        });
         var staleWorkspaceSearch = viewModel.SearchAsync();
         await searchEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
         await viewModel.OpenWorkspaceAsync(nextWorkspace.Path);
@@ -384,11 +384,11 @@ public sealed class WorkspaceWindowSmokeTests
 
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource<IReadOnlyList<SearchHit>>(TaskCreationOptions.RunContinuationsAsynchronously);
-        viewModel.SearchOperationOverride = async (_, _, _, cancellationToken) =>
+        viewModel.SearchIndexOverride = store => new DelegateSearchIndex(store, async (_, _, _, cancellationToken) =>
         {
             entered.TrySetResult();
             return await release.Task.WaitAsync(cancellationToken);
-        };
+        });
         var searchButton = window.FindControl<Button>("SearchButton")!;
         Assert.Same(viewModel.SearchCommand, searchButton.Command);
         var searching = ExecuteBoundCommand(searchButton.Command!);
@@ -408,11 +408,11 @@ public sealed class WorkspaceWindowSmokeTests
 
         var cancelEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var cancelRelease = new TaskCompletionSource<IReadOnlyList<SearchHit>>(TaskCreationOptions.RunContinuationsAsynchronously);
-        viewModel.SearchOperationOverride = async (_, _, _, cancellationToken) =>
+        viewModel.SearchIndexOverride = store => new DelegateSearchIndex(store, async (_, _, _, cancellationToken) =>
         {
             cancelEntered.TrySetResult();
             return await cancelRelease.Task.WaitAsync(cancellationToken);
-        };
+        });
         var cancellableSearch = ExecuteBoundCommand(searchButton.Command!);
         await cancelEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
         Assert.True(viewModel.IsBusy);
@@ -421,14 +421,20 @@ public sealed class WorkspaceWindowSmokeTests
         Assert.False(viewModel.IsBusy);
         await WaitForCanExecute(searchButton.Command!, true);
 
-        viewModel.SearchOperationOverride = (_, _, _, _) => throw new Exception("/private/path/secret.md");
+        viewModel.SearchIndexOverride = store => new DelegateSearchIndex(store,
+            (_, _, _, _) => throw new MaiksB.Studio.Core.Search.SearchWorkspaceMismatchException());
+        await ExecuteBoundCommand(searchButton.Command!);
+        Assert.Equal(WorkspaceViewModel.ExplorerOperationError.Expected, viewModel.OperationError);
+        Assert.Equal(viewModel.Copy.ScanFailed, viewModel.OperationErrorMessage);
+
+        viewModel.SearchIndexOverride = store => new DelegateSearchIndex(store, (_, _, _, _) => throw new InvalidOperationException("/private/path/secret.md"));
         await ExecuteBoundCommand(searchButton.Command!);
         Assert.Equal(WorkspaceViewModel.ExplorerOperationError.Unexpected, viewModel.OperationError);
         Assert.Equal(viewModel.Copy.ScanFailed, viewModel.OperationErrorMessage);
         Assert.True(viewModel.HasOperationError);
         Assert.DoesNotContain("secret.md", viewModel.ExplorerStatus, StringComparison.Ordinal);
         Assert.False(viewModel.IsBusy);
-        viewModel.SearchOperationOverride = (_, _, _, _) => Task.FromResult<IReadOnlyList<SearchHit>>(Array.Empty<SearchHit>());
+        viewModel.SearchIndexOverride = store => new DelegateSearchIndex(store, (_, _, _, _) => Task.FromResult<IReadOnlyList<SearchHit>>(Array.Empty<SearchHit>()));
         await ExecuteBoundCommand(searchButton.Command!);
         Assert.Null(viewModel.OperationError);
         Assert.False(viewModel.IsBusy);
@@ -442,19 +448,22 @@ public sealed class WorkspaceWindowSmokeTests
     {
         SetupHeadless();
         using var workspace = new TemporaryDirectory();
+        using var source = new TemporaryDirectory();
+        await File.WriteAllTextAsync(Path.Combine(source.Path, "search.md"), "synthetic searchable text");
         var viewModel = WorkspaceViewModelFixture.Create();
         var window = new MainWindow(viewModel);
         window.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
         await viewModel.OpenWorkspaceAsync(workspace.Path);
+        await viewModel.ImportFolderAsync(source.Path);
 
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        viewModel.SearchOperationOverride = async (_, _, _, token) =>
+        viewModel.SearchIndexOverride = store => new DelegateSearchIndex(store, async (_, _, _, token) =>
         {
             using var throwingRegistration = token.Register(() => throw new InvalidOperationException("/private/path/callback-secret"));
             entered.TrySetResult();
             await Task.Delay(Timeout.Infinite, token);
             return Array.Empty<SearchHit>();
-        };
+        });
         var operation = ExecuteBoundCommand(window.FindControl<Button>("SearchButton")!.Command!);
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
         await ExecuteBoundCommand(window.FindControl<Button>("CancelImportButton")!.Command!);
@@ -465,13 +474,13 @@ public sealed class WorkspaceWindowSmokeTests
         Assert.False(viewModel.IsBusy);
 
         var closeEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        viewModel.SearchOperationOverride = async (_, _, _, token) =>
+        viewModel.SearchIndexOverride = store => new DelegateSearchIndex(store, async (_, _, _, token) =>
         {
             using var throwingRegistration = token.Register(() => throw new InvalidOperationException("/private/path/close-secret"));
             closeEntered.TrySetResult();
             await Task.Delay(Timeout.Infinite, token);
             return Array.Empty<SearchHit>();
-        };
+        });
         var closingOperation = ExecuteBoundCommand(window.FindControl<Button>("SearchButton")!.Command!);
         await closeEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
         Assert.Null(Record.Exception(window.Close));
@@ -486,25 +495,28 @@ public sealed class WorkspaceWindowSmokeTests
     {
         SetupHeadless();
         using var workspace = new TemporaryDirectory();
+        using var source = new TemporaryDirectory();
+        await File.WriteAllTextAsync(Path.Combine(source.Path, "search.md"), "synthetic searchable text");
         var viewModel = WorkspaceViewModelFixture.Create();
         var firstWindow = new MainWindow(viewModel);
         firstWindow.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
         await viewModel.OpenWorkspaceAsync(workspace.Path);
+        await viewModel.ImportFolderAsync(source.Path);
 
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseWithError = new TaskCompletionSource<IReadOnlyList<MaiksB.Studio.Core.Search.SearchHit>>(TaskCreationOptions.RunContinuationsAsynchronously);
-        viewModel.SearchOperationOverride = async (_, _, _, _) =>
+        viewModel.SearchIndexOverride = store => new DelegateSearchIndex(store, async (_, _, _, _) =>
         {
             entered.TrySetResult();
             return await releaseWithError.Task;
-        };
+        });
         var oldSearch = ExecuteBoundCommand(firstWindow.FindControl<Button>("SearchButton")!.Command!);
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
         firstWindow.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
 
         var secondWindow = new MainWindow(viewModel);
         secondWindow.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        viewModel.SearchOperationOverride = (_, _, _, _) => Task.FromResult<IReadOnlyList<MaiksB.Studio.Core.Search.SearchHit>>(Array.Empty<MaiksB.Studio.Core.Search.SearchHit>());
+        viewModel.SearchIndexOverride = store => new DelegateSearchIndex(store, (_, _, _, _) => Task.FromResult<IReadOnlyList<MaiksB.Studio.Core.Search.SearchHit>>(Array.Empty<MaiksB.Studio.Core.Search.SearchHit>()));
         await ExecuteBoundCommand(secondWindow.FindControl<Button>("SearchButton")!.Command!);
         var currentStatus = viewModel.ExplorerStatus;
         Assert.Null(viewModel.OperationError);
@@ -539,18 +551,18 @@ public sealed class WorkspaceWindowSmokeTests
 
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource<IReadOnlyList<MaiksB.Studio.Core.Search.SearchHit>>(TaskCreationOptions.RunContinuationsAsynchronously);
-        viewModel.SearchOperationOverride = async (_, _, _, _) =>
+        viewModel.SearchIndexOverride = store => new DelegateSearchIndex(store, async (_, _, _, _) =>
         {
             entered.TrySetResult();
             return await release.Task;
-        };
+        });
         var oldSearch = ExecuteBoundCommand(firstWindow.FindControl<Button>("SearchButton")!.Command!);
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
         firstWindow.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
 
         var secondWindow = new MainWindow(viewModel);
         secondWindow.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        viewModel.SearchOperationOverride = (_, _, _, _) => Task.FromResult<IReadOnlyList<MaiksB.Studio.Core.Search.SearchHit>>(new[] { currentHit });
+        viewModel.SearchIndexOverride = store => new DelegateSearchIndex(store, (_, _, _, _) => Task.FromResult<IReadOnlyList<MaiksB.Studio.Core.Search.SearchHit>>(new[] { currentHit }));
         await ExecuteBoundCommand(secondWindow.FindControl<Button>("SearchButton")!.Command!);
         Assert.Same(currentHit, Assert.Single(viewModel.SearchHits));
         var currentStatus = viewModel.ExplorerStatus;
@@ -585,11 +597,11 @@ public sealed class WorkspaceWindowSmokeTests
 
         var oldEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var oldRelease = new TaskCompletionSource<IReadOnlyList<MaiksB.Studio.Core.Search.SearchHit>>(TaskCreationOptions.RunContinuationsAsynchronously);
-        viewModel.SearchOperationOverride = async (_, _, _, _) =>
+        viewModel.SearchIndexOverride = store => new DelegateSearchIndex(store, async (_, _, _, _) =>
         {
             oldEntered.TrySetResult();
             return await oldRelease.Task;
-        };
+        });
         var oldSearch = ExecuteBoundCommand(firstWindow.FindControl<Button>("SearchButton")!.Command!);
         await oldEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
 
@@ -612,7 +624,7 @@ public sealed class WorkspaceWindowSmokeTests
 
             firstWindow.Close();
             viewModel.ActivateOperations();
-            viewModel.SearchOperationOverride = (_, _, _, _) => Task.FromResult<IReadOnlyList<MaiksB.Studio.Core.Search.SearchHit>>(new[] { newHit });
+            viewModel.SearchIndexOverride = store => new DelegateSearchIndex(store, (_, _, _, _) => Task.FromResult<IReadOnlyList<MaiksB.Studio.Core.Search.SearchHit>>(new[] { newHit }));
             newSearch = ExecuteBoundCommand(secondWindow.FindControl<Button>("SearchButton")!.Command!);
         });
 
@@ -645,11 +657,11 @@ public sealed class WorkspaceWindowSmokeTests
         var oldHit = new MaiksB.Studio.Core.Search.SearchHit(workspaceId, grant.SourceId, "current.md", "old", "stale result");
         var currentHit = new MaiksB.Studio.Core.Search.SearchHit(workspaceId, grant.SourceId, "current.md", "current", "current result");
         using var queued = new ManualResetEventSlim();
-        viewModel.SearchOperationOverride = async (_, _, _, _) =>
+        viewModel.SearchIndexOverride = store => new DelegateSearchIndex(store, async (_, _, _, _) =>
         {
             await Task.Run(() => { });
             return new[] { oldHit };
-        };
+        });
         viewModel.SearchResultsQueuedOverride = queued.Set;
 
         Task<Unit>? oldSearch = null;
