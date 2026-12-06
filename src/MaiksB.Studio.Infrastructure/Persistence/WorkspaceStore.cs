@@ -169,8 +169,8 @@ internal sealed class WorkspaceStore : IWorkspaceSession
             throw new SearchWorkspaceMismatchException();
     }
 
-    /// <summary>Returns enabled sources only; path remains local and is not suitable for logs.</summary>
-    public Task<IReadOnlyList<SourceGrant>> GetEnabledSourcesAsync(CancellationToken cancellationToken = default) => Task.Run<IReadOnlyList<SourceGrant>>(() =>
+    /// <summary>Returns enabled grants for the concrete SQLite integration observation.</summary>
+    internal Task<IReadOnlyList<SourceGrant>> ReadEnabledGrantsForTestAsync(CancellationToken cancellationToken = default) => Task.Run<IReadOnlyList<SourceGrant>>(() =>
         _values.GetEnabledGrants(cancellationToken), cancellationToken);
 
     private IReadOnlyList<string> GetEnabledSourceIds(CancellationToken cancellationToken) =>

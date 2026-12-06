@@ -13,25 +13,21 @@ public interface IWorkspaceSourceGrantReader
     Task<IReadOnlyList<SourceGrant>> ReadSourceGrantsAsync(string workspaceId, CancellationToken cancellationToken);
 }
 
-/// <summary>Workspace-bound grant and derived-index boundary used by source reconciliation.</summary>
-public interface IWorkspaceReconciliationSession : ISourceGrantStore, ISourceIndexer
-{
-    /// <summary>Opaque identity of the reconciliation session's workspace.</summary>
-    string Id { get; }
-}
+/// <summary>Workspace-bound read and derived-index boundary used by source reconciliation.</summary>
+public interface IWorkspaceReconciliationSession : IWorkspaceSourceGrantReader, ISourceIndexer { }
 
 /// <summary>Workspace-bound persistence session, exposing only application contracts to its host.</summary>
-public interface IWorkspaceSession : ISearchIndex, IWorkspaceReconciliationSession, IWorkspaceSourceGrantReader
+public interface IWorkspaceSession : ISearchIndex, IWorkspaceReconciliationSession, ISourceGrantStore
 {
+    /// <summary>Opaque identity of this workspace session and its resource owner.</summary>
+    string Id { get; }
+
     /// <inheritdoc />
     string IWorkspaceSourceGrantReader.WorkspaceId => Id;
 
     /// <inheritdoc />
     Task<IReadOnlyList<SourceGrant>> IWorkspaceSourceGrantReader.ReadSourceGrantsAsync(string workspaceId,
         CancellationToken cancellationToken) => ((ISourceGrantStore)this).GetSourceGrantsAsync(workspaceId, cancellationToken);
-
-    /// <summary>Reads enabled authorizations from the explicitly bound workspace.</summary>
-    Task<IReadOnlyList<SourceGrant>> GetEnabledSourcesAsync(CancellationToken cancellationToken = default);
 
     /// <summary>Reads source IDs with rows in the derived index for this explicitly bound workspace.</summary>
     Task<IReadOnlyCollection<string>> GetIndexedSourceIdsAsync(string workspaceId, CancellationToken cancellationToken = default);

@@ -8,7 +8,7 @@ namespace MaiksB.Studio.Infrastructure.Sources;
 public sealed class WorkspaceResourcesFactory : IWorkspaceResourcesFactory
 {
     private readonly IMarkdownSourceScanner _scanner;
-    private readonly Func<IWorkspaceSession, SourceGrant, ISourceReconciler> _createReconciler;
+    private readonly Func<IWorkspaceReconciliationSession, SourceGrant, ISourceReconciler> _createReconciler;
 
     /// <summary>Creates production resources using the bounded Markdown reconciler.</summary>
     public WorkspaceResourcesFactory(IMarkdownSourceScanner scanner)
@@ -19,7 +19,7 @@ public sealed class WorkspaceResourcesFactory : IWorkspaceResourcesFactory
         : this(scanner, (session, grant, _) => new MarkdownSourceReconciler(session, grant, reconcileSource)) { }
 
     internal WorkspaceResourcesFactory(IMarkdownSourceScanner scanner,
-        Func<IWorkspaceSession, SourceGrant, IMarkdownSourceScanner, ISourceReconciler> createReconciler)
+        Func<IWorkspaceReconciliationSession, SourceGrant, IMarkdownSourceScanner, ISourceReconciler> createReconciler)
     {
         _scanner = scanner ?? throw new ArgumentNullException(nameof(scanner));
         ArgumentNullException.ThrowIfNull(createReconciler);
@@ -53,7 +53,7 @@ public sealed class WorkspaceResourcesFactory : IWorkspaceResourcesFactory
 
 /// <summary>Owns all watcher/reconciliation objects prepared for one explicitly opened workspace.</summary>
 internal sealed class WorkspaceResources(IWorkspaceSession session,
-    Func<IWorkspaceSession, SourceGrant, ISourceReconciler> createReconciler) : IWorkspaceResources
+    Func<IWorkspaceReconciliationSession, SourceGrant, ISourceReconciler> createReconciler) : IWorkspaceResources
 {
     private readonly object _gate = new();
     private readonly Dictionary<string, ISourceReconciler> _reconcilers = new(StringComparer.Ordinal);
@@ -125,8 +125,6 @@ internal sealed class WorkspaceResources(IWorkspaceSession session,
     }
 
     public void Dispose() => ObserveBestEffort(Stop(disposeOwner: true));
-
-    public void StopWatchers() => ObserveBestEffort(Stop(disposeOwner: false));
 
     public ValueTask StopWatchersAsync() => new(ObserveBestEffort(Stop(disposeOwner: false)));
 

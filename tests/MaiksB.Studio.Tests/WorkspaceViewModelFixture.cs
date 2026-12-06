@@ -71,8 +71,6 @@ internal sealed class TestWorkspaceSessionFactory(IWorkspaceSessionFactory inner
         public Task IndexCompleteSourceAsync(string workspaceId, string sourceId, MarkdownScanResult scan,
             CancellationToken cancellationToken) => (behavior.SourceIndexer?.Invoke(inner) ?? inner)
             .IndexCompleteSourceAsync(workspaceId, sourceId, scan, cancellationToken);
-        public Task<IReadOnlyList<SourceGrant>> GetEnabledSourcesAsync(CancellationToken cancellationToken = default) =>
-            inner.GetEnabledSourcesAsync(cancellationToken);
         public Task<IReadOnlyCollection<string>> GetIndexedSourceIdsAsync(string workspaceId,
             CancellationToken cancellationToken = default) => inner.GetIndexedSourceIdsAsync(workspaceId, cancellationToken);
         public Task DisableSourceAsync(string sourceId, CancellationToken cancellationToken = default) =>

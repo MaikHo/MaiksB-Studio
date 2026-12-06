@@ -10,8 +10,8 @@ internal sealed class DelegateSearchIndex(IWorkspaceSession workspace,
     public async Task<IReadOnlyCollection<string>> GetEnabledSourceIdsAsync(string workspaceId, CancellationToken cancellationToken)
     {
         EnsureWorkspace(workspaceId);
-        return (await workspace.GetEnabledSourcesAsync(cancellationToken).ConfigureAwait(false))
-            .Select(source => source.SourceId).ToArray();
+        return (await ((IWorkspaceSourceGrantReader)workspace).ReadSourceGrantsAsync(workspaceId, cancellationToken).ConfigureAwait(false))
+            .Where(source => source.IsEnabled).Select(source => source.SourceId).ToArray();
     }
 
     public Task<IReadOnlyList<SearchHit>> SearchAsync(string workspaceId, string query, int limit,

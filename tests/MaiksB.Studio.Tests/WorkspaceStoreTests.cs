@@ -103,7 +103,7 @@ public sealed class WorkspaceStoreTests
             await store.DisableSourceAsync(disabledId);
             await store.GrantSourceAsync(activeId, Path.Combine(root, "active"));
 
-            var enabled = await store.GetEnabledSourcesAsync();
+            var enabled = await store.ReadEnabledGrantsForTestAsync();
             var allGrants = await ((ISourceGrantStore)store).GetSourceGrantsAsync(id.Value, CancellationToken.None);
 
             Assert.Equal(activeId, Assert.Single(enabled).SourceId);
