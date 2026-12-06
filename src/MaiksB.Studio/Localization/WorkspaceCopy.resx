@@ -42,4 +42,6 @@
   <data name="IndexRefreshed" xml:space="preserve"><value>Dokument geändert; Index wurde aktualisiert.</value></data>
   <data name="MarkdownTab" xml:space="preserve"><value>Markdown</value></data>
   <data name="SearchResultsTab" xml:space="preserve"><value>Suchtreffer</value></data>
+  <data name="ShutdownWaiting" xml:space="preserve"><value>Die Bereinigung läuft noch. Die Anwendung bleibt geöffnet; bitte später erneut schließen.</value></data>
+  <data name="ShutdownFailed" xml:space="preserve"><value>Die Bereinigung konnte nicht sicher bestätigt werden. Die Anwendung bleibt geöffnet.</value></data>
 </root>

@@ -10,6 +10,8 @@ namespace MaiksB.Studio.ViewModels;
 public sealed class WorkspaceOperationLifecycle : ReactiveObject
 {
     private readonly IUiDispatcher _dispatcher;
+    private readonly object _drainingSessionsGate = new();
+    private readonly List<WorkspaceOperationSession> _drainingSessions = [];
     private WorkspaceOperationSession? _session;
     private CancellationTokenSource? _activeOperation;
     private Task _nativePickerCompletion = Task.CompletedTask;
@@ -59,6 +61,10 @@ public sealed class WorkspaceOperationLifecycle : ReactiveObject
         {
             _session = null;
             session.IsActive = false;
+            lock (_drainingSessionsGate)
+            {
+                if (!session.IsDisposed && !_drainingSessions.Contains(session)) _drainingSessions.Add(session);
+            }
             _activeOperation = null;
 
             var busyChanged = _isBusy;
@@ -86,6 +92,31 @@ public sealed class WorkspaceOperationLifecycle : ReactiveObject
         if (failures is null) return;
         if (failures.Count == 1) ExceptionDispatchInfo.Capture(failures[0]).Throw();
         throw new AggregateException("Window deactivation completed with observer or cancellation failures.", failures);
+    }
+
+    /// <summary>Invalidates the current window session and waits until its active operations have released their linked tokens.</summary>
+    internal Task DeactivateAndDrainAsync()
+    {
+        VerifyUiThread();
+        Exception? deactivationFailure = null;
+        try { Deactivate(); }
+        catch (Exception error) { deactivationFailure = error; }
+        WorkspaceOperationSession[] sessions;
+        lock (_drainingSessionsGate) sessions = _drainingSessions.ToArray();
+        return AwaitSessionDrainAsync(sessions, deactivationFailure);
+    }
+
+    /// <summary>Captures the native picker slot that must finish before the desktop can close.</summary>
+    internal Task WaitForNativePickerCompletionAsync()
+    {
+        VerifyUiThread();
+        return _nativePickerCompletion;
+    }
+
+    private static async Task AwaitSessionDrainAsync(IReadOnlyList<WorkspaceOperationSession> sessions, Exception? deactivationFailure)
+    {
+        await Task.WhenAll(sessions.Select(session => session.DrainCompletion.Task)).ConfigureAwait(false);
+        if (deactivationFailure is not null) ExceptionDispatchInfo.Capture(deactivationFailure).Throw();
     }
 
     internal async Task RunAsync(Func<CancellationToken, WorkspaceOperationSession, Task> operation,
@@ -205,6 +236,8 @@ public sealed class WorkspaceOperationLifecycle : ReactiveObject
         {
             session.IsDisposed = true;
             session.Lifetime.Dispose();
+            session.DrainCompletion.TrySetResult();
+            lock (_drainingSessionsGate) _drainingSessions.Remove(session);
         }
     }
 
@@ -245,4 +278,5 @@ internal sealed class WorkspaceOperationSession
     public bool IsCancelling { get; set; }
     public bool UserRequestedCancellation { get; set; }
     public List<CancellationTokenSource> DeferredOperationDisposals { get; } = new();
+    public TaskCompletionSource DrainCompletion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 }

@@ -6,6 +6,7 @@ using MaiksB.Studio.ViewModels;
 using MaiksB.Studio.Views;
 using ReactiveUI;
 using System.Reactive.Disposables;
+using System.Diagnostics;
 
 namespace MaiksB.Studio;
 
@@ -13,6 +14,9 @@ namespace MaiksB.Studio;
 public sealed partial class MainWindow : ReactiveWindow<DesktopShellViewModel>
 {
     private readonly IMarkdownFolderPicker _folderPicker;
+    private bool _closeApproved;
+
+    internal event Action? CloseRequested;
 
     /// <summary>Creates the production window from the specialized module instances.</summary>
     public MainWindow(WorkspaceViewModel workspace, SearchViewModel search, DocumentViewModel document,
@@ -50,7 +54,7 @@ public sealed partial class MainWindow : ReactiveWindow<DesktopShellViewModel>
         _folderPicker = folderPickerFactory(this);
         this.WhenActivated(disposables =>
         {
-            ViewModel.Operations.Deactivate();
+            ViewModel!.Operations.Deactivate();
             ViewModel.Operations.Activate();
             ViewModel.Presentation.CaptureOwner().Resources?.Activate();
             Disposable.Create(ViewModel.Operations.Deactivate).DisposeWith(disposables);
@@ -66,7 +70,54 @@ public sealed partial class MainWindow : ReactiveWindow<DesktopShellViewModel>
                 context.SetOutput(pending);
             }).DisposeWith(disposables);
         });
-        Closing += (_, _) => ViewModel.Operations.Deactivate();
-        Closed += (_, _) => _ = sourceManager.DisposeWatchersAsync();
+        Closing += OnClosing;
+    }
+
+    private void OnClosing(object? sender, WindowClosingEventArgs args)
+    {
+        if (_closeApproved) return;
+        if (CloseRequested is null)
+        {
+            // Headless view fixtures have no application lifetime to coordinate. Production App wires this
+            // adapter before showing the window and owns the asynchronous shutdown sequence.
+            ViewModel!.Operations.Deactivate();
+            return;
+        }
+
+        args.Cancel = true;
+        try { CloseRequested.Invoke(); }
+        catch (Exception error)
+        {
+            Trace.TraceError("A window-close observer failed; the close remains cancelled ({0}).", error.GetType().Name);
+        }
+        finally { args.Cancel = true; }
+    }
+
+    internal void ApproveClose() => _closeApproved = true;
+
+    internal void ClearCloseApproval() => _closeApproved = false;
+
+    internal void SetShutdownStatus(string? message)
+    {
+        TextBlock? status;
+        try { status = this.FindControl<TextBlock>("ShutdownStatus"); }
+        catch (Exception error)
+        {
+            Trace.TraceError("The shutdown-status control could not be resolved ({0}).", error.GetType().Name);
+            return;
+        }
+        if (status is null) return;
+
+        try { status.Text = message; }
+        catch (Exception error)
+        {
+            Trace.TraceError("A shutdown-status observer failed while updating text ({0}).", error.GetType().Name);
+        }
+
+        try { status.IsVisible = !string.IsNullOrEmpty(message); }
+        catch (Exception error)
+        {
+            Trace.TraceError("A shutdown-status observer failed while updating visibility ({0}).", error.GetType().Name);
+        }
     }
 }

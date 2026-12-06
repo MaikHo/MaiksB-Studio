@@ -403,12 +403,98 @@ public sealed class WorkspaceWindowSmokeTests
 
         window.Show();
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        var closeRequests = 0;
+        var closeInProgress = 0;
+        var insideNativeClosing = false;
+        var finalPhases = 0;
+        window.CloseRequested += () =>
+        {
+            closeRequests++;
+            if (Interlocked.CompareExchange(ref closeInProgress, 1, 0) != 0) return;
+            App.QueueFinalShutdown(() =>
+            {
+                Assert.False(insideNativeClosing);
+                finalPhases++;
+                window.ApproveClose();
+                window.Close();
+            });
+        };
         Assert.Equal("Maik’s B-Studio", window.Title);
         Assert.Same(viewModelSearch.SearchCommand, FindSearchButton(window).Command);
         Assert.Equal("Noch kein Arbeitsbereich geöffnet", FindDocumentControl<TextBlock>(window, "EmptyStateTitle")!.Text);
+        insideNativeClosing = true;
         window.Close();
+        insideNativeClosing = false;
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.Equal(1, closeRequests);
+        Assert.True(window.IsVisible);
+        Assert.Equal(0, finalPhases);
+        insideNativeClosing = true;
+        window.Close();
+        insideNativeClosing = false;
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.Equal(2, closeRequests);
+        Assert.True(window.IsVisible);
+        Assert.Equal(0, finalPhases);
+        var status = window.FindControl<TextBlock>("ShutdownStatus")!;
+        window.SetShutdownStatus(shell.Workspace.Copy.ShutdownWaiting);
+        Assert.True(status.IsVisible);
+        Assert.Equal("Die Bereinigung läuft noch. Die Anwendung bleibt geöffnet; bitte später erneut schließen.", status.Text);
+        window.SetShutdownStatus(MaiksB.Studio.ViewModels.WorkspaceCopy.For(UiLanguage.English).ShutdownFailed);
+        Assert.True(status.IsVisible);
+        Assert.Equal("Cleanup could not be safely confirmed. The application remains open.", status.Text);
+        window.SetShutdownStatus(null);
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Background);
+        Assert.False(window.IsVisible);
+        Assert.Equal(1, finalPhases);
         await window.ViewModel.Sources.DisposeWatchersAsync();
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task ThrowingShutdownStatusObserverCannotBypassCancelledWindowClose()
+    {
+        SetupHeadless();
+
+        using var services = DesktopServices.CreateProvider();
+        var window = services.GetRequiredService<MainWindow>();
+        window.Show();
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+
+        var status = window.FindControl<TextBlock>("ShutdownStatus")!;
+        window.SetShutdownStatus("synthetic previous timeout");
+        EventHandler<AvaloniaPropertyChangedEventArgs> observer = (_, args) =>
+        {
+            if (args.Property == TextBlock.TextProperty && status.Text is null)
+                throw new InvalidOperationException("synthetic status observer failure");
+        };
+        Action clearStatus = () => window.SetShutdownStatus(null);
+        Action throwingCloseObserver = () => throw new InvalidOperationException("synthetic close observer failure");
+        status.PropertyChanged += observer;
+        window.CloseRequested += clearStatus;
+
+        try
+        {
+            var error = Record.Exception(window.Close);
+            Assert.Null(error);
+            Assert.True(window.IsVisible);
+
+            window.CloseRequested -= clearStatus;
+            window.CloseRequested += throwingCloseObserver;
+            var observerError = Record.Exception(window.Close);
+            Assert.Null(observerError);
+            Assert.True(window.IsVisible);
+        }
+        finally
+        {
+            window.CloseRequested -= clearStatus;
+            window.CloseRequested -= throwingCloseObserver;
+            status.PropertyChanged -= observer;
+            window.ApproveClose();
+            window.Close();
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Background);
+            await window.ViewModel!.Sources.DisposeWatchersAsync();
+        }
     }
 
     /// <summary>Checks automatic activation, deactivation, and state refresh through real headless windows.</summary>
