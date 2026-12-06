@@ -1,5 +1,6 @@
 using System.Reactive;
 using System.Reactive.Linq;
+using System.Runtime.ExceptionServices;
 using ReactiveUI;
 using MaiksB.Studio.Sources;
 
@@ -12,6 +13,7 @@ public sealed class WorkspaceOperationLifecycle : ReactiveObject
     private WorkspaceOperationSession? _session;
     private CancellationTokenSource? _activeOperation;
     private Task _nativePickerCompletion = Task.CompletedTask;
+    private bool _isDeactivating;
     private bool _isBusy;
 
     /// <summary>Creates the lifecycle owned by one composed workspace window.</summary>
@@ -36,6 +38,8 @@ public sealed class WorkspaceOperationLifecycle : ReactiveObject
     internal void Activate()
     {
         VerifyUiThread();
+        if (_isDeactivating)
+            throw new InvalidOperationException("A window operation session cannot be activated during deactivation.");
         Deactivate();
         _session = new WorkspaceOperationSession();
         IsBusy = false;
@@ -44,13 +48,44 @@ public sealed class WorkspaceOperationLifecycle : ReactiveObject
     internal void Deactivate()
     {
         VerifyUiThread();
+        if (_isDeactivating)
+            throw new InvalidOperationException("A window operation session cannot be deactivated reentrantly.");
         var session = _session;
         if (session is null) return;
-        _session = null;
-        session.IsActive = false;
-        _activeOperation = null;
-        IsBusy = false;
-        CancelTokenSource(session, session.Lifetime);
+
+        _isDeactivating = true;
+        List<Exception>? failures = null;
+        try
+        {
+            _session = null;
+            session.IsActive = false;
+            _activeOperation = null;
+
+            var busyChanged = _isBusy;
+            if (busyChanged)
+            {
+                try { this.RaisePropertyChanging(nameof(IsBusy)); }
+                catch (Exception error) { (failures ??= []).Add(error); }
+                _isBusy = false;
+            }
+
+            try { CancelTokenSource(session, session.Lifetime); }
+            catch (Exception error) { (failures ??= []).Add(error); }
+
+            if (busyChanged)
+            {
+                try { this.RaisePropertyChanged(nameof(IsBusy)); }
+                catch (Exception error) { (failures ??= []).Add(error); }
+            }
+        }
+        finally
+        {
+            _isDeactivating = false;
+        }
+
+        if (failures is null) return;
+        if (failures.Count == 1) ExceptionDispatchInfo.Capture(failures[0]).Throw();
+        throw new AggregateException("Window deactivation completed with observer or cancellation failures.", failures);
     }
 
     internal async Task RunAsync(Func<CancellationToken, WorkspaceOperationSession, Task> operation,
