@@ -30,7 +30,7 @@ public sealed class SearchViewModelTests
 
         Assert.Same(hit, Assert.Single(viewModel.Results));
         Assert.Equal("Suchergebnisse: 1", viewModel.Status);
-        Assert.Same(session, workspace.Session);
+        Assert.Same(session, workspace.CaptureOwner().Session);
         Assert.False(operations.IsBusy);
     }
 
@@ -47,6 +47,38 @@ public sealed class SearchViewModelTests
 
         Assert.Empty(viewModel.Results);
         Assert.Equal(WorkspaceCopy.For(UiLanguage.Deutsch).WorkspaceClosed, viewModel.Status);
+    }
+
+    [Fact]
+    [Trait("Suite", "Unit")]
+    public async Task BusyRejectedSearchDoesNotClearItsPreviousMessage()
+    {
+        var dispatcher = new InlineSearchDispatcher();
+        var source = new SourceGrant("source-one", "/synthetic/source", true);
+        var session = new SearchSession("workspace-one", [source]);
+        session.Search = (_, _, _, _, _) => Task.FromResult<IReadOnlyList<SearchHit>>(
+            [new SearchHit("foreign-workspace", source.SourceId, "foreign.md", "revision", "mismatch")]);
+        var (viewModel, operations, _) = Create(dispatcher, session, source);
+
+        await Execute(viewModel.SearchCommand);
+        var expectedMessage = viewModel.Status;
+        Assert.Equal(SearchViewModel.SearchOperationError.Expected, viewModel.OperationError);
+
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var busyOperation = operations.RunAsync(async (token, _) =>
+        {
+            entered.TrySetResult();
+            await release.Task.WaitAsync(token);
+        }, CancellationToken.None, (_, _, _) => { });
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+
+        await Execute(viewModel.SearchCommand);
+
+        Assert.Equal(expectedMessage, viewModel.Status);
+        Assert.Equal(SearchViewModel.SearchOperationError.Expected, viewModel.OperationError);
+        release.TrySetResult();
+        await busyOperation.WaitAsync(TimeSpan.FromSeconds(3));
     }
 
     [Fact]
@@ -77,21 +109,23 @@ public sealed class SearchViewModelTests
 
         operations.Deactivate();
         operations.Activate();
-        workspace.Session = new SearchSession("workspace-b", [new SourceGrant("source-b", "/synthetic/b", true)]);
+        var nextSession = new SearchSession("workspace-b", [new SourceGrant("source-b", "/synthetic/b", true)]);
+        workspace.AdoptWorkspace(nextSession, null, []);
         queuedCommit.Release.TrySetResult();
         await searching.WaitAsync(TimeSpan.FromSeconds(3));
 
         Assert.Same(retained, Assert.Single(viewModel.Results));
         Assert.Same(retained, viewModel.SelectedHit);
-        Assert.NotSame(sessionA, workspace.Session);
+        Assert.NotSame(sessionA, workspace.CaptureOwner().Session);
         Assert.NotSame(hitA, retained);
     }
 
     private static (SearchViewModel ViewModel, WorkspaceOperationLifecycle Operations, WorkspacePresentationContext Workspace)
         Create(IUiDispatcher dispatcher, SearchSession? session, SourceGrant? source)
     {
-        var workspace = new WorkspacePresentationContext { Session = session };
-        if (source is not null) workspace.Sources.Add(source);
+        var workspace = new WorkspacePresentationContext();
+        if (session is not null) workspace.AdoptWorkspace(session, null, []);
+        if (source is not null) workspace.AddVisibleSource(source);
         var operations = new WorkspaceOperationLifecycle(dispatcher);
         operations.Activate();
         var viewModel = new SearchViewModel(new SearchDocuments(), workspace, operations, dispatcher)

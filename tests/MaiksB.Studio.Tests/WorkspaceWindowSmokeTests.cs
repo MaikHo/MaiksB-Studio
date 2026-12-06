@@ -368,7 +368,7 @@ public sealed class WorkspaceWindowSmokeTests
         var wrongThreadMutation = false;
         viewModel.PropertyChanged += (_, _) => wrongThreadMutation |= !Dispatcher.UIThread.CheckAccess();
         viewModel.Search.Results.CollectionChanged += (_, _) => wrongThreadMutation |= !Dispatcher.UIThread.CheckAccess();
-        viewModel.Sources.CollectionChanged += (_, _) => wrongThreadMutation |= !Dispatcher.UIThread.CheckAccess();
+        ((INotifyCollectionChanged)viewModel.Sources).CollectionChanged += (_, _) => wrongThreadMutation |= !Dispatcher.UIThread.CheckAccess();
 
         await viewModel.OpenWorkspaceAsync(workspace.Path);
         await viewModel.ImportFolderAsync(source.Path);
@@ -451,6 +451,64 @@ public sealed class WorkspaceWindowSmokeTests
         Assert.False(wrongThreadMutation);
 
         window.Close();
+        await viewModel.DisposeSourceWatchersAsync();
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task SearchStatusStaysVisibleAndCategorizedWhileMarkdownTabRemainsSelected()
+    {
+        SetupHeadless();
+        using var workspace = new TemporaryDirectory();
+        using var source = new TemporaryDirectory();
+        await File.WriteAllTextAsync(Path.Combine(source.Path, "note.md"), "synthetic query result");
+        var sessionFactory = WorkspaceViewModelFixture.CreateSessionFactory();
+        var viewModel = WorkspaceViewModelFixture.Create(sessionFactory: sessionFactory);
+        var window = new MainWindow(viewModel);
+        window.Show();
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        var tabs = window.FindControl<TabControl>("WorkspaceTabs")!;
+        var status = window.FindControl<SearchView>("SearchInputView")!.FindControl<TextBlock>("SearchStatus")!;
+        tabs.SelectedIndex = 0;
+        await ExecuteSearch(viewModel);
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.Equal(0, tabs.SelectedIndex);
+        Assert.Equal(viewModel.Copy.WorkspaceClosed, status.Text);
+
+        await viewModel.OpenWorkspaceAsync(workspace.Path);
+        await viewModel.ImportFolderAsync(source.Path);
+        await ExecuteSearch(viewModel);
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        var success = string.Format(viewModel.Copy.SearchResults, 1);
+        Assert.Equal(0, tabs.SelectedIndex);
+        Assert.Equal(success, viewModel.Search.Status);
+        Assert.Equal(success, status.Text);
+        Assert.Null(viewModel.Search.OperationError);
+
+        sessionFactory.SearchIndex = store => new DelegateSearchIndex(store,
+            (_, _, _, _) => throw new MaiksB.Studio.Core.Search.SearchWorkspaceMismatchException());
+        await ExecuteSearch(viewModel);
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.Equal(0, tabs.SelectedIndex);
+        Assert.Equal(viewModel.Copy.ScanFailed, viewModel.Search.Status);
+        Assert.Equal(viewModel.Search.Status, status.Text);
+        Assert.Equal(SearchViewModel.SearchOperationError.Expected, viewModel.Search.OperationError);
+
+        sessionFactory.SearchIndex = null;
+        await ExecuteSearch(viewModel);
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.Equal(success, status.Text);
+        Assert.Null(viewModel.Search.OperationError);
+
+        sessionFactory.SearchIndex = store => new DelegateSearchIndex(store,
+            (_, _, _, _) => throw new IOException("synthetic search adapter failure"));
+        await ExecuteSearch(viewModel);
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.Equal(0, tabs.SelectedIndex);
+        Assert.Equal(viewModel.Copy.ScanFailed, status.Text);
+        Assert.Equal(SearchViewModel.SearchOperationError.Unexpected, viewModel.Search.OperationError);
+        window.Close();
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
         await viewModel.DisposeSourceWatchersAsync();
     }
 

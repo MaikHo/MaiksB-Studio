@@ -52,17 +52,27 @@ public sealed class WorkspaceOperationLifecycle : ReactiveObject
     }
 
     internal async Task RunAsync(Func<CancellationToken, WorkspaceOperationSession, Task> operation,
-        CancellationToken commandToken, Action<Exception, WorkspaceOperationSession, CancellationToken> onError)
+        CancellationToken commandToken, Action<Exception, WorkspaceOperationSession, CancellationToken> onError,
+        Action? onStarted = null)
     {
-        VerifyUiThread();
         var session = _session;
+        try { VerifyUiThread(); }
+        catch (Exception error)
+        {
+            if (session is not null && session.IsActive) onError(error, session, session.Token);
+            return;
+        }
         if (session is null || !session.IsActive || IsBusy) return;
         var linked = CancellationTokenSource.CreateLinkedTokenSource(session.Lifetime.Token, commandToken);
         session.UserRequestedCancellation = false;
         session.ActiveOperations++;
         _activeOperation = linked;
         IsBusy = true;
-        try { await operation(linked.Token, session); }
+        try
+        {
+            onStarted?.Invoke();
+            await operation(linked.Token, session);
+        }
         catch (OperationCanceledException) when (linked.IsCancellationRequested) { }
         catch (Exception error) { onError(error, session, linked.Token); }
         finally

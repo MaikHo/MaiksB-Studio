@@ -10,6 +10,15 @@ namespace MaiksB.Studio.ViewModels;
 /// <summary>Owns the local search query, revision-bound results, selection, and their UI-thread handoff.</summary>
 public sealed class SearchViewModel : ReactiveObject, IActivatableViewModel
 {
+    /// <summary>Safe failure category for the most recent admitted search operation.</summary>
+    public enum SearchOperationError
+    {
+        /// <summary>A rejected query or expected adapter/workspace failure.</summary>
+        Expected,
+        /// <summary>An unexpected adapter or runtime failure.</summary>
+        Unexpected
+    }
+
     private readonly SearchDocuments _searchDocuments;
     private readonly WorkspacePresentationContext _workspace;
     private readonly WorkspaceOperationLifecycle _operations;
@@ -17,6 +26,7 @@ public sealed class SearchViewModel : ReactiveObject, IActivatableViewModel
     private string _searchQuery = string.Empty;
     private SearchHit? _selectedHit;
     private string _status = string.Empty;
+    private SearchOperationError? _operationError;
 
     internal SearchViewModel(SearchDocuments searchDocuments, WorkspacePresentationContext workspace,
         WorkspaceOperationLifecycle operations, IUiDispatcher dispatcher)
@@ -28,15 +38,12 @@ public sealed class SearchViewModel : ReactiveObject, IActivatableViewModel
 
         var idle = _operations.WhenAnyValue(owner => owner.IsBusy).Select(busy => !busy);
         SearchCommand = ReactiveCommand.CreateFromTask(token =>
-            _operations.RunAsync((ct, session) => SearchAsync(ct, session), token, ReportUnexpected), idle);
+            _operations.RunAsync((ct, session) => SearchAsync(ct, session), token, ReportUnexpected, ClearStatus), idle);
 
         this.WhenActivated(disposables =>
         {
             _workspace.WhenAnyValue(owner => owner.Language)
                 .Subscribe(_ => RaiseSearchLabels())
-                .DisposeWith(disposables);
-            SearchCommand.ThrownExceptions
-                .Subscribe(_ => SetStatus(_workspace.Copy.ScanFailed))
                 .DisposeWith(disposables);
         });
     }
@@ -56,6 +63,13 @@ public sealed class SearchViewModel : ReactiveObject, IActivatableViewModel
     /// <summary>Localized search result count or safe search status.</summary>
     public string Status { get => _status; private set => this.RaiseAndSetIfChanged(ref _status, value); }
 
+    /// <summary>Failure category kept with the search presentation, without exposing exception data.</summary>
+    public SearchOperationError? OperationError
+    {
+        get => _operationError;
+        private set => this.RaiseAndSetIfChanged(ref _operationError, value);
+    }
+
     /// <summary>Localized label for the search action.</summary>
     public string SearchLabel => _workspace.Copy.Search;
 
@@ -73,6 +87,7 @@ public sealed class SearchViewModel : ReactiveObject, IActivatableViewModel
         Results.Clear();
         SelectedHit = null;
         Status = string.Empty;
+        OperationError = null;
     }
 
     internal bool IsSelected(SearchHit hit) => Equals(SelectedHit, hit);
@@ -89,7 +104,7 @@ public sealed class SearchViewModel : ReactiveObject, IActivatableViewModel
         var capture = await _dispatcher.InvokeAsync(_workspace.CaptureSearchScope);
         if (capture is null)
         {
-            await ApplyStatusAsync(_workspace.Copy.WorkspaceClosed, operationSession, cancellationToken);
+            await ApplyStatusAsync(_workspace.Copy.WorkspaceClosed, null, operationSession, cancellationToken);
             return;
         }
 
@@ -103,15 +118,26 @@ public sealed class SearchViewModel : ReactiveObject, IActivatableViewModel
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { return; }
         catch
         {
-            await ApplyStatusAsync(_workspace.Copy.ScanFailed, operationSession, cancellationToken, capture);
+            await ApplyStatusAsync(_workspace.Copy.ScanFailed, SearchOperationError.Unexpected,
+                operationSession, cancellationToken, capture);
             return;
         }
 
-        if (outcome is SearchCancelled || cancellationToken.IsCancellationRequested) return;
-        if (outcome is SearchFailed)
+        if (cancellationToken.IsCancellationRequested) return;
+        switch (outcome)
         {
-            await ApplyStatusAsync(_workspace.Copy.ScanFailed, operationSession, cancellationToken, capture);
-            return;
+            case SearchCancelled:
+                return;
+            case SearchFailed:
+                await ApplyStatusAsync(_workspace.Copy.ScanFailed, SearchOperationError.Expected,
+                    operationSession, cancellationToken, capture);
+                return;
+            case SearchSucceeded:
+                break;
+            default:
+                await ApplyStatusAsync(_workspace.Copy.ScanFailed, SearchOperationError.Unexpected,
+                    operationSession, cancellationToken, capture);
+                return;
         }
 
         var hits = ((SearchSucceeded)outcome).Hits;
@@ -127,13 +153,15 @@ public sealed class SearchViewModel : ReactiveObject, IActivatableViewModel
         });
     }
 
-    private async Task ApplyStatusAsync(string message, WorkspaceOperationSession operationSession,
+    private async Task ApplyStatusAsync(string message, SearchOperationError? error,
+        WorkspaceOperationSession operationSession,
         CancellationToken cancellationToken, SearchScopeCapture? capture = null)
     {
         await _dispatcher.InvokeAsync(() =>
         {
             if (!_operations.CanApply(operationSession, cancellationToken)) return;
             if (capture is not null && !_workspace.TryFilterCurrentHits(capture, Array.Empty<SearchHit>(), out _)) return;
+            OperationError = error;
             Status = message;
         });
     }
@@ -142,14 +170,16 @@ public sealed class SearchViewModel : ReactiveObject, IActivatableViewModel
     {
         _dispatcher.Post(() =>
         {
-            if (_operations.CanApply(session, token)) Status = _workspace.Copy.ScanFailed;
+            if (!_operations.CanApply(session, token)) return;
+            OperationError = SearchOperationError.Unexpected;
+            Status = _workspace.Copy.ScanFailed;
         });
     }
 
-    private void SetStatus(string status)
+    private void ClearStatus()
     {
-        if (_dispatcher.CheckAccess()) Status = status;
-        else _dispatcher.Post(() => Status = status);
+        OperationError = null;
+        Status = string.Empty;
     }
 
     private void RaiseSearchLabels()

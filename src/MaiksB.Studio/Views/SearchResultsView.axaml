@@ -3,9 +3,8 @@
              xmlns:vm="using:MaiksB.Studio.ViewModels"
              x:Class="MaiksB.Studio.Views.SearchResultsView"
              x:DataType="vm:SearchViewModel">
-  <Grid RowDefinitions="Auto,*" RowSpacing="8">
-    <TextBlock Text="{Binding Status}" TextWrapping="Wrap" />
-    <ListBox Grid.Row="1" x:Name="SearchResultList" x:CompileBindings="False" ItemsSource="{Binding Results}" SelectedItem="{Binding SelectedHit, Mode=TwoWay}">
+  <Grid>
+    <ListBox x:Name="SearchResultList" x:CompileBindings="False" ItemsSource="{Binding Results}" SelectedItem="{Binding SelectedHit, Mode=TwoWay}">
       <ListBox.ItemTemplate>
         <DataTemplate>
           <StackPanel Spacing="3">

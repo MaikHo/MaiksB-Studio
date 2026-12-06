@@ -274,7 +274,7 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
         _openSearchHit = openSearchHit ?? throw new ArgumentNullException(nameof(openSearchHit));
         _scanProgress = scanProgress;
         _uiDispatcher = uiDispatcher ?? throw new ArgumentNullException(nameof(uiDispatcher));
-        _operations.CancellationCallbackFailed += ReportUnexpectedCommandError;
+        _operations.CancellationCallbackFailed += ReportCancellationCallbackFailure;
         var idle = _operations.WhenAnyValue(owner => owner.IsBusy).Select(busy => !busy);
         var hasSelectedSource = this.WhenAnyValue(model => model.SelectedSource).Select(source => source is not null);
         OpenWorkspaceCommand = ReactiveCommand.CreateFromTask(token => OpenWorkspaceFromPickerAsync(token), idle);
@@ -301,12 +301,6 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
                 .Select(WorkspaceCopy.For)
                 .Subscribe(copy => Copy = copy)
                 .DisposeWith(disposables);
-            OpenWorkspaceCommand.ThrownExceptions.Subscribe(_ => ReportUnexpectedCommandError()).DisposeWith(disposables);
-            ImportSourceCommand.ThrownExceptions.Subscribe(_ => ReportUnexpectedCommandError()).DisposeWith(disposables);
-            ReindexCommand.ThrownExceptions.Subscribe(_ => ReportUnexpectedCommandError()).DisposeWith(disposables);
-            RevokeCommand.ThrownExceptions.Subscribe(_ => ReportUnexpectedCommandError()).DisposeWith(disposables);
-            RetryRevocationCleanupCommand.ThrownExceptions.Subscribe(_ => ReportUnexpectedCommandError()).DisposeWith(disposables);
-            OpenResultCommand.ThrownExceptions.Subscribe(_ => ReportUnexpectedCommandError()).DisposeWith(disposables);
         });
     }
 
@@ -320,7 +314,7 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
         DeactivateOperations();
         _operations.Activate();
         IWorkspaceResources? resources;
-        lock (_presentation.Gate) resources = _presentation.Resources;
+        resources = _presentation.CaptureOwner().Resources;
         resources?.Activate();
     }
 
@@ -334,10 +328,13 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
 
     private Task RunOperationAsync(Func<CancellationToken, WorkspaceOperationSession, Task> operation, CancellationToken commandToken)
     {
-        if (OperationError.HasValue) ExplorerStatus = string.Empty;
-        OperationError = null;
         return _operations.RunAsync(operation, commandToken,
-            (error, session, token) => ReportOperationError(ClassifyOperationError(error), session, token));
+            (error, session, token) => ReportOperationError(ClassifyOperationError(error), session, token),
+            () =>
+            {
+                if (OperationError.HasValue) ExplorerStatus = string.Empty;
+                OperationError = null;
+            });
     }
 
     private Task OpenWorkspaceFromPickerAsync(CancellationToken commandToken) => RunOperationAsync(async (token, session) =>
@@ -401,26 +398,13 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
             TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
     }
 
-    private void ReportUnexpectedCommandError()
-    {
-        var session = _operations.CurrentSession;
-        if (session is null) return;
-        var token = session.Token;
-        void Report()
-        {
-            ReportOperationError(ExplorerOperationError.Unexpected, session, token);
-        }
-        if (_uiDispatcher.CheckAccess()) Report();
-        else _uiDispatcher.Post(Report);
-    }
-
     private void ReportOperationError(ExplorerOperationError error, WorkspaceOperationSession session, CancellationToken token,
         int? expectedEpoch = null, IWorkspaceSession? expectedStore = null)
     {
         void Apply()
         {
             if (!CanApplyOperationResult(session, token)) return;
-            if (expectedEpoch.HasValue && (expectedEpoch.Value != Volatile.Read(ref _presentation.WorkspaceEpoch) ||
+            if (expectedEpoch.HasValue && (expectedEpoch.Value != _presentation.CurrentWorkspaceEpoch ||
                 (expectedStore is not null && !ReferenceEquals(CaptureWorkspace().Store, expectedStore)))) return;
             OperationError = error;
             ExplorerStatus = Copy.ScanFailed;
@@ -433,6 +417,13 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
     {
         if (!_uiDispatcher.CheckAccess())
             throw new InvalidOperationException("Operation lifecycle changes must be serialized on the UI thread.");
+    }
+
+    private void ReportCancellationCallbackFailure()
+    {
+        var session = _operations.CurrentSession;
+        if (session is null) return;
+        ReportOperationError(ExplorerOperationError.Unexpected, session, session.Token);
     }
 
     private bool CanApplyOperationResult(WorkspaceOperationSession? session, CancellationToken token) =>
@@ -459,7 +450,7 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
         WorkspaceOperationSession session, CancellationToken token, int? expectedEpoch = null, IWorkspaceSession? expectedStore = null)
     {
         await ApplyScanResultAsync(new MarkdownScanResult(status, Array.Empty<MarkdownDocument>(), errorCode),
-            epoch: expectedEpoch ?? Volatile.Read(ref _presentation.WorkspaceEpoch), expectedStore: expectedStore,
+            epoch: expectedEpoch ?? _presentation.CurrentWorkspaceEpoch, expectedStore: expectedStore,
             operationSession: session, cancellationToken: token,
             allowCancelledToken: status == ScanStatus.Cancelled);
     }
@@ -502,9 +493,9 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
     /// <summary>Safe local display name of the open workspace.</summary>
     public string WorkspaceHeader => WorkspacePath is null ? Copy.EmptyTitle : Path.GetFileName(WorkspacePath);
     /// <summary>Whether an explicit local workspace is open.</summary>
-    public bool IsWorkspaceOpen => _presentation.Session is not null;
+    public bool IsWorkspaceOpen => _presentation.CaptureOwner().Session is not null;
     /// <summary>Enabled source grants in the current workspace.</summary>
-    public ObservableCollection<SourceGrant> Sources => _presentation.Sources;
+    public ReadOnlyObservableCollection<SourceGrant> Sources => _presentation.Sources;
     /// <summary>Disabled grants whose derived index cleanup can be resumed safely.</summary>
     public ObservableCollection<SourceGrant> PendingRevocationCleanup { get; } = new();
     /// <summary>Whether the current workspace has idempotent cleanup work to retry.</summary>
@@ -518,7 +509,7 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
     public void DisposeSourceWatchers()
     {
         IWorkspaceResources? resources;
-        lock (_presentation.Gate) resources = _presentation.Resources;
+        resources = _presentation.CaptureOwner().Resources;
         resources?.StopWatchers();
     }
 
@@ -527,7 +518,7 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
     {
         var resources = await OnUiAsync(() =>
         {
-            lock (_presentation.Gate) return _presentation.Resources;
+            return _presentation.CaptureOwner().Resources;
         });
         if (resources is not null) await resources.StopWatchersAsync().ConfigureAwait(false);
     }
@@ -555,27 +546,17 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
                     if (openAttempt != _workspaceOpenAttempt || !CanApplyOperationResult(operationSession, cancellationToken)) return;
                     var preparedResources = preparation.TransferResources();
                     RotateWorkspaceImportLifetime();
-                    Interlocked.Increment(ref _presentation.WorkspaceEpoch);
-                    lock (_presentation.Gate)
-                    {
-                        superseded = _presentation.Resources;
-                        _presentation.Resources = preparedResources;
-                        _presentation.Session = preparedResources.Session;
-                        _presentation.ExcludedSourceIds.Clear();
-                        _presentation.RevokingSourceIds.Clear();
-                        foreach (var sourceId in preparation.ExcludedSourceIds) _presentation.ExcludedSourceIds.Add(sourceId);
-                        _presentation.SourceEpochs.Clear();
-                    }
+                    superseded = _presentation.AdoptWorkspace(preparedResources.Session, preparedResources,
+                        preparation.ExcludedSourceIds, preparation.VisibleSources);
                     committed = true;
                     WorkspacePath = preparation.Root;
-                    Sources.Clear(); PendingRevocationCleanup.Clear();
+                    PendingRevocationCleanup.Clear();
                     foreach (var cleanupCandidate in preparation.RevocationCleanupCandidates) PendingRevocationCleanup.Add(cleanupCandidate);
                     this.RaisePropertyChanged(nameof(HasPendingRevocationCleanup));
                     Scan = null; SelectedDocument = null; _selectedDocumentSourceId = null;
                     _lastImportDisposition = null; _pendingIndexSourceId = null;
                     _search.ClearForWorkspaceChange(); SelectedSource = null;
                     _lastCompleteScan = null; this.RaisePropertyChanged(nameof(LastCompleteScan));
-                    foreach (var grant in preparation.VisibleSources) Sources.Add(grant);
                     this.RaisePropertyChanged(nameof(IsWorkspaceOpen));
                     this.RaisePropertyChanged(nameof(WorkspaceHeader));
                     ExplorerStatus = preparation.RevocationCleanupStateUnknown && preparation.RevocationCleanupCandidates.Count > 0
@@ -620,11 +601,8 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
                 if (result.SourceId is not null && store is not null)
                 {
                     var grant = new SourceGrant(result.SourceId, root, IsEnabled: true);
-                    if (!Sources.Any(source => source.SourceId == grant.SourceId)) Sources.Add(grant);
-                    lock (_presentation.Gate)
-                    {
-                        _presentation.Resources?.TryAddReconciler(grant);
-                    }
+                    _presentation.AddVisibleSource(grant);
+                    _presentation.TryAddReconciler(grant);
                 }
 
                 _lastImportDisposition = result.Disposition;
@@ -685,9 +663,9 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
     {
         var capture = await OnUiAsync(() =>
         {
-            lock (_presentation.Gate)
-                return (Grant: SelectedSource, Store: _presentation.Session, Owner: _presentation.Resources,
-                    Epoch: Volatile.Read(ref _presentation.WorkspaceEpoch), SourceEpoch: SelectedSource is null ? 0 : _presentation.SourceEpochs.GetValueOrDefault(SelectedSource.SourceId));
+            var owner = _presentation.CaptureOwner();
+            return (Grant: SelectedSource, Store: owner.Session, Owner: owner.Resources,
+                Epoch: owner.WorkspaceEpoch, SourceEpoch: SelectedSource is null ? 0 : _presentation.SourceEpoch(SelectedSource.SourceId));
         });
         var grant = capture.Grant;
         var store = capture.Store;
@@ -696,7 +674,7 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
         var sourceEpoch = capture.SourceEpoch;
         if (grant is null || store is null || owner is null || !ReferenceEquals(owner.Session, store)) return;
         ISourceReconciler? reconciler;
-        lock (_presentation.Gate) reconciler = ReferenceEquals(_presentation.Resources, owner) ? owner.GetReconciler(grant.SourceId) : null;
+        reconciler = _presentation.ReconcilerForCurrentOwner(owner, grant);
         if (reconciler is null)
         {
             await SetReconciliationStatusAsync(copy => copy.ScanUnreachable, store, epoch, grant.SourceId, sourceEpoch,
@@ -730,21 +708,17 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
         await OnUiAsync(() =>
         {
             if (!IsCurrent(store, epoch) || !CanApplyOperationResult(operationSession, cancellationToken)) return;
-            lock (_presentation.Gate)
+            if (!_presentation.IsSourceProjectionCurrent(owner, store, sourceId, sourceEpoch,
+                    requireVisible: false, allowUnavailable: allowUnavailableSelectedSource)) return;
+            if (requireSelectedSource)
             {
-                if (!ReferenceEquals(_presentation.Resources, owner) || !ReferenceEquals(owner.Session, store) ||
-                    _presentation.SourceEpochs.GetValueOrDefault(sourceId) != sourceEpoch || _presentation.ExcludedSourceIds.Contains(sourceId) ||
-                    _presentation.RevokingSourceIds.Contains(sourceId)) return;
-                if (requireSelectedSource)
-                {
-                    if (SelectedSource is not { } selected || selected.SourceId != sourceId ||
-                        !SourcePathRules.SamePath(selected.Root, root)) return;
-                }
-                else if (expectedHit is null || !_search.IsSelected(expectedHit)) return;
-                var unavailable = owner.UnavailableSourceIds.Contains(sourceId);
-                if (unavailable && !allowUnavailableSelectedSource) return;
-                if (allowUnavailableSelectedSource && !unavailable) return;
+                if (SelectedSource is not { } selected || selected.SourceId != sourceId ||
+                    !SourcePathRules.SamePath(selected.Root, root)) return;
             }
+            else if (expectedHit is null || !_search.IsSelected(expectedHit)) return;
+            var unavailable = owner.UnavailableSourceIds.Contains(sourceId);
+            if (unavailable && !allowUnavailableSelectedSource) return;
+            if (allowUnavailableSelectedSource && !unavailable) return;
             ExplorerStatus = getStatus(Copy);
         });
     }
@@ -772,11 +746,7 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
         if (grant is null) return;
         var (store, owner, epoch) = CaptureWorkspaceResources();
         if (store is null || owner is null) return;
-        lock (_presentation.Gate)
-        {
-            _presentation.RevokingSourceIds.Add(grant.SourceId);
-            _presentation.SourceEpochs[grant.SourceId] = _presentation.SourceEpochs.GetValueOrDefault(grant.SourceId) + 1;
-        }
+        _presentation.BeginSourceRevocation(grant.SourceId);
         await ExecuteRevocationAsync(grant, store, owner, epoch, operationSession, cancellationToken).ConfigureAwait(false);
     }
 
@@ -791,11 +761,7 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (!IsCurrent(store, epoch)) return;
-            lock (_presentation.Gate)
-            {
-                _presentation.RevokingSourceIds.Add(grant.SourceId);
-                _presentation.SourceEpochs[grant.SourceId] = _presentation.SourceEpochs.GetValueOrDefault(grant.SourceId) + 1;
-            }
+            _presentation.BeginSourceRevocation(grant.SourceId);
             var result = await ExecuteRevocationAsync(grant, store, owner, epoch, operationSession, cancellationToken).ConfigureAwait(false);
             unexpected |= result.FailureKind == SourceRevocationFailureKind.Unexpected || result.PresentationBoundaryFailed ||
                           result.CleanupState == SourceRevocationCleanupState.QuiescenceUnconfirmed;
@@ -837,7 +803,7 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
                             : result.FailureKind == SourceRevocationFailureKind.Unexpected || result.PresentationBoundaryFailed
                                 ? Copy.RevocationUnexpectedComplete
                                 : Copy.RevocationComplete;
-                        lock (_presentation.Gate) _presentation.RevokingSourceIds.Remove(grant.SourceId);
+                        _presentation.SetSourceRevocationState(grant.SourceId, revoking: false, advanceEpoch: false);
                         break;
                     case SourceRevocationCleanupState.Pending:
                     case SourceRevocationCleanupState.QuiescenceUnconfirmed:
@@ -849,17 +815,13 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
                         break;
                     default:
                         ExplorerStatus = Copy.RevocationUnknown;
-                        lock (_presentation.Gate) _presentation.RevokingSourceIds.Add(grant.SourceId);
+                        _presentation.SetSourceRevocationState(grant.SourceId, revoking: true, advanceEpoch: false);
                         break;
                 }
                 return;
             }
 
-            lock (_presentation.Gate)
-            {
-                _presentation.RevokingSourceIds.Remove(grant.SourceId);
-                _presentation.SourceEpochs[grant.SourceId] = _presentation.SourceEpochs.GetValueOrDefault(grant.SourceId) + 1;
-            }
+            _presentation.SetSourceRevocationState(grant.SourceId, revoking: false, advanceEpoch: true);
             ExplorerStatus = result.FailureKind switch
             {
                 SourceRevocationFailureKind.ExpectedPersistence => Copy.RevocationFailed,
@@ -874,7 +836,7 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
 
     private void HideRevokedSource(SourceGrant grant, SourceRevocationCommitState state)
     {
-        Sources.Remove(Sources.FirstOrDefault(item => item.SourceId == grant.SourceId) ?? grant);
+        _presentation.RemoveVisibleSource(grant.SourceId);
         _search.RemoveSource(grant.SourceId);
         if (SelectedSource?.SourceId == grant.SourceId) SelectedSource = null;
         if (_selectedDocumentSourceId == grant.SourceId)
@@ -885,12 +847,8 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
             _lastCompleteScan = null;
             this.RaisePropertyChanged(nameof(LastCompleteScan));
         }
-        lock (_presentation.Gate)
-        {
-            if (state == SourceRevocationCommitState.Unknown) _presentation.RevokingSourceIds.Add(grant.SourceId);
-            else _presentation.RevokingSourceIds.Remove(grant.SourceId);
-            _presentation.SourceEpochs[grant.SourceId] = _presentation.SourceEpochs.GetValueOrDefault(grant.SourceId) + 1;
-        }
+        _presentation.SetSourceRevocationState(grant.SourceId,
+            revoking: state == SourceRevocationCommitState.Unknown, advanceEpoch: true);
         if (state != SourceRevocationCommitState.Unknown) SetPendingRevocation(grant);
         ExplorerStatus = state == SourceRevocationCommitState.Unknown ? Copy.RevocationUnknown : Copy.RevocationPending;
     }
@@ -919,15 +877,10 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
     {
         var capture = await OnUiAsync(() =>
         {
-            lock (_presentation.Gate)
-            {
-                var hit = requestedHit;
-                var scope = Sources.Where(grant => grant.IsEnabled && !_presentation.RevokingSourceIds.Contains(grant.SourceId) &&
-                    !IsSourceExcludedLocked(grant.SourceId)).ToArray();
-                return (Store: _presentation.Session, Owner: _presentation.Resources, Epoch: Volatile.Read(ref _presentation.WorkspaceEpoch),
-                    Hit: hit, SourceEpoch: hit is null ? 0 : _presentation.SourceEpochs.GetValueOrDefault(hit.SourceId),
-                    AuthorizedScope: scope);
-            }
+            var owner = _presentation.CaptureOwner();
+            return (Store: owner.Session, Owner: owner.Resources, Epoch: owner.WorkspaceEpoch,
+                Hit: requestedHit, SourceEpoch: _presentation.SourceEpoch(requestedHit.SourceId),
+                AuthorizedScope: _presentation.CaptureOpenScope());
         });
         var store = capture.Store;
         var owner = capture.Owner;
@@ -983,14 +936,9 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
         await OnUiAsync(() =>
         {
             if (!IsCurrent(store, epoch) || !CanApplyOperationResult(operationSession, cancellationToken)) return;
-            lock (_presentation.Gate)
-            {
-                if (!ReferenceEquals(_presentation.Resources, owner) || !ReferenceEquals(owner.Session, store) ||
-                    _presentation.SourceEpochs.GetValueOrDefault(hit.SourceId) != sourceEpoch || IsSourceExcludedLocked(hit.SourceId) ||
-                    _presentation.RevokingSourceIds.Contains(hit.SourceId) || !_search.IsSelected(hit) ||
-                    !Sources.Any(source => source.IsEnabled && source.SourceId == hit.SourceId &&
-                        SourcePathRules.SamePath(source.Root, grant.Root))) return;
-            }
+            if (!_presentation.IsSourceProjectionCurrent(owner, store, hit.SourceId, sourceEpoch, requireVisible: true) ||
+                !_search.IsSelected(hit) || !Sources.Any(source => source.SourceId == hit.SourceId &&
+                    SourcePathRules.SamePath(source.Root, grant.Root))) return;
             if (cancellationToken.IsCancellationRequested) return;
             SetScanResult(scan, selectFirstCompleteDocument: false);
             _selectedDocumentSourceId = hit.SourceId;
@@ -1007,13 +955,9 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
         CancellationToken cancellationToken)
     {
         ISourceReconciler? reconciler;
-        lock (_presentation.Gate)
-        {
-            if (!ReferenceEquals(_presentation.Resources, owner) || !ReferenceEquals(owner.Session, store) ||
-                _presentation.SourceEpochs.GetValueOrDefault(hit.SourceId) != sourceEpoch || IsSourceExcludedLocked(hit.SourceId) ||
-                _presentation.RevokingSourceIds.Contains(hit.SourceId) || !_search.IsSelected(hit)) return false;
-            reconciler = owner.GetReconciler(grant.SourceId);
-        }
+        if (!_presentation.IsSourceProjectionCurrent(owner, store, hit.SourceId, sourceEpoch, requireVisible: true) ||
+            !_search.IsSelected(hit)) return false;
+        reconciler = _presentation.ReconcilerForCurrentOwner(owner, grant);
         if (reconciler is null) return false;
 
         var result = await reconciler.ReconcileAsync(grant, cancellationToken).ConfigureAwait(false);
@@ -1035,11 +979,9 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
         await OnUiAsync(() =>
         {
             if (!IsCurrent(store, epoch) || !CanApplyOperationResult(operationSession, cancellationToken)) return;
-            lock (_presentation.Gate)
-                if (!ReferenceEquals(_presentation.Resources, owner) || _presentation.SourceEpochs.GetValueOrDefault(hit.SourceId) != sourceEpoch ||
-                    IsSourceExcludedLocked(hit.SourceId) || _presentation.RevokingSourceIds.Contains(hit.SourceId) ||
-                    !_search.IsSelected(hit) || !Sources.Any(source => source.IsEnabled && source.SourceId == hit.SourceId &&
-                        SourcePathRules.SamePath(source.Root, grant.Root))) return;
+            if (!_presentation.IsSourceProjectionCurrent(owner, store, hit.SourceId, sourceEpoch, requireVisible: true) ||
+                !_search.IsSelected(hit) || !Sources.Any(source => source.SourceId == hit.SourceId &&
+                    SourcePathRules.SamePath(source.Root, grant.Root))) return;
             if (hit.SourceId == _pendingIndexSourceId)
             {
                 _pendingIndexSourceId = null;
@@ -1058,10 +1000,8 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
         await OnUiAsync(() =>
         {
             if (!IsCurrent(store, epoch) || !CanApplyOperationResult(operationSession, cancellationToken)) return;
-            lock (_presentation.Gate)
-                if (!ReferenceEquals(_presentation.Resources, owner) || _presentation.SourceEpochs.GetValueOrDefault(hit.SourceId) != sourceEpoch ||
-                    IsSourceExcludedLocked(hit.SourceId) || _presentation.RevokingSourceIds.Contains(hit.SourceId) ||
-                    !_search.IsSelected(hit)) return;
+            if (!_presentation.IsSourceProjectionCurrent(owner, store, hit.SourceId, sourceEpoch, requireVisible: true) ||
+                !_search.IsSelected(hit)) return;
             OperationError = error;
             ExplorerStatus = Copy.ScanFailed;
         });
@@ -1086,7 +1026,7 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
 
     /// <summary>Shows a safe UI outcome for a picker failure, cancellation, or invalid URI.</summary>
     public async Task RecordImportOutcomeAsync(ScanStatus status, string? errorCode = null) =>
-        await ApplyScanResultAsync(new MarkdownScanResult(status, Array.Empty<MarkdownDocument>(), errorCode), epoch: Volatile.Read(ref _presentation.WorkspaceEpoch));
+        await ApplyScanResultAsync(new MarkdownScanResult(status, Array.Empty<MarkdownDocument>(), errorCode), epoch: _presentation.CurrentWorkspaceEpoch);
 
     private async Task ApplyScanResultAsync(MarkdownScanResult result, string? sourceId = null, int? epoch = null,
         IWorkspaceSession? expectedStore = null, int? expectedSourceEpoch = null, WorkspaceOperationSession? operationSession = null,
@@ -1097,13 +1037,11 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
             if (!(allowCancelledToken
                     ? operationSession is null || _operations.CanApply(operationSession, operationSession.Token)
                     : CanApplyOperationResult(operationSession, cancellationToken))) return;
-            if (epoch.HasValue && (epoch.Value != Volatile.Read(ref _presentation.WorkspaceEpoch) ||
+            if (epoch.HasValue && (epoch.Value != _presentation.CurrentWorkspaceEpoch ||
                 (expectedStore is not null && !ReferenceEquals(CaptureWorkspace().Store, expectedStore)))) return;
             if (sourceId is not null && expectedSourceEpoch.HasValue)
             {
-                lock (_presentation.Gate)
-                    if (_presentation.SourceEpochs.GetValueOrDefault(sourceId) != expectedSourceEpoch.Value ||
-                        IsSourceExcludedLocked(sourceId) || _presentation.RevokingSourceIds.Contains(sourceId)) return;
+                if (!_presentation.IsCurrentSourceProjection(sourceId, expectedSourceEpoch.Value, requireVisible: false)) return;
             }
             Scan = result;
             if (result.Status == ScanStatus.Complete)
@@ -1135,12 +1073,14 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
 
     private (IWorkspaceSession? Store, int Epoch) CaptureWorkspace()
     {
-        lock (_presentation.Gate) return (_presentation.Session, Volatile.Read(ref _presentation.WorkspaceEpoch));
+        var capture = _presentation.CaptureOwner();
+        return (capture.Session, capture.WorkspaceEpoch);
     }
 
     private (IWorkspaceSession? Store, IWorkspaceResources? Owner, int Epoch) CaptureWorkspaceResources()
     {
-        lock (_presentation.Gate) return (_presentation.Session, _presentation.Resources, Volatile.Read(ref _presentation.WorkspaceEpoch));
+        var capture = _presentation.CaptureOwner();
+        return (capture.Session, capture.Resources, capture.WorkspaceEpoch);
     }
 
     private ImportWorkspaceCapture CaptureImportWorkspace(CancellationToken operationToken)
@@ -1161,15 +1101,14 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
 
     private bool IsCurrent(IWorkspaceSession store, int epoch)
     {
-        lock (_presentation.Gate) return epoch == Volatile.Read(ref _presentation.WorkspaceEpoch) && ReferenceEquals(_presentation.Session, store);
+        return _presentation.IsCurrent(store, epoch);
     }
 
-    private bool IsSourceExcludedLocked(string sourceId) => _presentation.ExcludedSourceIds.Contains(sourceId) ||
-        _presentation.Resources?.UnavailableSourceIds.Contains(sourceId) == true;
+    private bool IsSourceExcludedLocked(string sourceId) => _presentation.IsSourceExcluded(sourceId);
 
     private bool IsCurrentCapture(IWorkspaceSession? store, int epoch)
     {
-        lock (_presentation.Gate) return epoch == Volatile.Read(ref _presentation.WorkspaceEpoch) && ReferenceEquals(_presentation.Session, store);
+        return _presentation.IsCurrent(store, epoch);
     }
 
     private bool IsCurrentWorkspaceOpenAttempt(int attempt)
