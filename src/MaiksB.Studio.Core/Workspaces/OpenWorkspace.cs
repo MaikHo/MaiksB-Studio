@@ -67,7 +67,7 @@ public interface IWorkspaceResources : IDisposable, IAsyncDisposable
     void StopWatchers();
     /// <summary>Asynchronously stops current watchers while retaining this workspace owner for later reactivation.</summary>
     ValueTask StopWatchersAsync();
-    /// <summary>Activates passive watchers after the owning host has published this resource set.</summary>
+    /// <summary>Activates passive watchers after publication and updates this owner's current unavailable scope.</summary>
     void Activate();
 }
 
@@ -103,7 +103,7 @@ public sealed class WorkspaceOpenPreparation : IAsyncDisposable
     /// <summary>Enabled grants that do not overlap the workspace root.</summary>
     public IReadOnlyList<SourceGrant> VisibleSources { get; }
 
-    /// <summary>Grants excluded by workspace overlap or unavailable source adapters.</summary>
+    /// <summary>Grants excluded by the authoritative workspace overlap policy.</summary>
     public IReadOnlyCollection<string> ExcludedSourceIds { get; }
 
     /// <summary>Host resources owned by this preparation until ownership is transferred or disposed.</summary>
@@ -198,7 +198,6 @@ public sealed class OpenWorkspace
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (!ReferenceEquals(resources.Session, session)) throw new WorkspaceOpenRejectedException();
-            excluded.UnionWith(resources.UnavailableSourceIds);
             return new WorkspaceOpenPreparation(identity.Root, identity.Id, Array.AsReadOnly(visible.ToArray()),
                 Array.AsReadOnly(excluded.ToArray()), resources);
         }

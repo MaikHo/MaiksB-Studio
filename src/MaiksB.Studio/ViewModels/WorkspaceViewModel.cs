@@ -698,8 +698,7 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
                     if (!Sources.Any(source => source.SourceId == grant.SourceId)) Sources.Add(grant);
                     lock (_stateGate)
                     {
-                        if (_workspaceResources?.TryAddReconciler(grant) == true) _excludedSourceIds.Remove(grant.SourceId);
-                        else _excludedSourceIds.Add(grant.SourceId);
+                        _workspaceResources?.TryAddReconciler(grant);
                     }
                 }
 
@@ -769,6 +768,8 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
         lock (_stateGate)
         {
             excluded = new HashSet<string>(_excludedSourceIds, StringComparer.Ordinal);
+            if (_workspaceResources is { } resources)
+                excluded.UnionWith(resources.UnavailableSourceIds);
             excluded.UnionWith(_revokingSourceIds);
             sourceEpochs = visibleSourceIds.Where(sourceId => !excluded.Contains(sourceId))
                 .Distinct(StringComparer.Ordinal)
@@ -813,7 +814,7 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
             if (!IsCurrent(store, epoch) || !CanApplyOperationResult(operationSession, cancellationToken)) return;
             lock (_stateGate)
                 safeHits = safeHits.Where(hit => sourceEpochs.TryGetValue(hit.SourceId, out var captured) &&
-                    _sourceEpochs.GetValueOrDefault(hit.SourceId) == captured && !_excludedSourceIds.Contains(hit.SourceId) &&
+                    _sourceEpochs.GetValueOrDefault(hit.SourceId) == captured && !IsSourceExcludedLocked(hit.SourceId) &&
                     !_revokingSourceIds.Contains(hit.SourceId)).ToArray();
             SearchHits.Clear(); foreach (var hit in safeHits) SearchHits.Add(hit);
             if (SelectedHit is not null && !safeHits.Contains(SelectedHit)) SelectedHit = null;
@@ -915,7 +916,7 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
         int sourceEpoch;
         lock (_stateGate)
         {
-            if (_excludedSourceIds.Contains(hit.SourceId)) return false;
+            if (IsSourceExcludedLocked(hit.SourceId)) return false;
             sourceEpoch = _sourceEpochs.GetValueOrDefault(hit.SourceId);
         }
         var enabledSources = await store.GetEnabledSourcesAsync(cancellationToken).ConfigureAwait(false);
@@ -926,7 +927,7 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
         if (!IsCurrent(store, epoch)) return false;
         if (!(await store.GetEnabledSourcesAsync(cancellationToken).ConfigureAwait(false)).Any(source => source.SourceId == hit.SourceId)) return false;
         lock (_stateGate)
-            if (_sourceEpochs.GetValueOrDefault(hit.SourceId) != sourceEpoch || _excludedSourceIds.Contains(hit.SourceId) || _revokingSourceIds.Contains(hit.SourceId)) return false;
+            if (_sourceEpochs.GetValueOrDefault(hit.SourceId) != sourceEpoch || IsSourceExcludedLocked(hit.SourceId) || _revokingSourceIds.Contains(hit.SourceId)) return false;
         var document = scan.Status == ScanStatus.Complete ? scan.Documents.FirstOrDefault(item => item.RelativePath == hit.RelativePath) : null;
         if (document is null) return false;
         var revision = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(document.Content))).ToLowerInvariant();
@@ -945,13 +946,13 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
             !(await store.GetEnabledSourcesAsync(cancellationToken).ConfigureAwait(false)).Any(source => source.SourceId == hit.SourceId)) return false;
         cancellationToken.ThrowIfCancellationRequested();
         lock (_stateGate)
-            if (_sourceEpochs.GetValueOrDefault(hit.SourceId) != sourceEpoch || _excludedSourceIds.Contains(hit.SourceId) || _revokingSourceIds.Contains(hit.SourceId)) return false;
+            if (_sourceEpochs.GetValueOrDefault(hit.SourceId) != sourceEpoch || IsSourceExcludedLocked(hit.SourceId) || _revokingSourceIds.Contains(hit.SourceId)) return false;
         await ApplyScanResultAsync(scan, grant.SourceId, epoch, store, sourceEpoch, operationSession, cancellationToken).ConfigureAwait(false);
         var opened = false;
         await OnUiAsync(() =>
         {
             lock (_stateGate)
-                if (_sourceEpochs.GetValueOrDefault(hit.SourceId) != sourceEpoch || _excludedSourceIds.Contains(hit.SourceId) || _revokingSourceIds.Contains(hit.SourceId)) return;
+                if (_sourceEpochs.GetValueOrDefault(hit.SourceId) != sourceEpoch || IsSourceExcludedLocked(hit.SourceId) || _revokingSourceIds.Contains(hit.SourceId)) return;
             if (!IsCurrent(store, epoch) || !CanApplyOperationResult(operationSession, cancellationToken)) return;
             SelectedDocument = document;
             _selectedDocumentSourceId = hit.SourceId;
@@ -996,7 +997,7 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
             {
                 lock (_stateGate)
                     if (_sourceEpochs.GetValueOrDefault(sourceId) != expectedSourceEpoch.Value ||
-                        _excludedSourceIds.Contains(sourceId) || _revokingSourceIds.Contains(sourceId)) return;
+                        IsSourceExcludedLocked(sourceId) || _revokingSourceIds.Contains(sourceId)) return;
             }
             Scan = result;
             if (result.Status == ScanStatus.Complete)
@@ -1053,6 +1054,9 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
     {
         lock (_stateGate) return epoch == Volatile.Read(ref _workspaceEpoch) && ReferenceEquals(_store, store);
     }
+
+    private bool IsSourceExcludedLocked(string sourceId) => _excludedSourceIds.Contains(sourceId) ||
+        _workspaceResources?.UnavailableSourceIds.Contains(sourceId) == true;
 
     private bool IsCurrentCapture(IWorkspaceSession? store, int epoch)
     {

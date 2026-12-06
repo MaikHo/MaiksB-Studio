@@ -144,6 +144,13 @@ internal sealed class WorkspaceResources(IWorkspaceSession session, IMarkdownSou
 
     private bool TryActivateLocked(string sourceId, ISourceReconciler reconciler)
     {
+        if (!_grants.TryGetValue(sourceId, out var grant) || !Directory.Exists(grant.Root))
+        {
+            _reconcilers.Remove(sourceId);
+            _unavailable.Add(sourceId);
+            TrackDrainLocked([reconciler]);
+            return false;
+        }
         try
         {
             reconciler.Activate();

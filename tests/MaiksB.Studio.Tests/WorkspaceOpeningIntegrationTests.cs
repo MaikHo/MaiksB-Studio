@@ -182,6 +182,34 @@ public sealed class WorkspaceOpeningIntegrationTests
         finally { Directory.Delete(workspaceRoot, recursive: true); }
     }
 
+    [Fact]
+    [Trait("Suite", "Integration")]
+    public async Task SourceRemovedAfterPreparationIsExcludedBeforeAnyWatcherScan()
+    {
+        var workspaceRoot = NewRoot();
+        var sourceRoot = Path.Combine(workspaceRoot, "source");
+        Directory.CreateDirectory(sourceRoot);
+        try
+        {
+            var id = WorkspaceId.Create();
+            var store = await WorkspaceStore.OpenAsync(workspaceRoot, id);
+            var grant = new SourceGrant(WorkspaceId.Create().Value, sourceRoot, true);
+            await ((ISourceGrantStore)store).GrantSourceAsync(id.Value, grant.SourceId, sourceRoot, CancellationToken.None);
+            var scanner = new DelayedScanner();
+            var resources = (WorkspaceResources)new WorkspaceResourcesFactory(scanner).Create(store, [grant], CancellationToken.None);
+            Assert.Empty(resources.UnavailableSourceIds);
+
+            Directory.Delete(sourceRoot);
+            resources.Activate();
+
+            Assert.Contains(grant.SourceId, resources.UnavailableSourceIds);
+            Assert.Null(resources.GetReconciler(grant.SourceId));
+            Assert.Equal(0, scanner.Calls);
+            await resources.DisposeAsync();
+        }
+        finally { Directory.Delete(workspaceRoot, recursive: true); }
+    }
+
     private static OpenWorkspace CreateOpenWorkspace()
     {
         var scanner = new MarkdownSourceScanner();

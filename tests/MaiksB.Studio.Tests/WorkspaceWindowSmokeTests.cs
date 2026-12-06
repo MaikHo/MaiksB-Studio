@@ -1177,7 +1177,7 @@ public sealed class WorkspaceWindowSmokeTests
         var missing = Path.Combine(missingParent.Path, "will-disappear");
         Directory.CreateDirectory(missing);
         await File.WriteAllTextAsync(Path.Combine(missing, "cached.md"), "cached missingtoken content");
-        await File.WriteAllTextAsync(Path.Combine(allowed.Path, "allowed.md"), "accessible source token");
+        await File.WriteAllTextAsync(Path.Combine(allowed.Path, "allowed.md"), "accessible source token missingtoken");
         var viewModel = WorkspaceViewModelFixture.Create();
         var window = new MainWindow(viewModel);
         window.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
@@ -1197,11 +1197,17 @@ public sealed class WorkspaceWindowSmokeTests
         await store.IndexCompleteSourceAsync(missingId, await new MarkdownSourceScanner().ScanAsync(missing));
         var allowedScan = await new MarkdownSourceScanner().ScanAsync(allowed.Path);
         await store.IndexCompleteSourceAsync(allowedId, allowedScan);
-        Directory.Delete(missing, recursive: true);
         await File.WriteAllTextAsync(Path.Combine(workspace.Path, "accidental.md"), "workspace storage token");
         await store.GrantSourceAsync(overlappingId, workspace.Path);
         await store.IndexCompleteSourceAsync(overlappingId, await new MarkdownSourceScanner().ScanAsync(workspace.Path));
 
+        viewModel.WorkspaceOpenPreparedOverride = preparation =>
+        {
+            Assert.DoesNotContain(missingId, preparation.Resources.UnavailableSourceIds);
+            Directory.Delete(missing, recursive: true);
+            viewModel.WorkspaceOpenPreparedOverride = null;
+            return Task.CompletedTask;
+        };
         await viewModel.OpenWorkspaceAsync(workspace.Path);
         Assert.True(viewModel.IsWorkspaceOpen);
         if (!OperatingSystem.IsWindows())
@@ -1219,7 +1225,7 @@ public sealed class WorkspaceWindowSmokeTests
         Assert.Equal(allowedId, Assert.Single(viewModel.SearchHits).SourceId);
         viewModel.SearchQuery = "missingtoken";
         await viewModel.SearchAsync();
-        Assert.Empty(viewModel.SearchHits);
+        Assert.Equal(allowedId, Assert.Single(viewModel.SearchHits).SourceId);
         viewModel.SelectedSource = viewModel.Sources.Single(grant => grant.SourceId == missingId);
         await viewModel.ReindexAsync();
         Assert.Equal(ScanStatus.Unreachable, viewModel.Scan?.Status);
