@@ -51,6 +51,31 @@ public sealed class SearchDocumentsTests
     }
 
     [Fact]
+    public async Task ExecuteAsync_AdapterCannotMutateTheAuthorizationSnapshot()
+    {
+        var outcome = await _search.ExecuteAsync(
+            new FakeIndex(["allowed", "outside"], [new SearchHit("workspace", "outside", "note.md", "r", "s")], mutateScope: true),
+            "workspace", "q", 20, new List<string> { "allowed" });
+
+        Assert.IsType<SearchFailed>(outcome);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_SnapshotsMutableAdapterResultsBeforeFinalGrantRead()
+    {
+        var hits = new List<SearchHit> { new("workspace", "allowed", "note.md", "revision", "snippet") };
+        var port = new FakeIndex(["allowed"], hits, activeSourcesByRead: read =>
+        {
+            if (read == 2) hits.Add(new SearchHit("foreign-workspace", "allowed", "late.md", "r2", "late"));
+            return ["allowed"];
+        });
+
+        var outcome = Assert.IsType<SearchSucceeded>(await _search.ExecuteAsync(port, "workspace", "q", 20, ["allowed"]));
+
+        Assert.Equal(["note.md"], outcome.Hits.Select(hit => hit.RelativePath));
+    }
+
+    [Fact]
     public async Task ExecuteAsync_RevalidatesGrantsAfterAdapterAndFiltersRevokedHit()
     {
         var hit = new SearchHit("workspace", "allowed", "note.md", "revision", "snippet");
@@ -181,9 +206,26 @@ public sealed class SearchDocumentsTests
         await Assert.ThrowsAsync<Exception>(() => _search.ExecuteAsync(port, "workspace", "q", 20, ["allowed"]));
     }
 
+    [Fact]
+    public async Task ExecuteAsync_DoesNotClassifyAdapterInvalidOperationAsExpectedFailure()
+    {
+        var port = new FakeIndex(["allowed"], [], exceptionToThrow: new InvalidOperationException("synthetic adapter defect"));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _search.ExecuteAsync(port, "workspace", "q", 20, ["allowed"]));
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_MapsWorkspaceBindingRejectionToTypedExpectedFailure()
+    {
+        var outcome = await _search.ExecuteAsync(new FakeIndex([], [], failOnGrantRead: true), "workspace", "q", 20, ["allowed"]);
+
+        Assert.IsType<SearchFailed>(outcome);
+    }
+
     private sealed class FakeIndex(IReadOnlyCollection<string> active, IReadOnlyList<SearchHit> hits,
         bool failOnGrantRead = false, bool throwUnexpected = false, bool cancelDuringSearch = false,
-        Func<int, IReadOnlyCollection<string>>? activeSourcesByRead = null) : ISearchIndex
+        Func<int, IReadOnlyCollection<string>>? activeSourcesByRead = null, bool mutateScope = false,
+        Exception? exceptionToThrow = null) : ISearchIndex
     {
         public string? WorkspaceId { get; private set; }
         public IReadOnlyCollection<string>? Scope { get; private set; }
@@ -199,7 +241,8 @@ public sealed class SearchDocumentsTests
             GrantReads++;
             WorkspaceId = workspaceId;
             if (throwUnexpected) throw new Exception("unexpected");
-            if (failOnGrantRead) throw new InvalidOperationException("expected");
+            if (exceptionToThrow is not null) throw exceptionToThrow;
+            if (failOnGrantRead) throw new SearchWorkspaceMismatchException();
             return Task.FromResult(activeSourcesByRead?.Invoke(GrantReads) ?? active);
         }
 
@@ -212,6 +255,11 @@ public sealed class SearchDocumentsTests
             Query = query;
             Limit = limit;
             Scope = sourceScope;
+            if (mutateScope && sourceScope is ICollection<string> mutableScope)
+            {
+                try { mutableScope.Clear(); mutableScope.Add("outside"); }
+                catch (NotSupportedException) { }
+            }
             if (cancelDuringSearch) return CancelAsync(cancellationToken);
             return Task.FromResult(hits);
         }

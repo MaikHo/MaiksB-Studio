@@ -421,7 +421,13 @@ public sealed class WorkspaceWindowSmokeTests
         Assert.False(viewModel.IsBusy);
         await WaitForCanExecute(searchButton.Command!, true);
 
-        viewModel.SearchIndexOverride = store => new DelegateSearchIndex(store, (_, _, _, _) => throw new Exception("/private/path/secret.md"));
+        viewModel.SearchIndexOverride = store => new DelegateSearchIndex(store,
+            (_, _, _, _) => throw new MaiksB.Studio.Core.Search.SearchWorkspaceMismatchException());
+        await ExecuteBoundCommand(searchButton.Command!);
+        Assert.Equal(WorkspaceViewModel.ExplorerOperationError.Expected, viewModel.OperationError);
+        Assert.Equal(viewModel.Copy.ScanFailed, viewModel.OperationErrorMessage);
+
+        viewModel.SearchIndexOverride = store => new DelegateSearchIndex(store, (_, _, _, _) => throw new InvalidOperationException("/private/path/secret.md"));
         await ExecuteBoundCommand(searchButton.Command!);
         Assert.Equal(WorkspaceViewModel.ExplorerOperationError.Unexpected, viewModel.OperationError);
         Assert.Equal(viewModel.Copy.ScanFailed, viewModel.OperationErrorMessage);

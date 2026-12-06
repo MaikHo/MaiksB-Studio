@@ -714,9 +714,33 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
         var allowedIds = sourceEpochs.Keys.ToArray();
         var limit = 20;
         var searchIndex = SearchIndexOverride?.Invoke(store) ?? store;
-        var outcome = await _searchDocuments.ExecuteAsync(searchIndex, store.Id, query, limit, allowedIds, cancellationToken).ConfigureAwait(false);
+        SearchOutcome outcome;
+        try
+        {
+            outcome = await _searchDocuments.ExecuteAsync(searchIndex, store.Id, query, limit, allowedIds, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { return; }
+        catch
+        {
+            await OnUiAsync(() =>
+            {
+                if (!IsCurrent(store, epoch) || !CanApplyOperationResult(operationSession, cancellationToken)) return;
+                OperationError = ExplorerOperationError.Unexpected;
+                ExplorerStatus = Copy.ScanFailed;
+            });
+            return;
+        }
         if (outcome is SearchCancelled) return;
-        if (outcome is SearchFailed) throw new InvalidOperationException("Die Suche konnte nicht sicher abgeschlossen werden.");
+        if (outcome is SearchFailed)
+        {
+            await OnUiAsync(() =>
+            {
+                if (!IsCurrent(store, epoch) || !CanApplyOperationResult(operationSession, cancellationToken)) return;
+                OperationError = ExplorerOperationError.Expected;
+                ExplorerStatus = Copy.ScanFailed;
+            });
+            return;
+        }
         var hits = ((SearchSucceeded)outcome).Hits;
         if (!IsCurrent(store, epoch)) return;
         var safeHits = hits.Where(hit => sourceEpochs.ContainsKey(hit.SourceId)).Take(limit).ToArray();

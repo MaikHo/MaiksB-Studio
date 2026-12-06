@@ -1,4 +1,5 @@
 using MaiksB.Studio.Persistence;
+using MaiksB.Studio.Core.Search;
 using MaiksB.Studio.Sources;
 using Microsoft.Data.Sqlite;
 
@@ -121,7 +122,7 @@ public sealed class WorkspaceExplorerTests
                 store.SearchAsync(store.Id, "invalid*query", 1, Array.Empty<string>(), CancellationToken.None));
             await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
                 store.SearchAsync(store.Id, "valid query", 0, Array.Empty<string>(), CancellationToken.None));
-            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            await Assert.ThrowsAsync<SearchWorkspaceMismatchException>(() =>
                 store.SearchAsync("another-workspace", "opal scope sentinel", 1, [allowedId], CancellationToken.None));
         }
         finally { Directory.Delete(data, true); Directory.Delete(stale, true); Directory.Delete(allowed, true); }

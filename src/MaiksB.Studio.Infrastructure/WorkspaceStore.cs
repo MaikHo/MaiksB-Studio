@@ -240,7 +240,7 @@ public sealed class WorkspaceStore : ISearchIndex
     /// <summary>Returns active grants from this workspace after checking the requested identity.</summary>
     public Task<IReadOnlyCollection<string>> GetEnabledSourceIdsAsync(string workspaceId, CancellationToken cancellationToken) => Task.Run<IReadOnlyCollection<string>>(() =>
     {
-        EnsureWorkspace(workspaceId);
+        EnsureSearchWorkspace(workspaceId);
         return GetEnabledSourceIds(cancellationToken);
     }, cancellationToken);
 
@@ -248,7 +248,7 @@ public sealed class WorkspaceStore : ISearchIndex
     public Task<IReadOnlyList<SearchHit>> SearchAsync(string workspaceId, string query, int limit,
         IReadOnlyCollection<string> sourceScope, CancellationToken cancellationToken) => Task.Run<IReadOnlyList<SearchHit>>(async () =>
     {
-        EnsureWorkspace(workspaceId);
+        EnsureSearchWorkspace(workspaceId);
         ArgumentNullException.ThrowIfNull(sourceScope);
         var expression = SearchExpression(query);
         SearchQueryRules.ValidateLimit(limit);
@@ -280,6 +280,12 @@ public sealed class WorkspaceStore : ISearchIndex
     {
         if (!string.Equals(_workspaceId.Value, workspaceId, StringComparison.Ordinal))
             throw new InvalidOperationException("Der Suchadapter ist an einen anderen Workspace gebunden.");
+    }
+
+    private void EnsureSearchWorkspace(string workspaceId)
+    {
+        if (!string.Equals(_workspaceId.Value, workspaceId, StringComparison.Ordinal))
+            throw new SearchWorkspaceMismatchException();
     }
 
     /// <summary>Returns enabled sources only; path remains local and is not suitable for logs.</summary>

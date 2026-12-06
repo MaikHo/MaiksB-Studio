@@ -21,6 +21,13 @@ public sealed record SearchCancelled : SearchOutcome;
 /// <summary>Search could not safely complete for an expected invalid or unavailable request.</summary>
 public sealed record SearchFailed : SearchOutcome;
 
+/// <summary>The workspace-bound search adapter does not match the workspace selected by the host.</summary>
+public sealed class SearchWorkspaceMismatchException : Exception
+{
+    /// <summary>Creates the explicit workspace binding rejection.</summary>
+    public SearchWorkspaceMismatchException() : base("Search adapter workspace binding mismatch.") { }
+}
+
 /// <summary>Workspace-bound search adapter contract; every scope is explicit and non-null.</summary>
 public interface ISearchIndex
 {
@@ -51,7 +58,7 @@ public sealed class SearchDocuments
     /// <param name="limit">Maximum number of results.</param>
     /// <param name="authorizedSourceScope">Source IDs authorized by the host workflow. An empty scope returns no results.</param>
     /// <param name="cancellationToken">Cooperative cancellation token.</param>
-    /// <returns>A typed success, cancellation, or safe expected failure.</returns>
+    /// <returns>A typed success, cancellation, or safe expected failure. Unexpected adapter/runtime failures propagate.</returns>
     public async Task<SearchOutcome> ExecuteAsync(ISearchIndex index, string workspaceId, string query, int limit,
         IReadOnlyCollection<string> authorizedSourceScope, CancellationToken cancellationToken = default)
     {
@@ -61,8 +68,18 @@ public sealed class SearchDocuments
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            SearchQueryRules.ValidateQuery(query);
-            SearchQueryRules.ValidateLimit(limit);
+            try
+            {
+                SearchQueryRules.ValidateQuery(query);
+                SearchQueryRules.ValidateLimit(limit);
+            }
+            catch (ArgumentException)
+            {
+                return new SearchFailed();
+            }
+
+            // Keep the authorization decision private; neither a mutable caller collection nor the adapter
+            // receives this set or can change the scope later used to validate its answer.
             var authorized = authorizedSourceScope.ToHashSet(StringComparer.Ordinal);
             if (authorized.Count == 0) return new SearchSucceeded(Array.Empty<SearchHit>());
 
@@ -71,8 +88,10 @@ public sealed class SearchDocuments
             var scope = active.Where(authorized.Contains).ToHashSet(StringComparer.Ordinal);
             if (scope.Count == 0) return new SearchSucceeded(Array.Empty<SearchHit>());
 
-            var hits = await index.SearchAsync(workspaceId, query, limit, scope, cancellationToken).ConfigureAwait(false);
+            var adapterScope = Array.AsReadOnly(scope.ToArray());
+            var adapterHits = await index.SearchAsync(workspaceId, query, limit, adapterScope, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
+            var hits = adapterHits.ToArray();
             if (hits.Any(hit => !string.Equals(hit.WorkspaceId, workspaceId, StringComparison.Ordinal) || !scope.Contains(hit.SourceId)))
                 return new SearchFailed();
 
@@ -87,7 +106,7 @@ public sealed class SearchDocuments
         {
             return new SearchCancelled();
         }
-        catch (Exception error) when (error is ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException)
+        catch (SearchWorkspaceMismatchException)
         {
             return new SearchFailed();
         }
