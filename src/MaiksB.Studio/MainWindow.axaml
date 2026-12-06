@@ -43,7 +43,7 @@
         <TextBlock Grid.ColumnSpan="3" x:Name="ScanSummary" Text="{Binding ScanSummary}" TextWrapping="Wrap" />
         <StackPanel Grid.Row="1" Spacing="8">
           <TextBlock Text="{Binding Copy.Sources}" FontWeight="SemiBold" />
-          <ListBox x:CompileBindings="False" ItemsSource="{Binding Sources}" SelectedItem="{Binding SelectedSource, Mode=TwoWay}">
+          <ListBox x:Name="SourceListBox" x:CompileBindings="False" ItemsSource="{Binding Sources}" SelectedItem="{Binding SelectedSource, Mode=TwoWay}">
             <ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Root}" TextWrapping="Wrap" MaxHeight="48" /></DataTemplate></ListBox.ItemTemplate>
           </ListBox>
           <Button x:Name="ReindexButton" Command="{Binding ReindexCommand}"><TextBlock Text="{Binding Copy.Reindex}" /></Button>

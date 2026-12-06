@@ -12,7 +12,6 @@ using MaiksB.Studio.Views;
 using MaiksB.Studio.Core.Workspaces;
 using Microsoft.Extensions.DependencyInjection;
 using MaiksB.Studio.Persistence;
-using System.Collections.Specialized;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
@@ -310,13 +309,15 @@ public sealed class WorkspaceWindowSmokeTests
         var explorerViewModel = WorkspaceViewModelFixture.Create();
         var explorerWindow = new MainWindow(explorerViewModel, new SequenceFolderPicker(workspaceFolder.Path, sourceFolder.Path));
         explorerWindow.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        var sourceList = explorerWindow.FindControl<ListBox>("SourceListBox")!;
         Assert.NotNull(explorerWindow.FindControl<Button>("OpenWorkspaceButton"));
         Assert.NotNull(FindSearchButton(explorerWindow));
         Assert.NotNull(explorerWindow.FindControl<Button>("RevokeButton"));
         await ExecuteBoundCommand(explorerWindow.FindControl<Button>("OpenWorkspaceButton")!.Command!);
         Assert.True(explorerViewModel.IsWorkspaceOpen);
         await ExecuteBoundCommand(explorerWindow.FindControl<Button>("ImportButton")!.Command!);
-        Assert.Single(explorerViewModel.Sources);
+        var importedGrant = Assert.Single(explorerViewModel.Sources);
+        Assert.Equal(importedGrant.SourceId, Assert.Single(sourceList.Items.Cast<SourceGrant>()).SourceId);
         explorerViewModel.Search.SearchQuery = "crimson notebook";
         await ExecuteBoundCommand(FindSearchButton(explorerWindow).Command!);
         var firstHit = Assert.Single(explorerViewModel.Search.Results);
@@ -338,6 +339,7 @@ public sealed class WorkspaceWindowSmokeTests
         await WaitForCanExecute(explorerWindow.FindControl<Button>("RevokeButton")!.Command!, true);
         await ExecuteBoundCommand(explorerWindow.FindControl<Button>("RevokeButton")!.Command!);
         Assert.Empty(explorerViewModel.Sources);
+        Assert.Empty(sourceList.Items);
         Assert.Empty(explorerViewModel.Search.Results);
         Assert.Null(explorerViewModel.SelectedDocument);
         Assert.Null(explorerMarkdownPresenter.Content);
@@ -368,7 +370,6 @@ public sealed class WorkspaceWindowSmokeTests
         var wrongThreadMutation = false;
         viewModel.PropertyChanged += (_, _) => wrongThreadMutation |= !Dispatcher.UIThread.CheckAccess();
         viewModel.Search.Results.CollectionChanged += (_, _) => wrongThreadMutation |= !Dispatcher.UIThread.CheckAccess();
-        ((INotifyCollectionChanged)viewModel.Sources).CollectionChanged += (_, _) => wrongThreadMutation |= !Dispatcher.UIThread.CheckAccess();
 
         await viewModel.OpenWorkspaceAsync(workspace.Path);
         await viewModel.ImportFolderAsync(source.Path);

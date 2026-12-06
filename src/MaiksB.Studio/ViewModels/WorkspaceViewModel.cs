@@ -495,7 +495,7 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
     /// <summary>Whether an explicit local workspace is open.</summary>
     public bool IsWorkspaceOpen => _presentation.CaptureOwner().Session is not null;
     /// <summary>Enabled source grants in the current workspace.</summary>
-    public ReadOnlyObservableCollection<SourceGrant> Sources => _presentation.Sources;
+    public IReadOnlyList<SourceGrant> Sources => _presentation.Sources;
     /// <summary>Disabled grants whose derived index cleanup can be resumed safely.</summary>
     public ObservableCollection<SourceGrant> PendingRevocationCleanup { get; } = new();
     /// <summary>Whether the current workspace has idempotent cleanup work to retry.</summary>
@@ -568,7 +568,7 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
                         ExplorerStatus = preparation.RevocationCleanupStateUnknown && preparation.RevocationCleanupCandidates.Count > 0
                             ? Copy.RevocationIndexUnknown
                             : Copy.WorkspaceLabel + ": " + Path.GetFileName(preparation.Root);
-                        _presentation.PublishWorkspaceSources(adoption);
+                        this.RaisePropertyChanged(nameof(Sources));
                     }
                     finally
                     {
@@ -619,8 +619,9 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
                 if (result.SourceId is not null && store is not null)
                 {
                     var grant = new SourceGrant(result.SourceId, root, IsEnabled: true);
-                    _presentation.AddVisibleSource(grant);
+                    var sourceAdded = _presentation.AddVisibleSource(grant);
                     _presentation.TryAddReconciler(grant);
+                    if (sourceAdded) this.RaisePropertyChanged(nameof(Sources));
                 }
 
                 _lastImportDisposition = result.Disposition;
@@ -854,7 +855,7 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
 
     private void HideRevokedSource(SourceGrant grant, SourceRevocationCommitState state)
     {
-        _presentation.RemoveVisibleSource(grant.SourceId);
+        var sourceRemoved = _presentation.RemoveVisibleSource(grant.SourceId);
         _search.RemoveSource(grant.SourceId);
         if (SelectedSource?.SourceId == grant.SourceId) SelectedSource = null;
         if (_selectedDocumentSourceId == grant.SourceId)
@@ -869,6 +870,7 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
             revoking: state == SourceRevocationCommitState.Unknown, advanceEpoch: true);
         if (state != SourceRevocationCommitState.Unknown) SetPendingRevocation(grant);
         ExplorerStatus = state == SourceRevocationCommitState.Unknown ? Copy.RevocationUnknown : Copy.RevocationPending;
+        if (sourceRemoved) this.RaisePropertyChanged(nameof(Sources));
     }
 
     private void SetPendingRevocation(SourceGrant grant)

@@ -1,4 +1,3 @@
-using System.Collections.Specialized;
 using System.Reactive;
 using System.Reactive.Threading.Tasks;
 using ReactiveUI;
@@ -157,12 +156,12 @@ public sealed class WorkspaceViewModelUnitTests
 
         await viewModel.OpenWorkspaceAsync(workspaceA.Path);
         var oldOwner = Assert.Single(resources.Created);
-        var throwOnReset = true;
-        ((INotifyCollectionChanged)viewModel.Sources).CollectionChanged += (_, args) =>
+        var throwOnSourcesNotification = true;
+        viewModel.PropertyChanged += (_, args) =>
         {
-            if (args.Action == NotifyCollectionChangedAction.Reset && throwOnReset)
+            if (args.PropertyName == nameof(viewModel.Sources) && throwOnSourcesNotification)
             {
-                throwOnReset = false;
+                throwOnSourcesNotification = false;
                 throw new InvalidOperationException("Synthetic observer failure.");
             }
         };
@@ -172,6 +171,8 @@ public sealed class WorkspaceViewModelUnitTests
         Assert.Equal(2, resources.Created.Count);
         Assert.Equal(1, oldOwner.DisposeCalls);
         Assert.Equal(Path.GetFullPath(workspaceB.Path), viewModel.WorkspacePath);
+        Assert.Equal(grantB.SourceId, Assert.Single(viewModel.Sources).SourceId);
+        Assert.DoesNotContain(viewModel.Sources, grant => grant.SourceId == grantA.SourceId);
         Assert.True(resources.Created[1].Activated);
         Assert.False(resources.Created[1].IsDisposed);
         var searchCalls = 0;

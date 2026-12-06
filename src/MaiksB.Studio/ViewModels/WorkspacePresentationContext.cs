@@ -11,20 +11,21 @@ namespace MaiksB.Studio.ViewModels;
 internal sealed class WorkspacePresentationContext : ReactiveObject
 {
     private readonly object _gate = new();
-    private readonly ObservableCollection<SourceGrant> _sources = new();
-    private readonly ReadOnlyObservableCollection<SourceGrant> _visibleSources;
+    private ReadOnlyCollection<SourceGrant> _sources = Array.AsReadOnly(Array.Empty<SourceGrant>());
     private Dictionary<string, int> _sourceEpochs = new(StringComparer.Ordinal);
     private HashSet<string> _excludedSourceIds = new(StringComparer.Ordinal);
     private HashSet<string> _revokingSourceIds = new(StringComparer.Ordinal);
-    private SourceGrant[] _sourceProjection = [];
     private UiLanguage _language = UiLanguage.Deutsch;
     private IWorkspaceSession? _session;
     private IWorkspaceResources? _resources;
     private int _workspaceEpoch;
 
-    internal WorkspacePresentationContext() => _visibleSources = new ReadOnlyObservableCollection<SourceGrant>(_sources);
+    internal WorkspacePresentationContext() { }
 
-    internal ReadOnlyObservableCollection<SourceGrant> Sources => _visibleSources;
+    internal IReadOnlyList<SourceGrant> Sources
+    {
+        get { lock (_gate) return _sources; }
+    }
     internal UiLanguage Language { get => _language; set => this.RaiseAndSetIfChanged(ref _language, value); }
     internal WorkspaceCopy Copy => WorkspaceCopy.For(Language);
 
@@ -44,72 +45,43 @@ internal sealed class WorkspacePresentationContext : ReactiveObject
             throw new InvalidOperationException("A workspace resource owner must expose the adopted session.");
         var excluded = excludedSourceIds.ToHashSet(StringComparer.Ordinal);
         var visible = visibleSources?.ToArray() ?? [];
+        var sourceSnapshot = Array.AsReadOnly(visible);
         var revoking = new HashSet<string>(StringComparer.Ordinal);
         var sourceEpochs = new Dictionary<string, int>(StringComparer.Ordinal);
         lock (_gate)
         {
             var previous = _resources;
             var nextEpoch = checked(_workspaceEpoch + 1);
-            var adoption = new WorkspaceAdoption(previous, visible, nextEpoch);
+            var adoption = new WorkspaceAdoption(previous);
             _workspaceEpoch = nextEpoch;
             _resources = resources;
             _session = session;
             _excludedSourceIds = excluded;
             _revokingSourceIds = revoking;
             _sourceEpochs = sourceEpochs;
-            _sourceProjection = visible;
+            _sources = sourceSnapshot;
             return adoption;
         }
     }
 
-    /// <summary>Publishes UI collection notifications after owner/session/epoch ownership has transferred.</summary>
-    internal void PublishWorkspaceSources(WorkspaceAdoption adoption)
+    internal bool AddVisibleSource(SourceGrant source)
     {
-        if (!IsCurrentWorkspaceEpoch(adoption.WorkspaceEpoch)) return;
-        _sources.Clear();
-        if (!IsCurrentWorkspaceEpoch(adoption.WorkspaceEpoch)) return;
-        foreach (var source in adoption.VisibleSources)
-        {
-            _sources.Add(source);
-            if (!IsCurrentWorkspaceEpoch(adoption.WorkspaceEpoch)) return;
-        }
-    }
-
-    private bool IsCurrentWorkspaceEpoch(int epoch)
-    {
-        lock (_gate) return _workspaceEpoch == epoch;
-    }
-
-    internal void AddVisibleSource(SourceGrant source)
-    {
-        var added = false;
         lock (_gate)
         {
-            if (!_sourceProjection.Any(item => item.SourceId == source.SourceId))
-            {
-                _sourceProjection = [.. _sourceProjection, source];
-                added = true;
-            }
+            if (_sources.Any(item => item.SourceId == source.SourceId)) return false;
+            _sources = Array.AsReadOnly(_sources.Append(source).ToArray());
+            return true;
         }
-        if (added) _sources.Add(source);
     }
 
-    internal void RemoveVisibleSource(string sourceId)
+    internal bool RemoveVisibleSource(string sourceId)
     {
-        var removed = false;
         lock (_gate)
         {
-            var existing = _sourceProjection.FirstOrDefault(item => item.SourceId == sourceId);
-            if (existing is not null)
-            {
-                _sourceProjection = _sourceProjection.Where(item => item.SourceId != sourceId).ToArray();
-                removed = true;
-            }
-        }
-        if (removed)
-        {
-            var existing = _sources.FirstOrDefault(item => item.SourceId == sourceId);
-            if (existing is not null) _sources.Remove(existing);
+            var next = _sources.Where(item => item.SourceId != sourceId).ToArray();
+            if (next.Length == _sources.Count) return false;
+            _sources = Array.AsReadOnly(next);
+            return true;
         }
     }
 
@@ -156,7 +128,7 @@ internal sealed class WorkspacePresentationContext : ReactiveObject
                 !ReferenceEquals(owner.Session, session) || _sourceEpochs.GetValueOrDefault(sourceId) != sourceEpoch ||
                 _excludedSourceIds.Contains(sourceId) || _revokingSourceIds.Contains(sourceId) ||
                 (!allowUnavailable && owner.UnavailableSourceIds.Contains(sourceId))) return false;
-            return !requireVisible || _sourceProjection.Any(source => source.IsEnabled && source.SourceId == sourceId);
+            return !requireVisible || _sources.Any(source => source.IsEnabled && source.SourceId == sourceId);
         }
     }
 
@@ -166,7 +138,7 @@ internal sealed class WorkspacePresentationContext : ReactiveObject
         {
             if (_sourceEpochs.GetValueOrDefault(sourceId) != sourceEpoch || IsExcludedLocked(sourceId) ||
                 _revokingSourceIds.Contains(sourceId)) return false;
-            return !requireVisible || _sourceProjection.Any(source => source.IsEnabled && source.SourceId == sourceId);
+            return !requireVisible || _sources.Any(source => source.IsEnabled && source.SourceId == sourceId);
         }
     }
 
@@ -188,7 +160,7 @@ internal sealed class WorkspacePresentationContext : ReactiveObject
 
     internal SourceGrant[] CaptureOpenScope()
     {
-        lock (_gate) return _sourceProjection.Where(grant => grant.IsEnabled && !_revokingSourceIds.Contains(grant.SourceId) &&
+        lock (_gate) return _sources.Where(grant => grant.IsEnabled && !_revokingSourceIds.Contains(grant.SourceId) &&
             !IsExcludedLocked(grant.SourceId)).ToArray();
     }
 
@@ -198,7 +170,7 @@ internal sealed class WorkspacePresentationContext : ReactiveObject
         lock (_gate)
         {
             if (_session is not { } session) return null;
-            var sourceEpochs = _sourceProjection.Where(source => source.IsEnabled && !IsExcludedLocked(source.SourceId) &&
+            var sourceEpochs = _sources.Where(source => source.IsEnabled && !IsExcludedLocked(source.SourceId) &&
                     !_revokingSourceIds.Contains(source.SourceId))
                 .DistinctBy(source => source.SourceId, StringComparer.Ordinal)
                 .ToDictionary(source => source.SourceId, source => _sourceEpochs.GetValueOrDefault(source.SourceId), StringComparer.Ordinal);
@@ -219,7 +191,7 @@ internal sealed class WorkspacePresentationContext : ReactiveObject
                 return false;
             }
 
-            var visibleIds = _sourceProjection.Where(source => source.IsEnabled).Select(source => source.SourceId)
+            var visibleIds = _sources.Where(source => source.IsEnabled).Select(source => source.SourceId)
                 .ToHashSet(StringComparer.Ordinal);
             filtered = hits.Where(hit => capture.SourceEpochs.TryGetValue(hit.SourceId, out var capturedEpoch) &&
                     visibleIds.Contains(hit.SourceId) && _sourceEpochs.GetValueOrDefault(hit.SourceId) == capturedEpoch &&
@@ -239,8 +211,7 @@ internal sealed class WorkspacePresentationContext : ReactiveObject
 }
 
 internal sealed record WorkspaceOwnerCapture(IWorkspaceSession? Session, IWorkspaceResources? Resources, int WorkspaceEpoch);
-internal sealed record WorkspaceAdoption(IWorkspaceResources? PreviousResources,
-    IReadOnlyList<SourceGrant> VisibleSources, int WorkspaceEpoch);
+internal sealed record WorkspaceAdoption(IWorkspaceResources? PreviousResources);
 internal sealed record SearchScopeCapture(IWorkspaceSession Session, IWorkspaceResources? Resources,
     int WorkspaceEpoch, IReadOnlyDictionary<string, int> SourceEpochs)
 {
