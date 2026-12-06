@@ -13,6 +13,8 @@ using MaiksB.Studio.Core.Workspaces;
 using Microsoft.Extensions.DependencyInjection;
 using MaiksB.Studio.Persistence;
 using System.Collections.Specialized;
+using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using System.Reactive.Threading.Tasks;
 using System.Reactive;
 using ReactiveUI;
@@ -1047,6 +1049,99 @@ public sealed class WorkspaceWindowSmokeTests
     }
 
     /// <summary>Observes a picker fault after cancellation and deactivation without touching the new activation state.</summary>
+    [Fact]
+    [Trait("Suite", "Unit")]
+    public async Task LatePickerFaultIsObservedByItsTaskLifecycleInAnIsolatedProcess()
+    {
+        if (Environment.GetEnvironmentVariable("MAIKSB_PICKER_FAULT_PROBE") == "1")
+        {
+            AssertLatePickerFaultIsObserved();
+            return;
+        }
+
+        var startInfo = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
+        };
+        startInfo.ArgumentList.Add("test");
+        startInfo.ArgumentList.Add(FindTestProjectPath());
+        startInfo.ArgumentList.Add("--configuration");
+        startInfo.ArgumentList.Add("Release");
+        startInfo.ArgumentList.Add("--no-build");
+        startInfo.ArgumentList.Add("--no-restore");
+        startInfo.ArgumentList.Add("--filter");
+        startInfo.ArgumentList.Add("FullyQualifiedName=MaiksB.Studio.Tests.WorkspaceWindowSmokeTests.LatePickerFaultIsObservedByItsTaskLifecycleInAnIsolatedProcess");
+        startInfo.Environment["MAIKSB_PICKER_FAULT_PROBE"] = "1";
+
+        using var process = Process.Start(startInfo)!;
+        var outputTask = process.StandardOutput.ReadToEndAsync();
+        var errorTask = process.StandardError.ReadToEndAsync();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+        try
+        {
+            await process.WaitForExitAsync(timeout.Token);
+        }
+        catch
+        {
+            process.Kill(entireProcessTree: true);
+            throw;
+        }
+        var output = await outputTask;
+        var error = await errorTask;
+        Assert.True(process.ExitCode == 0, $"Isolated picker-observation probe exited {process.ExitCode}.\n{output}\n{error}");
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void AssertLatePickerFaultIsObserved()
+    {
+        var unobserved = new List<AggregateException>();
+        EventHandler<UnobservedTaskExceptionEventArgs> handler = (_, args) => unobserved.Add(args.Exception);
+        // Only the isolated child installs this process-global finalizer observer.
+        TaskScheduler.UnobservedTaskException += handler;
+        try
+        {
+            var lateTask = CreateFaultedPickerTaskWithoutOwners();
+            for (var attempt = 0; attempt < 6 && lateTask.IsAlive; attempt++)
+            {
+                GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: false);
+                GC.WaitForPendingFinalizers();
+                GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: false);
+            }
+            Assert.False(lateTask.IsAlive, "The completed picker task remained strongly referenced after its owners ended.");
+            Assert.Empty(unobserved);
+        }
+        finally
+        {
+            TaskScheduler.UnobservedTaskException -= handler;
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference CreateFaultedPickerTaskWithoutOwners()
+    {
+        // Completion runs ExecuteSynchronously continuations before the finalization probe begins.
+        var pickerTask = new TaskCompletionSource<string?>();
+        var pending = pickerTask.Task;
+        WorkspaceViewModel.ObservePickerCompletion(pending);
+        var weakTask = new WeakReference(pending);
+        pickerTask.TrySetException(new IOException("isolated late picker failure"));
+        return weakTask;
+    }
+
+    private static string FindTestProjectPath()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null)
+        {
+            var projectPath = Path.Combine(directory.FullName, "MaiksB.Studio.Tests.csproj");
+            if (File.Exists(projectPath)) return projectPath;
+            directory = directory.Parent;
+        }
+        throw new DirectoryNotFoundException("Das Testprojekt wurde im Buildpfad nicht gefunden.");
+    }
+
     [AvaloniaFact]
     [Trait("Suite", "Headless")]
     public async Task CancelledPickerFaultAfterDeactivationIsObservedAndCannotChangeNewActivation()
