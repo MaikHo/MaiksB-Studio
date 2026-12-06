@@ -267,6 +267,7 @@ public sealed class OpenWorkspaceTests
         public int DisposeCount => Volatile.Read(ref _disposeCount);
         public ISourceReconciler? GetReconciler(string sourceId) => null;
         public bool TryAddReconciler(SourceGrant grant) => !IsDisposed;
+        public void Retire() { }
         public ValueTask StopAndDrainSourceAsync(string sourceId) => ValueTask.CompletedTask;
         public ValueTask StopWatchersAsync() => ValueTask.CompletedTask;
         public void Activate() { }

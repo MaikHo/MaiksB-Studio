@@ -379,6 +379,7 @@ public sealed class DesktopShutdownCoordinatorTests
 
         public ISourceReconciler? GetReconciler(string sourceId) => null;
         public bool TryAddReconciler(SourceGrant grant) => false;
+        public void Retire() { }
         public ValueTask StopAndDrainSourceAsync(string sourceId) => ValueTask.CompletedTask;
         public ValueTask StopWatchersAsync()
         {

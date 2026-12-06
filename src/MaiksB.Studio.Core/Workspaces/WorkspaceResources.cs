@@ -21,6 +21,8 @@ public interface IWorkspaceResources : IDisposable, IAsyncDisposable
     IReadOnlyCollection<string> UnavailableSourceIds { get; }
     /// <summary>Whether this owner has stopped and released its resources.</summary>
     bool IsDisposed { get; }
+    /// <summary>Closes admission of new owner-scoped derived-index writes without waiting or invoking callbacks.</summary>
+    void Retire();
     /// <summary>Looks up the resource for one already prepared source.</summary>
     ISourceReconciler? GetReconciler(string sourceId);
     /// <summary>Adds the watcher for a newly committed source grant when its root is reachable.</summary>

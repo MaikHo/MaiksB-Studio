@@ -462,6 +462,7 @@ public sealed class WorkspaceViewModelUnitTests
         public bool Activated { get; private set; }
         public ISourceReconciler? GetReconciler(string sourceId) => null;
         public bool TryAddReconciler(SourceGrant grant) => true;
+        public void Retire() { }
         public ValueTask StopAndDrainSourceAsync(string sourceId) => ValueTask.CompletedTask;
         public ValueTask StopWatchersAsync() => ValueTask.CompletedTask;
         public void Activate() => Activated = true;
@@ -476,6 +477,7 @@ public sealed class WorkspaceViewModelUnitTests
         public bool IsDisposed { get; private set; }
         public ISourceReconciler? GetReconciler(string sourceId) => null;
         public bool TryAddReconciler(SourceGrant grant) => true;
+        public void Retire() { }
         public ValueTask StopAndDrainSourceAsync(string sourceId) => ValueTask.CompletedTask;
         public ValueTask StopWatchersAsync() => ValueTask.CompletedTask;
         public void Activate() { }

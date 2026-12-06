@@ -259,6 +259,7 @@ public sealed class SourceRevocationTests
         public bool IsDisposed => false;
         public ISourceReconciler? GetReconciler(string sourceId) => null;
         public bool TryAddReconciler(SourceGrant grant) => true;
+        public void Retire() { }
         public ValueTask StopAndDrainSourceAsync(string sourceId)
         {
             ((FakeSession)Session).Events.Add("drain");
