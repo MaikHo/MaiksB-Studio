@@ -31,7 +31,10 @@
     <ScrollViewer Grid.Row="1" Grid.Column="1" VerticalScrollBarVisibility="Auto">
       <StackPanel Spacing="8">
         <TextBlock x:Name="DocumentStatus" Text="{Binding DocumentStatus}" TextWrapping="Wrap" />
-        <views:MarkdownDocumentPresenter x:Name="MarkdownPreview" Document="{Binding SelectedDocument}" />
+        <views:MarkdownDocumentPresenter x:Name="MarkdownPreview" Document="{Binding SelectedDocument}"
+                                         UnsupportedContent="{Binding Copy.MarkdownUnsupported}"
+                                         RenderLimitReached="{Binding Copy.MarkdownLimitReached}"
+                                         ImageNotLoaded="{Binding Copy.MarkdownImageNotLoaded}" />
       </StackPanel>
     </ScrollViewer>
   </Grid>

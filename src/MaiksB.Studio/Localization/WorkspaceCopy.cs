@@ -48,6 +48,9 @@ public enum UiLanguage
 /// <param name="IndexRefreshed">Localized stale-revision result.</param>
 /// <param name="MarkdownTab">The source document tab.</param>
 /// <param name="SearchResultsTab">The search result tab.</param>
+/// <param name="MarkdownUnsupported">Fallback label for unsupported Markdown content.</param>
+/// <param name="MarkdownLimitReached">Notice shown when safe rendering limits are reached.</param>
+/// <param name="MarkdownImageNotLoaded">Label shown instead of loading an image.</param>
 /// <param name="ShutdownWaiting">Safe status displayed while shutdown cleanup remains incomplete.</param>
 /// <param name="ShutdownFailed">Safe status displayed when cleanup failed and shutdown is refused.</param>
 public sealed record WorkspaceCopy(
@@ -89,6 +92,9 @@ public sealed record WorkspaceCopy(
     string IndexRefreshed,
     string MarkdownTab,
     string SearchResultsTab,
+    string MarkdownUnsupported,
+    string MarkdownLimitReached,
+    string MarkdownImageNotLoaded,
     string ShutdownWaiting,
     string ShutdownFailed)
 {
@@ -143,6 +149,9 @@ public sealed record WorkspaceCopy(
             WorkspaceResources.GetString(nameof(IndexRefreshed), culture),
             WorkspaceResources.GetString(nameof(MarkdownTab), culture),
             WorkspaceResources.GetString(nameof(SearchResultsTab), culture),
+            WorkspaceResources.GetString(nameof(MarkdownUnsupported), culture),
+            WorkspaceResources.GetString(nameof(MarkdownLimitReached), culture),
+            WorkspaceResources.GetString(nameof(MarkdownImageNotLoaded), culture),
             WorkspaceResources.GetString(nameof(ShutdownWaiting), culture),
             WorkspaceResources.GetString(nameof(ShutdownFailed), culture));
     }

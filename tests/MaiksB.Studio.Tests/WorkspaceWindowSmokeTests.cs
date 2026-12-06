@@ -3,6 +3,7 @@ using MaiksB.Studio.Infrastructure.Workspaces;
 using MaiksB.Studio.Infrastructure.Sources;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
@@ -90,7 +91,7 @@ public sealed class WorkspaceWindowSmokeTests
         else Dispatcher.UIThread.InvokeAsync(Execute).GetAwaiter().GetResult();
     }
 
-    private static void SetupHeadless()
+    internal static void SetupHeadless()
     {
         lock (AvaloniaSetupLock)
         {
@@ -506,15 +507,6 @@ public sealed class WorkspaceWindowSmokeTests
     {
         SetupHeadless();
 
-        var markdownView = Assert.IsType<StackPanel>(SafeMarkdownView.Create("# Safe heading\n\nVisible [label](https://example.invalid)\n\n<img src=\"https://example.invalid/pixel\">\n\n```mermaid\ngraph TD\n```"));
-        var rendered = markdownView.Children.OfType<TextBlock>().Select(block => block.Text ?? string.Empty).ToArray();
-        Assert.Contains(rendered, text => text.Contains("Safe heading", StringComparison.Ordinal));
-        Assert.Contains(rendered, text => text.Contains("Visible label", StringComparison.Ordinal));
-        Assert.Contains(rendered, text => text.Contains("graph TD", StringComparison.Ordinal));
-        Assert.DoesNotContain(rendered, text => text.Contains("https://", StringComparison.Ordinal));
-        Assert.DoesNotContain(rendered, text => text.Contains("<img", StringComparison.OrdinalIgnoreCase));
-        Assert.All(markdownView.Children, child => Assert.IsType<TextBlock>(child));
-
         using var services = DesktopServices.CreateProvider();
         var window = services.GetRequiredService<MainWindow>();
         var shell = window.ViewModel!;
@@ -736,7 +728,9 @@ public sealed class WorkspaceWindowSmokeTests
         await ExecuteBoundCommand(FindDocumentControl<Button>(explorerWindow, "OpenResultButton")!.Command!, firstHit);
         Assert.NotNull(explorerViewModel.SelectedDocument);
         var explorerMarkdownPresenter = FindDocumentControl<MarkdownDocumentPresenter>(explorerWindow, "MarkdownPreview")!;
-        Assert.Contains("offline crimson notebook", Assert.IsType<StackPanel>(explorerMarkdownPresenter.Content).Children.OfType<TextBlock>().Single().Text);
+        var renderedPreview = Assert.IsType<StackPanel>(explorerMarkdownPresenter.Content);
+        var renderedParagraph = Assert.Single(renderedPreview.Children.OfType<TextBlock>());
+        Assert.Contains("offline crimson notebook", string.Concat(renderedParagraph.Inlines!.OfType<Run>().Select(run => run.Text)));
         await File.WriteAllTextAsync(notePath, "offline amber notebook");
         await ExecuteBoundCommand(FindDocumentControl<Button>(explorerWindow, "OpenResultButton")!.Command!, firstHit);
         Assert.Equal(explorerViewModel.Copy.IndexRefreshed, explorerViewModel.DocumentStatus);

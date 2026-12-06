@@ -42,6 +42,9 @@
   <data name="IndexRefreshed" xml:space="preserve"><value>Document changed; the index was refreshed.</value></data>
   <data name="MarkdownTab" xml:space="preserve"><value>Markdown</value></data>
   <data name="SearchResultsTab" xml:space="preserve"><value>Search results</value></data>
+  <data name="MarkdownUnsupported" xml:space="preserve"><value>Markdown content not rendered:</value></data>
+  <data name="MarkdownLimitReached" xml:space="preserve"><value>Additional content was omitted because the safe display limit was reached.</value></data>
+  <data name="MarkdownImageNotLoaded" xml:space="preserve"><value>Image not loaded</value></data>
   <data name="ShutdownWaiting" xml:space="preserve"><value>Cleanup is still running. The application remains open; try closing again later.</value></data>
   <data name="ShutdownFailed" xml:space="preserve"><value>Cleanup could not be safely confirmed. The application remains open.</value></data>
 </root>

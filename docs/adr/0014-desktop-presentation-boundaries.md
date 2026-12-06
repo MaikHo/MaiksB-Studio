@@ -10,7 +10,7 @@
 
 ## Entscheidung
 
-Das ViewModel exponiert ausschließlich `SelectedDocument`. Ein kleiner Avalonia-`ContentControl`-Adapter bindet diesen Wert und nutzt unverändert `SafeMarkdownView` zur inerten Darstellung. Das ViewModel parst kein Markdown und erzeugt keine Controls. Rendererumfang, Format und Navigation bleiben außerhalb dieses Schnitts.
+Das ViewModel exponiert ausschließlich `SelectedDocument`. Ein kleiner Avalonia-`ContentControl`-Adapter bindet diesen Wert und übergibt den Text an den View-Renderer; dessen konkrete native AST-Darstellung ist in [ADR 0015](0022-native-markdown-presentation.md) festgelegt. Das ViewModel parst kein Markdown und erzeugt keine Controls. Rendererumfang, Format und Navigation bleiben außerhalb dieses Schnitts.
 
 Die UI-Übergabe wird über `IUiDispatcher` beschrieben und in Produktion durch Avalonias nativen `Dispatcher.UIThread` implementiert. Diese Grenze ist auf tatsächliche Dispatcherübergaben beschränkt; Microsoft DI, Avalonia-Dispatcher und ReactiveUI bleiben die Produktionsmechanismen für Komposition, UI-Thread und Commands/Lifecycle. Tests steuern Session-/Ressourcen-Factory, vorhandene Such-/Indexerports, Scanner, Picker und den echten Dispatcher-Handoff. Es gibt keine parallelen benannten Produkt-Hooks, keinen Locator und keinen eigenen Scheduler.
 
@@ -25,4 +25,4 @@ Die UI-Übergabe wird über `IUiDispatcher` beschrieben und in Produktion durch 
 
 ## Folgen und Grenzen
 
-Der Adapter rendert weiterhin ausschließlich die unterstützte, inerte Markdown-Teilmenge; Links, Bilder, HTML und weitere Rendererfeatures wurden nicht erweitert. Die Dispatcher-Schnittstelle macht den realen Übergabepunkt fälschbar, behauptet jedoch keine transaktionale Beziehung zwischen Index und Grant. Cancellation nach SQL-Start oder fremde Prozesse werden nicht atomar zurückgerollt. Headless-Regressionen bleiben für Fensterbindungen und Lifecycle erforderlich; ergänzend prüft ein VM-Unit-Test bindbaren Dokumentzustand ohne SQLite oder Avalonia-Host.
+Die unveränderte Presenter-Grenze rendert nun eine begrenzte native Teilmenge; aktive Links und externe Bilder bleiben außerhalb des Schnitts, Details stehen in ADR 0015. Die Dispatcher-Schnittstelle macht den realen Übergabepunkt fälschbar, behauptet jedoch keine transaktionale Beziehung zwischen Index und Grant. Cancellation nach SQL-Start oder fremde Prozesse werden nicht atomar zurückgerollt. Headless-Regressionen bleiben für Fensterbindungen und Lifecycle erforderlich; ergänzend prüft ein VM-Unit-Test bindbaren Dokumentzustand ohne SQLite oder Avalonia-Host.
