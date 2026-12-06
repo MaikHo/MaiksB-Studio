@@ -14,7 +14,7 @@ public sealed class ImportMarkdownSourceTests
 
         var result = await source.ExecuteAsync("workspace", "/workspace", "/source", grants, index);
 
-        Assert.Equal(["scan", "read-grants", "grant", "index"], events);
+        Assert.Equal(["read-grants", "scan", "read-grants", "grant", "index"], events);
         Assert.Equal(SourceImportDisposition.GrantCommittedIndexed, result.Disposition);
         Assert.Equal("workspace", grants.WorkspaceId);
         Assert.Equal("workspace", index.WorkspaceId);
@@ -32,7 +32,7 @@ public sealed class ImportMarkdownSourceTests
         var result = await new ImportMarkdownSource(new FakeScanner(partial, events)).ExecuteAsync(
             "workspace", "/workspace", "/source", new FakeGrants(events), new FakeIndexer(events));
 
-        Assert.Empty(events.Skip(1));
+        Assert.DoesNotContain("grant", events);
         Assert.Empty(result.Documents);
         Assert.Equal(SourceImportDisposition.ScanRejected, result.Disposition);
     }
@@ -54,6 +54,91 @@ public sealed class ImportMarkdownSourceTests
         Assert.DoesNotContain("index", events);
     }
 
+    [Fact]
+    public async Task ExecuteAsync_CancellationAfterConfirmedGrantDoesNotCallIndexerOrClaimRollback()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var events = new List<string>();
+        var grants = new FakeGrants(events, afterGrant: cancellation.Cancel);
+        var result = await new ImportMarkdownSource(new FakeScanner(Complete("/source"), events)).ExecuteAsync(
+            "workspace", "/workspace", "/source", grants, new FakeIndexer(events), cancellation.Token);
+
+        Assert.Equal(SourceImportDisposition.GrantCommittedIndexPending, result.Disposition);
+        Assert.Single(grants.Grants, grant => grant.IsEnabled);
+        Assert.Empty(result.Documents);
+        Assert.DoesNotContain("index", events);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_NonCooperativeCompleteScanAfterCancellationCannotPreviewOrGrant()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var events = new List<string>();
+        var result = await new ImportMarkdownSource(new FakeScanner(Complete("/source"), events, cancellation.Cancel))
+            .ExecuteAsync("workspace", "/workspace", "/source", new FakeGrants(events), new FakeIndexer(events), cancellation.Token);
+
+        Assert.Equal(SourceImportDisposition.CancelledBeforeGrant, result.Disposition);
+        Assert.Empty(result.Documents);
+        Assert.DoesNotContain("grant", events);
+        Assert.DoesNotContain("index", events);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("/another-root")]
+    public async Task ExecuteAsync_CompleteScanMustBeBoundToSelectedRoot(string? scanRoot)
+    {
+        var events = new List<string>();
+        var scan = new MarkdownScanResult(ScanStatus.Complete, [new("foreign.md", "synthetic")], SourcePath: scanRoot);
+        var result = await new ImportMarkdownSource(new FakeScanner(scan, events)).ExecuteAsync(
+            "workspace", "/workspace", "/source", new FakeGrants(events), new FakeIndexer(events));
+
+        Assert.Equal(SourceImportDisposition.ScanRejected, result.Disposition);
+        Assert.Empty(result.Documents);
+        Assert.DoesNotContain("grant", events);
+        Assert.DoesNotContain("index", events);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_PreviewAlsoRejectsForeignScanBinding()
+    {
+        var events = new List<string>();
+        var result = await new ImportMarkdownSource(new FakeScanner(
+            new MarkdownScanResult(ScanStatus.Complete, [new("foreign.md", "synthetic")], SourcePath: "/other"), events))
+            .ExecuteAsync(null, null, "/source", null, null);
+        Assert.Equal(SourceImportDisposition.ScanRejected, result.Disposition);
+        Assert.Empty(result.Documents);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_RechecksGrantOverlapAfterScanBeforeAuthorization()
+    {
+        var events = new List<string>();
+        var grants = new FakeGrants(events);
+        var scanner = new FakeScanner(Complete("/source/child"), events, () => grants.Grants.Add(new("late", "/source", true)));
+        var result = await new ImportMarkdownSource(scanner).ExecuteAsync(
+            "workspace", "/workspace", "/source/child", grants, new FakeIndexer(events));
+
+        Assert.Equal(SourceImportDisposition.OverlapRejected, result.Disposition);
+        Assert.DoesNotContain("grant", events);
+        Assert.DoesNotContain("index", events);
+        Assert.Equal(["read-grants", "scan", "read-grants"], events);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_UnexpectedIndexerDefectIsNotReportedAsRoutineRetry()
+    {
+        var events = new List<string>();
+        var grants = new FakeGrants(events);
+        var index = new FakeIndexer(events, unexpected: true);
+        var result = await new ImportMarkdownSource(new FakeScanner(Complete("/source"), events)).ExecuteAsync(
+            "workspace", "/workspace", "/source", grants, index);
+
+        Assert.Single(grants.Grants, grant => grant.IsEnabled);
+        Assert.Equal(SourceImportDisposition.GrantCommittedIndexUnexpectedFailure, result.Disposition);
+        Assert.Empty(result.Documents);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -68,11 +153,12 @@ public sealed class ImportMarkdownSourceTests
         var result = await source.ExecuteAsync("workspace", "/workspace", "/source", grants, index, cancellation.Token);
 
         Assert.Equal(SourceImportDisposition.GrantCommittedIndexPending, result.Disposition);
+        Assert.Empty(result.Documents);
         Assert.Single(grants.Grants, grant => grant.IsEnabled);
-        Assert.Equal(["scan", "read-grants", "grant", "index"], events);
+        Assert.Equal(["read-grants", "scan", "read-grants", "grant", "index"], events);
 
         index.Fail = false;
-        var retry = await source.RetryIndexAsync("workspace", grants.Grants[0].SourceId, "/source", grants, index);
+        var retry = await source.ExecuteAsync("workspace", "/workspace", "/source", grants, index);
         Assert.Equal(SourceImportDisposition.AlreadyGrantedIndexed, retry.Disposition);
         Assert.Equal("index", events[^1]);
     }
@@ -99,13 +185,13 @@ public sealed class ImportMarkdownSourceTests
         var index = new FakeIndexer(events);
         var workspaceOverlap = await source.ExecuteAsync("workspace", "/workspace", "/workspace/source", grants, index);
         Assert.Equal(SourceImportDisposition.OverlapRejected, workspaceOverlap.Disposition);
-        Assert.DoesNotContain("grant", events);
+        Assert.DoesNotContain("scan", events);
 
         grants.Grants.Clear();
         grants.Grants.Add(new("other", "/shared", true));
         var sourceOverlap = await source.ExecuteAsync("workspace", "/unrelated-workspace", "/shared/child", grants, index);
         Assert.Equal(SourceImportDisposition.OverlapRejected, sourceOverlap.Disposition);
-        Assert.DoesNotContain("grant", events);
+        Assert.DoesNotContain("scan", events);
 
         grants.Grants.Clear();
         grants.Grants.Add(new("existing", "/workspace/source", true));
@@ -129,28 +215,30 @@ public sealed class ImportMarkdownSourceTests
     }
 
     [Fact]
-    public void SourcePathRules_UsesDirectoryBoundariesAndPlatformCaseRules()
+    public void SourcePathRules_UsesDirectoryBoundariesAndConservativeIdentity()
     {
         Assert.True(SourcePathRules.Overlaps("/a", "/a/b"));
         Assert.False(SourcePathRules.Overlaps("/a", "/ab"));
         Assert.True(SourcePathRules.SamePath("/a/.", "/a"));
+        Assert.False(SourcePathRules.SamePath("/Source", "/source"));
     }
 
     private static MarkdownScanResult Complete(string root) => new(ScanStatus.Complete,
         [new("note.md", "content")], SourcePath: Path.GetFullPath(root));
 
-    private sealed class FakeScanner(MarkdownScanResult result, List<string> events) : IMarkdownSourceScanner
+    private sealed class FakeScanner(MarkdownScanResult result, List<string> events, Action? onScan = null) : IMarkdownSourceScanner
     {
         public Task<MarkdownScanResult> ScanAsync(string root, CancellationToken cancellationToken = default,
             IProgress<string>? inspectedEntries = null)
         {
             events.Add("scan");
+            onScan?.Invoke();
             return Task.FromResult(result);
         }
     }
 
     private sealed class FakeGrants(List<string> events, List<SourceGrant>? seeded = null,
-        Action? onRead = null, Action? onGrant = null) : ISourceGrantStore
+        Action? onRead = null, Action? onGrant = null, Action? afterGrant = null) : ISourceGrantStore
     {
         public List<SourceGrant> Grants { get; } = seeded ?? [];
         public string? WorkspaceId { get; private set; }
@@ -172,11 +260,13 @@ public sealed class ImportMarkdownSourceTests
             var next = new SourceGrant(sourceId, root, true);
             if (previous >= 0) Grants[previous] = next;
             else Grants.Add(next);
+            afterGrant?.Invoke();
             return Task.CompletedTask;
         }
     }
 
-    private sealed class FakeIndexer(List<string> events, bool fail = false, CancellationTokenSource? cancel = null) : ISourceIndexer
+    private sealed class FakeIndexer(List<string> events, bool fail = false, CancellationTokenSource? cancel = null,
+        bool unexpected = false) : ISourceIndexer
     {
         public string? WorkspaceId { get; private set; }
         public bool Fail { get; set; } = fail;
@@ -188,6 +278,7 @@ public sealed class ImportMarkdownSourceTests
             cancel?.Cancel();
             cancellationToken.ThrowIfCancellationRequested();
             if (Fail) throw new IOException("synthetic failure");
+            if (unexpected) throw new NullReferenceException("synthetic defect");
             return Task.CompletedTask;
         }
     }

@@ -25,6 +25,15 @@ public interface ISourceIndexer
         CancellationToken cancellationToken);
 }
 
+/// <summary>Signals a known storage failure while updating the derived index, after authorization may already be committed.</summary>
+public sealed class SourceIndexUnavailableException : Exception
+{
+    /// <summary>Creates the safe expected-failure category without exposing adapter details to presentation.</summary>
+    public SourceIndexUnavailableException() : base("The derived source index is unavailable.") { }
+    /// <summary>Creates the safe expected-failure category while retaining an internal diagnostic cause.</summary>
+    public SourceIndexUnavailableException(Exception innerException) : base("The derived source index is unavailable.", innerException) { }
+}
+
 /// <summary>Safe, typed result of an explicit source import attempt.</summary>
 public sealed record SourceImportResult(ScanStatus ScanStatus, SourceImportDisposition Disposition,
     IReadOnlyList<MarkdownDocument> Documents, string? SourceId = null);
@@ -44,6 +53,8 @@ public enum SourceImportDisposition
     GrantCommittedIndexed,
     /// <summary>A grant was committed but its derived index needs a retry.</summary>
     GrantCommittedIndexPending,
+    /// <summary>A grant was committed but indexing failed unexpectedly.</summary>
+    GrantCommittedIndexUnexpectedFailure,
     /// <summary>The operation was cancelled before authorization was committed.</summary>
     CancelledBeforeGrant
 }
@@ -73,31 +84,56 @@ public sealed class ImportMarkdownSource
         if (cancellationToken.IsCancellationRequested)
             return new(ScanStatus.Cancelled, SourceImportDisposition.CancelledBeforeGrant, Array.Empty<MarkdownDocument>());
         var root = Path.GetFullPath(selectedRoot);
+        var fullWorkspaceRoot = workspaceRoot is null ? null : Path.GetFullPath(workspaceRoot);
+        IReadOnlyList<SourceGrant> initialGrants = Array.Empty<SourceGrant>();
+        if (workspaceId is not null)
+        {
+            if (SourcePathRules.Overlaps(fullWorkspaceRoot!, root))
+                return new(ScanStatus.Excluded, SourceImportDisposition.OverlapRejected, Array.Empty<MarkdownDocument>());
+            try { initialGrants = await grants!.GetSourceGrantsAsync(workspaceId, cancellationToken).ConfigureAwait(false); }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            { return new(ScanStatus.Cancelled, SourceImportDisposition.CancelledBeforeGrant, Array.Empty<MarkdownDocument>()); }
+            if (cancellationToken.IsCancellationRequested)
+                return new(ScanStatus.Cancelled, SourceImportDisposition.CancelledBeforeGrant, Array.Empty<MarkdownDocument>());
+            if (initialGrants.Any(grant => grant.IsEnabled && !SourcePathRules.SamePath(grant.Root, root) && SourcePathRules.Overlaps(grant.Root, root)))
+                return new(ScanStatus.Excluded, SourceImportDisposition.OverlapRejected, Array.Empty<MarkdownDocument>());
+        }
         MarkdownScanResult scan;
         try { scan = await _scanner.ScanAsync(root, cancellationToken, inspectedEntries).ConfigureAwait(false); }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             return new(ScanStatus.Cancelled, SourceImportDisposition.CancelledBeforeGrant, Array.Empty<MarkdownDocument>());
         }
+        if (cancellationToken.IsCancellationRequested)
+            return new(ScanStatus.Cancelled, SourceImportDisposition.CancelledBeforeGrant, Array.Empty<MarkdownDocument>());
         if (scan.Status != ScanStatus.Complete)
             return new(scan.Status, cancellationToken.IsCancellationRequested ? SourceImportDisposition.CancelledBeforeGrant : SourceImportDisposition.ScanRejected,
                 Array.Empty<MarkdownDocument>());
 
+        if (scan.SourcePath is null || !SourcePathRules.SamePath(scan.SourcePath, root))
+            return new(ScanStatus.Failed, SourceImportDisposition.ScanRejected, Array.Empty<MarkdownDocument>());
         if (workspaceId is null)
+        {
+            if (cancellationToken.IsCancellationRequested)
+                return new(ScanStatus.Cancelled, SourceImportDisposition.CancelledBeforeGrant, Array.Empty<MarkdownDocument>());
             return new(ScanStatus.Complete, SourceImportDisposition.Preview, scan.Documents.ToArray());
-
-        var fullWorkspaceRoot = Path.GetFullPath(workspaceRoot!);
+        }
+        if (cancellationToken.IsCancellationRequested)
+            return new(ScanStatus.Cancelled, SourceImportDisposition.CancelledBeforeGrant, Array.Empty<MarkdownDocument>());
         IReadOnlyList<SourceGrant> existingGrants;
         try { existingGrants = await grants!.GetSourceGrantsAsync(workspaceId, cancellationToken).ConfigureAwait(false); }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             return new(ScanStatus.Cancelled, SourceImportDisposition.CancelledBeforeGrant, Array.Empty<MarkdownDocument>());
         }
+        if (cancellationToken.IsCancellationRequested)
+            return new(ScanStatus.Cancelled, SourceImportDisposition.CancelledBeforeGrant, Array.Empty<MarkdownDocument>());
         var same = existingGrants.FirstOrDefault(grant => grant.IsEnabled && SourcePathRules.SamePath(grant.Root, root));
-        if (SourcePathRules.Overlaps(fullWorkspaceRoot, root) || existingGrants.Any(grant => grant.IsEnabled && !SourcePathRules.SamePath(grant.Root, root) && SourcePathRules.Overlaps(grant.Root, root)))
+        if (SourcePathRules.Overlaps(fullWorkspaceRoot!, root) || existingGrants.Any(grant => grant.IsEnabled && !SourcePathRules.SamePath(grant.Root, root) && SourcePathRules.Overlaps(grant.Root, root)))
             return new(ScanStatus.Excluded, SourceImportDisposition.OverlapRejected, Array.Empty<MarkdownDocument>());
 
-        cancellationToken.ThrowIfCancellationRequested();
+        if (cancellationToken.IsCancellationRequested)
+            return new(ScanStatus.Cancelled, SourceImportDisposition.CancelledBeforeGrant, Array.Empty<MarkdownDocument>());
         var wasGranted = same is not null;
         var grant = same ?? existingGrants.FirstOrDefault(item => !item.IsEnabled && SourcePathRules.SamePath(item.Root, root));
         grant ??= new SourceGrant(Guid.NewGuid().ToString("N"), root, IsEnabled: false);
@@ -110,53 +146,32 @@ public sealed class ImportMarkdownSource
             {
                 return new(ScanStatus.Cancelled, SourceImportDisposition.CancelledBeforeGrant, Array.Empty<MarkdownDocument>());
             }
+            if (cancellationToken.IsCancellationRequested)
+                return new(ScanStatus.Complete, SourceImportDisposition.GrantCommittedIndexPending,
+                    Array.Empty<MarkdownDocument>(), grant.SourceId);
         }
         try
         {
             await indexer!.IndexCompleteSourceAsync(workspaceId, grant.SourceId, scan, cancellationToken).ConfigureAwait(false);
+            if (cancellationToken.IsCancellationRequested)
+                return new(ScanStatus.Complete, SourceImportDisposition.GrantCommittedIndexPending, Array.Empty<MarkdownDocument>(), grant.SourceId);
             return new(ScanStatus.Complete, wasGranted ? SourceImportDisposition.AlreadyGrantedIndexed :
                 SourceImportDisposition.GrantCommittedIndexed, scan.Documents.ToArray(), grant.SourceId);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             return new(ScanStatus.Complete, SourceImportDisposition.GrantCommittedIndexPending,
-                scan.Documents.ToArray(), grant.SourceId);
+                Array.Empty<MarkdownDocument>(), grant.SourceId);
         }
-        catch
+        catch (Exception error) when (error is SourceIndexUnavailableException or IOException or UnauthorizedAccessException)
         {
             return new(ScanStatus.Complete, SourceImportDisposition.GrantCommittedIndexPending,
-                scan.Documents.ToArray(), grant.SourceId);
-        }
-    }
-
-    /// <summary>Repeats indexing for an already committed grant using a fresh complete bounded scan.</summary>
-    public async Task<SourceImportResult> RetryIndexAsync(string workspaceId, string sourceId, string sourceRoot,
-        ISourceGrantStore grants, ISourceIndexer indexer,
-        CancellationToken cancellationToken = default, IProgress<string>? inspectedEntries = null)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(workspaceId);
-        ArgumentException.ThrowIfNullOrWhiteSpace(sourceId);
-        var root = Path.GetFullPath(sourceRoot);
-        ArgumentNullException.ThrowIfNull(grants);
-        ArgumentNullException.ThrowIfNull(indexer);
-        var allGrants = await grants.GetSourceGrantsAsync(workspaceId, cancellationToken).ConfigureAwait(false);
-        if (!allGrants.Any(grant => grant.IsEnabled && grant.SourceId == sourceId && SourcePathRules.SamePath(grant.Root, root)))
-            return new(ScanStatus.Excluded, SourceImportDisposition.ScanRejected, Array.Empty<MarkdownDocument>());
-        var scan = await _scanner.ScanAsync(root, cancellationToken, inspectedEntries).ConfigureAwait(false);
-        if (scan.Status != ScanStatus.Complete)
-            return new(scan.Status, SourceImportDisposition.ScanRejected, Array.Empty<MarkdownDocument>());
-        try
-        {
-            await indexer.IndexCompleteSourceAsync(workspaceId, sourceId, scan, cancellationToken).ConfigureAwait(false);
-            return new(ScanStatus.Complete, SourceImportDisposition.AlreadyGrantedIndexed, scan.Documents.ToArray(), sourceId);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            return new(ScanStatus.Complete, SourceImportDisposition.GrantCommittedIndexPending, Array.Empty<MarkdownDocument>(), sourceId);
+                Array.Empty<MarkdownDocument>(), grant.SourceId);
         }
         catch
         {
-            return new(ScanStatus.Complete, SourceImportDisposition.GrantCommittedIndexPending, Array.Empty<MarkdownDocument>(), sourceId);
+            return new(ScanStatus.Complete, SourceImportDisposition.GrantCommittedIndexUnexpectedFailure,
+                Array.Empty<MarkdownDocument>(), grant.SourceId);
         }
     }
 
@@ -165,9 +180,9 @@ public sealed class ImportMarkdownSource
 /// <summary>Pure path comparison rules shared by import policy and workspace presentation transitions.</summary>
 public static class SourcePathRules
 {
-    /// <summary>Checks canonical path equality using the platform's usual case comparison.</summary>
+    /// <summary>Checks canonical path equality conservatively without assuming case aliases identify one filesystem object.</summary>
     public static bool SamePath(string left, string right) => string.Equals(
-        Path.TrimEndingDirectorySeparator(Path.GetFullPath(left)), Path.TrimEndingDirectorySeparator(Path.GetFullPath(right)), PathComparison);
+        Path.TrimEndingDirectorySeparator(Path.GetFullPath(left)), Path.TrimEndingDirectorySeparator(Path.GetFullPath(right)), StringComparison.Ordinal);
     /// <summary>Checks whether either explicit source root contains the other.</summary>
     public static bool Overlaps(string left, string right) => Within(left, right) || Within(right, left);
 
@@ -175,10 +190,8 @@ public static class SourcePathRules
     {
         parent = Path.TrimEndingDirectorySeparator(Path.GetFullPath(parent));
         candidate = Path.TrimEndingDirectorySeparator(Path.GetFullPath(candidate));
-        if (string.Equals(parent, candidate, PathComparison)) return true;
+        if (string.Equals(parent, candidate, StringComparison.Ordinal)) return true;
         var prefix = Path.EndsInDirectorySeparator(parent) ? parent : parent + Path.DirectorySeparatorChar;
-        return candidate.StartsWith(prefix, PathComparison);
+        return candidate.StartsWith(prefix, StringComparison.Ordinal);
     }
-    private static StringComparison PathComparison => OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
-        ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 }

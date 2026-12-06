@@ -38,6 +38,7 @@ public enum UiLanguage
 /// <param name="ScanFailed">Failed scan message.</param>
 /// <param name="ScanCancelled">Cancelled scan message.</param>
 /// <param name="IndexPending">Message shown after grant commit when indexing needs a retry.</param>
+/// <param name="IndexUnexpected">Message shown after grant commit when an unexpected index defect occurred.</param>
 /// <param name="CancelImport">The active folder-picker cancel action.</param>
 /// <param name="OpenWorkspace">The explicit workspace folder action.</param>
 /// <param name="Search">The local full-text search action.</param>
@@ -65,6 +66,7 @@ public sealed record WorkspaceCopy(
     string ScanFailed,
     string ScanCancelled,
     string IndexPending,
+    string IndexUnexpected,
     string CancelImport,
     string OpenWorkspace,
     string Search,
@@ -105,6 +107,7 @@ public sealed record WorkspaceCopy(
             WorkspaceResources.GetString(nameof(ScanFailed), culture),
             WorkspaceResources.GetString(nameof(ScanCancelled), culture),
             WorkspaceResources.GetString(nameof(IndexPending), culture),
+            WorkspaceResources.GetString(nameof(IndexUnexpected), culture),
             WorkspaceResources.GetString(nameof(CancelImport), culture),
             WorkspaceResources.GetString(nameof(OpenWorkspace), culture),
             WorkspaceResources.GetString(nameof(Search), culture),
@@ -148,6 +151,7 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
     private readonly HashSet<string> _revokingSourceIds = new(StringComparer.Ordinal);
     private int _workspaceEpoch;
     private int _workspaceOpenAttempt;
+    private CancellationTokenSource _workspaceImportLifetime = new();
     private string? _selectedDocumentSourceId;
     private OperationSession? _operationSession;
     private CancellationTokenSource? _activeOperation;
@@ -175,8 +179,12 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
         public int ActiveOperations { get; set; }
         public bool IsDisposed { get; set; }
         public bool IsCancelling { get; set; }
+        public bool UserRequestedCancellation { get; set; }
         public List<CancellationTokenSource> DeferredOperationDisposals { get; } = new();
     }
+
+    private sealed record ImportWorkspaceCapture(WorkspaceStore? Store, int Epoch, string? Root,
+        CancellationToken LifetimeToken);
 
     /// <summary>Request passed from a bound command to the native folder-picker adapter.</summary>
     public sealed record FolderPickerRequest(bool OpenWorkspace, CancellationToken CancellationToken);
@@ -225,6 +233,7 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
     public ReactiveCommand<Unit, Unit> CancelOperationCommand { get; }
 
     internal Func<WorkspaceStore, string, CancellationToken, Task>? RevokedSourceCleanupOverride { get; set; }
+    internal Func<WorkspaceStore, ISourceIndexer>? SourceIndexerOverride { get; set; }
     internal Func<WorkspaceStore, ISearchIndex>? SearchIndexOverride { get; set; }
     internal Func<CancellationToken, Task>? OpenHitBeforeCommitOverride { get; set; }
     internal Func<IReadOnlyCollection<MarkdownSourceReconciler>, Task>? WorkspaceOpenPreparedOverride { get; set; }
@@ -291,6 +300,7 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
     public void DeactivateOperations()
     {
         VerifyUiThread();
+        RotateWorkspaceImportLifetime();
         var session = _operationSession;
         if (session is null) return;
         _operationSession = null;
@@ -306,6 +316,7 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
         var session = _operationSession;
         if (session is null || !session.IsActive || IsBusy) return;
         var linked = CancellationTokenSource.CreateLinkedTokenSource(session.Lifetime.Token, commandToken);
+        session.UserRequestedCancellation = false;
         session.ActiveOperations++;
         _activeOperation = linked;
         IsBusy = true;
@@ -334,16 +345,29 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
 
     private Task ImportSourceFromPickerAsync(CancellationToken commandToken) => RunOperationAsync(async (token, session) =>
     {
+        var capture = await OnUiAsync(CaptureImportWorkspace);
         try
         {
             var folder = await HandleFolderPickerAsync(false, token, session);
             token.ThrowIfCancellationRequested();
-            if (folder is not null) await ImportFolderCoreAsync(folder, token, session);
+            if (!IsCurrentCapture(capture.Store, capture.Epoch)) return;
+            if (folder is not null) await ImportFolderCoreAsync(folder, token, session, capture);
         }
         catch (Exception error)
         {
-            await RecordImportOutcomeForOperationAsync(ScanStatus.Failed, "picker-or-adapter-error", session, token);
-            ReportOperationError(ClassifyOperationError(error), session, token);
+            if (error is OperationCanceledException && token.IsCancellationRequested)
+            {
+                if (session.UserRequestedCancellation && IsCurrentCapture(capture.Store, capture.Epoch))
+                    await RecordImportOutcomeForOperationAsync(ScanStatus.Cancelled, null, session, token,
+                        capture.Epoch, capture.Store);
+                return;
+            }
+            if (IsCurrentCapture(capture.Store, capture.Epoch))
+            {
+                await RecordImportOutcomeForOperationAsync(ScanStatus.Failed, "picker-or-adapter-error", session, token,
+                    capture.Epoch, capture.Store);
+                ReportOperationError(ClassifyOperationError(error), session, token, capture.Epoch, capture.Store);
+            }
         }
     }, commandToken);
 
@@ -382,7 +406,10 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
         {
             if (session.IsActive && ReferenceEquals(_operationSession, session) &&
                 ReferenceEquals(_activeOperation, activeOperation))
+            {
+                session.UserRequestedCancellation = true;
                 CancelTokenSource(session, activeOperation);
+            }
         }
         if (Dispatcher.UIThread.CheckAccess()) CancelCapturedOperation();
         else Dispatcher.UIThread.Post(CancelCapturedOperation);
@@ -401,11 +428,14 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
         else Dispatcher.UIThread.Post(Report);
     }
 
-    private void ReportOperationError(ExplorerOperationError error, OperationSession session, CancellationToken token)
+    private void ReportOperationError(ExplorerOperationError error, OperationSession session, CancellationToken token,
+        int? expectedEpoch = null, WorkspaceStore? expectedStore = null)
     {
         void Apply()
         {
             if (!CanApplyOperationResult(session, token)) return;
+            if (expectedEpoch.HasValue && (expectedEpoch.Value != Volatile.Read(ref _workspaceEpoch) ||
+                (expectedStore is not null && !ReferenceEquals(CaptureWorkspace().Store, expectedStore)))) return;
             OperationError = error;
             ExplorerStatus = Copy.ScanFailed;
         }
@@ -457,11 +487,22 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
         !token.IsCancellationRequested &&
         (session is null || (session.IsActive && ReferenceEquals(_operationSession, session)));
 
-    private async Task RecordImportOutcomeForOperationAsync(ScanStatus status, string errorCode,
-        OperationSession session, CancellationToken token)
+    private bool CanApplyImportResult(OperationSession? session, CancellationToken operationToken,
+        CancellationToken workspaceBoundToken)
+    {
+        if (!workspaceBoundToken.IsCancellationRequested)
+            return CanApplyOperationResult(session, operationToken);
+        if (session is null) return operationToken.IsCancellationRequested;
+        return operationToken.IsCancellationRequested && session is not null && session.IsActive &&
+            session.UserRequestedCancellation && ReferenceEquals(_operationSession, session);
+    }
+
+    private async Task RecordImportOutcomeForOperationAsync(ScanStatus status, string? errorCode,
+        OperationSession session, CancellationToken token, int? expectedEpoch = null, WorkspaceStore? expectedStore = null)
     {
         await ApplyScanResultAsync(new MarkdownScanResult(status, Array.Empty<MarkdownDocument>(), errorCode),
-            epoch: Volatile.Read(ref _workspaceEpoch), operationSession: session, cancellationToken: token,
+            epoch: expectedEpoch ?? Volatile.Read(ref _workspaceEpoch), expectedStore: expectedStore,
+            operationSession: session, cancellationToken: token,
             allowCancelledToken: status == ScanStatus.Cancelled);
     }
 
@@ -607,6 +648,7 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
                 lock (_workspaceOpenGate)
                 {
                     if (openAttempt != _workspaceOpenAttempt || !CanApplyOperationResult(operationSession, cancellationToken)) return;
+                    RotateWorkspaceImportLifetime();
                     Interlocked.Increment(ref _workspaceEpoch);
                     lock (_stateGate)
                     {
@@ -645,16 +687,19 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
     public Task ImportFolderAsync(string folder, CancellationToken cancellationToken = default) =>
         ImportFolderCoreAsync(folder, cancellationToken, operationSession: null);
 
-    private async Task ImportFolderCoreAsync(string folder, CancellationToken cancellationToken, OperationSession? operationSession)
+    private async Task ImportFolderCoreAsync(string folder, CancellationToken cancellationToken, OperationSession? operationSession,
+        ImportWorkspaceCapture? workspaceCapture = null)
     {
-        var (store, epoch, workspaceRoot) = await OnUiAsync(() =>
-        {
-            var captured = CaptureWorkspace();
-            return (captured.Store, captured.Epoch, WorkspacePath);
-        });
+        var captured = workspaceCapture ?? await OnUiAsync(CaptureImportWorkspace);
+        var store = captured.Store;
+        var epoch = captured.Epoch;
+        var workspaceRoot = captured.Root;
+        using var importLifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, captured.LifetimeToken);
+        var importToken = importLifetime.Token;
         var result = await _importMarkdownSource.ExecuteAsync(store?.Id, store is null ? null : workspaceRoot, folder,
-            store, store, cancellationToken, _scanProgress).ConfigureAwait(false);
-        if (!CanApplyOperationResult(operationSession, cancellationToken) || !IsCurrentCapture(store, epoch)) return;
+            store, store is null ? null : SourceIndexerOverride?.Invoke(store) ?? store,
+            importToken, _scanProgress).ConfigureAwait(false);
+        if (!CanApplyImportResult(operationSession, cancellationToken, importToken) || !IsCurrentCapture(store, epoch)) return;
 
         var root = Path.GetFullPath(folder);
         var scan = new MarkdownScanResult(result.ScanStatus, result.Documents,
@@ -662,7 +707,7 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
             result.ScanStatus == ScanStatus.Complete ? root : null);
         await OnUiAsync(() =>
         {
-            if (!CanApplyOperationResult(operationSession, cancellationToken) ||
+            if (!CanApplyImportResult(operationSession, cancellationToken, importToken) ||
                 !IsCurrentCapture(store, epoch)) return;
             if (result.SourceId is not null && store is not null)
             {
@@ -678,9 +723,18 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
                 }
             }
             _lastImportDisposition = result.Disposition;
-            _pendingIndexSourceId = result.Disposition == SourceImportDisposition.GrantCommittedIndexPending
+            _pendingIndexSourceId = result.Disposition is SourceImportDisposition.GrantCommittedIndexPending or
+                SourceImportDisposition.GrantCommittedIndexUnexpectedFailure
                 ? result.SourceId
                 : null;
+            if (result.Disposition is SourceImportDisposition.GrantCommittedIndexPending or
+                SourceImportDisposition.GrantCommittedIndexUnexpectedFailure)
+            {
+                ExplorerStatus = result.Disposition == SourceImportDisposition.GrantCommittedIndexPending
+                    ? Copy.IndexPending : Copy.IndexUnexpected;
+                this.RaisePropertyChanged(nameof(ScanSummary));
+                return;
+            }
             Scan = scan;
             if (scan.Status == ScanStatus.Complete)
             {
@@ -901,15 +955,20 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
     }
 
     /// <summary>Gets a localized summary without exposing local paths.</summary>
-    public string ScanSummary => Scan is null ? string.Empty : Scan.Status switch
+    public string ScanSummary => _lastImportDisposition switch
     {
-        _ when _lastImportDisposition == SourceImportDisposition.GrantCommittedIndexPending => Copy.IndexPending,
-        ScanStatus.Complete => string.Format(Copy.ScanComplete, Scan.Documents.Count),
-        ScanStatus.Incomplete => Copy.ScanIncomplete,
-        ScanStatus.Unreachable => Copy.ScanUnreachable,
-        ScanStatus.Excluded => Copy.ScanExcluded,
-        ScanStatus.Cancelled => Copy.ScanCancelled,
-        _ => Copy.ScanFailed
+        SourceImportDisposition.GrantCommittedIndexPending => Copy.IndexPending,
+        SourceImportDisposition.GrantCommittedIndexUnexpectedFailure => Copy.IndexUnexpected,
+        _ when Scan is null => string.Empty,
+        _ => Scan.Status switch
+        {
+            ScanStatus.Complete => string.Format(Copy.ScanComplete, Scan.Documents.Count),
+            ScanStatus.Incomplete => Copy.ScanIncomplete,
+            ScanStatus.Unreachable => Copy.ScanUnreachable,
+            ScanStatus.Excluded => Copy.ScanExcluded,
+            ScanStatus.Cancelled => Copy.ScanCancelled,
+            _ => Copy.ScanFailed
+        }
     };
 
     /// <summary>Shows a safe UI outcome for a picker failure, cancellation, or invalid URI.</summary>
@@ -966,6 +1025,20 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
     private (WorkspaceStore? Store, int Epoch) CaptureWorkspace()
     {
         lock (_stateGate) return (_store, Volatile.Read(ref _workspaceEpoch));
+    }
+
+    private ImportWorkspaceCapture CaptureImportWorkspace()
+    {
+        var captured = CaptureWorkspace();
+        return new ImportWorkspaceCapture(captured.Store, captured.Epoch, WorkspacePath, _workspaceImportLifetime.Token);
+    }
+
+    private void RotateWorkspaceImportLifetime()
+    {
+        var previous = _workspaceImportLifetime;
+        _workspaceImportLifetime = new CancellationTokenSource();
+        try { previous.Cancel(); }
+        catch (Exception) { /* ImportMarkdownSource checks cancellation at each awaited boundary. */ }
     }
 
     private bool IsCurrent(WorkspaceStore store, int epoch)

@@ -17,6 +17,7 @@
   <data name="ScanFailed" xml:space="preserve"><value>Scan fehlgeschlagen. Bestehende Einträge bleiben erhalten.</value></data>
   <data name="ScanCancelled" xml:space="preserve"><value>Scan abgebrochen. Bestehende Einträge bleiben erhalten.</value></data>
   <data name="IndexPending" xml:space="preserve"><value>Quelle ist freigegeben; der Suchindex muss noch erstellt werden. Erneut importieren oder neu abgleichen.</value></data>
+  <data name="IndexUnexpected" xml:space="preserve"><value>Quelle ist freigegeben; beim Erstellen des Suchindex ist ein unerwarteter Fehler aufgetreten.</value></data>
   <data name="CancelImport" xml:space="preserve"><value>Auswahl abbrechen</value></data>
   <data name="OpenWorkspace" xml:space="preserve"><value>Arbeitsbereich öffnen</value></data>
   <data name="Search" xml:space="preserve"><value>Suchen</value></data>

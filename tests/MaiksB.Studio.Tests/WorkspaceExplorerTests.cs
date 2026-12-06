@@ -9,7 +9,7 @@ public sealed class WorkspaceExplorerTests
 {
     [Fact]
     [Trait("Suite", "Integration")]
-    public async Task ImportCommitsGrantSeparatelyAndRetryBuildsIndexAfterReopen()
+    public async Task ImportCommitsGrantSeparatelyAndReimportBuildsIndexAfterReopen()
     {
         var data = NewRoot(); var sourceRoot = NewRoot();
         try
@@ -27,7 +27,7 @@ public sealed class WorkspaceExplorerTests
             Assert.Empty(await SearchScopeAsync(store, "separate boundary"));
 
             store = await WorkspaceStore.OpenAsync(data, workspaceId);
-            var retry = await importer.RetryIndexAsync(workspaceId.Value, committed.SourceId, sourceRoot, store, store);
+            var retry = await importer.ExecuteAsync(workspaceId.Value, data, sourceRoot, store, store);
 
             Assert.Equal(SourceImportDisposition.AlreadyGrantedIndexed, retry.Disposition);
             var hit = Assert.Single(await SearchScopeAsync(store, "separate boundary"));

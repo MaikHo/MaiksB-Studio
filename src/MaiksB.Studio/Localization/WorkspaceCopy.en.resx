@@ -17,6 +17,7 @@
   <data name="ScanFailed" xml:space="preserve"><value>Scan failed. Existing entries are kept.</value></data>
   <data name="ScanCancelled" xml:space="preserve"><value>Scan cancelled. Existing entries are kept.</value></data>
   <data name="IndexPending" xml:space="preserve"><value>Source is authorized; its search index still needs to be built. Import again or reconcile now.</value></data>
+  <data name="IndexUnexpected" xml:space="preserve"><value>Source is authorized; an unexpected error occurred while building its search index.</value></data>
   <data name="CancelImport" xml:space="preserve"><value>Cancel selection</value></data>
   <data name="OpenWorkspace" xml:space="preserve"><value>Open workspace</value></data>
   <data name="Search" xml:space="preserve"><value>Search</value></data>

@@ -269,11 +269,15 @@ public sealed class WorkspaceStore : ISearchIndex, ISourceGrantStore, ISourceInd
         return GrantSourceAsync(sourceId, root, cancellationToken);
     }
 
-    Task ISourceIndexer.IndexCompleteSourceAsync(string workspaceId, string sourceId, MarkdownScanResult scan,
+    async Task ISourceIndexer.IndexCompleteSourceAsync(string workspaceId, string sourceId, MarkdownScanResult scan,
         CancellationToken cancellationToken)
     {
         EnsureWorkspace(workspaceId);
-        return IndexCompleteSourceAsync(sourceId, scan, cancellationToken);
+        try { await IndexCompleteSourceAsync(sourceId, scan, cancellationToken).ConfigureAwait(false); }
+        catch (WorkspaceDatabaseException error)
+        {
+            throw new SourceIndexUnavailableException(error);
+        }
     }
 
     /// <summary>Returns active grants from this workspace after checking the requested identity.</summary>
