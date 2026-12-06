@@ -92,6 +92,7 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
         using var connection = database.Open(); using var command = connection.CreateCommand();
         command.CommandText = "UPDATE source_grants SET enabled=1 WHERE source_id=$id AND root=$root;";
         command.Parameters.AddWithValue("$id", sourceId); command.Parameters.AddWithValue("$root", root);
+        cancellationToken.ThrowIfCancellationRequested();
         command.ExecuteNonQuery();
     }
 
