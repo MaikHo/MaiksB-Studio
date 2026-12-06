@@ -60,6 +60,9 @@ public enum UiLanguage
 /// <param name="IndexRefreshed">Localized stale-revision result.</param>
 /// <param name="MarkdownTab">The source document tab.</param>
 /// <param name="SearchResultsTab">The search result tab.</param>
+/// <param name="MarkdownUnsupported">Fallback label for unsupported Markdown content.</param>
+/// <param name="MarkdownLimitReached">Notice shown when safe rendering limits are reached.</param>
+/// <param name="MarkdownImageNotLoaded">Label shown for inert image references.</param>
 public sealed record WorkspaceCopy(
     string AppTitle,
     string WorkspaceLabel,
@@ -98,7 +101,10 @@ public sealed record WorkspaceCopy(
     string SearchResults,
     string IndexRefreshed,
     string MarkdownTab,
-    string SearchResultsTab)
+    string SearchResultsTab,
+    string MarkdownUnsupported,
+    string MarkdownLimitReached,
+    string MarkdownImageNotLoaded)
 {
     /// <summary>Returns the shell text from the localized resources for the requested language.</summary>
     /// <param name="language">The selected interface language.</param>
@@ -150,7 +156,10 @@ public sealed record WorkspaceCopy(
             WorkspaceResources.GetString(nameof(SearchResults), culture),
             WorkspaceResources.GetString(nameof(IndexRefreshed), culture),
             WorkspaceResources.GetString(nameof(MarkdownTab), culture),
-            WorkspaceResources.GetString(nameof(SearchResultsTab), culture));
+            WorkspaceResources.GetString(nameof(SearchResultsTab), culture),
+            WorkspaceResources.GetString(nameof(MarkdownUnsupported), culture),
+            WorkspaceResources.GetString(nameof(MarkdownLimitReached), culture),
+            WorkspaceResources.GetString(nameof(MarkdownImageNotLoaded), culture));
     }
 }
 

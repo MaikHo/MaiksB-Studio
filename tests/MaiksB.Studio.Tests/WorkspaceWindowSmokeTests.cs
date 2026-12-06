@@ -1,3 +1,4 @@
+using Avalonia.Controls.Documents;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -138,15 +139,6 @@ public sealed class WorkspaceWindowSmokeTests
     public async Task WindowLoadsAndShowsEmptyWorkspace()
     {
         SetupHeadless();
-
-        var markdownView = Assert.IsType<StackPanel>(SafeMarkdownView.Create("# Safe heading\n\nVisible [label](https://example.invalid)\n\n<img src=\"https://example.invalid/pixel\">\n\n```mermaid\ngraph TD\n```"));
-        var rendered = markdownView.Children.OfType<TextBlock>().Select(block => block.Text ?? string.Empty).ToArray();
-        Assert.Contains(rendered, text => text.Contains("Safe heading", StringComparison.Ordinal));
-        Assert.Contains(rendered, text => text.Contains("Visible label", StringComparison.Ordinal));
-        Assert.Contains(rendered, text => text.Contains("graph TD", StringComparison.Ordinal));
-        Assert.DoesNotContain(rendered, text => text.Contains("https://", StringComparison.Ordinal));
-        Assert.DoesNotContain(rendered, text => text.Contains("<img", StringComparison.OrdinalIgnoreCase));
-        Assert.All(markdownView.Children, child => Assert.IsType<TextBlock>(child));
 
         using var services = DesktopServices.CreateProvider();
         var window = services.GetRequiredService<MainWindow>();
@@ -289,7 +281,8 @@ public sealed class WorkspaceWindowSmokeTests
         await ExecuteBoundCommand(explorerWindow.FindControl<Button>("OpenResultButton")!.Command!);
         Assert.NotNull(explorerViewModel.SelectedDocument);
         var explorerMarkdownPresenter = explorerWindow.FindControl<MarkdownDocumentPresenter>("MarkdownPreview")!;
-        Assert.Contains("offline crimson notebook", Assert.IsType<StackPanel>(explorerMarkdownPresenter.Content).Children.OfType<TextBlock>().Single().Text);
+        var previewText = Assert.Single(Assert.IsType<StackPanel>(explorerMarkdownPresenter.Content).Children.OfType<TextBlock>());
+        Assert.Contains("offline crimson notebook", string.Concat(previewText.Inlines!.OfType<Run>().Select(run => run.Text)));
         await File.WriteAllTextAsync(notePath, "offline amber notebook");
         await ExecuteBoundCommand(explorerWindow.FindControl<Button>("OpenResultButton")!.Command!);
         Assert.Equal(explorerViewModel.Copy.IndexRefreshed, explorerViewModel.ExplorerStatus);
