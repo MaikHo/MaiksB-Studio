@@ -251,7 +251,7 @@ public sealed class WorkspaceStore : ISearchIndex
         EnsureWorkspace(workspaceId);
         ArgumentNullException.ThrowIfNull(sourceScope);
         var expression = SearchExpression(query);
-        if (limit is < 1 or > 50) throw new ArgumentOutOfRangeException(nameof(limit));
+        SearchQueryRules.ValidateLimit(limit);
         var scope = sourceScope.ToHashSet(StringComparer.Ordinal);
         if (scope.Count == 0) return Array.Empty<SearchHit>();
         var initiallyEnabled = GetEnabledSourceIds(cancellationToken).Where(scope.Contains).ToArray();
@@ -308,13 +308,8 @@ public sealed class WorkspaceStore : ISearchIndex
     }
     private static void ValidateSource(string id, string root)
     { if (!Guid.TryParseExact(id, "N", out _) || string.IsNullOrWhiteSpace(root)) throw new ArgumentException("Ungültige Quellenidentität oder Wurzel."); }
-    private static string SearchExpression(string query)
-    {
-        if (string.IsNullOrWhiteSpace(query) || query.Length > 128 || query.Any(c => !(char.IsLetterOrDigit(c) || char.IsWhiteSpace(c)))) throw new ArgumentException("Suche: 1–128 Buchstaben/Ziffern, durch Leerzeichen getrennt.", nameof(query));
-        var terms = query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        if (terms.Length is < 1 or > 8) throw new ArgumentException("Maximal acht Suchbegriffe.", nameof(query));
-        return string.Join(" AND ", terms.Select(term => "\"" + term + "\""));
-    }
+    private static string SearchExpression(string query) =>
+        string.Join(" AND ", SearchQueryRules.ValidateQuery(query).Select(term => "\"" + term + "\""));
 
     /// <summary>One opaque source grant.</summary>
     public sealed record SourceGrant(string SourceId, string Root);

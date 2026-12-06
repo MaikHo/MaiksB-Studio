@@ -117,6 +117,10 @@ public sealed class WorkspaceExplorerTests
             Assert.Equal(allowedId, hit.SourceId);
             Assert.Equal("allowed.md", hit.RelativePath);
             Assert.Empty(await store.SearchAsync(store.Id, "opal scope sentinel", 1, Array.Empty<string>(), CancellationToken.None));
+            await Assert.ThrowsAsync<ArgumentException>(() =>
+                store.SearchAsync(store.Id, "invalid*query", 1, Array.Empty<string>(), CancellationToken.None));
+            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+                store.SearchAsync(store.Id, "valid query", 0, Array.Empty<string>(), CancellationToken.None));
             await Assert.ThrowsAsync<InvalidOperationException>(() =>
                 store.SearchAsync("another-workspace", "opal scope sentinel", 1, [allowedId], CancellationToken.None));
         }

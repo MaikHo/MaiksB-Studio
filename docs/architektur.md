@@ -16,6 +16,7 @@ Markdown wird mit Markdig 1.6.0 und deaktiviertem HTML in AST geparst und als na
 - [ADR 0004: Volltext vor semantischer Suche](adr/0004.md)
 - [ADR 0005: Freigabe liegt im Host, nicht im Modell](adr/0005.md)
 - [ADR 0006: Drei Produktionsprojekte und ein überprüfbares Such-Gate](adr/0006.md)
+- [ADR 0007: Core koordiniert den ersten expliziten Suchschnitt](adr/0007.md)
 
 Entscheidungen werden versioniert revidiert. Ungeprüfte Plattform- und Paketannahmen bleiben als solche kenntlich.
 

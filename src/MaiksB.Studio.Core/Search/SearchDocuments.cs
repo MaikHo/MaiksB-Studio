@@ -12,6 +12,7 @@ public sealed record SearchHit(string WorkspaceId, string SourceId, string Relat
 public abstract record SearchOutcome;
 
 /// <summary>Search completed, including when no documents matched.</summary>
+/// <param name="Hits">The bounded revision-bound results, possibly empty.</param>
 public sealed record SearchSucceeded(IReadOnlyList<SearchHit> Hits) : SearchOutcome;
 
 /// <summary>Search was cancelled by its caller.</summary>
@@ -24,9 +25,18 @@ public sealed record SearchFailed : SearchOutcome;
 public interface ISearchIndex
 {
     /// <summary>Returns the currently active source grants in the named workspace.</summary>
+    /// <param name="workspaceId">The explicit identity of the workspace bound to this adapter.</param>
+    /// <param name="cancellationToken">Cancels the grant read.</param>
+    /// <returns>The source IDs enabled at this read point.</returns>
     Task<IReadOnlyCollection<string>> GetEnabledSourceIdsAsync(string workspaceId, CancellationToken cancellationToken);
 
     /// <summary>Returns bounded results for exactly the explicit source scope.</summary>
+    /// <param name="workspaceId">The explicit identity of the workspace bound to this adapter.</param>
+    /// <param name="query">The validated literal query.</param>
+    /// <param name="limit">The validated maximum number of results.</param>
+    /// <param name="sourceScope">The non-null, authorized source IDs; empty never means all sources.</param>
+    /// <param name="cancellationToken">Cancels the query.</param>
+    /// <returns>Revision-bound hits from the selected workspace and scope.</returns>
     Task<IReadOnlyList<SearchHit>> SearchAsync(string workspaceId, string query, int limit,
         IReadOnlyCollection<string> sourceScope, CancellationToken cancellationToken);
 }
@@ -51,10 +61,13 @@ public sealed class SearchDocuments
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
+            SearchQueryRules.ValidateQuery(query);
+            SearchQueryRules.ValidateLimit(limit);
             var authorized = authorizedSourceScope.ToHashSet(StringComparer.Ordinal);
             if (authorized.Count == 0) return new SearchSucceeded(Array.Empty<SearchHit>());
 
             var active = await index.GetEnabledSourceIdsAsync(workspaceId, cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
             var scope = active.Where(authorized.Contains).ToHashSet(StringComparer.Ordinal);
             if (scope.Count == 0) return new SearchSucceeded(Array.Empty<SearchHit>());
 
@@ -62,7 +75,13 @@ public sealed class SearchDocuments
             cancellationToken.ThrowIfCancellationRequested();
             if (hits.Any(hit => !string.Equals(hit.WorkspaceId, workspaceId, StringComparison.Ordinal) || !scope.Contains(hit.SourceId)))
                 return new SearchFailed();
-            return new SearchSucceeded(hits);
+
+            var activeAfterSearch = await index.GetEnabledSourceIdsAsync(workspaceId, cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            var stillActive = activeAfterSearch.ToHashSet(StringComparer.Ordinal);
+            var revalidatedHits = hits.Where(hit => scope.Contains(hit.SourceId) && stillActive.Contains(hit.SourceId))
+                .Take(limit).ToArray();
+            return new SearchSucceeded(revalidatedHits);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

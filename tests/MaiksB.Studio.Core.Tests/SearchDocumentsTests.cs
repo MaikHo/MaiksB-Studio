@@ -27,6 +27,18 @@ public sealed class SearchDocumentsTests
         Assert.Equal(0, port.Calls);
     }
 
+    [Fact]
+    public async Task ExecuteAsync_EmptyActiveGrantIntersectionSucceedsWithoutSearch()
+    {
+        var port = new FakeIndex([], []);
+
+        var outcome = Assert.IsType<SearchSucceeded>(await _search.ExecuteAsync(port, "workspace", "q", 20, ["allowed"]));
+
+        Assert.Empty(outcome.Hits);
+        Assert.Equal(1, port.GrantReads);
+        Assert.Equal(0, port.SearchCalls);
+    }
+
     [Theory]
     [InlineData("wrong-workspace", "allowed")]
     [InlineData("workspace", "outside-start-scope")]
@@ -36,6 +48,52 @@ public sealed class SearchDocumentsTests
         var port = new FakeIndex(["allowed"], [hit]);
         var outcome = await _search.ExecuteAsync(port, "workspace", "q", 20, ["allowed"]);
         Assert.IsType<SearchFailed>(outcome);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_RevalidatesGrantsAfterAdapterAndFiltersRevokedHit()
+    {
+        var hit = new SearchHit("workspace", "allowed", "note.md", "revision", "snippet");
+        var port = new FakeIndex(["allowed"], [hit], activeSourcesByRead: read => read == 1 ? ["allowed"] : []);
+
+        var outcome = Assert.IsType<SearchSucceeded>(await _search.ExecuteAsync(port, "workspace", "q", 20, ["allowed"]));
+
+        Assert.Empty(outcome.Hits);
+        Assert.Equal(2, port.GrantReads);
+        Assert.Equal(1, port.SearchCalls);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_CancellationAfterGrantReadWinsOverEmptyScope()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var port = new FakeIndex([], [], activeSourcesByRead: _ =>
+        {
+            cancellation.Cancel();
+            return [];
+        });
+
+        var outcome = await _search.ExecuteAsync(port, "workspace", "q", 20, ["allowed"], cancellation.Token);
+
+        Assert.IsType<SearchCancelled>(outcome);
+        Assert.Equal(0, port.SearchCalls);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_CancellationAfterFinalGrantRevalidationIsTypedCancellation()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var hit = new SearchHit("workspace", "allowed", "note.md", "revision", "snippet");
+        var port = new FakeIndex(["allowed"], [hit], activeSourcesByRead: read =>
+        {
+            if (read == 2) cancellation.Cancel();
+            return ["allowed"];
+        });
+
+        var outcome = await _search.ExecuteAsync(port, "workspace", "q", 20, ["allowed"], cancellation.Token);
+
+        Assert.IsType<SearchCancelled>(outcome);
+        Assert.Equal(2, port.GrantReads);
     }
 
     [Fact]
@@ -52,6 +110,54 @@ public sealed class SearchDocumentsTests
         var outcome = Assert.IsType<SearchSucceeded>(await _search.ExecuteAsync(
             new FakeIndex(["allowed"], [hit]), "workspace", "q", 20, ["allowed"]));
         Assert.Same(hit, Assert.Single(outcome.Hits));
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_BoundsFaultyAdapterResponseToRequestedLimit()
+    {
+        var hits = Enumerable.Range(0, 3)
+            .Select(index => new SearchHit("workspace", "allowed", $"{index}.md", $"rev-{index}", "snippet")).ToArray();
+        var outcome = Assert.IsType<SearchSucceeded>(await _search.ExecuteAsync(
+            new FakeIndex(["allowed"], hits), "workspace", "q", 1, ["allowed"]));
+
+        Assert.Same(hits[0], Assert.Single(outcome.Hits));
+    }
+
+    [Theory]
+    [InlineData("bad*")]
+    [InlineData("one two three four five six seven eight nine")]
+    public async Task ExecuteAsync_ValidatesQueryEvenWhenHostScopeIsEmpty(string query)
+    {
+        var outcome = await _search.ExecuteAsync(new FakeIndex([], []), "workspace", query, 20, []);
+        Assert.IsType<SearchFailed>(outcome);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(51)]
+    public async Task ExecuteAsync_ValidatesLimitEvenWhenHostScopeIsEmpty(int limit)
+    {
+        var outcome = await _search.ExecuteAsync(new FakeIndex([], []), "workspace", "valid", limit, []);
+        Assert.IsType<SearchFailed>(outcome);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_AcceptsExistingQueryAndLimitBoundariesWithEmptyScope()
+    {
+        var query = new string('a', 128);
+        var outcome = await _search.ExecuteAsync(new FakeIndex([], []), "workspace", query, 50, []);
+        Assert.Empty(Assert.IsType<SearchSucceeded>(outcome).Hits);
+
+        var eightTerms = await _search.ExecuteAsync(new FakeIndex([], []), "workspace",
+            "one two three four five six seven eight", 1, []);
+        Assert.Empty(Assert.IsType<SearchSucceeded>(eightTerms).Hits);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_RejectsQueryLongerThanExistingBoundaryWithEmptyScope()
+    {
+        var outcome = await _search.ExecuteAsync(new FakeIndex([], []), "workspace", new string('a', 129), 20, []);
+        Assert.IsType<SearchFailed>(outcome);
     }
 
     [Fact]
@@ -76,27 +182,32 @@ public sealed class SearchDocumentsTests
     }
 
     private sealed class FakeIndex(IReadOnlyCollection<string> active, IReadOnlyList<SearchHit> hits,
-        bool failOnGrantRead = false, bool throwUnexpected = false, bool cancelDuringSearch = false) : ISearchIndex
+        bool failOnGrantRead = false, bool throwUnexpected = false, bool cancelDuringSearch = false,
+        Func<int, IReadOnlyCollection<string>>? activeSourcesByRead = null) : ISearchIndex
     {
         public string? WorkspaceId { get; private set; }
         public IReadOnlyCollection<string>? Scope { get; private set; }
         public string? Query { get; private set; }
         public int Limit { get; private set; }
         public int Calls { get; private set; }
+        public int GrantReads { get; private set; }
+        public int SearchCalls { get; private set; }
 
         public Task<IReadOnlyCollection<string>> GetEnabledSourceIdsAsync(string workspaceId, CancellationToken cancellationToken)
         {
             Calls++;
+            GrantReads++;
             WorkspaceId = workspaceId;
             if (throwUnexpected) throw new Exception("unexpected");
             if (failOnGrantRead) throw new InvalidOperationException("expected");
-            return Task.FromResult(active);
+            return Task.FromResult(activeSourcesByRead?.Invoke(GrantReads) ?? active);
         }
 
         public Task<IReadOnlyList<SearchHit>> SearchAsync(string workspaceId, string query, int limit,
             IReadOnlyCollection<string> sourceScope, CancellationToken cancellationToken)
         {
             Calls++;
+            SearchCalls++;
             WorkspaceId = workspaceId;
             Query = query;
             Limit = limit;
