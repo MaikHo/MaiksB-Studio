@@ -15,8 +15,27 @@ internal sealed class WorkspaceDatabaseFiles
     private readonly string _indexPath;
     private readonly WorkspaceId _workspaceId;
 
-    private WorkspaceDatabaseFiles(string workspacePath, string indexPath, WorkspaceId workspaceId) =>
-        (_workspacePath, _indexPath, _workspaceId) = (workspacePath, indexPath, workspaceId);
+    private WorkspaceDatabaseFiles(string workspacePath, string indexPath, WorkspaceId workspaceId)
+    {
+        _workspacePath = workspacePath;
+        _indexPath = indexPath;
+        _workspaceId = workspaceId;
+        Workspace = new WorkspaceRole(this);
+        Index = new IndexRole(this);
+    }
+
+    internal WorkspaceRole Workspace { get; }
+    internal IndexRole Index { get; }
+
+    internal sealed class WorkspaceRole(WorkspaceDatabaseFiles databases) : IWorkspaceDatabaseOpener
+    {
+        public SqliteConnection Open() => databases.OpenVerified(databases._workspacePath, DatabaseKind.Workspace);
+    }
+
+    internal sealed class IndexRole(WorkspaceDatabaseFiles databases) : IIndexDatabaseOpener
+    {
+        public SqliteConnection Open() => databases.OpenVerified(databases._indexPath, DatabaseKind.Index);
+    }
 
     internal static WorkspaceDatabaseFiles OpenAndInitialize(string localDataRoot, WorkspaceId workspaceId,
         CancellationToken cancellationToken)
@@ -42,9 +61,6 @@ internal sealed class WorkspaceDatabaseFiles
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
         if (key.Length > 256) throw new ArgumentException("Der Schlüssel ist zu lang.", nameof(key));
     }
-    internal SqliteConnection OpenWorkspace() => OpenVerified(_workspacePath, DatabaseKind.Workspace);
-    internal SqliteConnection OpenIndex() => OpenVerified(_indexPath, DatabaseKind.Index);
-
     private static SqliteConnection Open(string path, SqliteOpenMode mode)
     {
         var connection = new SqliteConnection(new SqliteConnectionStringBuilder

@@ -22,8 +22,8 @@ internal sealed class WorkspaceStore : IWorkspaceSession
     {
         _databases = databases;
         _workspaceId = workspaceId;
-        _values = new WorkspaceValuesStore(databases);
-        _derivedIndex = new DerivedIndexStore(databases);
+        _values = new WorkspaceValuesStore(databases.Workspace);
+        _derivedIndex = new DerivedIndexStore(databases.Index);
     }
 
     /// <summary>Opaque identity of the workspace to which this store is bound.</summary>
@@ -44,7 +44,7 @@ internal sealed class WorkspaceStore : IWorkspaceSession
     public Task<string?> GetAsync(string key, CancellationToken cancellationToken = default) => _values.GetAsync(key, cancellationToken);
 
     /// <summary>Executes caller writes atomically in the authoritative file; exceptions roll back.</summary>
-    public Task WriteAsync(Action<WorkspaceWriteSession> write, CancellationToken cancellationToken = default) =>
+    public Task WriteAsync(Action<MaiksB.Studio.Persistence.WorkspaceWriteSession> write, CancellationToken cancellationToken = default) =>
         _values.WriteAsync(write, cancellationToken);
 
     /// <summary>Adds or replaces one derived index entry, never workspace content.</summary>
@@ -183,14 +183,4 @@ internal sealed class WorkspaceStore : IWorkspaceSession
     /// <summary>Runs database I/O off the caller/UI thread through Task.Run APIs.</summary>
     internal string WorkspaceFilePath => _databases.WorkspaceFilePath;
 
-    private static void ValidateKey(string key) => WorkspaceDatabaseFiles.ValidateKey(key);
-
-
-    /// <summary>Test-only restricted writer callback; SQL and transaction ownership remain in WorkspaceValuesStore.</summary>
-    public sealed class WorkspaceWriteSession
-    {
-        private readonly Action<string, string> _set;
-        internal WorkspaceWriteSession(Action<string, string> set) => _set = set;
-        public void Set(string key, string value) => _set(key, value);
-    }
 }
