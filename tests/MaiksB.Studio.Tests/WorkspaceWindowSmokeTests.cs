@@ -2491,6 +2491,123 @@ public sealed class WorkspaceWindowSmokeTests
 
     [AvaloniaFact]
     [Trait("Suite", "Headless")]
+    public Task ManualReindexCannotCommitAfterOwnerHandoffBeforeDispatcherCompletion() =>
+        AssertHeldReconciliationCannotCommitAfterOwnerHandoffAsync(watcherTriggered: false);
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public Task WatcherReindexCannotCommitAfterOwnerHandoffBeforeDispatcherCompletion() =>
+        AssertHeldReconciliationCannotCommitAfterOwnerHandoffAsync(watcherTriggered: true);
+
+    private async Task AssertHeldReconciliationCannotCommitAfterOwnerHandoffAsync(bool watcherTriggered)
+    {
+        SetupHeadless();
+        using var workspaceA = new TemporaryDirectory();
+        using var workspaceB = new TemporaryDirectory();
+        using var source = new TemporaryDirectory();
+        var file = Path.Combine(source.Path, "note.md");
+        await File.WriteAllTextAsync(file, "old handoff marker");
+
+        var scanner = new HeldReconciliationScanner();
+        var completions = new IndexCompletionSignal();
+        var sessionFactory = WorkspaceViewModelFixture.CreateSessionFactory();
+        sessionFactory.SourceIndexer = session => new SignalingSourceIndexer(session, completions);
+        var resourcesFactory = new RecordingWorkspaceResourcesFactory(new WorkspaceResourcesFactory(scanner));
+        var dispatcher = new TestAvaloniaUiDispatcher();
+        var modules = WorkspaceViewModelFixture.Create(scanner: scanner, resourcesFactory: resourcesFactory,
+            sessionFactory: sessionFactory, uiDispatcher: dispatcher);
+        var window = new MainWindow(modules.Workspace, modules.Search, modules.Document, modules.SourceManager);
+        window.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        TestAvaloniaUiDispatcher.Barrier? dispatcherCompletion = null;
+        Task? openingB = null;
+        Task? manualReindex = null;
+        try
+        {
+            await modules.Workspace.OpenWorkspaceAsync(workspaceA.Path);
+            await modules.SourceManager.ImportFolderAsync(source.Path);
+            var grant = Assert.Single(modules.SourceManager.Sources);
+            modules.SourceManager.SelectedSource = grant;
+            Assert.Equal(ScanStatus.Complete, modules.Document.LastCompleteScan?.Status);
+            Assert.Equal("old handoff marker", modules.Document.SelectedDocument?.Content);
+
+            var workspaceId = WorkspaceId.Parse((await File.ReadAllTextAsync(Path.Combine(workspaceA.Path,
+                ".maiksb-workspace-id"))).Trim());
+            var indexPath = Path.Combine(workspaceA.Path, workspaceId.Value, "index.sqlite");
+            Assert.Equal(1, await CountSourceIndexRowsAsync(indexPath, grant.SourceId));
+            var before = await WorkspaceStore.OpenAsync(workspaceA.Path, workspaceId);
+            var oldHitsBefore = await before.SearchAsync(workspaceId.Value, "old handoff marker", 10,
+                [grant.SourceId], CancellationToken.None);
+            var newHitsBefore = await before.SearchAsync(workspaceId.Value, "new handoff marker", 10,
+                [grant.SourceId], CancellationToken.None);
+            Assert.Equal((1, 0), (oldHitsBefore.Count, newHitsBefore.Count));
+
+            completions.Arm();
+            scanner.HoldNextScans();
+            if (watcherTriggered)
+            {
+                await File.WriteAllTextAsync(file, "new handoff marker");
+            }
+            else
+            {
+                await File.WriteAllTextAsync(file, "new handoff marker");
+                manualReindex = modules.SourceManager.ReindexAsync();
+            }
+            await scanner.ScanEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            dispatcherCompletion = dispatcher.PauseNextInvokeCompletion();
+            var workspaceBOpenTask = modules.Workspace.OpenWorkspaceAsync(workspaceB.Path);
+            openingB = workspaceBOpenTask;
+            await dispatcherCompletion.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(Path.GetFullPath(workspaceB.Path), modules.Workspace.WorkspacePath);
+            Assert.Empty(modules.SourceManager.Sources);
+            Assert.Empty(modules.Search.Results);
+            Assert.Null(modules.Document.Scan);
+            Assert.Null(modules.Document.LastCompleteScan);
+
+            // The actual UI adoption has run, but OpenWorkspaceCoreAsync has not yet reached its old-owner finally.
+            scanner.ReleaseScans.TrySetResult();
+            await completions.Completed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            if (manualReindex is not null) await manualReindex.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.False(workspaceBOpenTask.IsCompleted);
+
+            var after = await WorkspaceStore.OpenAsync(workspaceA.Path, workspaceId);
+            var oldHitsAfter = await after.SearchAsync(workspaceId.Value, "old handoff marker", 10,
+                [grant.SourceId], CancellationToken.None);
+            var newHitsAfter = await after.SearchAsync(workspaceId.Value, "new handoff marker", 10,
+                [grant.SourceId], CancellationToken.None);
+            Assert.Equal((1, 0), (oldHitsAfter.Count, newHitsAfter.Count));
+            Assert.Equal(1, await CountSourceIndexRowsAsync(indexPath, grant.SourceId));
+            Assert.Empty(modules.SourceManager.Sources);
+            Assert.Empty(modules.Search.Results);
+            Assert.Null(modules.Document.SelectedDocument);
+            Assert.Null(modules.Document.Scan);
+            Assert.Null(modules.Document.LastCompleteScan);
+
+            dispatcherCompletion.Release.TrySetResult();
+            await workspaceBOpenTask.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(resourcesFactory.Created[0].IsDisposed);
+        }
+        finally
+        {
+            scanner.ReleaseScans.TrySetResult();
+            dispatcherCompletion?.Release.TrySetResult();
+            if (openingB is not null)
+            {
+                try { await openingB.WaitAsync(TimeSpan.FromSeconds(5)); }
+                catch (Exception) { }
+            }
+            if (manualReindex is not null)
+            {
+                try { await manualReindex.WaitAsync(TimeSpan.FromSeconds(5)); }
+                catch (Exception) { }
+            }
+            window.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            await modules.SourceManager.DisposeWatchersAsync();
+        }
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
     public async Task UnavailableSavedSourceDoesNotBlockWorkspaceOrOtherSourceAndStorageCannotBeImported()
     {
         SetupHeadless();
@@ -2700,6 +2817,52 @@ public sealed class WorkspaceWindowSmokeTests
         }
     }
 
+    private sealed class HeldReconciliationScanner : IMarkdownSourceScanner
+    {
+        private readonly MarkdownSourceScanner _inner = new();
+        private int _hold;
+        public TaskCompletionSource ScanEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource ReleaseScans { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public void HoldNextScans() => Volatile.Write(ref _hold, 1);
+
+        public async Task<MarkdownScanResult> ScanAsync(string root, CancellationToken cancellationToken = default,
+            IProgress<string>? inspectedEntries = null)
+        {
+            var scan = await _inner.ScanAsync(root, CancellationToken.None, inspectedEntries);
+            if (Volatile.Read(ref _hold) != 0)
+            {
+                ScanEntered.TrySetResult();
+                await ReleaseScans.Task;
+            }
+            return scan;
+        }
+    }
+
+    private sealed class IndexCompletionSignal
+    {
+        private TaskCompletionSource? _next;
+        public TaskCompletionSource Arm()
+        {
+            var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (Interlocked.CompareExchange(ref _next, completion, null) is not null)
+                throw new InvalidOperationException("An index completion observation is already armed.");
+            Completed = completion;
+            return completion;
+        }
+        public void Complete() => Interlocked.Exchange(ref _next, null)?.TrySetResult();
+        public TaskCompletionSource Completed { get; private set; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
+    private sealed class SignalingSourceIndexer(ISourceIndexer inner, IndexCompletionSignal signal) : ISourceIndexer
+    {
+        public async Task IndexCompleteSourceAsync(string workspaceId, string sourceId, MarkdownScanResult scan,
+            CancellationToken cancellationToken)
+        {
+            try { await inner.IndexCompleteSourceAsync(workspaceId, sourceId, scan, cancellationToken); }
+            finally { signal.Complete(); }
+        }
+    }
+
     private sealed class RevocationBarrierScanner : IMarkdownSourceScanner
     {
         private readonly MarkdownSourceScanner _inner = new();
@@ -2793,6 +2956,7 @@ public sealed class WorkspaceWindowSmokeTests
         public bool IsDisposed => inner.IsDisposed;
         public ISourceReconciler? GetReconciler(string sourceId) => inner.GetReconciler(sourceId);
         public bool TryAddReconciler(SourceGrant grant) => inner.TryAddReconciler(grant);
+        public void Retire() => inner.Retire();
         public ValueTask StopAndDrainSourceAsync(string sourceId)
         {
             if (sourceId == failingSourceId && factory.ShouldFail(sourceId))
@@ -2827,6 +2991,7 @@ public sealed class WorkspaceWindowSmokeTests
         public bool IsDisposed => inner.IsDisposed;
         public ISourceReconciler? GetReconciler(string sourceId) => inner.GetReconciler(sourceId);
         public bool TryAddReconciler(SourceGrant grant) => inner.TryAddReconciler(grant);
+        public void Retire() => inner.Retire();
         public ValueTask StopAndDrainSourceAsync(string sourceId) => new(StopAndDrainAsync(sourceId));
         public ValueTask StopWatchersAsync() => inner.StopWatchersAsync();
         public void Activate() => inner.Activate();

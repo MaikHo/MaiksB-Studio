@@ -61,7 +61,7 @@ internal sealed class TestWorkspaceSessionFactory(IWorkspaceSessionFactory inner
     public async Task<IWorkspaceSession> OpenAsync(string root, WorkspaceId id, CancellationToken cancellationToken) =>
         new TestWorkspaceSession(await inner.OpenAsync(root, id, cancellationToken).ConfigureAwait(false), this);
 
-    private sealed class TestWorkspaceSession(IWorkspaceSession inner, TestWorkspaceSessionFactory behavior) : IWorkspaceSession
+    private sealed class TestWorkspaceSession(IWorkspaceSession inner, TestWorkspaceSessionFactory behavior) : IWorkspaceSession, IWorkspaceIndexWriteRetirement
     {
         public string Id => inner.Id;
         public Task GrantSourceAsync(string workspaceId, string sourceId, string root, CancellationToken cancellationToken) =>
@@ -82,5 +82,9 @@ internal sealed class TestWorkspaceSessionFactory(IWorkspaceSessionFactory inner
         public Task<IReadOnlyList<SearchHit>> SearchAsync(string workspaceId, string query, int limit,
             IReadOnlyCollection<string> sourceScope, CancellationToken cancellationToken) =>
             (behavior.SearchIndex?.Invoke(inner) ?? inner).SearchAsync(workspaceId, query, limit, sourceScope, cancellationToken);
+        void IWorkspaceIndexWriteRetirement.RetireIndexWrites()
+        {
+            if (inner is IWorkspaceIndexWriteRetirement retirement) retirement.RetireIndexWrites();
+        }
     }
 }

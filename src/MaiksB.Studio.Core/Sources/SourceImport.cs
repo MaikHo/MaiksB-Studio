@@ -1,3 +1,5 @@
+using MaiksB.Studio.Core.Workspaces;
+
 namespace MaiksB.Studio.Core.Sources;
 
 /// <summary>Filesystem scan contract consumed by the source-import use case.</summary>
@@ -157,6 +159,11 @@ public sealed class ImportMarkdownSource
                 SourceImportDisposition.GrantCommittedIndexed, scan.Documents.ToArray(), grant.SourceId);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return new(ScanStatus.Complete, SourceImportDisposition.GrantCommittedIndexPending,
+                Array.Empty<MarkdownDocument>(), grant.SourceId);
+        }
+        catch (WorkspaceOwnerRetiredException)
         {
             return new(ScanStatus.Complete, SourceImportDisposition.GrantCommittedIndexPending,
                 Array.Empty<MarkdownDocument>(), grant.SourceId);

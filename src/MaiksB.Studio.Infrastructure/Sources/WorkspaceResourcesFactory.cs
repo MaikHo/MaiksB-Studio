@@ -1,5 +1,6 @@
 using MaiksB.Studio.Core.Sources;
 using MaiksB.Studio.Core.Workspaces;
+using MaiksB.Studio.Persistence;
 using System.Diagnostics;
 
 namespace MaiksB.Studio.Infrastructure.Sources;
@@ -62,6 +63,7 @@ internal sealed class WorkspaceResources(IWorkspaceSession session,
     private readonly Dictionary<string, Task> _sourceDrainTasks = new(StringComparer.Ordinal);
     private readonly HashSet<string> _unavailable = new(StringComparer.Ordinal);
     private bool _activated;
+    private int _retired;
     private bool _disposed;
     private Task? _disposeTask;
 
@@ -78,7 +80,7 @@ internal sealed class WorkspaceResources(IWorkspaceSession session,
     {
         lock (_gate)
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
+            ObjectDisposedException.ThrowIf(_disposed || Volatile.Read(ref _retired) != 0, this);
             _grants[grant.SourceId] = grant;
             if (_pendingDrains.ContainsKey(grant.SourceId) || _sourceDrainTasks.ContainsKey(grant.SourceId))
             {
@@ -106,7 +108,7 @@ internal sealed class WorkspaceResources(IWorkspaceSession session,
     {
         lock (_gate)
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
+            ObjectDisposedException.ThrowIf(_disposed || Volatile.Read(ref _retired) != 0, this);
             if (_activated) return;
             _activated = true;
             foreach (var grant in _grants.Values.ToArray())
@@ -126,12 +128,20 @@ internal sealed class WorkspaceResources(IWorkspaceSession session,
 
     public void Dispose() => ObserveBestEffort(Stop(disposeOwner: true));
 
+    /// <summary>Closes old-owner index admission synchronously without stopping or draining on the caller thread.</summary>
+    public void Retire()
+    {
+        if (Interlocked.Exchange(ref _retired, 1) != 0) return;
+        if (Session is IWorkspaceIndexWriteRetirement retirement) retirement.RetireIndexWrites();
+    }
+
     public ValueTask StopWatchersAsync() => new(ObserveBestEffort(Stop(disposeOwner: false)));
 
     public ValueTask DisposeAsync() => new(ObserveBestEffort(Stop(disposeOwner: true)));
 
     private Task Stop(bool disposeOwner)
     {
+        if (disposeOwner) Retire();
         lock (_gate)
         {
             if (_disposed && !disposeOwner) return _disposeTask ?? Task.CompletedTask;
@@ -154,6 +164,7 @@ internal sealed class WorkspaceResources(IWorkspaceSession session,
     private bool TryCreateReconcilerLocked(SourceGrant grant, out ISourceReconciler reconciler)
     {
         reconciler = null!;
+        if (Volatile.Read(ref _retired) != 0) return false;
         if (_pendingDrains.ContainsKey(grant.SourceId) || _sourceDrainTasks.ContainsKey(grant.SourceId))
         {
             _unavailable.Add(grant.SourceId);
@@ -180,6 +191,7 @@ internal sealed class WorkspaceResources(IWorkspaceSession session,
 
     private bool TryActivateLocked(string sourceId, ISourceReconciler reconciler)
     {
+        if (Volatile.Read(ref _retired) != 0) return false;
         if (!_grants.TryGetValue(sourceId, out var grant) || !Directory.Exists(grant.Root))
         {
             _reconcilers.Remove(sourceId);
@@ -243,7 +255,7 @@ internal sealed class WorkspaceResources(IWorkspaceSession session,
         await drainTask.ConfigureAwait(false);
         lock (_gate)
         {
-            if (!_activated || _disposed || !_grants.TryGetValue(sourceId, out var grant) ||
+            if (!_activated || Volatile.Read(ref _retired) != 0 || _disposed || !_grants.TryGetValue(sourceId, out var grant) ||
                 _reconcilers.ContainsKey(sourceId) || _pendingDrains.ContainsKey(sourceId) || _sourceDrainTasks.ContainsKey(sourceId))
                 return;
             if (TryCreateReconcilerLocked(grant, out var reconciler)) TryActivateLocked(sourceId, reconciler);

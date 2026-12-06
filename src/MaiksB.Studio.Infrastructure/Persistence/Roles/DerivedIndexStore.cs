@@ -40,10 +40,12 @@ internal sealed class DerivedIndexStore(IIndexDatabaseOpener database)
     }
 
     internal void IndexCompleteSource(string sourceId, MaiksB.Studio.Core.Sources.MarkdownScanResult scan,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, Action admitTransaction)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        using var connection = database.Open(); using var transaction = connection.BeginTransaction(deferred: false);
+        using var connection = database.Open();
+        admitTransaction();
+        using var transaction = connection.BeginTransaction(deferred: false);
         WorkspaceDatabaseFiles.Execute(connection, transaction, "DELETE FROM search_fts WHERE source_id=$id;", ("$id", sourceId));
         foreach (var document in scan.Documents)
         {
@@ -83,10 +85,11 @@ internal sealed class DerivedIndexStore(IIndexDatabaseOpener database)
         return command.ExecuteScalar() as string;
     }, cancellationToken);
 
-    internal Task RebuildAsync(CancellationToken cancellationToken) => Task.Run(() =>
+    internal Task RebuildAsync(CancellationToken cancellationToken, Action admitTransaction) => Task.Run(() =>
     {
         cancellationToken.ThrowIfCancellationRequested();
         using var connection = database.Open();
+        admitTransaction();
         using var transaction = connection.BeginTransaction(deferred: false);
         using var command = connection.CreateCommand();
         command.Transaction = transaction;

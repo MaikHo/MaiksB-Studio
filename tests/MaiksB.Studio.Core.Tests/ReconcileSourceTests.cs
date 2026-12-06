@@ -184,6 +184,7 @@ public sealed class ReconcileSourceTests
         foreach (var (error, expected) in new (Exception, SourceReconciliationDisposition)[]
                  {
                      (new SourceIndexUnavailableException(), SourceReconciliationDisposition.IndexUnavailable),
+                     (new WorkspaceOwnerRetiredException(), SourceReconciliationDisposition.OwnerRetired),
                      (new InvalidOperationException("synthetic defect"), SourceReconciliationDisposition.IndexFailed)
                  })
         {
