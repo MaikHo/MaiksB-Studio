@@ -35,12 +35,20 @@ public static class DesktopServices
             var presentation = new WorkspacePresentationContext();
             var operations = new WorkspaceOperationLifecycle(dispatcher);
             var search = new SearchViewModel(provider.GetRequiredService<SearchDocuments>(), presentation, operations, dispatcher);
+            SourceManagerViewModel? sourceManager = null;
             var explorer = new WorkspaceExplorerViewModel(search, presentation, operations,
-                provider.GetRequiredService<ImportMarkdownSource>(),
-                provider.GetRequiredService<RevokeSource>(), provider.GetRequiredService<OpenSearchHit>(), dispatcher);
+                provider.GetRequiredService<OpenSearchHit>(), dispatcher,
+                indexed => sourceManager?.ConfirmIndexed(indexed));
+            sourceManager = new SourceManagerViewModel(provider.GetRequiredService<ImportMarkdownSource>(),
+                provider.GetRequiredService<RevokeSource>(), presentation, operations, dispatcher,
+                explorer.ApplySourceScan, explorer.OnSourceRevoked);
             var workspace = new WorkspaceViewModel(provider.GetRequiredService<OpenWorkspace>(), presentation,
-                operations, dispatcher, explorer.ApplyWorkspaceAdoption);
-            return new MainWindow(workspace, explorer);
+                operations, dispatcher, opened =>
+                {
+                    explorer.ApplyWorkspaceAdoption(opened);
+                    sourceManager.ApplyWorkspaceAdoption(opened);
+                });
+            return new MainWindow(workspace, explorer, sourceManager);
         });
         return services.BuildServiceProvider(new ServiceProviderOptions
         {

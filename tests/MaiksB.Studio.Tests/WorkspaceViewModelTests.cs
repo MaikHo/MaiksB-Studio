@@ -15,6 +15,7 @@ public sealed class WorkspaceViewModelTests
     {
         var viewModelModules = WorkspaceViewModelFixture.Create();
         var viewModel = viewModelModules.Explorer;
+        var viewModelSources = viewModelModules.SourceManager;
         var viewModelWorkspace = viewModelModules.Workspace;
         var activatedCount = 0;
         var deactivatedCount = 0;

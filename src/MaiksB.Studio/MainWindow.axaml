@@ -18,12 +18,6 @@
       <Grid Grid.Column="1" ColumnDefinitions="Auto,Auto" ColumnSpacing="10">
         <views:WorkspaceView x:Name="WorkspaceSelectionView" />
         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10">
-        <Button x:Name="ImportButton" Command="{Binding ImportSourceCommand}">
-          <TextBlock Text="{Binding Copy.ImportFolder}" />
-        </Button>
-        <Button x:Name="CancelImportButton" Command="{Binding Operations.CancelOperationCommand}">
-          <TextBlock Text="{Binding Copy.CancelImport}" />
-        </Button>
         <Button x:Name="LanguageButton" Command="{Binding ToggleLanguage}">
           <TextBlock Text="{Binding Copy.LanguageButton}" />
         </Button>
@@ -33,8 +27,7 @@
     <Grid Grid.Row="1" ColumnDefinitions="*,2*" ColumnSpacing="10">
       <views:SearchView x:Name="SearchInputView" />
       <Grid Grid.Column="1">
-        <TextBlock VerticalAlignment="Center" Text="{Binding ExplorerStatus}" TextTrimming="CharacterEllipsis" IsVisible="{Binding HasExplorerStatus}" />
-        <TextBlock x:Name="OperationErrorMessage" VerticalAlignment="Center" Text="{Binding OperationErrorMessage}" TextTrimming="CharacterEllipsis" IsVisible="{Binding HasOperationError}" />
+        <TextBlock VerticalAlignment="Center" Text="{Binding Search.Status}" TextTrimming="CharacterEllipsis" />
         <ProgressBar Height="3" VerticalAlignment="Bottom" IsIndeterminate="True" IsVisible="{Binding Operations.IsBusy}" />
       </Grid>
     </Grid>
@@ -42,16 +35,7 @@
             BorderThickness="1" BorderBrush="{DynamicResource ThemeBorderLowBrush}">
       <Grid ColumnDefinitions="190,230,*" RowDefinitions="Auto,*" ColumnSpacing="14" RowSpacing="10">
         <TextBlock Grid.ColumnSpan="3" x:Name="ScanSummary" Text="{Binding ScanSummary}" TextWrapping="Wrap" />
-        <StackPanel Grid.Row="1" Spacing="8">
-          <TextBlock Text="{Binding Copy.Sources}" FontWeight="SemiBold" />
-          <ListBox x:Name="SourceListBox" x:CompileBindings="False" ItemsSource="{Binding Sources}" SelectedItem="{Binding SelectedSource, Mode=TwoWay}">
-            <ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Root}" TextWrapping="Wrap" MaxHeight="48" /></DataTemplate></ListBox.ItemTemplate>
-          </ListBox>
-          <Button x:Name="ReindexButton" Command="{Binding ReindexCommand}"><TextBlock Text="{Binding Copy.Reindex}" /></Button>
-          <Button x:Name="RevokeButton" Command="{Binding RevokeCommand}"><TextBlock Text="{Binding Copy.Revoke}" /></Button>
-          <Button x:Name="RetryRevocationCleanupButton" Command="{Binding RetryRevocationCleanupCommand}"
-                  IsVisible="{Binding HasPendingRevocationCleanup}"><TextBlock Text="{Binding Copy.RetryCleanup}" /></Button>
-        </StackPanel>
+        <views:SourceManagerView x:Name="SourceManagerView" Grid.Row="1" />
         <StackPanel Grid.Row="1" Grid.Column="1" Spacing="8">
           <TextBlock x:Name="EmptyStateTitle" FontSize="18" FontWeight="SemiBold" Text="{Binding Copy.EmptyTitle}" />
           <TextBlock Text="{Binding Copy.EmptyDescription}" TextWrapping="Wrap" />
@@ -75,7 +59,10 @@
                   CommandParameter="{Binding Search.SelectedHit}"><TextBlock Text="{Binding Copy.OpenResult}" /></Button>
         </StackPanel>
         <ScrollViewer Grid.Row="1" Grid.Column="2" VerticalScrollBarVisibility="Auto">
-          <views:MarkdownDocumentPresenter x:Name="MarkdownPreview" Document="{Binding SelectedDocument}" />
+          <StackPanel Spacing="8">
+            <TextBlock x:Name="DocumentStatus" Text="{Binding DocumentStatus}" TextWrapping="Wrap" />
+            <views:MarkdownDocumentPresenter x:Name="MarkdownPreview" Document="{Binding SelectedDocument}" />
+          </StackPanel>
         </ScrollViewer>
       </Grid>
     </Border>

@@ -12,7 +12,7 @@ namespace MaiksB.Studio.Tests;
 /// <summary>Builds explicit test-only dependency graphs for isolated view model tests.</summary>
 internal static class WorkspaceViewModelFixture
 {
-    public static (WorkspaceExplorerViewModel Explorer, WorkspaceViewModel Workspace) Create(IProgress<string>? scanProgress = null,
+    public static (WorkspaceExplorerViewModel Explorer, SourceManagerViewModel SourceManager, WorkspaceViewModel Workspace) Create(IProgress<string>? scanProgress = null,
         IMarkdownSourceScanner? scanner = null, ImportMarkdownSource? importMarkdownSource = null,
         IWorkspaceResourcesFactory? resourcesFactory = null, IMarkdownSourceScanner? openHitScanner = null,
         IWorkspaceSessionFactory? sessionFactory = null, IUiDispatcher? uiDispatcher = null)
@@ -27,13 +27,16 @@ internal static class WorkspaceViewModelFixture
         {
             SearchQuery = "synthetic query"
         };
-        var explorer = new WorkspaceExplorerViewModel(
-            search, presentation, operations, importMarkdownSource ?? new ImportMarkdownSource(actualScanner),
-            new MaiksB.Studio.Core.Sources.RevokeSource(),
-            new OpenSearchHit(openHitScanner ?? actualScanner), dispatcher, scanProgress);
+        SourceManagerViewModel? sourceManager = null;
+        var explorer = new WorkspaceExplorerViewModel(search, presentation, operations,
+            new OpenSearchHit(openHitScanner ?? actualScanner), dispatcher,
+            indexed => sourceManager?.ConfirmIndexed(indexed));
+        sourceManager = new SourceManagerViewModel(importMarkdownSource ?? new ImportMarkdownSource(actualScanner),
+            new MaiksB.Studio.Core.Sources.RevokeSource(), presentation, operations, dispatcher,
+            explorer.ApplySourceScan, explorer.OnSourceRevoked, scanProgress);
         var workspace = new WorkspaceViewModel(openWorkspace, presentation, operations, dispatcher,
-            explorer.ApplyWorkspaceAdoption);
-        return (explorer, workspace);
+            opened => { explorer.ApplyWorkspaceAdoption(opened); sourceManager.ApplyWorkspaceAdoption(opened); });
+        return (explorer, sourceManager, workspace);
     }
 
     public static TestWorkspaceSessionFactory CreateSessionFactory() => new(new WorkspaceStoreFactory());
