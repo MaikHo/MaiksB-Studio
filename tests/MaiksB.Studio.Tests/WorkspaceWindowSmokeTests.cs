@@ -128,7 +128,7 @@ public sealed class WorkspaceWindowSmokeTests
         Assert.Null(viewModel.Scan);
         Assert.Null(viewModel.LastCompleteScan);
         Assert.DoesNotContain(source.Path, viewModelSources.Status, StringComparison.Ordinal);
-        viewModelSources.StopWatchers();
+        await viewModelSources.DisposeWatchersAsync();
     }
 
     /// <summary>A successful workspace handoff invalidates the previous explorer error in the visible shell.</summary>
@@ -1988,8 +1988,8 @@ public sealed class WorkspaceWindowSmokeTests
         var opening = viewModelWorkspace.OpenWorkspaceAsync(nextWorkspace.Path, cancellation.Token);
         await barrier.Entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
         var preparedOwner = Assert.Single(resourcesFactory.Created, owner => owner.Session.Id == nextId.Value);
-        Assert.NotEmpty(await preparedOwner.Session.GetEnabledSourcesAsync());
-        var preparedGrant = Assert.Single(await preparedOwner.Session.GetEnabledSourcesAsync());
+        Assert.NotEmpty(await WorkspaceTestGrantReader.ReadEnabledAsync(preparedOwner.Session));
+        var preparedGrant = Assert.Single(await WorkspaceTestGrantReader.ReadEnabledAsync(preparedOwner.Session));
         var preparedReconciler = Assert.IsAssignableFrom<ISourceReconciler>(preparedOwner.GetReconciler(preparedGrant.SourceId));
         cancellation.Cancel();
         barrier.Release.TrySetResult();
@@ -2146,8 +2146,8 @@ public sealed class WorkspaceWindowSmokeTests
         var idB = WorkspaceId.Parse((await File.ReadAllTextAsync(Path.Combine(workspaceB.Path, ".maiksb-workspace-id"))).Trim());
         var storeA = await WorkspaceStore.OpenAsync(workspaceA.Path, idA);
         var storeB = await WorkspaceStore.OpenAsync(workspaceB.Path, idB);
-        Assert.Empty(await storeA.GetEnabledSourcesAsync());
-        Assert.Empty(await storeB.GetEnabledSourcesAsync());
+        Assert.Empty(await WorkspaceTestGrantReader.ReadEnabledAsync(storeA));
+        Assert.Empty(await WorkspaceTestGrantReader.ReadEnabledAsync(storeB));
         Assert.Empty(await storeA.SearchAsync(idA.Value, "synthetic sentinel", 10, Array.Empty<string>(), CancellationToken.None));
         Assert.Empty(await storeB.SearchAsync(idB.Value, "synthetic sentinel", 10, Array.Empty<string>(), CancellationToken.None));
         window.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
@@ -2192,7 +2192,7 @@ public sealed class WorkspaceWindowSmokeTests
         var grant = Assert.Single(viewModelSources.Sources, item => item.Root == pendingSource.Path);
         var workspaceId = WorkspaceId.Parse((await File.ReadAllTextAsync(Path.Combine(workspace.Path, ".maiksb-workspace-id"))).Trim());
         var store = await WorkspaceStore.OpenAsync(workspace.Path, workspaceId);
-        Assert.Contains((await store.GetEnabledSourcesAsync()), item => item.SourceId == grant.SourceId);
+        Assert.Contains((await WorkspaceTestGrantReader.ReadEnabledAsync(store)), item => item.SourceId == grant.SourceId);
         Assert.Empty(await store.SearchAsync(workspaceId.Value, "synthetic document", 10, [grant.SourceId], CancellationToken.None));
         var previousGrant = Assert.Single(viewModelSources.Sources, item => item.Root == source.Path);
         Assert.Single(await store.SearchAsync(workspaceId.Value, "previous completed state", 10, [previousGrant.SourceId], CancellationToken.None));
@@ -2234,7 +2234,7 @@ public sealed class WorkspaceWindowSmokeTests
         await indexCommitted.Task.WaitAsync(TimeSpan.FromSeconds(3));
         var workspaceId = WorkspaceId.Parse((await File.ReadAllTextAsync(Path.Combine(workspace.Path, ".maiksb-workspace-id"))).Trim());
         var store = await WorkspaceStore.OpenAsync(workspace.Path, workspaceId);
-        var committedGrant = Assert.Single(await store.GetEnabledSourcesAsync(), grant => grant.Root == committedSource.Path);
+        var committedGrant = Assert.Single(await WorkspaceTestGrantReader.ReadEnabledAsync(store), grant => grant.Root == committedSource.Path);
         Assert.Single(await store.SearchAsync(workspaceId.Value, "real sqlite commit marker", 10,
             [committedGrant.SourceId], CancellationToken.None));
 
@@ -2475,7 +2475,7 @@ public sealed class WorkspaceWindowSmokeTests
         }
         Assert.Equal(2, viewModelSources.Sources.Count);
         Assert.DoesNotContain(viewModelSources.Sources, grant => string.Equals(grant.Root, workspace.Path, StringComparison.Ordinal));
-        Assert.DoesNotContain((await store.GetEnabledSourcesAsync()).Select(grant => grant.SourceId), sourceId => sourceId == overlappingId);
+        Assert.DoesNotContain((await WorkspaceTestGrantReader.ReadEnabledAsync(store)).Select(grant => grant.SourceId), sourceId => sourceId == overlappingId);
         viewModelSearch.SearchQuery = "accessible token";
         await ExecuteSearch(viewModel, viewModelSearch);
         Assert.Equal(allowedId, Assert.Single(viewModelSearch.Results).SourceId);
@@ -2725,7 +2725,6 @@ public sealed class WorkspaceWindowSmokeTests
                 return ValueTask.FromException(new IOException("synthetic drain failure"));
             return inner.StopAndDrainSourceAsync(sourceId);
         }
-        public void StopWatchers() => inner.StopWatchers();
         public ValueTask StopWatchersAsync() => inner.StopWatchersAsync();
         public void Activate() => inner.Activate();
         public void Dispose() => inner.Dispose();
@@ -2755,7 +2754,6 @@ public sealed class WorkspaceWindowSmokeTests
         public ISourceReconciler? GetReconciler(string sourceId) => inner.GetReconciler(sourceId);
         public bool TryAddReconciler(SourceGrant grant) => inner.TryAddReconciler(grant);
         public ValueTask StopAndDrainSourceAsync(string sourceId) => new(StopAndDrainAsync(sourceId));
-        public void StopWatchers() => inner.StopWatchers();
         public ValueTask StopWatchersAsync() => inner.StopWatchersAsync();
         public void Activate() => inner.Activate();
         public void Dispose() => inner.Dispose();

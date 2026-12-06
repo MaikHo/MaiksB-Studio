@@ -29,9 +29,6 @@ public interface IWorkspaceSession : ISearchIndex, IWorkspaceReconciliationSessi
     Task<IReadOnlyList<SourceGrant>> IWorkspaceSourceGrantReader.ReadSourceGrantsAsync(string workspaceId,
         CancellationToken cancellationToken) => ((ISourceGrantStore)this).GetSourceGrantsAsync(workspaceId, cancellationToken);
 
-    /// <summary>Reads enabled authorizations from the explicitly bound workspace.</summary>
-    Task<IReadOnlyList<SourceGrant>> GetEnabledSourcesAsync(CancellationToken cancellationToken = default);
-
     /// <summary>Reads source IDs with rows in the derived index for this explicitly bound workspace.</summary>
     Task<IReadOnlyCollection<string>> GetIndexedSourceIdsAsync(string workspaceId, CancellationToken cancellationToken = default);
 

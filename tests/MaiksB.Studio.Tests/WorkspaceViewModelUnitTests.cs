@@ -427,8 +427,6 @@ public sealed class WorkspaceViewModelUnitTests
         public Task<IReadOnlyList<SearchHit>> SearchAsync(string workspaceId, string query, int limit,
             IReadOnlyCollection<string> sourceScope, CancellationToken cancellationToken) =>
             Search(workspaceId, query, limit, sourceScope);
-        public Task<IReadOnlyList<SourceGrant>> GetEnabledSourcesAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<SourceGrant>>(grants.Where(grant => grant.IsEnabled).ToArray());
         public Task<IReadOnlyCollection<string>> GetIndexedSourceIdsAsync(string workspaceId, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyCollection<string>>(Array.Empty<string>());
         public Task DisableSourceAsync(string sourceId, CancellationToken cancellationToken = default)
@@ -465,7 +463,6 @@ public sealed class WorkspaceViewModelUnitTests
         public ISourceReconciler? GetReconciler(string sourceId) => null;
         public bool TryAddReconciler(SourceGrant grant) => true;
         public ValueTask StopAndDrainSourceAsync(string sourceId) => ValueTask.CompletedTask;
-        public void StopWatchers() { }
         public ValueTask StopWatchersAsync() => ValueTask.CompletedTask;
         public void Activate() => Activated = true;
         public void Dispose() { DisposeCalls++; IsDisposed = true; }
@@ -480,7 +477,6 @@ public sealed class WorkspaceViewModelUnitTests
         public ISourceReconciler? GetReconciler(string sourceId) => null;
         public bool TryAddReconciler(SourceGrant grant) => true;
         public ValueTask StopAndDrainSourceAsync(string sourceId) => ValueTask.CompletedTask;
-        public void StopWatchers() { }
         public ValueTask StopWatchersAsync() => ValueTask.CompletedTask;
         public void Activate() { }
         public void Dispose() => IsDisposed = true;

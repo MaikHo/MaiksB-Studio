@@ -181,9 +181,6 @@ public sealed class SourceManagerViewModel : ReactiveObject, IActivatableViewMod
         if (owner is not null) await owner.StopWatchersAsync().ConfigureAwait(false);
     }
 
-    /// <summary>Stops watcher work held by the currently adopted resources.</summary>
-    public void StopWatchers() => _workspace.CaptureOwner().Resources?.StopWatchers();
-
     private Task ImportFromPickerAsync(CancellationToken commandToken) => RunOperationAsync(async (token, session) =>
     {
         var capture = await OnUiAsync(() => CaptureImport(token));

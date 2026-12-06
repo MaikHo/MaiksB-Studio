@@ -41,7 +41,32 @@ public sealed class ArchitectureGateTests
         var port = typeof(MaiksB.Studio.Core.Workspaces.IWorkspaceReconciliationSession);
 
         Assert.False(typeof(MaiksB.Studio.Core.Sources.ISourceGrantStore).IsAssignableFrom(port));
-        Assert.DoesNotContain(port.GetMethods(), method => method.Name == nameof(MaiksB.Studio.Core.Sources.ISourceGrantStore.GrantSourceAsync));
+        Assert.Equal(new[] { "IndexCompleteSourceAsync", "ReadSourceGrantsAsync", "get_WorkspaceId" },
+            GetPortMemberNames(port));
+    }
+
+    [Fact]
+    public void WorkspaceSession_DoesNotExposeTestOnlyEnabledGrantRead()
+    {
+        Assert.DoesNotContain("GetEnabledSourcesAsync",
+            GetPortMemberNames(typeof(MaiksB.Studio.Core.Workspaces.IWorkspaceSession)));
+    }
+
+    [Fact]
+    public void SourceReconcilerPort_ContainsOnlyLifetimeAndReconciliationOperations()
+    {
+        Assert.Equal(new[] { "Activate", "Dispose", "DisposeAsync", "ReconcileAsync" },
+            GetPortMemberNames(typeof(MaiksB.Studio.Core.Workspaces.ISourceReconciler)));
+    }
+
+    [Fact]
+    public void WorkspaceResourcesPort_ContainsOnlyAsynchronousWatcherStop()
+    {
+        Assert.Equal(new[]
+        {
+            "Activate", "Dispose", "DisposeAsync", "get_IsDisposed", "get_Session", "get_UnavailableSourceIds",
+            "GetReconciler", "StopAndDrainSourceAsync", "StopWatchersAsync", "TryAddReconciler"
+        }.Order(StringComparer.Ordinal), GetPortMemberNames(typeof(MaiksB.Studio.Core.Workspaces.IWorkspaceResources)));
     }
 
     [Fact]
@@ -182,6 +207,13 @@ public sealed class ArchitectureGateTests
                 resolvedFrameworkReferences, resolvedAssemblyReferences.ToArray());
         }
     }
+
+    private static string[] GetPortMemberNames(Type port) => port.GetInterfaces().Prepend(port)
+        .SelectMany(type => type.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
+        .Select(method => method.Name)
+        .Distinct(StringComparer.Ordinal)
+        .Order(StringComparer.Ordinal)
+        .ToArray();
 
     private static IEnumerable<XElement> ElementsByLocalName(XContainer document, string localName) =>
         document.Descendants().Where(element => element.Name.LocalName == localName);

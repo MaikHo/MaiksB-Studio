@@ -10,8 +10,6 @@ public interface ISourceReconciler : IDisposable, IAsyncDisposable
     /// <summary>Runs one bounded reconciliation for the already-authorized source.</summary>
     Task<SourceReconciliationResult> ReconcileAsync(SourceGrant expectedGrant,
         CancellationToken cancellationToken = default);
-    /// <summary>Schedules reconciliation without trusting event path payloads.</summary>
-    void SignalForReconciliation();
 }
 
 /// <summary>Owns the session's watcher resources and their disposal as one prepared runtime.</summary>
@@ -29,8 +27,6 @@ public interface IWorkspaceResources : IDisposable, IAsyncDisposable
     bool TryAddReconciler(SourceGrant grant);
     /// <summary>Stops and drains the captured source resource before its derived index can be cleaned.</summary>
     ValueTask StopAndDrainSourceAsync(string sourceId);
-    /// <summary>Stops current watchers while retaining this workspace owner for a later host reactivation.</summary>
-    void StopWatchers();
     /// <summary>Asynchronously stops current watchers while retaining this workspace owner for later reactivation.</summary>
     ValueTask StopWatchersAsync();
     /// <summary>Activates passive watchers after publication and updates this owner's current unavailable scope.</summary>

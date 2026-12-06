@@ -211,10 +211,6 @@ public sealed class SourceRevocationTests
             if (index >= 0) _grants[index] = _grants[index] with { IsEnabled = enabled };
         }
 
-        public Task<IReadOnlyList<SourceGrant>> GetEnabledSourcesAsync(CancellationToken cancellationToken = default) => GetSourceGrantsAsync(Id, cancellationToken)
-            .ContinueWith(task => (IReadOnlyList<SourceGrant>)task.Result.Where(grant => grant.IsEnabled).ToArray(), cancellationToken,
-                TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
-
         public Task DisableSourceAsync(string sourceId, CancellationToken cancellationToken = default)
         {
             Events.Add("disable");
@@ -268,7 +264,6 @@ public sealed class SourceRevocationTests
             ((FakeSession)Session).Events.Add("drain");
             return new ValueTask(drain?.Invoke(sourceId) ?? Task.CompletedTask);
         }
-        public void StopWatchers() { }
         public ValueTask StopWatchersAsync() => ValueTask.CompletedTask;
         public void Activate() { }
         public void Dispose() { }

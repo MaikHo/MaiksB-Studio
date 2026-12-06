@@ -168,8 +168,6 @@ public sealed class SearchViewModelTests
             Task.FromResult<IReadOnlyCollection<string>>(grants.Where(grant => grant.IsEnabled).Select(grant => grant.SourceId).ToArray());
         public Task<IReadOnlyList<SearchHit>> SearchAsync(string workspaceId, string query, int limit,
             IReadOnlyCollection<string> sourceScope, CancellationToken cancellationToken) => Search(workspaceId, query, limit, sourceScope, cancellationToken);
-        public Task<IReadOnlyList<SourceGrant>> GetEnabledSourcesAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<SourceGrant>>(grants.Where(grant => grant.IsEnabled).ToArray());
         public Task<IReadOnlyCollection<string>> GetIndexedSourceIdsAsync(string workspaceId, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyCollection<string>>([]);
         public Task DisableSourceAsync(string sourceId, CancellationToken cancellationToken = default) => Task.CompletedTask;

@@ -126,8 +126,6 @@ internal sealed class WorkspaceResources(IWorkspaceSession session,
 
     public void Dispose() => ObserveBestEffort(Stop(disposeOwner: true));
 
-    public void StopWatchers() => ObserveBestEffort(Stop(disposeOwner: false));
-
     public ValueTask StopWatchersAsync() => new(ObserveBestEffort(Stop(disposeOwner: false)));
 
     public ValueTask DisposeAsync() => new(ObserveBestEffort(Stop(disposeOwner: true)));
