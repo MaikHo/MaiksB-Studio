@@ -15,10 +15,9 @@ namespace MaiksB.Studio.Views;
 /// <summary>Renders a bounded, inert subset of Markdown AST nodes to native Avalonia controls.</summary>
 internal sealed class MarkdownDocumentRenderer
 {
-    private const int MaxNodes = 512;
+    private const int MaxRenderNodes = 512;
     private const int MaxDepth = 8;
     private const int MaxTableCells = 128;
-    private const int MaxInlineNodes = 256;
     private const int MaxFallbackLength = 240;
     private static readonly MarkdownPipeline Pipeline = new MarkdownPipelineBuilder()
         .DisableHtml()
@@ -29,9 +28,8 @@ internal sealed class MarkdownDocumentRenderer
     private readonly string _unsupported;
     private readonly string _limited;
     private readonly string _image;
-    private int _nodes;
-    private int _inlineNodes;
-    private bool _limitReported;
+    private int _renderNodes;
+    private bool _limitReached;
 
     internal MarkdownDocumentRenderer(string unsupported, string limited, string image)
     {
@@ -53,7 +51,7 @@ internal sealed class MarkdownDocumentRenderer
     {
         foreach (var block in blocks)
         {
-            if (!TakeNode(target)) return;
+            if (_limitReached || !TakeRenderNode(target)) return;
             if (depth > MaxDepth) { AddFallback(target, block, source); continue; }
             switch (block)
             {
@@ -90,10 +88,28 @@ internal sealed class MarkdownDocumentRenderer
         }
     }
 
-    private bool TakeNode(Panel target)
+    private bool TakeRenderNode(Panel target)
     {
-        if (++_nodes <= MaxNodes) return true;
+        if (_limitReached) return false;
+        if (_renderNodes < MaxRenderNodes)
+        {
+            _renderNodes++;
+            return true;
+        }
         ReportLimit(target);
+        return false;
+    }
+
+    private bool TakeRenderNode(InlineCollection target)
+    {
+        if (_limitReached) return false;
+        if (_renderNodes < MaxRenderNodes)
+        {
+            _renderNodes++;
+            return true;
+        }
+        target.Add(new Run($" … [{_limited}]") { FontStyle = FontStyle.Italic });
+        _limitReached = true;
         return false;
     }
 
@@ -110,13 +126,20 @@ internal sealed class MarkdownDocumentRenderer
         var index = int.TryParse(list.OrderedStart, out var start) ? start : 1;
         foreach (var item in list)
         {
-            if (item is not ListItemBlock listItem) { AddFallback(listPanel, item, source); continue; }
-            if (!TakeNode(listPanel)) break;
+            if (_limitReached) break;
+            if (item is not ListItemBlock listItem)
+            {
+                if (!TakeRenderNode(listPanel)) break;
+                AddFallback(listPanel, item, source);
+                continue;
+            }
+            if (!TakeRenderNode(listPanel)) break;
             var itemPanel = new StackPanel { Spacing = 3, Margin = new Thickness(depth * 12, 0, 0, 0) };
             var marker = list.IsOrdered ? $"{index++}{list.OrderedDelimiter} " : $"{list.BulletType} ";
             var firstParagraph = true;
             foreach (var child in listItem)
             {
+                if (!TakeRenderNode(itemPanel)) break;
                 if (child is ParagraphBlock paragraph)
                 {
                     var text = RenderParagraph(paragraph.Inline, marker: firstParagraph ? marker : null);
@@ -126,9 +149,11 @@ internal sealed class MarkdownDocumentRenderer
                 else if (child is ListBlock nested) RenderList(nested, itemPanel, source, depth + 1);
                 else if (child is CodeBlock code) AddCode(itemPanel, code.Lines.ToString());
                 else AddFallback(itemPanel, child, source);
+                if (_limitReached) break;
             }
             if (firstParagraph) itemPanel.Children.Insert(0, new TextBlock { Text = marker });
             listPanel.Children.Add(itemPanel);
+            if (_limitReached) break;
         }
         target.Children.Add(listPanel);
     }
@@ -136,13 +161,17 @@ internal sealed class MarkdownDocumentRenderer
     private void RenderTable(Table table, Panel target, string source, int depth)
     {
         var rows = table.OfType<TableRow>().Take(MaxTableCells + 1).ToArray();
-        var columnCount = rows.Select(row => row.Take(MaxTableCells + 1).Count()).DefaultIfEmpty(0).Max();
-        if (depth > MaxDepth || columnCount == 0 || (long)rows.Length * columnCount > MaxTableCells)
+        var cellCounts = rows.Select(row => row.OfType<TableCell>().Take(MaxTableCells + 1).Count()).ToArray();
+        var cellCount = cellCounts.Sum();
+        var columnCount = cellCounts.DefaultIfEmpty(0).Max();
+        if (depth > MaxDepth || rows.Length > MaxTableCells || columnCount == 0 ||
+            cellCount > MaxTableCells || _renderNodes + rows.Length + cellCount > MaxRenderNodes)
         {
             AddFallback(target, table, source);
             ReportLimit(target);
             return;
         }
+        _renderNodes += rows.Length + cellCount;
 
         var grid = new Grid { ColumnSpacing = 0, RowSpacing = 0 };
         for (var col = 0; col < columnCount; col++) grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
@@ -161,7 +190,12 @@ internal sealed class MarkdownDocumentRenderer
                     }
                     : TextAlignment.Left;
                 var cellPanel = new StackPanel { Spacing = 2 };
-                foreach (var paragraph in cell.OfType<ParagraphBlock>()) cellPanel.Children.Add(RenderParagraph(paragraph.Inline, alignment: alignment));
+                foreach (var paragraph in cell.OfType<ParagraphBlock>())
+                {
+                    if (!TakeRenderNode(cellPanel)) break;
+                    cellPanel.Children.Add(RenderParagraph(paragraph.Inline, alignment: alignment));
+                    if (_limitReached) break;
+                }
                 var border = new Border
                 {
                     BorderBrush = Brushes.Gray,
@@ -173,8 +207,9 @@ internal sealed class MarkdownDocumentRenderer
                 Grid.SetRow(border, rowIndex);
                 Grid.SetColumn(border, columnIndex++);
                 grid.Children.Add(border);
-                if (columnIndex >= columnCount) break;
+                if (_limitReached || columnIndex >= columnCount) break;
             }
+            if (_limitReached) break;
         }
         target.Children.Add(new ScrollViewer { HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, Content = grid });
     }
@@ -190,22 +225,23 @@ internal sealed class MarkdownDocumentRenderer
 
     private void AppendInlines(ContainerInline? container, InlineCollection output, int depth)
     {
-        if (container is null || (_limitReported && _inlineNodes >= MaxInlineNodes)) return;
-        var count = 0;
-        for (var node = container.FirstChild; node is not null && count++ < MaxInlineNodes; node = node.NextSibling)
+        if (container is null || _limitReached) return;
+        if (depth > MaxDepth)
         {
-            if (++_inlineNodes > MaxInlineNodes)
-            {
-                if (!_limitReported) output.Add(new Run($" … [{_limited}]") { FontStyle = FontStyle.Italic });
-                _limitReported = true;
-                return;
-            }
+            ReportLimit(output);
+            return;
+        }
+
+        for (var node = container.FirstChild; node is not null && !_limitReached; node = node.NextSibling)
+        {
+            if (!TakeRenderNode(output)) return;
             switch (node)
             {
                 case LiteralInline literal: output.Add(new Run(literal.Content.ToString())); break;
                 case CodeInline code: output.Add(new Run(code.Content) { FontFamily = new FontFamily("monospace"), Background = Brushes.LightGray }); break;
-                case LineBreakInline: output.Add(new LineBreak()); break;
-                case LinkInline link when link.IsImage: output.Add(new Run($"[{_image}: {InlinePlainText(link)}]")); break;
+                case LineBreakInline lineBreak when lineBreak.IsHard: output.Add(new LineBreak()); break;
+                case LineBreakInline: output.Add(new Run(" ")); break;
+                case LinkInline link when link.IsImage: output.Add(new Run($"[{_image}: {InlinePlainText(link, output)}]")); break;
                 case LinkInline link: AppendInlines(link, output, depth + 1); break;
                 case EmphasisInline emphasis when depth < MaxDepth:
                     Span span = emphasis.DelimiterCount > 1 ? new Bold() : new Italic();
@@ -213,38 +249,40 @@ internal sealed class MarkdownDocumentRenderer
                     output.Add(span);
                     break;
                 case EmphasisInline emphasis:
-                    output.Add(new Run(InlinePlainText(emphasis)));
-                    output.Add(new Run($" [{_limited}]") { FontStyle = FontStyle.Italic });
+                    output.Add(new Run(InlinePlainText(emphasis, output)));
+                    if (!_limitReached) ReportLimit(output);
                     break;
                 case HtmlInline html: output.Add(new Run(html.Tag)); break;
                 default:
-                    var fragment = node is ContainerInline nested ? InlinePlainText(nested) : node.ToString() ?? string.Empty;
+                    var fragment = node is ContainerInline nested ? InlinePlainText(nested, output) : node.ToString() ?? string.Empty;
                     output.Add(new Run($"[{_unsupported} {fragment}]") { FontStyle = FontStyle.Italic });
                     break;
             }
         }
-        if (count > MaxInlineNodes && !_limitReported) { output.Add(new Run($" … [{_limited}]") { FontStyle = FontStyle.Italic }); _limitReported = true; }
     }
 
-    private static string InlinePlainText(ContainerInline container)
+    private string InlinePlainText(ContainerInline container, InlineCollection output, int depth = 0)
     {
         var result = new StringBuilder();
-        var visited = 0;
-        AppendPlainText(container, result, depth: 0, ref visited);
+        AppendPlainText(container, result, output, depth);
         return result.ToString();
     }
 
-    private static void AppendPlainText(ContainerInline container, StringBuilder output, int depth, ref int visited)
+    private void AppendPlainText(ContainerInline container, StringBuilder result, InlineCollection output, int depth)
     {
-        if (depth > MaxDepth || visited >= MaxInlineNodes) { output.Append(" …"); return; }
-        for (var node = container.FirstChild; node is not null && visited++ < MaxInlineNodes; node = node.NextSibling)
+        if (depth > MaxDepth)
         {
-            if (node is LiteralInline literal) output.Append(literal.Content);
-            else if (node is CodeInline code) output.Append(code.Content);
-            else if (node is LineBreakInline) output.Append('\n');
-            else if (node is ContainerInline nested) AppendPlainText(nested, output, depth + 1, ref visited);
+            ReportLimit(output);
+            return;
         }
-        if (visited >= MaxInlineNodes) output.Append(" …");
+        for (var node = container.FirstChild; node is not null && !_limitReached; node = node.NextSibling)
+        {
+            if (!TakeRenderNode(output)) return;
+            if (node is LiteralInline literal) result.Append(literal.Content);
+            else if (node is CodeInline code) result.Append(code.Content);
+            else if (node is LineBreakInline) result.Append('\n');
+            else if (node is ContainerInline nested) AppendPlainText(nested, result, output, depth + 1);
+        }
     }
 
     private void AddCode(Panel target, string content) => target.Children.Add(new Border
@@ -273,10 +311,17 @@ internal sealed class MarkdownDocumentRenderer
         });
     }
 
+    private void ReportLimit(InlineCollection target)
+    {
+        if (_limitReached) return;
+        _limitReached = true;
+        target.Add(new Run($" [{_limited}]") { FontStyle = FontStyle.Italic });
+    }
+
     private void ReportLimit(Panel target)
     {
-        if (_limitReported) return;
-        _limitReported = true;
+        if (_limitReached) return;
+        _limitReached = true;
         target.Children.Add(new TextBlock { Text = _limited, TextWrapping = TextWrapping.Wrap, FontStyle = FontStyle.Italic });
     }
 }

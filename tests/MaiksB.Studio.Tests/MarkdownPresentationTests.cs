@@ -35,6 +35,7 @@ public sealed class MarkdownPresentationTests
     {
         Run run => run.Text ?? string.Empty,
         Span span => string.Concat(span.Inlines?.Select(FlattenInline) ?? Enumerable.Empty<string>()),
+        LineBreak => "\n",
         _ => inline.ToString() ?? string.Empty
     };
 
@@ -96,6 +97,59 @@ public sealed class MarkdownPresentationTests
         var limited = Render(many);
         Assert.Contains("Display limit reached", VisibleText(limited));
         Assert.True(Descendants(limited).Count() <= 520);
+    }
+
+
+    [Fact]
+    public void OneListItemCannotBypassTheDocumentRenderBudget()
+    {
+        var markdown = "- root item\n\n" + string.Join("\n\n", Enumerable.Range(0, 560).Select(index => $"  follow-up paragraph {index}"));
+        var root = Render(markdown);
+        var controls = Descendants(root).ToArray();
+        var textBlocks = controls.OfType<TextBlock>().ToArray();
+
+        Assert.True(textBlocks.Length <= 512, $"Expected the shared render budget, observed {textBlocks.Length} TextBlocks.");
+        Assert.True(controls.Length <= 520, $"Expected bounded list layout controls, observed {controls.Length}.");
+        Assert.Contains("follow-up paragraph 0", VisibleText(root));
+        Assert.Contains("Display limit reached", VisibleText(root));
+        Assert.DoesNotContain("follow-up paragraph 559", VisibleText(root));
+    }
+
+    [Fact]
+    public void SmallTablesAndNestedBlocksShareTheSameBudget()
+    {
+        var smallMarkdown = string.Join("\n\n", Enumerable.Range(0, 2).Select(index =>
+            $"| header {index} |\n| --- |\n| early cell {index} |")) + "\n\n> nested quote\n>\n> - nested item";
+        var small = Render(smallMarkdown);
+        Assert.DoesNotContain("Display limit reached", VisibleText(small));
+        Assert.Contains("early cell 0", VisibleText(small));
+        Assert.Contains("nested item", VisibleText(small));
+
+        var earlyTables = string.Join("\n\n", Enumerable.Range(0, 30).Select(index =>
+            $"| header {index} |\n| --- |\n| table-cell-{index} |"));
+        var lateTables = string.Join("\n\n", Enumerable.Range(30, 90).Select(index =>
+            $"| header {index} |\n| --- |\n| table-cell-{index} |"));
+        var mixedTablesAndNestedBlocks = earlyTables + "\n\n> nested section\n>\n> - nested checkpoint\n\n" + lateTables;
+        var limited = Render(mixedTablesAndNestedBlocks);
+        var controls = Descendants(limited).ToArray();
+        Assert.True(controls.Length <= 1024, $"Expected bounded controls, observed {controls.Length}.");
+        Assert.Contains("table-cell-0", VisibleText(limited));
+        Assert.Contains("nested checkpoint", VisibleText(limited));
+        Assert.Contains("Display limit reached", VisibleText(limited));
+        Assert.DoesNotContain("table-cell-119", VisibleText(limited));
+    }
+
+    [Fact]
+    public void SoftBreakRemainsSpacingWhileExplicitHardBreakCreatesLineBreak()
+    {
+        var root = Render("soft\nbreak  \nhard\nnext");
+        var paragraph = Assert.Single(Descendants(root).OfType<TextBlock>());
+        var lines = paragraph.Inlines!.OfType<LineBreak>().ToArray();
+        var visible = VisibleText(root);
+
+        Assert.Single(lines);
+        Assert.Contains("soft break", visible);
+        Assert.Contains("break\nhard next", visible);
     }
 
     [Fact]
