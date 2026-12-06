@@ -1,4 +1,4 @@
-using MaiksB.Studio.Sources;
+using MaiksB.Studio.Core.Sources;
 
 namespace MaiksB.Studio.Core.Tests;
 

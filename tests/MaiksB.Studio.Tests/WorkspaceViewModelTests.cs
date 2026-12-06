@@ -1,3 +1,4 @@
+using MaiksB.Studio.Localization;
 using MaiksB.Studio.ViewModels;
 using ReactiveUI;
 using System.Reactive.Disposables;

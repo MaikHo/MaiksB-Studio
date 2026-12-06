@@ -1,4 +1,4 @@
-using MaiksB.Studio.Core;
+using MaiksB.Studio.Core.Workspaces;
 using MaiksB.Studio.Persistence;
 using Microsoft.Data.Sqlite;
 

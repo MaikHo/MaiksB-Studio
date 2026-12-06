@@ -1,8 +1,7 @@
-using MaiksB.Studio.Sources;
-using MaiksB.Studio.Core.Workspaces;
 using MaiksB.Studio.Core.Sources;
+using MaiksB.Studio.Core.Workspaces;
 
-namespace MaiksB.Studio.Sources;
+namespace MaiksB.Studio.Infrastructure.Sources;
 
 /// <summary>Treats watcher notifications as hints and converges through the bounded scanner.</summary>
 public sealed class MarkdownSourceReconciler : ISourceReconciler

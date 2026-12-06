@@ -1,0 +1,46 @@
+using MaiksB.Studio.Core.Sources;
+
+namespace MaiksB.Studio.Core.Workspaces;
+
+/// <summary>One host-owned, cancellable watcher/reconciliation resource.</summary>
+public interface ISourceReconciler : IDisposable, IAsyncDisposable
+{
+    /// <summary>Enables notifications only after its owning host has been published.</summary>
+    void Activate();
+    /// <summary>Runs one bounded reconciliation for the already-authorized source.</summary>
+    Task<SourceReconciliationResult> ReconcileAsync(SourceGrant expectedGrant,
+        CancellationToken cancellationToken = default);
+    /// <summary>Schedules reconciliation without trusting event path payloads.</summary>
+    void SignalForReconciliation();
+}
+
+/// <summary>Owns the session's watcher resources and their disposal as one prepared runtime.</summary>
+public interface IWorkspaceResources : IDisposable, IAsyncDisposable
+{
+    /// <summary>The exact workspace session supplied when this owner was created.</summary>
+    IWorkspaceSession Session { get; }
+    /// <summary>Sources that could not be watched or are otherwise unavailable on this host.</summary>
+    IReadOnlyCollection<string> UnavailableSourceIds { get; }
+    /// <summary>Whether this owner has stopped and released its resources.</summary>
+    bool IsDisposed { get; }
+    /// <summary>Looks up the resource for one already prepared source.</summary>
+    ISourceReconciler? GetReconciler(string sourceId);
+    /// <summary>Adds the watcher for a newly committed source grant when its root is reachable.</summary>
+    bool TryAddReconciler(SourceGrant grant);
+    /// <summary>Stops and drains the captured source resource before its derived index can be cleaned.</summary>
+    ValueTask StopAndDrainSourceAsync(string sourceId);
+    /// <summary>Stops current watchers while retaining this workspace owner for a later host reactivation.</summary>
+    void StopWatchers();
+    /// <summary>Asynchronously stops current watchers while retaining this workspace owner for later reactivation.</summary>
+    ValueTask StopWatchersAsync();
+    /// <summary>Activates passive watchers after publication and updates this owner's current unavailable scope.</summary>
+    void Activate();
+}
+
+/// <summary>Creates a host-owned runtime after its workspace and source scope have been prepared.</summary>
+public interface IWorkspaceResourcesFactory
+{
+    /// <summary>Creates the watcher owner for only the validated, non-overlapping grants.</summary>
+    IWorkspaceResources Create(IWorkspaceSession session, IReadOnlyList<SourceGrant> grants,
+        CancellationToken cancellationToken);
+}
