@@ -1,5 +1,9 @@
 using MaiksB.Studio.Persistence;
 using MaiksB.Studio.Core;
+using MaiksB.Studio.Core.Search;
+using MaiksB.Studio.Core.Sources;
+using MaiksB.Studio.Core.Workspaces;
+using MaiksB.Studio.Sources;
 using Microsoft.Data.Sqlite;
 using System.Diagnostics;
 
@@ -8,6 +12,53 @@ namespace MaiksB.Studio.Tests;
 /// <summary>Exercises the two-file workspace persistence boundary with synthetic data.</summary>
 public sealed class WorkspaceStoreTests
 {
+    [Fact]
+    [Trait("Suite", "Integration")]
+    public async Task OpenSearchHitUsesRealSqliteRevisionAndExistingReconciliationForChangedContent()
+    {
+        var workspaceRoot = NewRoot();
+        var sourceRoot = NewRoot();
+        try
+        {
+            const string originalContent = "revision-bound SQLite needle original";
+            const string changedContent = "revision-bound SQLite needle changed";
+            var sourceFile = Path.Combine(sourceRoot, "note.md");
+            await File.WriteAllTextAsync(sourceFile, originalContent);
+            var id = WorkspaceId.Create();
+            var store = await WorkspaceStore.OpenAsync(workspaceRoot, id);
+            var grant = new SourceGrant(Guid.NewGuid().ToString("N"), sourceRoot, IsEnabled: true);
+            await store.GrantSourceAsync(grant.SourceId, grant.Root);
+            var scanner = new MarkdownSourceScanner();
+            await store.IndexCompleteSourceAsync(grant.SourceId, await scanner.ScanAsync(grant.Root));
+
+            var hit = Assert.Single(await store.SearchAsync(id.Value, "revision bound SQLite needle", 10,
+                [grant.SourceId], CancellationToken.None));
+            Assert.Equal(DocumentRevision.Compute(originalContent), hit.Revision);
+            var opened = await new OpenSearchHit(scanner).ExecuteAsync(store, id.Value, hit, [grant]);
+            Assert.Equal(OpenSearchHitDisposition.Opened, opened.Disposition);
+            Assert.Equal(originalContent, opened.Document?.Content);
+
+            await File.WriteAllTextAsync(sourceFile, changedContent);
+            var stale = await new OpenSearchHit(scanner).ExecuteAsync(store, id.Value, hit, [grant]);
+            Assert.Equal(OpenSearchHitDisposition.Stale, stale.Disposition);
+            Assert.Null(stale.Document);
+            Assert.Null(stale.Scan);
+            Assert.Single(await store.SearchAsync(id.Value, "original", 10, [grant.SourceId], CancellationToken.None));
+
+            var reconciled = await new ReconcileSource(scanner).ExecuteAsync(store, id.Value, grant);
+            Assert.Equal(SourceReconciliationDisposition.Indexed, reconciled.Disposition);
+            var refreshedHit = Assert.Single(await store.SearchAsync(id.Value, "changed", 10,
+                [grant.SourceId], CancellationToken.None));
+            Assert.Equal(DocumentRevision.Compute(changedContent), refreshedHit.Revision);
+            Assert.Empty(await store.SearchAsync(id.Value, "original", 10, [grant.SourceId], CancellationToken.None));
+        }
+        finally
+        {
+            Directory.Delete(workspaceRoot, recursive: true);
+            Directory.Delete(sourceRoot, recursive: true);
+        }
+    }
+
     [Fact]
     [Trait("Suite", "Integration")]
     public async Task TwoWorkspacesStaySeparateAcrossReopenAndIndexRebuild()
@@ -376,7 +427,16 @@ public sealed class WorkspaceStoreTests
     {
         var path = Path.Combine(Path.GetTempPath(), "maiksb-workspace-tests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(path);
-        return path;
+        var fullPath = Path.GetFullPath(path);
+        var current = Path.GetPathRoot(fullPath)!;
+        foreach (var component in Path.GetRelativePath(current, fullPath)
+                     .Split(new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar }, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var candidate = Path.Combine(current, component);
+            var entry = new DirectoryInfo(candidate);
+            current = entry.ResolveLinkTarget(returnFinalTarget: true)?.FullName ?? candidate;
+        }
+        return current;
     }
 
     private static string FindTestProjectPath()
