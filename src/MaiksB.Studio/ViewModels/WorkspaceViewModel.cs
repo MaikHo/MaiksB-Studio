@@ -8,6 +8,7 @@ using Avalonia.Threading;
 using Avalonia.Controls;
 using MaiksB.Studio.Core.Workspaces;
 using MaiksB.Studio.Core.Search;
+using MaiksB.Studio.Core.Sources;
 using System.Collections.ObjectModel;
 using System.Security.Cryptography;
 using System.Text;
@@ -46,6 +47,15 @@ public enum UiLanguage
 /// <param name="SearchPlaceholder">The bounded query hint.</param>
 /// <param name="Reindex">The selected-source reconciliation action.</param>
 /// <param name="Revoke">The selected-source revocation action.</param>
+/// <param name="RetryCleanup">The action to retry derived-index cleanup for a revoked source.</param>
+/// <param name="RevocationComplete">The safe message shown when revocation and cleanup complete.</param>
+/// <param name="RevocationPending">The safe message shown when cleanup remains pending after revocation.</param>
+/// <param name="RevocationUnknown">The safe message shown when the authoritative grant state is unknown.</param>
+/// <param name="RevocationFailed">The safe message shown when revocation did not commit.</param>
+/// <param name="RevocationUnexpected">The safe message shown for an unexpected revocation failure.</param>
+/// <param name="RevocationUnexpectedComplete">The safe message shown when an unexpected failure occurred but cleanup completed.</param>
+/// <param name="RevocationCancelled">The safe message shown when revocation is cancelled before commit.</param>
+/// <param name="RevocationReauthorized">The safe message shown when cleanup is skipped after reauthorization.</param>
 /// <param name="OpenResult">The revision-checked result action.</param>
 /// <param name="Sources">The granted-source list heading.</param>
 /// <param name="WorkspaceClosed">The no-workspace status.</param>
@@ -75,6 +85,15 @@ public sealed record WorkspaceCopy(
     string SearchPlaceholder,
     string Reindex,
     string Revoke,
+    string RetryCleanup,
+    string RevocationComplete,
+    string RevocationPending,
+    string RevocationUnknown,
+    string RevocationFailed,
+    string RevocationUnexpected,
+    string RevocationUnexpectedComplete,
+    string RevocationCancelled,
+    string RevocationReauthorized,
     string OpenResult,
     string Sources,
     string WorkspaceClosed,
@@ -117,6 +136,15 @@ public sealed record WorkspaceCopy(
             WorkspaceResources.GetString(nameof(SearchPlaceholder), culture),
             WorkspaceResources.GetString(nameof(Reindex), culture),
             WorkspaceResources.GetString(nameof(Revoke), culture),
+            WorkspaceResources.GetString(nameof(RetryCleanup), culture),
+            WorkspaceResources.GetString(nameof(RevocationComplete), culture),
+            WorkspaceResources.GetString(nameof(RevocationPending), culture),
+            WorkspaceResources.GetString(nameof(RevocationUnknown), culture),
+            WorkspaceResources.GetString(nameof(RevocationFailed), culture),
+            WorkspaceResources.GetString(nameof(RevocationUnexpected), culture),
+            WorkspaceResources.GetString(nameof(RevocationUnexpectedComplete), culture),
+            WorkspaceResources.GetString(nameof(RevocationCancelled), culture),
+            WorkspaceResources.GetString(nameof(RevocationReauthorized), culture),
             WorkspaceResources.GetString(nameof(OpenResult), culture),
             WorkspaceResources.GetString(nameof(Sources), culture),
             WorkspaceResources.GetString(nameof(WorkspaceClosed), culture),
@@ -134,6 +162,7 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
     private readonly SearchDocuments _searchDocuments;
     private readonly ImportMarkdownSource _importMarkdownSource;
     private readonly OpenWorkspace _openWorkspace;
+    private readonly RevokeSource _revokeSource;
     private readonly IProgress<string>? _scanProgress;
     private MarkdownScanResult? _scan;
     private MarkdownScanResult? _lastCompleteScan;
@@ -237,12 +266,13 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
     public ReactiveCommand<Unit, Unit> ReindexCommand { get; }
     /// <summary>Revokes the selected source.</summary>
     public ReactiveCommand<Unit, Unit> RevokeCommand { get; }
+    /// <summary>Retries cleanup for a previously revoked source without changing its authorization.</summary>
+    public ReactiveCommand<Unit, Unit> RetryRevocationCleanupCommand { get; }
     /// <summary>Opens the selected, revision-checked result.</summary>
     public ReactiveCommand<Unit, Unit> OpenResultCommand { get; }
     /// <summary>Cancels the active command operation.</summary>
     public ReactiveCommand<Unit, Unit> CancelOperationCommand { get; }
 
-    internal Func<IWorkspaceSession, string, CancellationToken, Task>? RevokedSourceCleanupOverride { get; set; }
     internal Func<IWorkspaceSession, ISourceIndexer>? SourceIndexerOverride { get; set; }
     internal Action? BeforeImportUiCommitOverride { get; set; }
     internal Func<IWorkspaceSession, ISearchIndex>? SearchIndexOverride { get; set; }
@@ -256,15 +286,17 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
     /// <param name="searchDocuments">The UI-independent read-only search use case.</param>
     /// <param name="importMarkdownSource">The UI-independent explicit source-import use case.</param>
     /// <param name="openWorkspace">The UI-independent explicit workspace preparation use case.</param>
+    /// <param name="revokeSource">The UI-independent, workspace-bound source revocation use case.</param>
     /// <param name="scanProgress">Optional progress sink for explicit scans.</param>
     public WorkspaceViewModel(IMarkdownSourceScanner scanner, SearchDocuments searchDocuments,
         ImportMarkdownSource importMarkdownSource,
-        OpenWorkspace openWorkspace, IProgress<string>? scanProgress = null)
+        OpenWorkspace openWorkspace, RevokeSource revokeSource, IProgress<string>? scanProgress = null)
     {
         _scanner = scanner ?? throw new ArgumentNullException(nameof(scanner));
         _searchDocuments = searchDocuments ?? throw new ArgumentNullException(nameof(searchDocuments));
         _importMarkdownSource = importMarkdownSource ?? throw new ArgumentNullException(nameof(importMarkdownSource));
         _openWorkspace = openWorkspace ?? throw new ArgumentNullException(nameof(openWorkspace));
+        _revokeSource = revokeSource ?? throw new ArgumentNullException(nameof(revokeSource));
         _scanProgress = scanProgress;
         var idle = this.WhenAnyValue(model => model.IsBusy).Select(busy => !busy);
         var hasSelectedSource = this.WhenAnyValue(model => model.SelectedSource).Select(source => source is not null);
@@ -276,6 +308,9 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
             idle.CombineLatest(hasSelectedSource, (canRun, hasSelection) => canRun && hasSelection));
         RevokeCommand = ReactiveCommand.CreateFromTask(token => RunOperationAsync((ct, session) => RevokeSelectedSourceCoreAsync(ct, session), token),
             idle.CombineLatest(hasSelectedSource, (canRun, hasSelection) => canRun && hasSelection));
+        var hasPendingRevocation = this.WhenAnyValue(model => model.HasPendingRevocationCleanup);
+        RetryRevocationCleanupCommand = ReactiveCommand.CreateFromTask(token => RunOperationAsync((ct, session) => RetryRevocationCleanupCoreAsync(ct, session), token),
+            idle.CombineLatest(hasPendingRevocation, (canRun, pending) => canRun && pending));
         OpenResultCommand = ReactiveCommand.CreateFromTask(token => RunOperationAsync(async (ct, session) => { await OpenSelectedHitCoreAsync(ct, session); }, token),
             idle.CombineLatest(hasSelectedHit, (canRun, hasSelection) => canRun && hasSelection));
         CancelOperationCommand = ReactiveCommand.Create(CancelOperation, this.WhenAnyValue(model => model.IsBusy));
@@ -290,7 +325,8 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
                 .Select(WorkspaceCopy.For)
                 .Subscribe(copy => Copy = copy)
                 .DisposeWith(disposables);
-            foreach (var command in new[] { OpenWorkspaceCommand, ImportSourceCommand, SearchCommand, ReindexCommand, RevokeCommand, OpenResultCommand })
+            foreach (var command in new[] { OpenWorkspaceCommand, ImportSourceCommand, SearchCommand, ReindexCommand, RevokeCommand,
+                         RetryRevocationCleanupCommand, OpenResultCommand })
                 command.ThrownExceptions.Subscribe(_ => ReportUnexpectedCommandError()).DisposeWith(disposables);
         });
     }
@@ -569,6 +605,10 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
     public bool IsWorkspaceOpen => _store is not null;
     /// <summary>Enabled source grants in the current workspace.</summary>
     public ObservableCollection<SourceGrant> Sources { get; } = new();
+    /// <summary>Disabled grants whose derived index cleanup can be resumed safely.</summary>
+    public ObservableCollection<SourceGrant> PendingRevocationCleanup { get; } = new();
+    /// <summary>Whether the current workspace has idempotent cleanup work to retry.</summary>
+    public bool HasPendingRevocationCleanup => PendingRevocationCleanup.Count != 0;
     /// <summary>Current bounded full-text search results.</summary>
     public ObservableCollection<SearchHit> SearchHits { get; } = new();
     /// <summary>Selected granted source.</summary>
@@ -595,17 +635,6 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
             lock (_stateGate) return _workspaceResources;
         });
         if (resources is not null) await resources.StopWatchersAsync().ConfigureAwait(false);
-    }
-
-    private static async Task DisposeReconcilersAsync(IEnumerable<ISourceReconciler> reconcilers)
-    {
-        var values = reconcilers.ToArray();
-        foreach (var reconciler in values) reconciler.Dispose();
-        foreach (var reconciler in values)
-        {
-            try { await reconciler.DisposeAsync().ConfigureAwait(false); }
-            catch (Exception) { }
-        }
     }
 
     /// <summary>Opens only the folder explicitly selected by the user; a random ID is kept in a local marker for reopening.</summary>
@@ -646,7 +675,9 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
                     }
                     committed = true;
                     WorkspacePath = preparation.Root;
-                    Sources.Clear(); SearchHits.Clear();
+                    Sources.Clear(); SearchHits.Clear(); PendingRevocationCleanup.Clear();
+                    foreach (var disabledGrant in preparation.DisabledSources) PendingRevocationCleanup.Add(disabledGrant);
+                    this.RaisePropertyChanged(nameof(HasPendingRevocationCleanup));
                     Scan = null; SelectedDocument = null; _selectedDocumentSourceId = null;
                     _lastImportDisposition = null; _pendingIndexSourceId = null;
                     SelectedHit = null; SelectedSource = null;
@@ -854,55 +885,135 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
 
     private async Task RevokeSelectedSourceCoreAsync(CancellationToken cancellationToken, OperationSession? operationSession)
     {
-        var (store, epoch) = CaptureWorkspace();
         var grant = await OnUiAsync(() => SelectedSource);
-        if (store is null || grant is null) return;
+        if (grant is null) return;
+        var (store, owner, epoch) = CaptureWorkspaceResources();
+        if (store is null || owner is null) return;
         lock (_stateGate)
         {
             _revokingSourceIds.Add(grant.SourceId);
             _sourceEpochs[grant.SourceId] = _sourceEpochs.GetValueOrDefault(grant.SourceId) + 1;
         }
-        try { await store.DisableSourceAsync(grant.SourceId, cancellationToken).ConfigureAwait(false); }
-        catch
+        await ExecuteRevocationAsync(grant, store, owner, epoch, operationSession, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task RetryRevocationCleanupCoreAsync(CancellationToken cancellationToken, OperationSession? operationSession)
+    {
+        var grant = await OnUiAsync(() => PendingRevocationCleanup.FirstOrDefault());
+        if (grant is null) return;
+        var (store, owner, epoch) = CaptureWorkspaceResources();
+        if (store is null || owner is null) return;
+        lock (_stateGate)
         {
+            _revokingSourceIds.Add(grant.SourceId);
+            _sourceEpochs[grant.SourceId] = _sourceEpochs.GetValueOrDefault(grant.SourceId) + 1;
+        }
+        await ExecuteRevocationAsync(grant, store, owner, epoch, operationSession, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task ExecuteRevocationAsync(SourceGrant grant, IWorkspaceSession store, IWorkspaceResources owner,
+        int epoch, OperationSession? operationSession, CancellationToken cancellationToken)
+    {
+        var result = await _revokeSource.ExecuteAsync(store, owner, grant, state => OnUiAsync(() =>
+        {
+            if (!IsCurrent(store, epoch) || !CanApplyRevocationPresentation(operationSession)) return;
+            HideRevokedSource(grant, state);
+        }), cancellationToken).ConfigureAwait(false);
+
+        await OnUiAsync(() =>
+        {
+            if (!IsCurrent(store, epoch) || !CanApplyRevocationPresentation(operationSession)) return;
+            var commitKnownOrUncertain = result.CommitState is SourceRevocationCommitState.Confirmed or
+                SourceRevocationCommitState.AlreadyDisabled or SourceRevocationCommitState.Unknown;
+            if (commitKnownOrUncertain || result.CleanupState == SourceRevocationCleanupState.SkippedAfterReauthorization)
+            {
+                if (commitKnownOrUncertain && (result.PresentationBoundaryFailed ||
+                    !PendingRevocationCleanup.Any(item => item.SourceId == grant.SourceId)))
+                    HideRevokedSource(grant, result.CommitState);
+                switch (result.CleanupState)
+                {
+                    case SourceRevocationCleanupState.Completed:
+                    case SourceRevocationCleanupState.SkippedAfterReauthorization:
+                        RemovePendingRevocation(grant.SourceId);
+                        ExplorerStatus = result.CleanupState == SourceRevocationCleanupState.SkippedAfterReauthorization
+                            ? Copy.RevocationReauthorized
+                            : result.FailureKind == SourceRevocationFailureKind.Unexpected || result.PresentationBoundaryFailed
+                                ? Copy.RevocationUnexpectedComplete
+                                : Copy.RevocationComplete;
+                        lock (_stateGate) _revokingSourceIds.Remove(grant.SourceId);
+                        break;
+                    case SourceRevocationCleanupState.Pending:
+                    case SourceRevocationCleanupState.QuiescenceUnconfirmed:
+                        SetPendingRevocation(grant);
+                        ExplorerStatus = result.FailureKind == SourceRevocationFailureKind.Unexpected || result.PresentationBoundaryFailed ||
+                                         result.CleanupState == SourceRevocationCleanupState.QuiescenceUnconfirmed
+                            ? Copy.RevocationUnexpected
+                            : Copy.RevocationPending;
+                        break;
+                    default:
+                        ExplorerStatus = Copy.RevocationUnknown;
+                        lock (_stateGate) _revokingSourceIds.Add(grant.SourceId);
+                        break;
+                }
+                return;
+            }
+
             lock (_stateGate)
             {
                 _revokingSourceIds.Remove(grant.SourceId);
                 _sourceEpochs[grant.SourceId] = _sourceEpochs.GetValueOrDefault(grant.SourceId) + 1;
             }
-            throw;
-        }
-        lock (_stateGate) _sourceEpochs[grant.SourceId] = _sourceEpochs.GetValueOrDefault(grant.SourceId) + 1;
-        ISourceReconciler? reconciler = null;
-        await OnUiAsync(() =>
-        {
-            if (!IsCurrent(store, epoch)) return;
-            Sources.Remove(grant);
-            for (var i = SearchHits.Count - 1; i >= 0; i--)
-                if (SearchHits[i].SourceId == grant.SourceId) SearchHits.RemoveAt(i);
-            if (SelectedHit?.SourceId == grant.SourceId) SelectedHit = null;
-            if (SelectedSource?.SourceId == grant.SourceId) SelectedSource = null;
-            if (_selectedDocumentSourceId == grant.SourceId)
+            ExplorerStatus = result.FailureKind switch
             {
-                Scan = null; SelectedDocument = null; _selectedDocumentSourceId = null;
-            }
-            lock (_stateGate) reconciler = _workspaceResources?.RemoveReconciler(grant.SourceId);
+                SourceRevocationFailureKind.ExpectedPersistence => Copy.RevocationFailed,
+                SourceRevocationFailureKind.Cancelled => Copy.RevocationCancelled,
+                SourceRevocationFailureKind.Unexpected => Copy.RevocationUnexpected,
+                _ when !result.ScopeMatched => Copy.RevocationFailed,
+                _ => Copy.RevocationFailed
+            };
         });
-        if (reconciler is not null)
-        {
-            reconciler.Dispose();
-            try { await reconciler.DisposeAsync().ConfigureAwait(false); }
-            catch (Exception) { }
-        }
-        try
-        {
-            if (RevokedSourceCleanupOverride is { } cleanup) await cleanup(store, grant.SourceId, cancellationToken).ConfigureAwait(false);
-            else await store.CleanupRevokedSourceAsync(grant.SourceId, cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception) { /* A disabled grant stays hidden; a later workspace open/rebuild can retry cleanup. */ }
-        if (IsCurrent(store, epoch) && CanApplyOperationResult(operationSession, cancellationToken))
-            await SearchCoreAsync(cancellationToken, operationSession).ConfigureAwait(false);
     }
+
+    private void HideRevokedSource(SourceGrant grant, SourceRevocationCommitState state)
+    {
+        Sources.Remove(Sources.FirstOrDefault(item => item.SourceId == grant.SourceId) ?? grant);
+        for (var i = SearchHits.Count - 1; i >= 0; i--)
+            if (SearchHits[i].SourceId == grant.SourceId) SearchHits.RemoveAt(i);
+        if (SelectedHit?.SourceId == grant.SourceId) SelectedHit = null;
+        if (SelectedSource?.SourceId == grant.SourceId) SelectedSource = null;
+        if (_selectedDocumentSourceId == grant.SourceId)
+        {
+            Scan = null;
+            SelectedDocument = null;
+            _selectedDocumentSourceId = null;
+            _lastCompleteScan = null;
+            this.RaisePropertyChanged(nameof(LastCompleteScan));
+        }
+        lock (_stateGate)
+        {
+            if (state == SourceRevocationCommitState.Unknown) _revokingSourceIds.Add(grant.SourceId);
+            else _revokingSourceIds.Remove(grant.SourceId);
+            _sourceEpochs[grant.SourceId] = _sourceEpochs.GetValueOrDefault(grant.SourceId) + 1;
+        }
+        if (state != SourceRevocationCommitState.Unknown) SetPendingRevocation(grant);
+        ExplorerStatus = state == SourceRevocationCommitState.Unknown ? Copy.RevocationUnknown : Copy.RevocationPending;
+    }
+
+    private void SetPendingRevocation(SourceGrant grant)
+    {
+        if (PendingRevocationCleanup.All(item => item.SourceId != grant.SourceId)) PendingRevocationCleanup.Add(grant with { IsEnabled = false });
+        this.RaisePropertyChanged(nameof(HasPendingRevocationCleanup));
+    }
+
+    private void RemovePendingRevocation(string sourceId)
+    {
+        var existing = PendingRevocationCleanup.FirstOrDefault(item => item.SourceId == sourceId);
+        if (existing is not null) PendingRevocationCleanup.Remove(existing);
+        this.RaisePropertyChanged(nameof(HasPendingRevocationCleanup));
+    }
+
+    private bool CanApplyRevocationPresentation(OperationSession? operationSession) =>
+        operationSession is null || (operationSession.IsActive && ReferenceEquals(_operationSession, operationSession));
 
     /// <summary>Opens a hit only if current source permission and file revision still match the indexed revision.</summary>
     public Task<bool> OpenSelectedHitAsync(CancellationToken cancellationToken = default) =>
@@ -1032,6 +1143,11 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
     private (IWorkspaceSession? Store, int Epoch) CaptureWorkspace()
     {
         lock (_stateGate) return (_store, Volatile.Read(ref _workspaceEpoch));
+    }
+
+    private (IWorkspaceSession? Store, IWorkspaceResources? Owner, int Epoch) CaptureWorkspaceResources()
+    {
+        lock (_stateGate) return (_store, _workspaceResources, Volatile.Read(ref _workspaceEpoch));
     }
 
     private ImportWorkspaceCapture CaptureImportWorkspace(CancellationToken operationToken)

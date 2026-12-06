@@ -24,11 +24,12 @@ public sealed class OpenWorkspaceTests
 
         await using var preparation = await useCase.PrepareAsync("/workspace");
 
-        Assert.Equal(new[] { "resolve:/workspace", $"open:{id.Value}", "grants", "disable:overlap", "cleanup:overlap", "resources:visible" }, events);
+        Assert.Equal(new[] { "resolve:/workspace", $"open:{id.Value}", "grants", "disable:overlap", "grants", "resources:visible" }, events);
         Assert.Equal(id, preparation.Id);
         Assert.Equal("/workspace", preparation.Root);
         Assert.Equal("visible", Assert.Single(preparation.VisibleSources).SourceId);
         Assert.Contains("overlap", preparation.ExcludedSourceIds);
+        Assert.Contains("overlap", preparation.DisabledSources.Select(grant => grant.SourceId));
         Assert.Same(session, preparation.Resources.Session);
         Assert.False(preparation.Resources.IsDisposed);
         Assert.False(session.Enabled.Single(grant => grant.SourceId == "overlap").IsEnabled);
@@ -219,8 +220,13 @@ public sealed class OpenWorkspaceTests
             Task.FromResult<IReadOnlyCollection<string>>(_grants.Where(grant => grant.IsEnabled).Select(grant => grant.SourceId).ToArray());
         public Task<IReadOnlyList<SearchHit>> SearchAsync(string workspaceId, string query, int limit,
             IReadOnlyCollection<string> sourceScope, CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<SearchHit>>([]);
-        public Task<IReadOnlyList<SourceGrant>> GetSourceGrantsAsync(string workspaceId, CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyList<SourceGrant>>(_grants.ToArray());
+        public Task<IReadOnlyList<SourceGrant>> GetSourceGrantsAsync(string workspaceId, CancellationToken cancellationToken)
+        {
+            events.Add("grants");
+            var snapshot = _grants.ToArray();
+            AfterGrantRead?.Invoke();
+            return Task.FromResult<IReadOnlyList<SourceGrant>>(snapshot);
+        }
         public Task GrantSourceAsync(string workspaceId, string sourceId, string root, CancellationToken cancellationToken) => Task.CompletedTask;
         public Task IndexCompleteSourceAsync(string workspaceId, string sourceId, MarkdownScanResult scan, CancellationToken cancellationToken) => Task.CompletedTask;
     }
@@ -235,7 +241,7 @@ public sealed class OpenWorkspaceTests
         public int DisposeCount => Volatile.Read(ref _disposeCount);
         public ISourceReconciler? GetReconciler(string sourceId) => null;
         public bool TryAddReconciler(SourceGrant grant) => !IsDisposed;
-        public ISourceReconciler? RemoveReconciler(string sourceId) => null;
+        public ValueTask StopAndDrainSourceAsync(string sourceId) => ValueTask.CompletedTask;
         public void StopWatchers() { }
         public ValueTask StopWatchersAsync() => ValueTask.CompletedTask;
         public void Activate() { }

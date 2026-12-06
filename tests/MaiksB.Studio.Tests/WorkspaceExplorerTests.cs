@@ -1,7 +1,9 @@
 using MaiksB.Studio.Persistence;
 using MaiksB.Studio.Core;
 using MaiksB.Studio.Core.Search;
+using MaiksB.Studio.Core.Sources;
 using MaiksB.Studio.Sources;
+using MaiksB.Studio.Core.Workspaces;
 using Microsoft.Data.Sqlite;
 
 namespace MaiksB.Studio.Tests;
@@ -92,11 +94,83 @@ public sealed class WorkspaceExplorerTests
             Assert.Empty(await SearchScopeAsync(a, "revised"));
             await a.GrantSourceAsync(idA, sourceA);
             Assert.Empty(await SearchScopeAsync(a, "revised"));
-            await a.RevokeSourceAsync(idA);
+            var owner = new WorkspaceResourcesFactory(new MarkdownSourceScanner()).Create(a,
+                [new SourceGrant(idA, sourceA, true)], CancellationToken.None);
+            var revoked = await new MaiksB.Studio.Core.Sources.RevokeSource().ExecuteAsync(a, owner,
+                new SourceGrant(idA, sourceA, true), _ => Task.CompletedTask);
+            Assert.Equal(MaiksB.Studio.Core.Sources.SourceRevocationCleanupState.Completed, revoked.CleanupState);
+            await owner.DisposeAsync();
             Assert.Empty(await SearchScopeAsync(a, "revised"));
             Assert.Equal("preserve", await a.GetAsync("authoritative"));
         }
         finally { Directory.Delete(data, true); Directory.Delete(sourceA, true); Directory.Delete(sourceB, true); }
+    }
+
+    [Fact]
+    [Trait("Suite", "Integration")]
+    public async Task PendingRevocationAfterRestartStaysHiddenAndRetryOnlyCleansItsWorkspaceSource()
+    {
+        var data = NewRoot(); var sourceA = NewRoot(); var sourceB = NewRoot();
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(sourceA, "a.md"), "revocation pending private marker");
+            await File.WriteAllTextAsync(Path.Combine(sourceB, "b.md"), "other workspace preserved marker");
+            var idA = WorkspaceId.Create(); var idB = WorkspaceId.Create();
+            var a = await WorkspaceStore.OpenAsync(data, idA);
+            var b = await WorkspaceStore.OpenAsync(data, idB);
+            var sourceIdA = Guid.NewGuid().ToString("N"); var sourceIdB = Guid.NewGuid().ToString("N");
+            await a.GrantSourceAsync(sourceIdA, sourceA);
+            await b.GrantSourceAsync(sourceIdB, sourceB);
+            await a.IndexCompleteSourceAsync(sourceIdA, await CompleteScan(sourceA));
+            await b.IndexCompleteSourceAsync(sourceIdB, await CompleteScan(sourceB));
+            await a.DisableSourceAsync(sourceIdA); // Simulates the grant commit followed by an interrupted cleanup.
+
+            a = await WorkspaceStore.OpenAsync(data, idA);
+            b = await WorkspaceStore.OpenAsync(data, idB);
+            Assert.Empty(await SearchScopeAsync(a, "private marker"));
+            Assert.Equal(sourceIdB, Assert.Single(await SearchScopeAsync(b, "preserved marker")).SourceId);
+
+            var session = (IWorkspaceSession)a;
+            var disabled = Assert.Single(await session.GetSourceGrantsAsync(idA.Value, CancellationToken.None), grant => !grant.IsEnabled);
+            var owner = new WorkspaceResourcesFactory(new MarkdownSourceScanner()).Create(a, [], CancellationToken.None);
+            var useCase = new RevokeSource();
+            var retry = await useCase.ExecuteAsync(session, owner, disabled, _ => Task.CompletedTask);
+            var repeatedRetry = await useCase.ExecuteAsync(session, owner, disabled, _ => Task.CompletedTask);
+            await owner.DisposeAsync();
+
+            Assert.Equal(SourceRevocationCommitState.AlreadyDisabled, retry.CommitState);
+            Assert.Equal(SourceRevocationCleanupState.Completed, retry.CleanupState);
+            Assert.Equal(SourceRevocationCleanupState.Completed, repeatedRetry.CleanupState);
+            Assert.Empty(await SearchScopeAsync(a, "private marker"));
+            Assert.Equal(sourceIdB, Assert.Single(await SearchScopeAsync(b, "preserved marker")).SourceId);
+        }
+        finally { Directory.Delete(data, true); Directory.Delete(sourceA, true); Directory.Delete(sourceB, true); }
+    }
+
+    [Fact]
+    [Trait("Suite", "Integration")]
+    public async Task CleanupAfterReauthorizationDoesNotDeleteTheNewIndex()
+    {
+        var data = NewRoot(); var source = NewRoot();
+        try
+        {
+            var id = WorkspaceId.Create();
+            var store = await WorkspaceStore.OpenAsync(data, id);
+            var sourceId = Guid.NewGuid().ToString("N");
+            await File.WriteAllTextAsync(Path.Combine(source, "note.md"), "old authorization content");
+            await store.GrantSourceAsync(sourceId, source);
+            await store.IndexCompleteSourceAsync(sourceId, await CompleteScan(source));
+            await store.DisableSourceAsync(sourceId);
+            await store.GrantSourceAsync(sourceId, source); // Reactivation clears old rows before enabling the same immutable ID.
+            await File.WriteAllTextAsync(Path.Combine(source, "note.md"), "new authorization content");
+            await store.IndexCompleteSourceAsync(sourceId, await CompleteScan(source));
+
+            await store.CleanupRevokedSourceAsync(sourceId);
+
+            Assert.Equal(sourceId, Assert.Single(await SearchScopeAsync(store, "new authorization")).SourceId);
+            Assert.Empty(await SearchScopeAsync(store, "old authorization"));
+        }
+        finally { Directory.Delete(data, true); Directory.Delete(source, true); }
     }
 
     [Fact]

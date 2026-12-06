@@ -48,6 +48,8 @@
           </ListBox>
           <Button x:Name="ReindexButton" Command="{Binding ReindexCommand}"><TextBlock Text="{Binding Copy.Reindex}" /></Button>
           <Button x:Name="RevokeButton" Command="{Binding RevokeCommand}"><TextBlock Text="{Binding Copy.Revoke}" /></Button>
+          <Button x:Name="RetryRevocationCleanupButton" Command="{Binding RetryRevocationCleanupCommand}"
+                  IsVisible="{Binding HasPendingRevocationCleanup}"><TextBlock Text="{Binding Copy.RetryCleanup}" /></Button>
         </StackPanel>
         <StackPanel Grid.Row="1" Grid.Column="1" Spacing="8">
           <TextBlock x:Name="EmptyStateTitle" FontSize="18" FontWeight="SemiBold" Text="{Binding WorkspaceHeader}" />

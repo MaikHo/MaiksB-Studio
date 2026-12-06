@@ -4,6 +4,7 @@ using MaiksB.Studio.Sources;
 using MaiksB.Studio.Core.Search;
 using MaiksB.Studio.Persistence;
 using MaiksB.Studio.Core.Workspaces;
+using MaiksB.Studio.Core.Sources;
 
 namespace MaiksB.Studio;
 
@@ -23,6 +24,7 @@ public static class DesktopServices
         services.AddSingleton<IWorkspaceSessionFactory, WorkspaceStoreFactory>();
         services.AddSingleton<IWorkspaceResourcesFactory, WorkspaceResourcesFactory>();
         services.AddSingleton<OpenWorkspace>();
+        services.AddSingleton<RevokeSource>();
         services.AddTransient<WorkspaceViewModel>();
         services.AddTransient<MainWindow>();
         return services.BuildServiceProvider(new ServiceProviderOptions

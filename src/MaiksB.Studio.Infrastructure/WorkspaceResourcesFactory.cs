@@ -65,14 +65,18 @@ internal sealed class WorkspaceResources(IWorkspaceSession session, IMarkdownSou
         }
     }
 
-    public ISourceReconciler? RemoveReconciler(string sourceId)
+    public ValueTask StopAndDrainSourceAsync(string sourceId)
     {
         lock (_gate)
         {
             _grants.Remove(sourceId);
             _unavailable.Remove(sourceId);
-            if (!_reconcilers.Remove(sourceId, out var reconciler)) return null;
-            return reconciler;
+            if (_disposed) return new(_disposeTask ?? _drainTask);
+            if (_reconcilers.Remove(sourceId, out var reconciler))
+            {
+                TrackDrainLocked([reconciler]);
+            }
+            return new(_drainTask);
         }
     }
 

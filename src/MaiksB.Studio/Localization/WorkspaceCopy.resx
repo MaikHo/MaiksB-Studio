@@ -25,6 +25,15 @@
   <data name="SearchPlaceholder" xml:space="preserve"><value>Bis zu 8 Begriffe eingeben</value></data>
   <data name="Reindex" xml:space="preserve"><value>Neu abgleichen</value></data>
   <data name="Revoke" xml:space="preserve"><value>Quelle widerrufen</value></data>
+  <data name="RetryCleanup" xml:space="preserve"><value>Indexbereinigung wiederholen</value></data>
+  <data name="RevocationComplete" xml:space="preserve"><value>Quelle widerrufen; Indexbereinigung abgeschlossen.</value></data>
+  <data name="RevocationPending" xml:space="preserve"><value>Quelle widerrufen; Indexbereinigung steht aus. Sie kann wiederholt werden.</value></data>
+  <data name="RevocationUnknown" xml:space="preserve"><value>Freigabestatus nicht bestätigt. Die Quelle bleibt lokal ausgeblendet.</value></data>
+  <data name="RevocationFailed" xml:space="preserve"><value>Die Freigabe konnte nicht widerrufen werden.</value></data>
+  <data name="RevocationUnexpected" xml:space="preserve"><value>Unerwarteter Fehler beim Widerruf. Der Indexzustand kann ausstehen.</value></data>
+  <data name="RevocationUnexpectedComplete" xml:space="preserve"><value>Widerruf und Indexbereinigung abgeschlossen; während des Vorgangs trat ein unerwarteter Fehler auf.</value></data>
+  <data name="RevocationCancelled" xml:space="preserve"><value>Widerruf vor der Freigabeänderung abgebrochen.</value></data>
+  <data name="RevocationReauthorized" xml:space="preserve"><value>Keine Indexbereinigung: Die Quelle wurde erneut freigegeben.</value></data>
   <data name="OpenResult" xml:space="preserve"><value>Fundstelle öffnen</value></data>
   <data name="Sources" xml:space="preserve"><value>Freigegebene Quellen</value></data>
   <data name="WorkspaceClosed" xml:space="preserve"><value>Kein Arbeitsbereich geöffnet</value></data>
