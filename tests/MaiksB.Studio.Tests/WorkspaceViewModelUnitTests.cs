@@ -105,7 +105,7 @@ public sealed class WorkspaceViewModelUnitTests
             return oldSession.ReleaseSearch.Task;
         };
         viewModel.ActivateOperations();
-        var oldSearch = Execute(viewModel.SearchCommand);
+        var oldSearch = Execute(viewModel.Search.SearchCommand);
         await oldSession.SearchEntered.Task;
 
         var queued = dispatcher.PauseNextInvoke();
@@ -118,14 +118,14 @@ public sealed class WorkspaceViewModelUnitTests
         var newSession = Assert.IsType<FakeWorkspaceSession>(sessionB);
         var newHit = new SearchHit(newSession.Id, sourceGrantB.SourceId, "new.md", "new", "new result");
         newSession.Search = (_, _, _, _) => Task.FromResult<IReadOnlyList<SearchHit>>([newHit]);
-        var newSearch = Execute(viewModel.SearchCommand);
+        var newSearch = Execute(viewModel.Search.SearchCommand);
         await newSearch;
-        Assert.Same(newHit, Assert.Single(viewModel.SearchHits));
+        Assert.Same(newHit, Assert.Single(viewModel.Search.Results));
 
         queued.Release.TrySetResult();
         await oldSearch;
 
-        Assert.Same(newHit, Assert.Single(viewModel.SearchHits));
+        Assert.Same(newHit, Assert.Single(viewModel.Search.Results));
         Assert.Equal(0, oldSession.WriteCalls);
         Assert.Equal(0, newSession.WriteCalls);
         viewModel.DeactivateOperations();

@@ -1,0 +1,153 @@
+using System.Reactive;
+using System.Reactive.Linq;
+using ReactiveUI;
+
+namespace MaiksB.Studio.ViewModels;
+
+/// <summary>Owns the single window-bound activation and operation cancellation lifetime shared by its presentation modules.</summary>
+public sealed class WorkspaceOperationLifecycle : ReactiveObject
+{
+    private readonly IUiDispatcher _dispatcher;
+    private WorkspaceOperationSession? _session;
+    private CancellationTokenSource? _activeOperation;
+    private bool _isBusy;
+
+    /// <summary>Creates the lifecycle owned by one composed workspace window.</summary>
+    public WorkspaceOperationLifecycle(IUiDispatcher dispatcher)
+    {
+        _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
+        CancelOperationCommand = ReactiveCommand.Create(CancelOperation, this.WhenAnyValue(owner => owner.IsBusy));
+    }
+
+    /// <summary>Whether one window operation currently owns the shared busy state.</summary>
+    public bool IsBusy { get => _isBusy; private set => this.RaiseAndSetIfChanged(ref _isBusy, value); }
+
+    /// <summary>Whether the owning window is currently active.</summary>
+    public bool IsActive => _session?.IsActive == true;
+
+    /// <summary>Cancels the one active window operation.</summary>
+    public ReactiveCommand<Unit, Unit> CancelOperationCommand { get; }
+
+    internal event Action? CancellationCallbackFailed;
+    internal WorkspaceOperationSession? CurrentSession => _session;
+
+    internal void Activate()
+    {
+        VerifyUiThread();
+        Deactivate();
+        _session = new WorkspaceOperationSession();
+        IsBusy = false;
+    }
+
+    internal void Deactivate()
+    {
+        VerifyUiThread();
+        var session = _session;
+        if (session is null) return;
+        _session = null;
+        session.IsActive = false;
+        _activeOperation = null;
+        IsBusy = false;
+        CancelTokenSource(session, session.Lifetime);
+    }
+
+    internal async Task RunAsync(Func<CancellationToken, WorkspaceOperationSession, Task> operation,
+        CancellationToken commandToken, Action<Exception, WorkspaceOperationSession, CancellationToken> onError)
+    {
+        VerifyUiThread();
+        var session = _session;
+        if (session is null || !session.IsActive || IsBusy) return;
+        var linked = CancellationTokenSource.CreateLinkedTokenSource(session.Lifetime.Token, commandToken);
+        session.UserRequestedCancellation = false;
+        session.ActiveOperations++;
+        _activeOperation = linked;
+        IsBusy = true;
+        try { await operation(linked.Token, session); }
+        catch (OperationCanceledException) when (linked.IsCancellationRequested) { }
+        catch (Exception error) { onError(error, session, linked.Token); }
+        finally
+        {
+            if (session.IsCancelling) session.DeferredOperationDisposals.Add(linked);
+            else linked.Dispose();
+            if (ReferenceEquals(_activeOperation, linked)) _activeOperation = null;
+            session.ActiveOperations--;
+            if (ReferenceEquals(_session, session) && session.IsActive) IsBusy = false;
+            DisposeSessionWhenIdle(session);
+        }
+    }
+
+    internal bool CanApply(WorkspaceOperationSession? session, CancellationToken token) =>
+        !token.IsCancellationRequested &&
+        (session is null || (session.IsActive && ReferenceEquals(_session, session)));
+
+    private void CancelOperation()
+    {
+        var session = _session;
+        var activeOperation = _activeOperation;
+        if (session is null || activeOperation is null) return;
+        void CancelCapturedOperation()
+        {
+            if (session.IsActive && ReferenceEquals(_session, session) &&
+                ReferenceEquals(_activeOperation, activeOperation))
+            {
+                session.UserRequestedCancellation = true;
+                CancelTokenSource(session, activeOperation);
+            }
+        }
+        if (_dispatcher.CheckAccess()) CancelCapturedOperation();
+        else _dispatcher.Post(CancelCapturedOperation);
+    }
+
+    private void VerifyUiThread()
+    {
+        if (!_dispatcher.CheckAccess())
+            throw new InvalidOperationException("Operation lifecycle changes must be serialized on the UI thread.");
+    }
+
+    private void DisposeSessionWhenIdle(WorkspaceOperationSession session)
+    {
+        if (!session.IsActive && session.ActiveOperations == 0 && !session.IsCancelling && !session.IsDisposed)
+        {
+            session.IsDisposed = true;
+            session.Lifetime.Dispose();
+        }
+    }
+
+    private void CancelTokenSource(WorkspaceOperationSession session, CancellationTokenSource source)
+    {
+        var wasCancelling = session.IsCancelling;
+        var cancellationCallbackFailed = false;
+        session.IsCancelling = true;
+        try { source.Cancel(); }
+        catch (Exception) { cancellationCallbackFailed = true; }
+        finally
+        {
+            session.IsCancelling = wasCancelling;
+            if (!wasCancelling)
+            {
+                foreach (var deferred in session.DeferredOperationDisposals)
+                {
+                    try { deferred.Dispose(); }
+                    catch (Exception) { /* A broken cancellation callback must not skip remaining cleanup. */ }
+                }
+                session.DeferredOperationDisposals.Clear();
+                DisposeSessionWhenIdle(session);
+            }
+        }
+        if (cancellationCallbackFailed && session.IsActive && ReferenceEquals(_session, session))
+            CancellationCallbackFailed?.Invoke();
+    }
+}
+
+internal sealed class WorkspaceOperationSession
+{
+    public WorkspaceOperationSession() => Token = Lifetime.Token;
+    public CancellationTokenSource Lifetime { get; } = new();
+    public CancellationToken Token { get; }
+    public bool IsActive { get; set; } = true;
+    public int ActiveOperations { get; set; }
+    public bool IsDisposed { get; set; }
+    public bool IsCancelling { get; set; }
+    public bool UserRequestedCancellation { get; set; }
+    public List<CancellationTokenSource> DeferredOperationDisposals { get; } = new();
+}

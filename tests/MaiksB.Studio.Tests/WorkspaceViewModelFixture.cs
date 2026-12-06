@@ -20,13 +20,17 @@ internal static class WorkspaceViewModelFixture
         var actualScanner = scanner ?? new MarkdownSourceScanner();
         var openWorkspace = new OpenWorkspace(new WorkspaceIdentityResolver(), sessionFactory ?? new WorkspaceStoreFactory(),
             resourcesFactory ?? new WorkspaceResourcesFactory(actualScanner));
-        var viewModel = new WorkspaceViewModel(
-            new SearchDocuments(), importMarkdownSource ?? new ImportMarkdownSource(actualScanner),
-            openWorkspace, new MaiksB.Studio.Core.Sources.RevokeSource(),
-            new OpenSearchHit(openHitScanner ?? actualScanner), uiDispatcher ?? new AvaloniaUiDispatcher(), scanProgress)
+        var dispatcher = uiDispatcher ?? new AvaloniaUiDispatcher();
+        var presentation = new WorkspacePresentationContext();
+        var operations = new WorkspaceOperationLifecycle(dispatcher);
+        var search = new SearchViewModel(new SearchDocuments(), presentation, operations, dispatcher)
         {
             SearchQuery = "synthetic query"
         };
+        var viewModel = new WorkspaceViewModel(
+            search, presentation, operations, importMarkdownSource ?? new ImportMarkdownSource(actualScanner),
+            openWorkspace, new MaiksB.Studio.Core.Sources.RevokeSource(),
+            new OpenSearchHit(openHitScanner ?? actualScanner), dispatcher, scanProgress);
         return viewModel;
     }
 

@@ -21,7 +21,7 @@
         <Button x:Name="ImportButton" Command="{Binding ImportSourceCommand}">
           <TextBlock Text="{Binding Copy.ImportFolder}" />
         </Button>
-        <Button x:Name="CancelImportButton" Command="{Binding CancelOperationCommand}">
+        <Button x:Name="CancelImportButton" Command="{Binding Operations.CancelOperationCommand}">
           <TextBlock Text="{Binding Copy.CancelImport}" />
         </Button>
         <Button x:Name="LanguageButton" Command="{Binding ToggleLanguage}">
@@ -29,13 +29,12 @@
         </Button>
       </StackPanel>
     </Grid>
-    <Grid Grid.Row="1" ColumnDefinitions="*,Auto,2*" ColumnSpacing="10">
-      <TextBox x:Name="SearchBox" Watermark="{Binding Copy.SearchPlaceholder}" Text="{Binding SearchQuery, Mode=TwoWay}" />
-      <Button Grid.Column="1" x:Name="SearchButton" Command="{Binding SearchCommand}"><TextBlock Text="{Binding Copy.Search}" /></Button>
-      <Grid Grid.Column="2">
+    <Grid Grid.Row="1" ColumnDefinitions="*,2*" ColumnSpacing="10">
+      <views:SearchView x:Name="SearchInputView" />
+      <Grid Grid.Column="1">
         <TextBlock VerticalAlignment="Center" Text="{Binding ExplorerStatus}" TextTrimming="CharacterEllipsis" IsVisible="{Binding HasExplorerStatus}" />
         <TextBlock VerticalAlignment="Center" Text="{Binding OperationErrorMessage}" TextTrimming="CharacterEllipsis" IsVisible="{Binding HasOperationError}" />
-        <ProgressBar Height="3" VerticalAlignment="Bottom" IsIndeterminate="True" IsVisible="{Binding IsBusy}" />
+        <ProgressBar Height="3" VerticalAlignment="Bottom" IsIndeterminate="True" IsVisible="{Binding Operations.IsBusy}" />
       </Grid>
     </Grid>
     <Border Grid.Row="2" Padding="16" CornerRadius="12"
@@ -55,19 +54,24 @@
         <StackPanel Grid.Row="1" Grid.Column="1" Spacing="8">
           <TextBlock x:Name="EmptyStateTitle" FontSize="18" FontWeight="SemiBold" Text="{Binding WorkspaceHeader}" />
           <TextBlock Text="{Binding Copy.EmptyDescription}" TextWrapping="Wrap" />
-          <TabControl>
+          <TabControl x:Name="WorkspaceTabs">
             <TabItem Header="{Binding Copy.MarkdownTab}">
               <ListBox x:CompileBindings="False" ItemsSource="{Binding Scan.Documents}" SelectedItem="{Binding SelectedDocument, Mode=TwoWay}">
                 <ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding RelativePath}" TextWrapping="Wrap" /></DataTemplate></ListBox.ItemTemplate>
               </ListBox>
             </TabItem>
-            <TabItem Header="{Binding Copy.SearchResultsTab}">
-              <ListBox x:CompileBindings="False" ItemsSource="{Binding SearchHits}" SelectedItem="{Binding SelectedHit, Mode=TwoWay}">
-                <ListBox.ItemTemplate><DataTemplate><StackPanel Spacing="3"><TextBlock Text="{Binding RelativePath}" FontWeight="SemiBold" /><TextBlock Text="{Binding Snippet}" TextWrapping="Wrap" /></StackPanel></DataTemplate></ListBox.ItemTemplate>
-              </ListBox>
+            <TabItem Header="{Binding Search.ResultsLabel}">
+              <ContentControl x:Name="SearchResultsContent" Content="{Binding Search}">
+                <ContentControl.ContentTemplate>
+                  <DataTemplate x:DataType="vm:SearchViewModel">
+                    <views:SearchResultsView />
+                  </DataTemplate>
+                </ContentControl.ContentTemplate>
+              </ContentControl>
             </TabItem>
           </TabControl>
-          <Button x:Name="OpenResultButton" Command="{Binding OpenResultCommand}"><TextBlock Text="{Binding Copy.OpenResult}" /></Button>
+          <Button x:Name="OpenResultButton" Command="{Binding OpenResultCommand}"
+                  CommandParameter="{Binding Search.SelectedHit}"><TextBlock Text="{Binding Copy.OpenResult}" /></Button>
         </StackPanel>
         <ScrollViewer Grid.Row="1" Grid.Column="2" VerticalScrollBarVisibility="Auto">
           <views:MarkdownDocumentPresenter x:Name="MarkdownPreview" Document="{Binding SelectedDocument}" />

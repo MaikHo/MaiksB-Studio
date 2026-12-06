@@ -29,7 +29,17 @@ public static class DesktopServices
         services.AddSingleton<IWorkspaceResourcesFactory, WorkspaceResourcesFactory>();
         services.AddSingleton<OpenWorkspace>();
         services.AddSingleton<RevokeSource>();
-        services.AddTransient<WorkspaceViewModel>();
+        services.AddTransient<WorkspaceViewModel>(provider =>
+        {
+            var dispatcher = provider.GetRequiredService<IUiDispatcher>();
+            var presentation = new WorkspacePresentationContext();
+            var operations = new WorkspaceOperationLifecycle(dispatcher);
+            var search = new SearchViewModel(provider.GetRequiredService<SearchDocuments>(), presentation, operations, dispatcher);
+            return new WorkspaceViewModel(search, presentation, operations,
+                provider.GetRequiredService<ImportMarkdownSource>(),
+                provider.GetRequiredService<OpenWorkspace>(), provider.GetRequiredService<RevokeSource>(),
+                provider.GetRequiredService<OpenSearchHit>(), dispatcher);
+        });
         services.AddTransient<MainWindow>();
         return services.BuildServiceProvider(new ServiceProviderOptions
         {
