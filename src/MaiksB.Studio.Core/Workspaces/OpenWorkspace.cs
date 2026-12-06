@@ -1,5 +1,6 @@
 using MaiksB.Studio.Core;
 using MaiksB.Studio.Core.Search;
+using MaiksB.Studio.Core.Sources;
 using MaiksB.Studio.Sources;
 
 namespace MaiksB.Studio.Core.Workspaces;
@@ -23,11 +24,14 @@ public interface IWorkspaceSession : ISearchIndex, ISourceGrantStore, ISourceInd
     /// <summary>Reads enabled authorizations from the explicitly bound workspace.</summary>
     Task<IReadOnlyList<SourceGrant>> GetEnabledSourcesAsync(CancellationToken cancellationToken = default);
 
+    /// <summary>Reads source IDs with rows in the derived index for this explicitly bound workspace.</summary>
+    Task<IReadOnlyCollection<string>> GetIndexedSourceIdsAsync(string workspaceId, CancellationToken cancellationToken = default);
+
     /// <summary>Disables one authoritative source grant.</summary>
     Task DisableSourceAsync(string sourceId, CancellationToken cancellationToken = default);
 
     /// <summary>Removes derived records following a committed source disable.</summary>
-    Task CleanupRevokedSourceAsync(string sourceId, CancellationToken cancellationToken = default);
+    Task<SourceIndexCleanupDisposition> CleanupRevokedSourceAsync(string sourceId, CancellationToken cancellationToken = default);
 }
 
 /// <summary>Opens the separated SQLite files for the explicit identity resolved by the application workflow.</summary>
@@ -85,13 +89,14 @@ public sealed class WorkspaceOpenPreparation : IAsyncDisposable
     private IWorkspaceResources? _resources;
 
     internal WorkspaceOpenPreparation(string root, WorkspaceId id, IReadOnlyList<SourceGrant> visibleSources,
-        IReadOnlyList<SourceGrant> disabledSources,
+        IReadOnlyList<SourceGrant> cleanupCandidates, bool cleanupStateUnknown,
         IReadOnlyCollection<string> excludedSourceIds, IWorkspaceResources resources)
     {
         Root = root;
         Id = id;
         VisibleSources = visibleSources;
-        DisabledSources = disabledSources;
+        RevocationCleanupCandidates = cleanupCandidates;
+        RevocationCleanupStateUnknown = cleanupStateUnknown;
         ExcludedSourceIds = excludedSourceIds;
         _resources = resources;
     }
@@ -105,8 +110,11 @@ public sealed class WorkspaceOpenPreparation : IAsyncDisposable
     /// <summary>Enabled grants that do not overlap the workspace root.</summary>
     public IReadOnlyList<SourceGrant> VisibleSources { get; }
 
-    /// <summary>Previously disabled grants whose derived index can be safely retried after the old owner drains.</summary>
-    public IReadOnlyList<SourceGrant> DisabledSources { get; }
+    /// <summary>Disabled grants with residual derived rows, or all disabled grants when the index state could not be read.</summary>
+    public IReadOnlyList<SourceGrant> RevocationCleanupCandidates { get; }
+
+    /// <summary>Whether an index-read failure prevented confirming which disabled grants have residual rows.</summary>
+    public bool RevocationCleanupStateUnknown { get; }
 
     /// <summary>Grants excluded by the authoritative workspace overlap policy.</summary>
     public IReadOnlyCollection<string> ExcludedSourceIds { get; }
@@ -190,13 +198,31 @@ public sealed class OpenWorkspace
         var persistedGrants = await session.GetSourceGrantsAsync(session.Id, cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         var disabled = persistedGrants.Where(grant => !grant.IsEnabled).ToArray();
+        var cleanupStateUnknown = false;
+        IReadOnlyList<SourceGrant> cleanupCandidates = [];
+        if (disabled.Length > 0)
+        {
+            try
+            {
+                var indexedSources = await session.GetIndexedSourceIdsAsync(session.Id, cancellationToken).ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
+                var indexedIds = indexedSources.ToHashSet(StringComparer.Ordinal);
+                cleanupCandidates = disabled.Where(grant => indexedIds.Contains(grant.SourceId)).ToArray();
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+            catch (WorkspacePersistenceException)
+            {
+                cleanupStateUnknown = true;
+                cleanupCandidates = disabled;
+            }
+        }
         var resources = _resources.Create(session, Array.AsReadOnly(visible.ToArray()), cancellationToken);
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (!ReferenceEquals(resources.Session, session)) throw new WorkspaceOpenRejectedException();
             return new WorkspaceOpenPreparation(identity.Root, identity.Id, Array.AsReadOnly(visible.ToArray()),
-                Array.AsReadOnly(disabled),
+                Array.AsReadOnly(cleanupCandidates.ToArray()), cleanupStateUnknown,
                 Array.AsReadOnly(excluded.ToArray()), resources);
         }
         catch

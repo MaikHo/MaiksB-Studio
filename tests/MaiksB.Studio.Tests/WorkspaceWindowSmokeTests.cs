@@ -441,6 +441,57 @@ public sealed class WorkspaceWindowSmokeTests
         var indexPath = Path.Combine(workspace.Path, workspaceId.Value, "index.sqlite");
         Assert.Equal(0, await CountSourceIndexRowsAsync(indexPath, sourceId));
 
+        await viewModel.OpenWorkspaceAsync(workspace.Path);
+        Assert.False(viewModel.HasPendingRevocationCleanup);
+        Assert.Empty(viewModel.PendingRevocationCleanup);
+
+        window.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        await viewModel.DisposeSourceWatchersAsync();
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task RetryContinuesPastAnUnconfirmedCandidateAndReopenShowsOnlyRealResidualRows()
+    {
+        SetupHeadless();
+        using var workspace = new TemporaryDirectory();
+        using var sourceA = new TemporaryDirectory();
+        using var sourceB = new TemporaryDirectory();
+        await File.WriteAllTextAsync(Path.Combine(sourceA.Path, "a.md"), "first cleanup candidate");
+        await File.WriteAllTextAsync(Path.Combine(sourceB.Path, "b.md"), "second cleanup candidate");
+        var identity = await new WorkspaceIdentityResolver().ResolveAsync(workspace.Path, CancellationToken.None);
+        var store = await WorkspaceStore.OpenAsync(workspace.Path, identity.Id);
+        const string sourceIdA = "a0000000000000000000000000000000";
+        const string sourceIdB = "b0000000000000000000000000000000";
+        await store.GrantSourceAsync(sourceIdA, sourceA.Path);
+        await store.GrantSourceAsync(sourceIdB, sourceB.Path);
+        await store.IndexCompleteSourceAsync(sourceIdA, await new MarkdownSourceScanner().ScanAsync(sourceA.Path));
+        await store.IndexCompleteSourceAsync(sourceIdB, await new MarkdownSourceScanner().ScanAsync(sourceB.Path));
+        await store.DisableSourceAsync(sourceIdA);
+        await store.DisableSourceAsync(sourceIdB);
+        var resourcesFactory = new FailOneDrainResourcesFactory(new WorkspaceResourcesFactory(new MarkdownSourceScanner()), sourceIdA);
+        var viewModel = WorkspaceViewModelFixture.Create(resourcesFactory: resourcesFactory);
+        var window = new MainWindow(viewModel);
+        window.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+
+        await viewModel.OpenWorkspaceAsync(workspace.Path);
+        Assert.Equal(2, viewModel.PendingRevocationCleanup.Count);
+        Assert.True(viewModel.HasPendingRevocationCleanup);
+        var indexPath = Path.Combine(workspace.Path, identity.Id.Value, "index.sqlite");
+        var retryButton = window.FindControl<Button>("RetryRevocationCleanupButton")!;
+        await ExecuteBoundCommand(retryButton.Command!);
+
+        Assert.Equal(sourceIdA, Assert.Single(viewModel.PendingRevocationCleanup).SourceId);
+        Assert.True(await CountSourceIndexRowsAsync(indexPath, sourceIdA) > 0);
+        Assert.Equal(0, await CountSourceIndexRowsAsync(indexPath, sourceIdB));
+
+        await ExecuteBoundCommand(retryButton.Command!);
+        Assert.False(viewModel.HasPendingRevocationCleanup);
+        Assert.Equal(0, await CountSourceIndexRowsAsync(indexPath, sourceIdA));
+        await viewModel.OpenWorkspaceAsync(workspace.Path);
+        Assert.Empty(viewModel.PendingRevocationCleanup);
+        Assert.False(viewModel.HasPendingRevocationCleanup);
+
         window.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
         await viewModel.DisposeSourceWatchersAsync();
     }
@@ -1402,6 +1453,36 @@ public sealed class WorkspaceWindowSmokeTests
         public IWorkspaceResources Create(IWorkspaceSession session, IReadOnlyList<SourceGrant> grants,
             CancellationToken cancellationToken) => new DrainBarrierWorkspaceResources(
                 inner.Create(session, grants, cancellationToken), DrainStarted, ReleaseDrain);
+    }
+
+    private sealed class FailOneDrainResourcesFactory(IWorkspaceResourcesFactory inner, string failingSourceId) : IWorkspaceResourcesFactory
+    {
+        private int _failuresRemaining = 1;
+        public IWorkspaceResources Create(IWorkspaceSession session, IReadOnlyList<SourceGrant> grants,
+            CancellationToken cancellationToken) => new FailOneDrainResources(
+                inner.Create(session, grants, cancellationToken), failingSourceId, this);
+        public bool ShouldFail(string sourceId) => sourceId == failingSourceId && Interlocked.CompareExchange(ref _failuresRemaining, 0, 1) == 1;
+    }
+
+    private sealed class FailOneDrainResources(IWorkspaceResources inner, string failingSourceId,
+        FailOneDrainResourcesFactory factory) : IWorkspaceResources
+    {
+        public IWorkspaceSession Session => inner.Session;
+        public IReadOnlyCollection<string> UnavailableSourceIds => inner.UnavailableSourceIds;
+        public bool IsDisposed => inner.IsDisposed;
+        public ISourceReconciler? GetReconciler(string sourceId) => inner.GetReconciler(sourceId);
+        public bool TryAddReconciler(SourceGrant grant) => inner.TryAddReconciler(grant);
+        public ValueTask StopAndDrainSourceAsync(string sourceId)
+        {
+            if (sourceId == failingSourceId && factory.ShouldFail(sourceId))
+                return ValueTask.FromException(new IOException("synthetic drain failure"));
+            return inner.StopAndDrainSourceAsync(sourceId);
+        }
+        public void StopWatchers() => inner.StopWatchers();
+        public ValueTask StopWatchersAsync() => inner.StopWatchersAsync();
+        public void Activate() => inner.Activate();
+        public void Dispose() => inner.Dispose();
+        public ValueTask DisposeAsync() => inner.DisposeAsync();
     }
 
     private static async Task<long> CountSourceIndexRowsAsync(string indexPath, string sourceId)

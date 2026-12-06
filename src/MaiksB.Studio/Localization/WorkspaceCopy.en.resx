@@ -34,6 +34,7 @@
   <data name="RevocationUnexpectedComplete" xml:space="preserve"><value>Revocation and index cleanup completed; an unexpected error occurred during the operation.</value></data>
   <data name="RevocationCancelled" xml:space="preserve"><value>Revocation was cancelled before authorization changed.</value></data>
   <data name="RevocationReauthorized" xml:space="preserve"><value>Index cleanup skipped because the source was authorized again.</value></data>
+  <data name="RevocationIndexUnknown" xml:space="preserve"><value>Could not verify source index state. Cleanup remains retryable.</value></data>
   <data name="OpenResult" xml:space="preserve"><value>Open result</value></data>
   <data name="Sources" xml:space="preserve"><value>Granted sources</value></data>
   <data name="WorkspaceClosed" xml:space="preserve"><value>No workspace is open</value></data>

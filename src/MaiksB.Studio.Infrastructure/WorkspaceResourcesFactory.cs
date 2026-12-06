@@ -1,18 +1,34 @@
 using MaiksB.Studio.Sources;
 using MaiksB.Studio.Core.Workspaces;
+using System.Diagnostics;
 
 namespace MaiksB.Studio.Sources;
 
 /// <summary>Creates one disposable owner for a workspace session's watcher adapters.</summary>
-public sealed class WorkspaceResourcesFactory(IMarkdownSourceScanner scanner) : IWorkspaceResourcesFactory
+public sealed class WorkspaceResourcesFactory : IWorkspaceResourcesFactory
 {
+    private readonly IMarkdownSourceScanner _scanner;
+    private readonly Func<IWorkspaceSession, SourceGrant, ISourceReconciler> _createReconciler;
+
+    /// <summary>Creates production resources using the bounded Markdown reconciler.</summary>
+    public WorkspaceResourcesFactory(IMarkdownSourceScanner scanner)
+        : this(scanner, static (session, grant, sourceScanner) => new MarkdownSourceReconciler(session, session.Id, grant, sourceScanner)) { }
+
+    internal WorkspaceResourcesFactory(IMarkdownSourceScanner scanner,
+        Func<IWorkspaceSession, SourceGrant, IMarkdownSourceScanner, ISourceReconciler> createReconciler)
+    {
+        _scanner = scanner ?? throw new ArgumentNullException(nameof(scanner));
+        ArgumentNullException.ThrowIfNull(createReconciler);
+        _createReconciler = (session, grant) => createReconciler(session, grant, _scanner);
+    }
+
     /// <inheritdoc />
     public IWorkspaceResources Create(IWorkspaceSession session, IReadOnlyList<SourceGrant> grants,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(grants);
-        var resources = new WorkspaceResources(session, scanner);
+        var resources = new WorkspaceResources(session, _createReconciler);
         try
         {
             foreach (var grant in grants)
@@ -32,15 +48,17 @@ public sealed class WorkspaceResourcesFactory(IMarkdownSourceScanner scanner) : 
 }
 
 /// <summary>Owns all watcher/reconciliation objects prepared for one explicitly opened workspace.</summary>
-internal sealed class WorkspaceResources(IWorkspaceSession session, IMarkdownSourceScanner scanner) : IWorkspaceResources
+internal sealed class WorkspaceResources(IWorkspaceSession session,
+    Func<IWorkspaceSession, SourceGrant, ISourceReconciler> createReconciler) : IWorkspaceResources
 {
     private readonly object _gate = new();
     private readonly Dictionary<string, ISourceReconciler> _reconcilers = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, ISourceReconciler> _pendingDrains = new(StringComparer.Ordinal);
     private readonly Dictionary<string, SourceGrant> _grants = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Task> _sourceDrainTasks = new(StringComparer.Ordinal);
     private readonly HashSet<string> _unavailable = new(StringComparer.Ordinal);
     private bool _activated;
     private bool _disposed;
-    private Task _drainTask = Task.CompletedTask;
     private Task? _disposeTask;
 
     public IWorkspaceSession Session { get; } = session;
@@ -58,6 +76,11 @@ internal sealed class WorkspaceResources(IWorkspaceSession session, IMarkdownSou
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             _grants[grant.SourceId] = grant;
+            if (_pendingDrains.ContainsKey(grant.SourceId) || _sourceDrainTasks.ContainsKey(grant.SourceId))
+            {
+                _unavailable.Add(grant.SourceId);
+                return false;
+            }
             if (_reconcilers.ContainsKey(grant.SourceId)) return true;
             if (!TryCreateReconcilerLocked(grant, out var reconciler)) return false;
             if (!_activated) return true;
@@ -71,12 +94,7 @@ internal sealed class WorkspaceResources(IWorkspaceSession session, IMarkdownSou
         {
             _grants.Remove(sourceId);
             _unavailable.Remove(sourceId);
-            if (_disposed) return new(_disposeTask ?? _drainTask);
-            if (_reconcilers.Remove(sourceId, out var reconciler))
-            {
-                TrackDrainLocked([reconciler]);
-            }
-            return new(_drainTask);
+            return new(BeginSourceDrainLocked(sourceId));
         }
     }
 
@@ -89,6 +107,12 @@ internal sealed class WorkspaceResources(IWorkspaceSession session, IMarkdownSou
             _activated = true;
             foreach (var grant in _grants.Values.ToArray())
             {
+                if (_pendingDrains.ContainsKey(grant.SourceId) || _sourceDrainTasks.ContainsKey(grant.SourceId))
+                {
+                    var sourceDrain = BeginSourceDrainLocked(grant.SourceId);
+                    ObserveBestEffort(RecreateAfterDrainAsync(grant.SourceId, sourceDrain));
+                    continue;
+                }
                 if (!_reconcilers.TryGetValue(grant.SourceId, out var reconciler) &&
                     !TryCreateReconcilerLocked(grant, out reconciler)) continue;
                 TryActivateLocked(grant.SourceId, reconciler);
@@ -96,37 +120,43 @@ internal sealed class WorkspaceResources(IWorkspaceSession session, IMarkdownSou
         }
     }
 
-    public void Dispose() => Stop(disposeOwner: true);
+    public void Dispose() => ObserveBestEffort(Stop(disposeOwner: true));
 
-    public void StopWatchers() => Stop(disposeOwner: false);
+    public void StopWatchers() => ObserveBestEffort(Stop(disposeOwner: false));
 
-    public ValueTask StopWatchersAsync() => new(Stop(disposeOwner: false));
+    public ValueTask StopWatchersAsync() => new(ObserveBestEffort(Stop(disposeOwner: false)));
 
-    public ValueTask DisposeAsync() => new(Stop(disposeOwner: true));
+    public ValueTask DisposeAsync() => new(ObserveBestEffort(Stop(disposeOwner: true)));
 
     private Task Stop(bool disposeOwner)
     {
         lock (_gate)
         {
-            if (_disposed) return _disposeTask ?? _drainTask;
+            if (_disposed && !disposeOwner) return _disposeTask ?? Task.CompletedTask;
             _activated = false;
-            var values = _reconcilers.Values.ToArray();
-            _reconcilers.Clear();
             if (disposeOwner)
             {
                 _disposed = true;
                 _grants.Clear();
                 _unavailable.Clear();
             }
-            TrackDrainLocked(values);
-            if (disposeOwner) _disposeTask = _drainTask;
-            return _disposeTask ?? _drainTask;
+            var sourceIds = _reconcilers.Keys.Concat(_pendingDrains.Keys).Concat(_sourceDrainTasks.Keys)
+                .Distinct(StringComparer.Ordinal).ToArray();
+            var drains = sourceIds.Select(BeginSourceDrainLocked).ToArray();
+            var completion = Task.WhenAll(drains);
+            if (disposeOwner) _disposeTask = completion;
+            return completion;
         }
     }
 
     private bool TryCreateReconcilerLocked(SourceGrant grant, out ISourceReconciler reconciler)
     {
         reconciler = null!;
+        if (_pendingDrains.ContainsKey(grant.SourceId) || _sourceDrainTasks.ContainsKey(grant.SourceId))
+        {
+            _unavailable.Add(grant.SourceId);
+            return false;
+        }
         if (!Directory.Exists(grant.Root))
         {
             _unavailable.Add(grant.SourceId);
@@ -134,7 +164,7 @@ internal sealed class WorkspaceResources(IWorkspaceSession session, IMarkdownSou
         }
         try
         {
-            reconciler = new MarkdownSourceReconciler(Session, Session.Id, grant, scanner);
+            reconciler = createReconciler(Session, grant);
             _reconcilers.Add(grant.SourceId, reconciler);
             _unavailable.Remove(grant.SourceId);
             return true;
@@ -152,7 +182,8 @@ internal sealed class WorkspaceResources(IWorkspaceSession session, IMarkdownSou
         {
             _reconcilers.Remove(sourceId);
             _unavailable.Add(sourceId);
-            TrackDrainLocked([reconciler]);
+            _pendingDrains[sourceId] = reconciler;
+            ObserveBestEffort(BeginSourceDrainLocked(sourceId));
             return false;
         }
         try
@@ -164,28 +195,68 @@ internal sealed class WorkspaceResources(IWorkspaceSession session, IMarkdownSou
         {
             _reconcilers.Remove(sourceId);
             _unavailable.Add(sourceId);
-            TrackDrainLocked([reconciler]);
+            _pendingDrains[sourceId] = reconciler;
+            ObserveBestEffort(BeginSourceDrainLocked(sourceId));
             return false;
         }
     }
 
-    private void TrackDrainLocked(IEnumerable<ISourceReconciler> reconcilers)
+    private Task BeginSourceDrainLocked(string sourceId)
     {
-        var values = reconcilers.ToArray();
-        if (values.Length == 0) return;
-        var newDrain = DisposeAllAsync(values);
-        _drainTask = Task.WhenAll(_drainTask, newDrain);
+        if (_sourceDrainTasks.TryGetValue(sourceId, out var existing)) return existing;
+        if (!_pendingDrains.TryGetValue(sourceId, out var reconciler))
+        {
+            if (!_reconcilers.Remove(sourceId, out reconciler)) return Task.CompletedTask;
+            _pendingDrains[sourceId] = reconciler;
+        }
+
+        try { reconciler.Dispose(); }
+        catch (Exception error) { return Task.FromException(error); }
+
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _sourceDrainTasks[sourceId] = completion.Task;
+        _ = DrainSourceAsync(sourceId, reconciler, completion);
+        return completion.Task;
     }
 
-    private static async Task DisposeAllAsync(IEnumerable<ISourceReconciler> reconcilers)
+    private async Task DrainSourceAsync(string sourceId, ISourceReconciler reconciler,
+        TaskCompletionSource completion)
     {
-        var values = reconcilers.ToArray();
-        foreach (var value in values) value.Dispose();
-        foreach (var value in values)
+        await Task.Yield();
+        try
         {
-            try { await value.DisposeAsync().ConfigureAwait(false); }
-            catch (Exception) { /* Cleanup failures do not restore a revoked watcher. */ }
+            await reconciler.DisposeAsync().ConfigureAwait(false);
+            lock (_gate) _pendingDrains.Remove(sourceId);
+            completion.TrySetResult();
         }
+        catch (Exception error) { completion.TrySetException(error); }
+        finally
+        {
+            lock (_gate) _sourceDrainTasks.Remove(sourceId);
+        }
+    }
+
+    private async Task RecreateAfterDrainAsync(string sourceId, Task drainTask)
+    {
+        await drainTask.ConfigureAwait(false);
+        lock (_gate)
+        {
+            if (!_activated || _disposed || !_grants.TryGetValue(sourceId, out var grant) ||
+                _reconcilers.ContainsKey(sourceId) || _pendingDrains.ContainsKey(sourceId) || _sourceDrainTasks.ContainsKey(sourceId))
+                return;
+            if (TryCreateReconcilerLocked(grant, out var reconciler)) TryActivateLocked(sourceId, reconciler);
+        }
+    }
+
+    private static Task ObserveBestEffort(Task task)
+    {
+        _ = task.ContinueWith(completed =>
+            {
+                _ = completed.Exception;
+                Trace.TraceError("Workspace shutdown could not confirm every source drain.");
+            }, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+        return task;
     }
 
     private static bool IsSourceUnavailable(Exception error) => error is IOException or UnauthorizedAccessException or

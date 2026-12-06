@@ -175,6 +175,23 @@ public sealed class SourceRevocationTests
         Assert.DoesNotContain("cleanup", reauthorizedSession.Events);
     }
 
+    [Fact]
+    public async Task ExecuteAsync_PreservesAdapterReauthorizationDecisionAfterApplicationPrecheck()
+    {
+        var session = new FakeSession("workspace-a", [Grant with { IsEnabled = false }]);
+        session.CleanupAction = () => session.SetEnabled(Grant.SourceId, true);
+        session.CleanupDisposition = SourceIndexCleanupDisposition.SkippedAfterReauthorization;
+        var owner = new FakeOwner(session);
+
+        var result = await new RevokeSource().ExecuteAsync(session, owner, Grant with { IsEnabled = false },
+            _ => Task.CompletedTask);
+
+        Assert.Equal(SourceRevocationCleanupState.SkippedAfterReauthorization, result.CleanupState);
+        Assert.Equal(SourceRevocationCommitState.AlreadyDisabled, result.CommitState);
+        Assert.Contains(session.Grants, grant => grant.IsEnabled);
+        Assert.Contains("cleanup", session.Events);
+    }
+
     private sealed class FakeSession(string id, IReadOnlyList<SourceGrant> grants) : IWorkspaceSession
     {
         private readonly List<SourceGrant> _grants = grants.ToList();
@@ -185,7 +202,8 @@ public sealed class SourceRevocationTests
         public bool MutateBeforeDisableFailure { get; init; }
         public int FailGrantReadNumber { get; init; }
         public Exception? CleanupFailure { get; init; }
-        public Action? CleanupAction { get; init; }
+        public Action? CleanupAction { get; set; }
+        public SourceIndexCleanupDisposition CleanupDisposition { get; set; }
         public IReadOnlyList<SourceGrant> Grants => _grants;
 
         public void SetEnabled(string sourceId, bool enabled)
@@ -207,13 +225,16 @@ public sealed class SourceRevocationTests
             return Task.CompletedTask;
         }
 
-        public Task CleanupRevokedSourceAsync(string sourceId, CancellationToken cancellationToken = default)
+        public Task<SourceIndexCleanupDisposition> CleanupRevokedSourceAsync(string sourceId, CancellationToken cancellationToken = default)
         {
             Events.Add("cleanup");
             CleanupAction?.Invoke();
             if (CleanupFailure is not null) throw CleanupFailure;
-            return Task.CompletedTask;
+            return Task.FromResult(CleanupDisposition);
         }
+
+        public Task<IReadOnlyCollection<string>> GetIndexedSourceIdsAsync(string workspaceId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyCollection<string>>([]);
 
         public Task<IReadOnlyList<SourceGrant>> GetSourceGrantsAsync(string workspaceId, CancellationToken cancellationToken)
         {

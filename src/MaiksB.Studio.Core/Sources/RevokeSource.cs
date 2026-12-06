@@ -3,6 +3,15 @@ using MaiksB.Studio.Sources;
 
 namespace MaiksB.Studio.Core.Sources;
 
+/// <summary>Result of the final adapter check and derived-index cleanup decision.</summary>
+public enum SourceIndexCleanupDisposition
+{
+    /// <summary>The derived rows were removed, or there were no matching rows.</summary>
+    Completed,
+    /// <summary>The adapter found that the same source grant was active again and preserved its index.</summary>
+    SkippedAfterReauthorization
+}
+
 /// <summary>Whether the authoritative workspace grant is known to be disabled.</summary>
 public enum SourceRevocationCommitState
 {
@@ -165,8 +174,11 @@ public sealed class RevokeSource
 
         try
         {
-            await session.CleanupRevokedSourceAsync(selectedGrant.SourceId, cancellationToken).ConfigureAwait(false);
-            return new(commitState, SourceRevocationCleanupState.Completed, failureKind,
+            var cleanupDisposition = await session.CleanupRevokedSourceAsync(selectedGrant.SourceId, cancellationToken).ConfigureAwait(false);
+            return new(commitState,
+                cleanupDisposition == SourceIndexCleanupDisposition.SkippedAfterReauthorization
+                    ? SourceRevocationCleanupState.SkippedAfterReauthorization
+                    : SourceRevocationCleanupState.Completed, failureKind,
                 PresentationBoundaryFailed: presentationFailed);
         }
         catch (Exception error)

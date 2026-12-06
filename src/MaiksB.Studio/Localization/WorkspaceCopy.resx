@@ -34,6 +34,7 @@
   <data name="RevocationUnexpectedComplete" xml:space="preserve"><value>Widerruf und Indexbereinigung abgeschlossen; während des Vorgangs trat ein unerwarteter Fehler auf.</value></data>
   <data name="RevocationCancelled" xml:space="preserve"><value>Widerruf vor der Freigabeänderung abgebrochen.</value></data>
   <data name="RevocationReauthorized" xml:space="preserve"><value>Keine Indexbereinigung: Die Quelle wurde erneut freigegeben.</value></data>
+  <data name="RevocationIndexUnknown" xml:space="preserve"><value>Der Quellenindexstatus konnte nicht geprüft werden. Bereinigung bleibt wiederholbar.</value></data>
   <data name="OpenResult" xml:space="preserve"><value>Fundstelle öffnen</value></data>
   <data name="Sources" xml:space="preserve"><value>Freigegebene Quellen</value></data>
   <data name="WorkspaceClosed" xml:space="preserve"><value>Kein Arbeitsbereich geöffnet</value></data>
