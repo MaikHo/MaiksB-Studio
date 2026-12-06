@@ -2,6 +2,8 @@
 
 Eine lokale Wissenswerkbank für Linux, macOS und Windows. Die Avalonia-Shell öffnet lokal ausgewählte Workspaces und lesende Markdown-Quellen. Sie zeigt Markdown als native Controls an und bietet begrenzte lokale FTS5-Suche, manuellen Abgleich und Quellenwiderruf. Es gibt keine Telemetrie, Modellanbindung oder Netzwerkfunktion.
 
+**Projektstand:** Die Offline-Basis ist vorhanden; die [Grundarchitektur ist freigegeben](docs/architektur-freigabe.md). Der [Produktbestand](docs/produktbestand.md) beschreibt, was heute praktisch nutzbar ist. Die [nächste Produktstufe](docs/roadmap.md) ist ein Vorschlag zur gemeinsamen Freigabe, kein begonnenes Feature und keine Release-Freigabe.
+
 ## Entwickeln
 
 Benötigt wird .NET SDK 10.0.404. Für eine native Desktop-Sitzung:

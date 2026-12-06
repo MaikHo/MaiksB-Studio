@@ -1,12 +1,33 @@
-# Roadmap
+# Produktroadmap nach Architektur-Endabnahme
 
-| Stufe | Ergebnis | Backlog |
-|---|---|---|
-| 0 | Architektur, Lizenz- und Sicherheitsleitplanken | [#1](https://github.com/MaikHo/MaiksB-Studio/issues/1) |
-| 1 | Leere zweisprachige Avalonia-Ansicht und CI | [#2](https://github.com/MaikHo/MaiksB-Studio/issues/2) |
-| 2 | Getrennte Workspaces und lesender Quellenimport | [#3](https://github.com/MaikHo/MaiksB-Studio/issues/3), [#4](https://github.com/MaikHo/MaiksB-Studio/issues/4) |
-| 3 | Nutzbarer Explorer mit Offline-Volltextsuche | [#5](https://github.com/MaikHo/MaiksB-Studio/issues/5) |
-| 4 | Notizen, Lesezeichen, Backlinks und erster MCP-Host | Nach Offline-Abnahme |
-| 5 | Lokale Embeddings, Knowledge Chat und Knowledge Intelligence | Auf Fundstellen, Workspace-Grenzen und Freigaben aufbauen |
-| 6 | Learning Studio, Research Lab und Release-Vorbereitung | Jeweils manuell ohne KI nutzbar |
-| Später | Sicherung, Wiederherstellung und Migration | [#6](https://github.com/MaikHo/MaiksB-Studio/issues/6), [#7](https://github.com/MaikHo/MaiksB-Studio/issues/7), [#8](https://github.com/MaikHo/MaiksB-Studio/issues/8) |
+**Stand:** 06.12.2026 · technischer Planungsvorschlag zur gemeinsamen Prüfung. **Kein Implementierungsauftrag.** Die [Grundarchitektur](architektur-freigabe.md) ist freigegeben, nicht die nächste Produktstufe. [Produktvision](produktvision.md) bleibt maßgeblich; die [Bestandsaufnahme](produktbestand.md) legt Abweichungen offen.
+
+## Empfohlener nächster Schnitt: Offline-Explorer, der nach Neustart sofort nutzbar ist
+
+Das bestehende Offline-MVP kann Quellen importieren und durchsuchen. Nach erneutem Öffnen sind die Quellen wieder sichtbar, aber Auswahl allein lädt keine Dokumentliste. Das macht eine bekannte Quelle unnötig von erneutem Import/Reindex oder einer Suchabfrage abhängig. Daher **erst [#63](https://github.com/MaikHo/MaiksB-Studio/issues/63), dann den offenen Navigationsanteil von [#24](https://github.com/MaikHo/MaiksB-Studio/issues/24)**. Ein PR pro Schritt. Beide sollen zusammen einen durchgehenden, vorführbaren Nutzungsweg ergeben.
+
+**Abnahmeszenario:** App schließen → denselben Workspace öffnen → vorhandene Quelle auswählen → Markdown-Liste sehen → Dokument öffnen → relativen Link zur nächsten Markdown-Datei in derselben freigegebenen Quelle öffnen → zurück. Kein neuer Import, kein automatisches Reindexieren, kein LLM oder Netzwerk. Sichtbare Zustände für leere/nicht erreichbare Quellen, unzugängliche Ziele und Abbruch. Zwei Workspaces mit gleichnamigen Dateien sowie Widerruf, schnelle Auswahlwechsel und verspätete Scans gezielt prüfen. Produktcode bleibt bis Maiks Freigabe unverändert.
+
+### Technische Grenze für diesen Schnitt
+
+- **#63 Leseweg:** Unter dem aktuellen Grant und Workspace laden. Bestehende Scanner-/Scope-Regeln und Epochen wiederverwenden. Eine unvollständige Quelle nicht als leeren Erfolg anzeigen; Source-Auswahl schreibt keine Grants oder FTS-Zeilen. Große Hierarchie und Metadatenschema erst bei Bedarf.
+- **#24 Linkweg:** Der vorhandene Markdig-AST liefert das Linkziel; View/Presenter leiten ausschließlich eine explizite Navigation an einen UI-unabhängigen Resolver/Use Case weiter. Erstes Inkrement: relative Ziele zu Markdown im gleichen aktuell autorisierten Root plus „Zurück“. Keine absoluten/externen Ziele, kein fremder Source, kein stilles Öffnen durch OS-Handler, keine aktiven Medien/HTML. Ein Link besitzt noch keine bestätigte Indexrevision und ist kein künstlicher SearchHit. Abschnittsanker erst bei zuverlässiger Auflösung ergänzen. Fehlende, nicht unterstützte oder entzogene Ziele werden als solche angezeigt.
+- **#26 gezielt vor Dateizugriff bewerten:** Threat Model und konkrete No-follow-/Root-/Handlegrenzen an diesen beiden Lesepfaden entscheiden, bevor zusätzliche Zugriffsmöglichkeiten eingeführt werden; kein „erst ganze Sandbox bauen“. Falls die Abnahmegrenze nicht portabel erreicht wird, betroffenen Pfad begrenzen oder stoppen und Maik konkret entscheiden lassen. Kein Vorziehen allgemeiner Refactors.
+- **Testplan:** Core-Status/Scope und Verzicht auf Schreibeffekte prüfen; Integration mit synthetischen Dateien, Symlink-/Reparse-Fällen und Workspace-Isolation; Headless für Liste, Commands, Fehlermeldung und Rückweg. Separat echte native Tastatur-/Fokus-Smoketests auf Linux/macOS, Windows mitprüfen. Headless/CI ersetzt diese nicht.
+
+## Reihenfolge nach Freigabe, nicht automatisch
+
+| Rang | Nutzbarer Schritt | Abhängigkeiten/Gate | Warum jetzt bzw. später |
+|---|---|---|---|
+| 0 · abgeschlossen | Produktfundament, Start-UI, Workspaces, lesender Markdown-Import, Offline-FTS und Architektur-Endabnahme. | #1–5, #34 und [Bericht v1.1](architektur-abnahme-v1.md); offene #24–26/#11 separat. | Ein suchbarer Offline-Bestand ist vorhanden; daraus folgt noch kein fertiger Explorer oder Release. |
+| 1 · empfohlen | Persistierte Quellen tatsächlich wieder öffnen und lesen (#63), danach sichere interne Dokumentnavigation (#24). | Gemeinsames Roadmap-Votum; #26-Scope für beide Pfade; native Bedienung getrennt prüfen. | Beseitigt eine täglich sichtbare Reibung, ohne Provider, Datenmigration oder Architekturumbau. |
+| 2 | Lesezeichen [#64](https://github.com/MaikHo/MaiksB-Studio/issues/64); danach Markdown-Notiz an Fundstelle speichern/öffnen und exportieren. Separat eine kleine Quellenfacette, wenn sie sich im Gebrauch lohnt. | Verlässliche Fundstellen aus Rang 1. #8 vor neuer autoritativer Schemaänderung; #6 vor #7 bzw. beide vor breiter Nutzung eigener Benutzerdaten. Menschlich gespeicherter Inhalt ist nicht aus FTS wiederherstellbar. | Nutzen auch ohne Modell. Kein Editor-Framework, Versionssystem oder allgemeiner Notizgraph vor dem ersten Arbeitsablauf. |
+| 3 | Explizite Backlinks/Provenienz; separat optionaler lesender MCP-STDIO-Host mit Liste/Suche/Fundstelle. | Backlinks auf sicheren Linkzielen; MCP auf eigener Host-Policy mit expliziter Grant-/Workspace-Bindung, #26 und negativem Scope-Review. Kein HTTP-Listener; keine Desktop-Öffnung mit vorbereitenden Schreibeffekten. | Beide sind einzeln nutzbar. MCP muss nicht mit Notizen, Graph oder Embeddings eingeführt werden. |
+| 4 | Lokale Embeddings und gemessene semantische Baseline → ggf. Hybrid → belegtes Retrieval → optionaler Streaming-Chat mit Abbruch. | Relevanztest mit synthetischem Korpus, FTS-Kontrolle, Revisions-/Grantfilter vor Kontextaufbau; Provider-/Datenübergabe explizit zulassen. Keine Cloud-Ersatzroute und keine Modell-Tool-Automatik im ersten Chat. | Jeder Schritt muss einen nachweisbaren Gewinn bringen. Ohne Retrieval-Belege wäre Chat nur ein zweiter Editor für unüberprüfbare Aussagen. |
+| 5 | Je ein manueller Learning-Studio- und Research-Lab-Schnitt; Intelligence später um Graph, Lücken oder Widerspruchskandidaten ergänzen. | Nutzbare Fundstellen, Sicherung und Export. Lernfortschritt und Forschungsdaten workspacegebunden und ohne Provider nutzbar. | Neue Module erst nach Nutzung der Basis. Graph/Ähnlichkeit/Vermutung nie als beobachtete Tatsache ausgeben. |
+
+**Parallel vorbereitbar:** #26 Plattform-/Pfadstudie am konkreten Lesepfad; #11 Herkunft/Artefakte und native Testmatrix; #25 technischer Branchschutz durch Maik; Anforderungen an #8 und #6/#7; lesende MCP-/Modelladapter-Recherche. Keine parallelen Implementierungen am selben Owner, denselben SQLite-Schemata oder derselben Präsentationskomposition. Große Upgrades, Event-Bus, Plugin-Host, eigener Vektorindex und allgemeine Sandbox ohne konkreten Nachweis zurückstellen.
+
+**Produkt- und Release-Gates:** #25 bleibt Eigentümeraktion. #26 und #11 bleiben offen. Native GUI-Smokes für Linux/macOS/Windows und der tatsächliche Avalonia IDE-Previewer sind keine erledigten Headless-Tests. Der Reindex-Handoff sperrt künftig neu angeforderte Index-Ersatz-/Rebuild-Transaktionen des verdrängten Owners, rollt aber keine bereits zugelassene SQLite-Transaktion zurück. Keine Veröffentlichung von Binärartefakten aus dieser Planung.
+
+**Entscheidung zur Freigabe:** Rang 1 als nächstes Inkrement bestätigen oder umpriorisieren. Keine Umsetzung aus einer positiven Architekturabnahme, aus dem Merge dieses Dokuments oder aus einem offenen Planungsticket ableiten.
