@@ -10,42 +10,51 @@ using System.Reactive.Disposables;
 namespace MaiksB.Studio;
 
 /// <summary>The local workspace explorer window.</summary>
-public sealed partial class MainWindow : ReactiveWindow<WorkspaceViewModel>
+public sealed partial class MainWindow : ReactiveWindow<WorkspaceExplorerViewModel>
 {
     private readonly IMarkdownFolderPicker _folderPicker;
 
     /// <summary>Creates the production window with its DI-composed presentation model and window-bound picker.</summary>
-    public MainWindow(WorkspaceViewModel viewModel)
-        : this(viewModel, window => new AvaloniaMarkdownFolderPicker(window)) { }
+    public MainWindow(WorkspaceViewModel workspace, WorkspaceExplorerViewModel explorer)
+        : this(workspace, explorer, window => new AvaloniaMarkdownFolderPicker(window)) { }
 
     /// <summary>Creates a window with an explicit picker fixture for headless interaction tests.</summary>
-    internal MainWindow(WorkspaceViewModel viewModel, IMarkdownFolderPicker folderPicker)
-        : this(viewModel, _ => folderPicker ?? throw new ArgumentNullException(nameof(folderPicker))) { }
+    internal MainWindow(WorkspaceViewModel workspace, WorkspaceExplorerViewModel explorer, IMarkdownFolderPicker folderPicker)
+        : this(workspace, explorer, _ => folderPicker ?? throw new ArgumentNullException(nameof(folderPicker))) { }
 
-    private MainWindow(WorkspaceViewModel viewModel, Func<MainWindow, IMarkdownFolderPicker> folderPickerFactory)
+    private MainWindow(WorkspaceViewModel workspace, WorkspaceExplorerViewModel explorer,
+        Func<MainWindow, IMarkdownFolderPicker> folderPickerFactory)
     {
-        ArgumentNullException.ThrowIfNull(viewModel);
+        ArgumentNullException.ThrowIfNull(workspace);
+        ArgumentNullException.ThrowIfNull(explorer);
         AvaloniaXamlLoader.Load(this);
-        ViewModel = viewModel;
-        DataContext = viewModel;
-        // The window composes the two native search fragments with their specialized presentation model.
+        ViewModel = explorer;
+        DataContext = explorer;
+        var workspaceView = this.FindControl<WorkspaceView>("WorkspaceSelectionView")!;
+        workspaceView.ViewModel = workspace;
+        workspaceView.DataContext = workspace;
         var searchView = this.FindControl<SearchView>("SearchInputView")!;
-        searchView.ViewModel = viewModel.Search;
-        searchView.DataContext = viewModel.Search;
+        searchView.ViewModel = explorer.Search;
+        searchView.DataContext = explorer.Search;
         _folderPicker = folderPickerFactory(this);
         this.WhenActivated(disposables =>
         {
-            viewModel.ActivateOperations();
-            Disposable.Create(viewModel.DeactivateOperations).DisposeWith(disposables);
-            viewModel.PickFolder.RegisterHandler(context =>
+            explorer.ActivateOperations();
+            Disposable.Create(explorer.DeactivateOperations).DisposeWith(disposables);
+            workspace.PickFolder.RegisterHandler(context =>
             {
-                var initialPath = context.Input.OpenWorkspace ? viewModel.Copy.OpenWorkspace : viewModel.Copy.ImportFolder;
+                var pending = _folderPicker.PickFolderAsync(workspace.OpenWorkspaceLabel, context.Input.CancellationToken);
+                context.SetOutput(pending);
+            }).DisposeWith(disposables);
+            explorer.PickFolder.RegisterHandler(context =>
+            {
+                var initialPath = context.Input.OpenWorkspace ? explorer.Copy.OpenWorkspace : explorer.Copy.ImportFolder;
                 var pending = _folderPicker.PickFolderAsync(initialPath, context.Input.CancellationToken);
                 context.SetOutput(pending);
             }).DisposeWith(disposables);
         });
-        Closing += (_, _) => viewModel.DeactivateOperations();
-        Closed += (_, _) => _ = viewModel.DisposeSourceWatchersAsync();
+        Closing += (_, _) => explorer.DeactivateOperations();
+        Closed += (_, _) => _ = explorer.DisposeSourceWatchersAsync();
     }
 
 }

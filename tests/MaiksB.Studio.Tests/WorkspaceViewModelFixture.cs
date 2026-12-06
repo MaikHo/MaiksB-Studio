@@ -12,7 +12,7 @@ namespace MaiksB.Studio.Tests;
 /// <summary>Builds explicit test-only dependency graphs for isolated view model tests.</summary>
 internal static class WorkspaceViewModelFixture
 {
-    public static WorkspaceViewModel Create(IProgress<string>? scanProgress = null,
+    public static (WorkspaceExplorerViewModel Explorer, WorkspaceViewModel Workspace) Create(IProgress<string>? scanProgress = null,
         IMarkdownSourceScanner? scanner = null, ImportMarkdownSource? importMarkdownSource = null,
         IWorkspaceResourcesFactory? resourcesFactory = null, IMarkdownSourceScanner? openHitScanner = null,
         IWorkspaceSessionFactory? sessionFactory = null, IUiDispatcher? uiDispatcher = null)
@@ -27,11 +27,13 @@ internal static class WorkspaceViewModelFixture
         {
             SearchQuery = "synthetic query"
         };
-        var viewModel = new WorkspaceViewModel(
+        var explorer = new WorkspaceExplorerViewModel(
             search, presentation, operations, importMarkdownSource ?? new ImportMarkdownSource(actualScanner),
-            openWorkspace, new MaiksB.Studio.Core.Sources.RevokeSource(),
+            new MaiksB.Studio.Core.Sources.RevokeSource(),
             new OpenSearchHit(openHitScanner ?? actualScanner), dispatcher, scanProgress);
-        return viewModel;
+        var workspace = new WorkspaceViewModel(openWorkspace, presentation, operations, dispatcher,
+            explorer.ApplyWorkspaceAdoption);
+        return (explorer, workspace);
     }
 
     public static TestWorkspaceSessionFactory CreateSessionFactory() => new(new WorkspaceStoreFactory());

@@ -13,7 +13,9 @@ public sealed class WorkspaceViewModelTests
     [Trait("Suite", "Unit")]
     public void LanguageSubscriptionFollowsActivationLifetime()
     {
-        var viewModel = WorkspaceViewModelFixture.Create();
+        var viewModelModules = WorkspaceViewModelFixture.Create();
+        var viewModel = viewModelModules.Explorer;
+        var viewModelWorkspace = viewModelModules.Workspace;
         var activatedCount = 0;
         var deactivatedCount = 0;
         var copyChangedCount = 0;
@@ -21,7 +23,7 @@ public sealed class WorkspaceViewModelTests
         using var deactivated = viewModel.Activator.Deactivated.Subscribe(_ => deactivatedCount++);
         viewModel.PropertyChanged += (_, args) =>
         {
-            if (args.PropertyName == nameof(WorkspaceViewModel.Copy))
+            if (args.PropertyName == nameof(WorkspaceExplorerViewModel.Copy))
                 copyChangedCount++;
         };
 
