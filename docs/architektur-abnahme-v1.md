@@ -8,7 +8,7 @@
 
 ## Empfehlung in einem Satz
 
-Die Architekturentscheidung für einen lokalen, geschichteten Desktop-Monolithen mit drei Produktionsprojekten, UI-unabhängigem Core und spezialisierten Präsentationsmodulen ist auf diesem Stand **zur gemeinsamen Architektur-Endabnahme geeignet**. Daraus folgt weder eine Produkt-/Security-Freigabe noch die Erlaubnis, weitere Produktmodule zu beginnen. Das ist erst nach gemeinsamer unabhängiger Prüfung von Maik und ChatGPT und ausdrücklicher Eigentümerfreigabe zulässig.
+Der Quellcode zeigt die beabsichtigten Grenzen eines lokalen, geschichteten Desktop-Monolithen mit drei Produktionsprojekten, UI-unabhängigem Core und spezialisierten Präsentationsmodulen. Der Bericht empfiehlt die Architekturentscheidung zur gemeinsamen Endprüfung, **bescheinigt aber keine bestandene #34-Abnahme**: In der Lokalisierung der gespeicherten Search-/Document-Statusmeldungen bleibt ein konkreter, aus dem Code ableitbarer Prüfpunkt offen (siehe Abschnitt „Lokalisierung“). Daraus folgt weder eine Produkt-/Security-Freigabe noch die Erlaubnis, weitere Produktmodule zu beginnen. Das ist erst nach gemeinsamer unabhängiger Prüfung von Maik und ChatGPT und ausdrücklicher Eigentümerfreigabe zulässig.
 
 ## Prüfmaßstab und Belegqualität
 
@@ -38,27 +38,38 @@ Der aktuelle Main-Commit und der am 6. Dezember getestete PR-#44-Commit 54618116
 ```mermaid
 flowchart TB
   subgraph Host[Desktop-Host · MaiksB.Studio]
-    App[App / Composition Root]
+    App[App]
+    Compose[DesktopServices · Microsoft DI composition]
     Window[MainWindow · native Window-/Pickeradapter]
-    Shell[DesktopShellViewModel · Komposition]
-    WS[WorkspaceViewModel + WorkspaceView]
-    SM[SourceManagerViewModel + SourceManagerView]
-    Search[SearchViewModel + SearchView / SearchResultsView]
-    Doc[DocumentViewModel + DocumentView]
+    Shell[DesktopShellViewModel · Modulreferenzen]
+    WS[WorkspaceViewModel]
+    SM[SourceManagerViewModel]
+    Search[SearchViewModel]
+    Doc[DocumentViewModel]
+    WV[WorkspaceView]
+    SV[SourceManagerView]
+    SeV[SearchView / SearchResultsView]
+    DV[DocumentView]
+    Presenter[MarkdownDocumentPresenter]
+    Renderer[MarkdownDocumentRenderer]
     Ctx[WorkspacePresentationContext · Owner/Snapshot/Epochen]
     Ops[WorkspaceOperationLifecycle · Aktivierung/Busy/Cancel/Picker]
-    Renderer[MarkdownDocumentPresenter / Renderer]
     UI[UI Dispatcher]
-    App --> Window
+    App --> Compose --> Window
     Window --> Shell
     Shell --> WS
     Shell --> SM
     Shell --> Search
     Shell --> Doc
-    Window --> WS
-    Window --> SM
-    Window --> Search
-    Window --> Doc
+    Window --> WV
+    Window --> SV
+    Window --> SeV
+    Window --> DV
+    WV -.binds.-> WS
+    SV -.binds.-> SM
+    SeV -.binds.-> Search
+    DV -.binds.-> Doc
+    DV --> Presenter --> Renderer
     WS --> Ctx
     SM --> Ctx
     Search --> Ctx
@@ -67,20 +78,19 @@ flowchart TB
     SM --> Ops
     Search --> Ops
     Doc --> Ops
-    Doc --> Renderer
-    UI --> WS
-    UI --> SM
-    UI --> Search
-    UI --> Doc
+    UI -.marshals UI commits.-> WS
+    UI -.marshals UI commits.-> SM
+    UI -.marshals UI commits.-> Search
+    UI -.marshals UI commits.-> Doc
   end
   subgraph Core[MaiksB.Studio.Core · BCL-only]
-    Open[OpenWorkspace]
+    Open[OpenWorkspace.PrepareAsync]
     Import[ImportMarkdownSource]
     Reconcile[ReconcileSource]
     Revoke[RevokeSource]
     SearchUC[SearchDocuments]
     Hit[OpenSearchHit]
-    Ports[Ports, IDs, Outcomes, Scan-/Sessionverträge]
+    Ports[Core Ports / IDs / Outcomes]
     Open --> Ports
     Import --> Ports
     Reconcile --> Ports
@@ -95,21 +105,26 @@ flowchart TB
     Values[WorkspaceValuesStore · Werte/Grants]
     Index[DerivedIndexStore · FTS/Index]
     Scanner[MarkdownSourceScanner]
-    Watches[MarkdownSourceReconciler + Watcher]
+    Owner[WorkspaceResources]
+    Reconciler[MarkdownSourceReconciler · ISourceReconciler]
     Identity --> Session
     Factories --> Session
     Session --> Values
     Session --> Index
-    Factories --> Watches
-    Watches --> Scanner
+    Factories --> Owner
+    Owner --> Reconciler
+    Reconciler --> Scanner
   end
-  App --> Infra
+  Compose --> Infra
   WS --> Open
   SM --> Import
-  SM --> Reconcile
   SM --> Revoke
   Search --> SearchUC
   Doc --> Hit
+  SM -->|current owner lookup| Ctx
+  Doc -->|current owner lookup| Ctx
+  Ctx -->|bound ISourceReconciler| Owner
+  Reconciler --> Reconcile
   Infra -.implements.-> Ports
 ```
 
@@ -121,34 +136,45 @@ Das C4-ähnliche Bild ist kein vollständiger DI-Graph. Die Produktionsrichtung:
 
 App erstellt in App() den ServiceProvider über DesktopServices.CreateProvider(). DesktopServices registriert Scanner, Core-Use-Cases, Resolver, Session-/Ressourcenfabriken und Dispatcher bei Microsoft DI. Pro MainWindow wird eine Fensterinstanz mit **einem** WorkspacePresentationContext und **einem** WorkspaceOperationLifecycle zusammengesetzt; daran hängen Workspace-, Source-Manager-, Search- und Document-VM. DesktopShellViewModel hält Modulreferenzen und gemeinsames Busy-/Lifecycle-Binding, nicht eine Kopie der Fachzustände.
 
-Die Views binden an ihr jeweiliges Modul. MainWindow hält die native Grenze für Ordnerdialog und Fensterevents. App und DesktopShutdownCoordinator koordinieren normalen Close, Avalonia ShutdownRequested, begrenztes Drain und Providerdispose. Der finale Shutdown wird nach Rückkehr aus dem synchronen Fensterevent auf dem Dispatcher eingereiht; das Fenster selbst besitzt keine Core-Shutdown-Policy. ADRs [0019](adr/0019-window-operation-lifecycle.md) und [0020](adr/0020-ordered-desktop-shutdown.md) dokumentieren Reihenfolge, Fehlerzustände und Plattformgrenzen.
+Die Views binden an ihr jeweiliges Modul. MainWindow hält die native Grenze für Ordnerdialog und Fensterevents: [OnClosing](../src/MaiksB.Studio/MainWindow.axaml.cs#L76) cancelt den normalen Close und meldet ihn an App. [App.OnShutdownRequested](../src/MaiksB.Studio/App.axaml.cs#L51) cancelt auch den abbrechbaren Framework-Hook; BeginControlledShutdown verhindert parallele Versuche, CompleteControlledShutdownAsync wartet asynchron auf den bestehenden Coordinator und reiht die finale Shutdown-Phase auf dem Dispatcher ein. DesktopShutdownCoordinator.RequestShutdownAsync deaktiviert Operations und Picker am Dispatcher, stoppt Watcher, drainiert diese Tasks innerhalb des Budgets und beginnt erst danach das terminale Dispose des Ressourcenowners. Der DI-Provider wird am App.Exit-Rand von OnExit freigegeben. Das Fenster selbst besitzt keine Core-Shutdown-Policy. ADRs [0019](adr/0019-window-operation-lifecycle.md) und [0020](adr/0020-ordered-desktop-shutdown.md) dokumentieren Reihenfolge, Fehlerzustände und Plattformgrenzen.
 
 ```mermaid
 sequenceDiagram
   actor User as Nutzer
-  participant View as WorkspaceView / WorkspaceViewModel
-  participant UC as Core OpenWorkspace
-  participant Ports as Resolver / Session / Resources-Factory Ports
-  participant Infra as Infrastructure (ID, Stores, passive Watches)
+  participant Window as MainWindow / Picker
+  participant VM as WorkspaceViewModel
+  participant UC as Core OpenWorkspace.PrepareAsync
+  participant Ports as Identity / Session / Resources Ports
+  participant Infra as Infrastructure Adapter
+  participant Dispatcher as UI Dispatcher
   participant Context as WorkspacePresentationContext
-  participant UI as UI Dispatcher / Composition Root
-  User->>View: explizite Workspace-Auswahl
-  View->>UC: ExecuteAsync(root, cancellation)
-  UC->>Ports: Identität, Session, Grants, Ressourcen vorbereiten
-  Ports->>Infra: gebundene Marker-/SQLite-/Scanner-/Owneradapter
-  Infra-->>UC: Prepared Session + Resources + Scope
-  UC-->>View: typisiertes Preparation-Ergebnis
-  View->>UI: Übernahme nach Session-/Epochen-/Cancelprüfung
-  UI->>Context: Owner/Session/Snapshot atomar übernehmen
-  UI->>View: Module invalidieren/publizieren, dann Owner aktivieren
-  UI-->>Infra: verdrängten Owner freigeben
+  participant Compose as DesktopServices callback
+  participant OldOwner as verdrängter WorkspaceResources-Owner
+  User->>Window: Root im nativen Picker auswählen
+  Window->>VM: Picker-Ergebnis / OpenWorkspaceCoreAsync(root)
+  VM->>UC: PrepareAsync(root, cancellation)
+  UC->>Ports: Resolver, SessionFactory, ResourcesFactory
+  Ports->>Infra: gebundene Marker-/SQLite-/Owneradapter
+  Infra-->>UC: Identität, Session, Grants, passive Resources
+  UC->>UC: überlappende aktive Grants ggf. deaktivieren
+  Note over UC,Infra: Vorbereitung kann Marker/Stores erzeugen und autoritative Grants ändern; kein Rollbackversprechen
+  UC-->>VM: WorkspaceOpenPreparation
+  VM->>Dispatcher: OnUiAsync; nur nach Attempt-/Session-/Cancelprüfung
+  Dispatcher->>Context: Ressourcen übertragen; AdoptWorkspace(Session, Owner, Snapshot)
+  Context-->>VM: vorheriger Owner + neuer Workspace-Epoch
+  VM->>Compose: ApplyWorkspaceAdoption(Preparation)
+  Compose->>Compose: Document-, Search- und Source-Module zurücksetzen
+  VM->>Infra: neuer Owner Activate() nach Publikation
+  VM-->>Window: Workspace-Bindings/Status publiziert
+  VM->>OldOwner: DisposeAsync() nach UI-Übergabe, falls vorhanden
+  Note over VM,OldOwner: Nicht übernommene vorbereitete Ressourcen werden im finally ebenfalls asynchron freigegeben
 ```
 
-OpenWorkspace erzeugt eine vorbereitete Übergabe; der Host besitzt Commit, Epochengrenze und Aktivierung. WorkspacePresentationContext.AdoptWorkspace tauscht Session, Ressourcenowner, Root, Epochen und unveränderlichen Source-Snapshot unter einem Gate. Erst danach werden bindbare Projektionen und Watcher aktiviert. UI-Observer können synchron werfen; Composition Root versucht die notwendigen Modulresets trotzdem und meldet den Fehler, statt Rollback zu behaupten. Das ist eine fenstergebundene Übergabe, keine gemeinsame Transaktion über Marker, zwei Datenbanken und UI.
+WorkspaceViewModel.OpenWorkspaceCoreAsync ruft OpenWorkspace.PrepareAsync auf, nicht ExecuteAsync. Die Vorbereitung bleibt UI-unabhängig, ist aber nicht insgesamt schreibfrei: Core kann bei überlappenden aktiven Grants DisableSourceAsync aufrufen, Workspace-Identitätsmarker/Stores können initialisiert werden, und persistente Änderungen werden bei später verworfener oder abgebrochener Präsentationsübergabe nicht automatisch zurückgerollt. Passive Ressourcen werden erst nach Prüfung im UI-Übergang übernommen. Der tatsächliche Ablauf ist: Preparation → UI-Dispatchergrenze (inline, falls Threadzugriff besteht) → Context.AdoptWorkspace → DesktopServices.ApplyWorkspaceAdoption Callback für die Modulresets → Propertypublikation und Aktivierung des neuen Owners → finally-DisposeAsync des verdrängten Owners. Ein nicht übernommener Owner wird ebenfalls freigegeben. Synchron werfende Observer werden an den Modulgrenzen gesammelt; der Host behauptet keinen Rollback.
 
 ### Import, Reconciliation und Widerruf
 
-SourceManagerViewModel besitzt Auswahl, Import, Reindex, Widerruf, Retry und Quellenstatus; SourceManagerView bindet Commands, CanExecute und lokalisierte Zustände. ImportMarkdownSource führt den Use Case aus: explizite Rootbindung, Überlappungsprüfung, vollständiger Scan, erneute Grantprüfung und erst danach autoritativer Grant; Indexcommit ist getrennt. Ohne Workspace bleibt Import read-only und ruft keinen Session-/Schreibport auf. ReconcileSource liest aktive Workspace-/Source-/Rootbindung vor und nach Scan und Indexergebnis; nur vollständige exakt gebundene Scans werden indexiert und als Indexed gemeldet. MarkdownSourceReconciler serialisiert Watcher- und manuelle Signale über den Owner und ruft denselben Use Case.
+SourceManagerViewModel besitzt Auswahl, Import, Reindex, Widerruf, Retry und Quellenstatus; SourceManagerView bindet Commands, CanExecute und lokalisierte Zustände. ImportMarkdownSource führt den Use Case aus: explizite Rootbindung, Überlappungsprüfung, vollständiger Scan, erneute Grantprüfung und erst danach autoritativer Grant; Indexcommit ist getrennt. Ohne Workspace bleibt Import read-only und ruft keinen Session-/Schreibport auf. Bei Reindex ruft SourceManagerViewModel über [WorkspacePresentationContext.ReconcilerForCurrentOwner](../src/MaiksB.Studio/ViewModels/WorkspacePresentationContext.cs#L159) den zum erfassten Owner gebundenen ISourceReconciler ab; DocumentViewModel macht dasselbe beim stale Treffer. Infrastructure [MarkdownSourceReconciler.ReconcileAsync](../src/MaiksB.Studio.Infrastructure/Sources/MarkdownSourceReconciler.cs#L60) serialisiert manuelle und Watcher-Signale, validiert Source-/Root-Bindung und delegiert an Core [ReconcileSource.ExecuteAsync](../src/MaiksB.Studio.Core/Sources/ReconcileSource.cs#L50). Die VMs rufen den Use Case nicht direkt auf. Nur vollständige exakt gebundene Scans werden indexiert und als Indexed gemeldet.
 
 RevokeSource arbeitet auf dem expliziten Session- und Ownerpaar: Identitäts-/Grantprüfung, Deaktivierung, UI-Ausblendung, Drain des Quell-Owners, erneute Autorisierungsprüfung und abgeleitete Indexbereinigung. Bei unklarem Commit oder fehlgeschlagenem Drain wird Cleanup nicht als Erfolg dargestellt. Die Freigabe bleibt im Core/autoritativen Store; UI-Snapshots sind Scopeprojektionen, keine Grantkopien. Belege: ADR [0008](adr/0008.md), [0010](adr/0010.md), [0011](adr/0011.md), [0017](adr/0017-source-manager-presentation.md), sowie tests/MaiksB.Studio.Core.Tests/{ImportMarkdownSourceTests,ReconcileSourceTests,SourceRevocationTests}.cs.
 
@@ -156,7 +182,7 @@ RevokeSource arbeitet auf dem expliziten Session- und Ownerpaar: Identitäts-/Gr
 
 SearchViewModel besitzt Suchtext, Command, Ergebnisliste und Selektion; SearchView/SearchResultsView zeigen Suche und verfügbaren Status. SearchDocuments.ExecuteAsync erhält explizite Workspace-ID und Hostscope, validiert Query und Limit, bildet die Schnittmenge mit aktiven Grants **vor** Adapteraufruf und entfernt nach der Abfrage deaktivierte/grantfremde Ergebnisse. WorkspaceStore.SearchAsync filtert aktive Source-IDs im SQLite-/FTS-Scope vor LIMIT und verifiziert aktive Grants erneut nach der Abfrage. Das ViewModel prüft Session-/Workspace-/Quellenepochen vor UI-Commit.
 
-DocumentViewModel besitzt Dokumentauswahl, Scan-/Previewprojektion und Treffercommand. OpenSearchHit bindet Hit und Session an dieselbe Workspace-ID, prüft aktuellen Grant/Root vor und nach bounded Scan und verlangt vollständigen Scan, relativen Pfad und übereinstimmende SHA-256-Revision. Stale Hit startet nur Reconciliation des erfassten Owners; UI übernimmt nur bestätigtes Indexed unter denselben Epoch-/Scope-Guards. Belege: src/MaiksB.Studio.Core/Search/{SearchDocuments,OpenSearchHit}.cs, Infrastructure/Persistence/WorkspaceStore.cs, SearchViewModel, DocumentViewModel und tests/MaiksB.Studio.Core.Tests/{SearchDocumentsTests,OpenSearchHitTests}.cs.
+DocumentViewModel besitzt Dokumentauswahl, Scan-/Previewprojektion und Treffercommand. OpenSearchHit bindet Hit und Session an dieselbe Workspace-ID, prüft aktuellen Grant/Root vor und nach bounded Scan und verlangt vollständigen Scan, relativen Pfad und übereinstimmende SHA-256-Revision. Stale Hit startet nur Reconciliation des erfassten Owners über dessen ISourceReconciler; UI übernimmt nur bestätigtes Indexed unter denselben Epoch-/Scope-Guards. DocumentViewModel besitzt keine Markdown-Renderer-Abhängigkeit: DocumentView.axaml bindet SelectedDocument an MarkdownDocumentPresenter, der beim Propertywechsel den MarkdownDocumentRenderer erzeugt. Belege: [SearchDocuments.cs](../src/MaiksB.Studio.Core/Search/SearchDocuments.cs), [OpenSearchHit.cs](../src/MaiksB.Studio.Core/Search/OpenSearchHit.cs), [WorkspaceStore.cs](../src/MaiksB.Studio.Infrastructure/Persistence/WorkspaceStore.cs), [SearchViewModel.cs](../src/MaiksB.Studio/ViewModels/SearchViewModel.cs), [DocumentViewModel.cs](../src/MaiksB.Studio/ViewModels/DocumentViewModel.cs), [DocumentView.axaml](../src/MaiksB.Studio/Views/DocumentView.axaml), [MarkdownDocumentPresenter.cs](../src/MaiksB.Studio/Views/MarkdownDocumentPresenter.cs), [MarkdownDocumentRenderer.cs](../src/MaiksB.Studio/Views/MarkdownDocumentRenderer.cs) sowie [SearchDocumentsTests.cs](../tests/MaiksB.Studio.Core.Tests/SearchDocumentsTests.cs) und [OpenSearchHitTests.cs](../tests/MaiksB.Studio.Core.Tests/OpenSearchHitTests.cs).
 
 ### Datenhaltung, Rollen und Ressourcen
 
@@ -172,6 +198,18 @@ MarkdownDocument bleibt UI-neutraler Text. MarkdownDocumentPresenter und Markdow
 
 Für Avalonia 11.3.9 ist die eine MainWindow.axaml-URI-Warnung AVLN3001 sichtbar statt global unterdrückt. Das Strict-Build lässt nur diesen Code als Warnung passieren; tools/verify_avalonia_xaml_warning.py erlaubt nur bekannte Datei und URI und eine negative synthetische XAML-Probe weist eine zusätzliche Warnung zurück. Andere Warnungen bleiben Fehler. Compiler-Populate, URI-Lader und IDE-Previewer sind verschiedene Pfade. Echter IDE-Previewer wurde nicht ausgeführt; Headless ist kein Previewerbeleg. Siehe [ADR 0021](adr/0021-avalonia-xaml-warning-gate.md).
 
+### Lokalisierung als explizites Abnahmekriterium
+
+AGENTS.md verlangt deutsche Projektdokumentation und DE/EN für UI; #34 verlangt Lokalisierungstypen fachlich sinnvoll zu organisieren. Der tatsächliche Stand verwendet [UiLanguage und WorkspaceCopy](../src/MaiksB.Studio/Localization/WorkspaceCopy.cs) sowie [WorkspaceResources](../src/MaiksB.Studio/Localization/WorkspaceResources.cs) und die beiden Ressourcen [Deutsch](../src/MaiksB.Studio/Localization/WorkspaceCopy.resx) / [Englisch](../src/MaiksB.Studio/Localization/WorkspaceCopy.en.resx). Die Sprache liegt im gemeinsamen Fenster-Workspace-Context. Die Verknüpfung zur jeweils aktuellen Copy funktioniert jedoch nicht durchgehend für gespeicherte Statuswerte: Workspace-Fehlertext ist abgeleitet, SourceManager hält Statusfunktionen über WorkspaceCopy; Search hält Status als bereits formatierte Zeichenkette, und Document hält nicht-fehlerhafte DocumentStatus-Werte ebenfalls als Zeichenkette. Die Sprachsubscription von Search aktualisiert Suchlabels, aber nicht Status. Document benachrichtigt DocumentStatus bei Sprachwechsel, speichert dabei aber weiterhin den alten formatierten Wert; nur ein aktiver OperationError liefert den Text erneut aus der aktuellen Copy. Der XAML-Preview- und Markdown-Fallbacktext wird über gebundene Copy-Werte versorgt.
+
+Der Testbeleg umfasst [WorkspaceResourcesTests.WorkspaceCopyUsesSelectedLanguage](../tests/MaiksB.Studio.Tests/WorkspaceResourcesTests.cs#L15), Fallback-/Missing-Key-Fälle in derselben Datei, [WorkspaceViewModelTests.LanguageSubscriptionFollowsActivationLifetime](../tests/MaiksB.Studio.Tests/WorkspaceViewModelTests.cs#L15), [WorkspaceWindowSmokeTests.WorkspacePickerErrorTracksLanguageAndClearsOnNextExplorerOperation](../tests/MaiksB.Studio.Tests/WorkspaceWindowSmokeTests.cs#L175) für aktuellen Workspace-Fehlertext, [WorkspaceWindowSmokeTests.DocumentViewBindsSelectionPreviewAndRevisionCheckedHitCommand](../tests/MaiksB.Studio.Tests/WorkspaceWindowSmokeTests.cs#L1020) für echte DE/EN-View-Bindings sowie [WorkspaceWindowSmokeTests.SearchStatusStaysVisibleAndCategorizedWhileMarkdownTabRemainsSelected](../tests/MaiksB.Studio.Tests/WorkspaceWindowSmokeTests.cs#L931) für sichtbare kategorisierte Suchstatusmeldungen. Die letzten beiden prüfen Binding/Sichtbarkeit und Labelumschaltung bzw. Statuskategorien, aber sie ändern die Sprache nicht bei einem bereits gesetzten Search- oder nicht-fehlerhaften DocumentStatus. Der Sourcebefund zu den gespeicherten Strings ist damit noch nicht durch eine Regression belegt, und der #34-Nachweis für durchgängige DE/EN-Statusparität in diesen Modulen bleibt offen.
+
+Als möglicher Abnahmeblocker ist deshalb zu entscheiden, ob Search-Status und nicht-fehlerhafter Document-Status bei einem Sprachwechsel neu aus dem aktuellen WorkspaceCopy projiziert werden müssen. Dies ist ein Befund zur Korrektheit des sichtbaren Status, keine Änderung dieses Dokumentationsschnitts; vor einer Bestätigung des Lokalisierungskriteriums braucht es entweder eine separat geprüfte Korrektur mit Tests oder eine ausdrücklich begründete Eigentümerentscheidung zur erwarteten Semantik.
+
+Ein konkreter Wartbarkeitstrade-off bleibt der gemeinsame WorkspaceCopy-Katalog und sein breites Record: Ein einheitlicher Katalog erleichtert konsistente DE/EN-Umschaltung und vermeidet doppelte Sprachzustände, koppelt aber Änderungen in einem Präsentationsmodul an dieselbe Ressourcenkatalog-/Propertybenachrichtigungsstruktur. Eine mechanische Aufteilung je ViewModel könnte Labels und gemeinsame Sprache doppeln. Der aktuelle Bericht empfiehlt daher keine pauschale Zerlegung; bei künftig stabilen, kohäsiven Ressourcengruppen sollte eine Modulaufteilung an den tatsächlichen Änderungs- und Ownershipgrenzen geprüft werden.
+
+Ein zweiter konkreter Trade-off ist WorkspacePresentationContext: ein gemeinsamer Context hält Owner, Session, Scope-Snapshot und Epochen konsistent, macht aber die Fenstergrenze zu einem Koordinationspunkt mit gezielten Modulcallbacks. Änderungen an Adoption/Widerruf müssen weiterhin Resetreihenfolge, Observerfehler und Epochengrenzen über alle betroffenen Module testen. Mehrere Contexts oder ein allgemeiner Eventbus würden diese Kohärenz-/Fehlerprobleme nicht automatisch lösen und könnten zweite Zustandsautorität schaffen.
+
 ## Test- und Lieferkettennachweise
 
 Die gültigen Projektregeln stehen in [Teststrategie](teststrategie.md): fachliche Fake-Unit-Tests ohne SQLite/GUI; SQLite-/Filesystem-Integration an echten Adaptern; Avalonia Headless für reale Bindings, Commands, Controlbäume und UI-Epochen; native GUI separat. Architektur-Gates prüfen Projekt-/Paketkanten und konkrete Portoberflächen. Tests prüfen Fehlerpfade und Schutzinvarianten. Dokumentierte rot/grün-Beispiele betreffen fehlerhafte Ownerübernahme/Observer, verspätete Picker, Marker-Rennen, Cancel während Store-Open, Search/Revoke/Reconcile-Revalidierung, XAML-Allowlist-Negativprobe und Themekontrast/Inertheit.
@@ -184,7 +222,7 @@ Die gültigen Projektregeln stehen in [Teststrategie](teststrategie.md): fachlic
 - GitHub PR-CI auf Commit 5461811629fd53bc751fdfdc74a6b3c540b1259d mit demselben Tree: [Run 47683420781](https://github.com/MaikHo/MaiksB-Studio/actions/runs/47683420781), 5/5 erfolgreich. Separater Push-Lauf [47683416919](https://github.com/MaikHo/MaiksB-Studio/actions/runs/47683416919), 5/5. Main-Commit-Push-Lauf [47683960159](https://github.com/MaikHo/MaiksB-Studio/actions/runs/47683960159), 5/5. Für den Main-Commit wurde kein pull_request-Event gefunden.
 - Keine native Produkt-GUI und keine IDE-Previewer-Session behauptet.
 
-**Verifikation dieser Berichtssitzung:** Remote main, Commit und Tree wurden per git ls-remote, git fetch und git show geprüft. git show bestätigte die Zeilenzahlen. Die Cloud-Shell hat kein dotnet ausführbar (dotnet: command not found); Locked Restore, Strict Release, .NET-Tests, Audit und SBOM wurden daher in dieser Sitzung nicht neu ausgeführt. Nach dem Berichtskommit werden Dokumentdiff und PR-CI am exakten Head geprüft. Diese Einschränkung ist nicht als lokaler Testlauf zu lesen.
+**Verifikation der ursprünglichen Berichtssitzung:** Remote main, Commit und Tree wurden per git ls-remote, git fetch und git show geprüft. git show bestätigte die Zeilenzahlen. Die Cloud-Shell hatte dort kein dotnet ausführbar; Locked Restore, Strict Release, .NET-Tests, Audit und SBOM wurden nicht lokal neu ausgeführt. Diese Einschränkung ist nicht als lokaler Testlauf zu lesen.
 
 ### Lizenz und SBOM
 
@@ -197,6 +235,7 @@ Die gültigen Projektregeln stehen in [Teststrategie](teststrategie.md): fachlic
 | **#24 interne Markdown-Navigation** | Renderer zeigt Links ohne aktive Navigation. Der Darstellungsumfang ist nicht #24-Vollumfang. | Offen lassen und separat abnehmen. Keine Navigationserlaubnis oder Produktfreigabe aus diesem Bericht. |
 | **#25 Branch-/Ruleset-Schutz** | #25 ist offen. Owner-Kommentar dokumentiert, dass Main-Schutz zurückgestellt wurde und Maik ihn später selbst aktiviert. PR-Regel ist dokumentiert, aber bis dahin nicht technisch erzwungen. | Nur Maik entscheidet/ändert Repository-Einstellungen. Keine Settings wurden hier verändert. |
 | **#26 Dateisystem-/TOCTOU-Gate** | #26 ist offen. Scanner/Resolver nutzen No-follow, Typ-/Markergrößen- und Rootbindungen sowie bounded Scans; Prüfungen vor dem Öffnen sind keine handlebasierte Isolation gegen gleichzeitige Manipulation desselben lokalen Benutzerkontexts. | Vor produktiver Freigabe nach #26 und Release-Gate #11 prüfen; nicht als behoben ableiten. |
+| **DE/EN-Statuswechsel** | Search.Status und nicht-fehlerhafte DocumentStatus-Werte speichern lokalisierte Strings; ihre Sprachsubscriptions berechnen sie beim Wechsel nicht aus aktueller WorkspaceCopy neu. Bestehende Tests belegen Sichtbarkeit/Kategorien, aber nicht den Sprachwechsel bei bereits gesetztem Status. | Möglicher #34-Abnahmeblocker: gewünschte Semantik samt Regression prüfen oder Eigentümerentscheidung dokumentieren. Im vorliegenden PR nicht im Produktcode geändert. |
 | **Grant und FTS-Datei** | Autoritative Grants in workspace.sqlite, abgeleitete FTS-Daten in index.sqlite; Commit-/Fehlergrenzen sind getrennt. | Keine Zwei-Datei-Atomarität, fremdprozessübergreifende Konsistenz oder Rollbackzusage nach Commitstart. |
 | **Dateisystem/Ressourcen** | Scanner-, Root-, Symlink-/Reparse-, Größen- und Epochengrenzen begrenzen normale lokale Abläufe. Fremdprozessänderungen nach Prüfung bleiben möglich; Netzwerk-/Wechselmedien sind nicht überall zuverlässig als lokal klassifizierbar. | Kein Sandbox-, forensisches Löschen- oder Race-Freiheitsversprechen. Restrisiken sind Eigentümerentscheidung nach #26. |
 | **Watcher / Cancellation** | Watcher sind Hinweise, keine Autorität. Avalonia-Picker bietet keine verlässliche Cancellation-API. Cancellation ist kooperativ; synchron laufende Token-Callbacks können blockieren. | Tests belegen Lebenszyklusgrenzen, nicht jede native Plattformkombination. Ein SQL-Commit nach Beginn gilt nicht als rückrollbar. |
@@ -210,14 +249,15 @@ Die gültigen Projektregeln stehen in [Teststrategie](teststrategie.md): fachlic
 2. Dieser Bericht ist ein Belegkatalog und eine Empfehlung. Er ersetzt weder Maiks Eigentümerentscheidung noch unabhängige Abnahme und stellt keine Release-, Security- oder Produktfreigabe dar.
 3. Erst nach ausdrücklicher gemeinsamer Endabnahme kann Maik ausdrücklich über nächste Produktmodule entscheiden. Bis dahin bleibt die #34-Sperre aktiv.
 
-## Stabile Codepfade
+## Stabile, klickbare Codepfade
 
-- Composition und UI-Übergaben: src/MaiksB.Studio/{App.axaml.cs,DesktopServices.cs,MainWindow.axaml.cs}.
-- Fenster-/Workspacezustand: ViewModels/{DesktopShellViewModel,WorkspaceViewModel,WorkspacePresentationContext,WorkspaceOperationLifecycle}.cs; DesktopShutdownCoordinator.cs.
-- Präsentationsmodule: ViewModels/{SourceManagerViewModel,SearchViewModel,DocumentViewModel}.cs; Views/{WorkspaceView,SourceManagerView,SearchView,SearchResultsView,DocumentView,MarkdownDocumentPresenter,MarkdownDocumentRenderer}.*.
-- Core-Verträge/Abläufe: src/MaiksB.Studio.Core/{Workspaces,Sources,Search}/.
-- SQLite-/Filesystemadapter: src/MaiksB.Studio.Infrastructure/{Persistence,Sources,Workspaces}/.
-- Grenztests: tests/MaiksB.Studio.Core.Tests/ und tests/MaiksB.Studio.Tests/; Lizenz-/SBOM-Bestand: DEPENDENCIES.md, Lockfiles, artifacts/maiksb-studio.spdx.json.
+- Composition und Fenster: [App.OnShutdownRequested / BeginControlledShutdown / CompleteControlledShutdownAsync / OnExit](../src/MaiksB.Studio/App.axaml.cs#L51), [DesktopServices.CreateProvider / ApplyWorkspaceAdoption](../src/MaiksB.Studio/DesktopServices.cs), [MainWindow.OnClosing](../src/MaiksB.Studio/MainWindow.axaml.cs#L76), [DesktopShutdownCoordinator.RequestShutdownAsync](../src/MaiksB.Studio/DesktopShutdownCoordinator.cs#L41), [WorkspaceOperationLifecycle.DeactivateAndDrainAsync / WaitForNativePickerCompletionAsync](../src/MaiksB.Studio/ViewModels/WorkspaceOperationLifecycle.cs#L98).
+- Workspace-Handoff: [WorkspaceViewModel.OpenWorkspaceCoreAsync](../src/MaiksB.Studio/ViewModels/WorkspaceViewModel.cs#L147), [OpenWorkspace.PrepareAsync](../src/MaiksB.Studio.Core/Workspaces/OpenWorkspace.cs#L22), [WorkspacePresentationContext.AdoptWorkspace](../src/MaiksB.Studio/ViewModels/WorkspacePresentationContext.cs#L42), [Workspace Resources Contracts](../src/MaiksB.Studio.Core/Workspaces/WorkspaceResources.cs).
+- Modul-VMs und Views: [WorkspaceViewModel](../src/MaiksB.Studio/ViewModels/WorkspaceViewModel.cs), [SourceManagerViewModel](../src/MaiksB.Studio/ViewModels/SourceManagerViewModel.cs), [SearchViewModel](../src/MaiksB.Studio/ViewModels/SearchViewModel.cs), [DocumentViewModel](../src/MaiksB.Studio/ViewModels/DocumentViewModel.cs); Views: [WorkspaceView](../src/MaiksB.Studio/Views/WorkspaceView.axaml), [SourceManagerView](../src/MaiksB.Studio/Views/SourceManagerView.axaml), [SearchView](../src/MaiksB.Studio/Views/SearchView.axaml), [DocumentView](../src/MaiksB.Studio/Views/DocumentView.axaml).
+- Source-Reconciliation-Grenze: [SourceManagerViewModel.ReindexCoreAsync](../src/MaiksB.Studio/ViewModels/SourceManagerViewModel.cs#L290), [DocumentViewModel.ReconcileStaleHitAsync](../src/MaiksB.Studio/ViewModels/DocumentViewModel.cs#L211), [WorkspacePresentationContext.ReconcilerForCurrentOwner](../src/MaiksB.Studio/ViewModels/WorkspacePresentationContext.cs#L159), [MarkdownSourceReconciler.ReconcileAsync](../src/MaiksB.Studio.Infrastructure/Sources/MarkdownSourceReconciler.cs#L60), [ReconcileSource.ExecuteAsync](../src/MaiksB.Studio.Core/Sources/ReconcileSource.cs#L50).
+- Suche/Treffer: [SearchDocuments.ExecuteAsync](../src/MaiksB.Studio.Core/Search/SearchDocuments.cs), [OpenSearchHit.ExecuteAsync](../src/MaiksB.Studio.Core/Search/OpenSearchHit.cs), [WorkspaceStore.SearchAsync](../src/MaiksB.Studio.Infrastructure/Persistence/WorkspaceStore.cs), [MarkdownDocumentPresenter](../src/MaiksB.Studio/Views/MarkdownDocumentPresenter.cs), [MarkdownDocumentRenderer](../src/MaiksB.Studio/Views/MarkdownDocumentRenderer.cs).
+- Core-Quellenabläufe: [ImportMarkdownSource.ExecuteAsync](../src/MaiksB.Studio.Core/Sources/SourceImport.cs), [ReconcileSource.ExecuteAsync](../src/MaiksB.Studio.Core/Sources/ReconcileSource.cs), [RevokeSource.ExecuteAsync](../src/MaiksB.Studio.Core/Sources/RevokeSource.cs), [MarkdownSourceScanner](../src/MaiksB.Studio.Infrastructure/Sources/MarkdownSourceScanner.cs).
+- Rollen/Tests/Lieferkette: [WorkspaceValuesStore](../src/MaiksB.Studio.Infrastructure/Persistence/Roles/WorkspaceValuesStore.cs), [DerivedIndexStore](../src/MaiksB.Studio.Infrastructure/Persistence/Roles/DerivedIndexStore.cs), [OpenWorkspaceTests](../tests/MaiksB.Studio.Core.Tests/OpenWorkspaceTests.cs), [ImportMarkdownSourceTests](../tests/MaiksB.Studio.Core.Tests/ImportMarkdownSourceTests.cs), [ReconcileSourceTests](../tests/MaiksB.Studio.Core.Tests/ReconcileSourceTests.cs), [SourceRevocationTests](../tests/MaiksB.Studio.Core.Tests/SourceRevocationTests.cs), [SearchDocumentsTests](../tests/MaiksB.Studio.Core.Tests/SearchDocumentsTests.cs), [OpenSearchHitTests](../tests/MaiksB.Studio.Core.Tests/OpenSearchHitTests.cs), [MarkdownPresentationTests](../tests/MaiksB.Studio.Tests/MarkdownPresentationTests.cs), [DEPENDENCIES.md](../DEPENDENCIES.md), [SBOM](../artifacts/maiksb-studio.spdx.json).
 
 ## Versionsbezug
 
