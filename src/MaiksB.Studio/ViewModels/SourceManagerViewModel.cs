@@ -6,6 +6,7 @@ using MaiksB.Studio.Core.Workspaces;
 using MaiksB.Studio.Sources;
 using ReactiveUI;
 using System.Reactive.Disposables;
+using System.Runtime.ExceptionServices;
 
 namespace MaiksB.Studio.ViewModels;
 
@@ -117,16 +118,38 @@ public sealed class SourceManagerViewModel : ReactiveObject, IActivatableViewMod
     internal void ApplyWorkspaceAdoption(WorkspaceOpenPresentation opened)
     {
         RotateWorkspaceImportLifetime();
+        var selectionChanged = _selectedSource is not null;
+        _selectedSource = null;
+        _pendingIndexSourceId = null;
+        var errorChanged = _operationError.HasValue;
+        _operationError = null;
+        _statusText = opened.RevocationCleanupStateUnknown && opened.RevocationCleanupCandidates.Count > 0
+            ? copy => copy.RevocationIndexUnknown
+            : copy => copy.WorkspaceLabel + ": " + Path.GetFileName(opened.Root);
         PendingRevocationCleanup.Clear();
         foreach (var grant in opened.RevocationCleanupCandidates) PendingRevocationCleanup.Add(grant);
-        this.RaisePropertyChanged(nameof(HasPendingRevocationCleanup));
-        SelectedSource = null;
-        _pendingIndexSourceId = null;
-        OperationError = null;
-        SetStatus(opened.RevocationCleanupStateUnknown && opened.RevocationCleanupCandidates.Count > 0
-            ? copy => copy.RevocationIndexUnknown
-            : copy => copy.WorkspaceLabel + ": " + Path.GetFileName(opened.Root));
-        this.RaisePropertyChanged(nameof(Sources));
+
+        List<Exception>? failures = null;
+        void Publish(Action notification)
+        {
+            try { notification(); }
+            catch (Exception error) { (failures ??= []).Add(error); }
+        }
+
+        Publish(() => this.RaisePropertyChanged(nameof(HasPendingRevocationCleanup)));
+        if (selectionChanged) Publish(() => this.RaisePropertyChanged(nameof(SelectedSource)));
+        if (errorChanged)
+        {
+            Publish(() => this.RaisePropertyChanged(nameof(OperationError)));
+            Publish(() => this.RaisePropertyChanged(nameof(HasOperationError)));
+            Publish(() => this.RaisePropertyChanged(nameof(OperationErrorMessage)));
+        }
+        Publish(() => this.RaisePropertyChanged(nameof(Status)));
+        Publish(() => this.RaisePropertyChanged(nameof(Sources)));
+
+        if (failures is null) return;
+        if (failures.Count == 1) ExceptionDispatchInfo.Capture(failures[0]).Throw();
+        throw new AggregateException("Multiple source manager workspace observers failed.", failures);
     }
 
     internal void ConfirmIndexed(SourceIndexedPresentation indexed)
@@ -399,12 +422,12 @@ public sealed class SourceManagerViewModel : ReactiveObject, IActivatableViewMod
     private void HideRevokedSource(SourceGrant grant, SourceRevocationCommitState state)
     {
         var removed = _workspace.RemoveVisibleSource(grant.SourceId);
-        if (SelectedSource?.SourceId == grant.SourceId) SelectedSource = null;
         _workspace.SetSourceRevocationState(grant.SourceId, state == SourceRevocationCommitState.Unknown, true);
+        _sourceRevoked(grant.SourceId);
+        if (removed) this.RaisePropertyChanged(nameof(Sources));
+        if (SelectedSource?.SourceId == grant.SourceId) SelectedSource = null;
         if (state != SourceRevocationCommitState.Unknown) AddPending(grant);
         SetStatus(state == SourceRevocationCommitState.Unknown ? copy => copy.RevocationUnknown : copy => copy.RevocationPending);
-        if (removed) this.RaisePropertyChanged(nameof(Sources));
-        _sourceRevoked(grant.SourceId);
     }
 
     private void AddPending(SourceGrant grant)

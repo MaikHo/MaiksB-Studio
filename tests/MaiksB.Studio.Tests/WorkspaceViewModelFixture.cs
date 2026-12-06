@@ -35,7 +35,7 @@ internal static class WorkspaceViewModelFixture
             new MaiksB.Studio.Core.Sources.RevokeSource(), presentation, operations, dispatcher,
             explorer.ApplySourceScan, explorer.OnSourceRevoked, scanProgress);
         var workspace = new WorkspaceViewModel(openWorkspace, presentation, operations, dispatcher,
-            opened => { explorer.ApplyWorkspaceAdoption(opened); sourceManager.ApplyWorkspaceAdoption(opened); });
+            opened => DesktopServices.ApplyWorkspaceAdoption(opened, explorer, sourceManager));
         return (explorer, sourceManager, workspace);
     }
 

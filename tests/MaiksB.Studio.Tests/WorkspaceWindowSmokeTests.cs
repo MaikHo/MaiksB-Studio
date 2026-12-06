@@ -244,10 +244,15 @@ public sealed class WorkspaceWindowSmokeTests
         var workspaceViewModel = modules.Workspace;
         var window = new MainWindow(workspaceViewModel, explorer, explorerSources, picker);
         window.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        var sourcesView = FindSourceControl<ListBox>(window, "SourceListBox");
         await workspaceViewModel.OpenWorkspaceAsync(workspaceA.Path);
         await explorerSources.ImportFolderAsync(sourceA.Path);
         Assert.NotNull(explorer.SelectedDocument);
         Assert.Equal(ScanStatus.Complete, explorer.Scan?.Status);
+        var grantA = Assert.Single(explorerSources.Sources);
+        explorerSources.SelectedSource = grantA;
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.Same(grantA, sourcesView.SelectedItem);
 
         explorer.Search.SearchQuery = "workspace A marker phrase";
         await ExecuteSearch(explorer);
@@ -284,11 +289,60 @@ public sealed class WorkspaceWindowSmokeTests
         Assert.Null(explorer.Search.SelectedHit);
         Assert.Equal(sourceBId, Assert.Single(explorerSources.Sources).SourceId);
         Assert.Null(explorer.OperationError);
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.Equal(sourceBId, Assert.Single(sourcesView.Items.Cast<SourceGrant>()).SourceId);
+        Assert.Null(sourcesView.SelectedItem);
 
         explorer.Search.SearchQuery = "workspace B marker phrase";
         await ExecuteSearch(explorer);
         var hitB = Assert.Single(explorer.Search.Results);
         Assert.Equal(sourceBId, hitB.SourceId);
+
+        explorer.SelectedDocument = new MarkdownDocument("synthetic-b.md", "workspace B preview");
+        explorer.Search.SelectedHit = hitB;
+        explorerSources.SelectedSource = Assert.Single(explorerSources.Sources);
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        var sourceStatusObserverFailed = false;
+        PropertyChangedEventHandler sourceStatusObserver = (_, args) =>
+        {
+            if (args.PropertyName != nameof(explorerSources.Status) || sourceStatusObserverFailed) return;
+            sourceStatusObserverFailed = true;
+            throw new InvalidOperationException("Synthetic source status observer failure.");
+        };
+        explorerSources.PropertyChanged += sourceStatusObserver;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => workspaceViewModel.OpenWorkspaceAsync(workspaceB.Path));
+        explorerSources.PropertyChanged -= sourceStatusObserver;
+
+        Assert.True(sourceStatusObserverFailed);
+        Assert.Null(explorer.SelectedDocument);
+        Assert.Null(explorer.Scan);
+        Assert.Null(explorer.LastCompleteScan);
+        Assert.Empty(explorer.Search.Results);
+        Assert.Null(explorer.Search.SelectedHit);
+        Assert.Null(explorerSources.SelectedSource);
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.Equal(sourceBId, Assert.Single(sourcesView.Items.Cast<SourceGrant>()).SourceId);
+        Assert.Null(sourcesView.SelectedItem);
+
+        explorer.Search.SearchQuery = "workspace B marker phrase";
+        await ExecuteSearch(explorer);
+        Assert.Equal(sourceBId, Assert.Single(explorer.Search.Results).SourceId);
+
+        picker.Folder = workspaceB.Path;
+        picker.WaitForCancellation = true;
+        var cancelledPickerOpen = ExecuteBoundCommand(FindOpenWorkspaceButton(window).Command!);
+        await picker.Called.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        ExecuteBoundCommandDetached(FindSourceControl<Button>(window, "CancelImportButton")!.Command!);
+        await cancelledPickerOpen.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal(Path.GetFullPath(workspaceB.Path), workspaceViewModel.WorkspacePath);
+        Assert.Equal(sourceBId, Assert.Single(explorerSources.Sources).SourceId);
+        Assert.Equal(sourceBId, Assert.Single(explorer.Search.Results).SourceId);
+
+        picker.WaitForCancellation = false;
+        await ExecuteBoundCommand(FindOpenWorkspaceButton(window).Command!);
+        Assert.Equal(Path.GetFullPath(workspaceB.Path), workspaceViewModel.WorkspacePath);
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.Equal(sourceBId, Assert.Single(sourcesView.Items.Cast<SourceGrant>()).SourceId);
         window.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
         await explorerSources.DisposeWatchersAsync();
     }
@@ -698,6 +752,68 @@ public sealed class WorkspaceWindowSmokeTests
 
         window.Close();
         await viewModelSources.DisposeWatchersAsync();
+    }
+
+    /// <summary>A source-status observer cannot leave revoked content visible before the captured owner drains.</summary>
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task ThrowingSourceStatusObserverCannotRetainRevokedDocumentOrSearchResults()
+    {
+        SetupHeadless();
+        using var workspace = new TemporaryDirectory();
+        using var source = new TemporaryDirectory();
+        await File.WriteAllTextAsync(Path.Combine(source.Path, "revoked.md"), "revocation status observer phrase");
+
+        var resourcesFactory = new DrainBarrierWorkspaceResourcesFactory(
+            new WorkspaceResourcesFactory(new MarkdownSourceScanner()));
+        var modules = WorkspaceViewModelFixture.Create(resourcesFactory: resourcesFactory);
+        var explorer = modules.Explorer;
+        var sourceManager = modules.SourceManager;
+        var window = new MainWindow(modules.Workspace, explorer, sourceManager);
+        window.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        var sourceList = FindSourceControl<ListBox>(window, "SourceListBox");
+
+        await modules.Workspace.OpenWorkspaceAsync(workspace.Path);
+        await sourceManager.ImportFolderAsync(source.Path);
+        explorer.Search.SearchQuery = "revocation status observer phrase";
+        await ExecuteSearch(explorer);
+        var hit = Assert.Single(explorer.Search.Results);
+        explorer.Search.SelectedHit = hit;
+        Assert.True(await explorer.OpenSelectedHitAsync(hit));
+        var grant = Assert.Single(sourceManager.Sources);
+        sourceManager.SelectedSource = grant;
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.NotNull(explorer.SelectedDocument);
+        Assert.Single(sourceList.Items);
+        Assert.Same(grant, sourceList.SelectedItem);
+
+        var observerFailed = false;
+        PropertyChangedEventHandler observer = (_, args) =>
+        {
+            if (args.PropertyName != nameof(sourceManager.Status) || observerFailed) return;
+            observerFailed = true;
+            throw new InvalidOperationException("Synthetic source status observer failure.");
+        };
+        sourceManager.PropertyChanged += observer;
+        var revoke = sourceManager.RevokeSelectedSourceAsync();
+        await resourcesFactory.DrainStarted.Task.WaitAsync(TimeSpan.FromSeconds(3));
+
+        Assert.True(observerFailed);
+        Assert.Empty(sourceManager.Sources);
+        Assert.Empty(sourceList.Items);
+        Assert.Empty(explorer.Search.Results);
+        Assert.Null(explorer.Search.SelectedHit);
+        Assert.Null(explorer.SelectedDocument);
+        Assert.Null(explorer.Scan);
+        Assert.Null(explorer.LastCompleteScan);
+
+        resourcesFactory.ReleaseDrain.TrySetResult();
+        await revoke.WaitAsync(TimeSpan.FromSeconds(3));
+        sourceManager.PropertyChanged -= observer;
+        Assert.Empty(explorer.Search.Results);
+        Assert.Null(explorer.SelectedDocument);
+        window.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        await sourceManager.DisposeWatchersAsync();
     }
 
     [AvaloniaFact]

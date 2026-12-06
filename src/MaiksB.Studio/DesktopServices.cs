@@ -6,6 +6,7 @@ using MaiksB.Studio.Persistence;
 using MaiksB.Studio.Core.Workspaces;
 using MaiksB.Studio.Core.Sources;
 using MaiksB.Studio.Views;
+using System.Runtime.ExceptionServices;
 
 namespace MaiksB.Studio;
 
@@ -43,11 +44,7 @@ public static class DesktopServices
                 provider.GetRequiredService<RevokeSource>(), presentation, operations, dispatcher,
                 explorer.ApplySourceScan, explorer.OnSourceRevoked);
             var workspace = new WorkspaceViewModel(provider.GetRequiredService<OpenWorkspace>(), presentation,
-                operations, dispatcher, opened =>
-                {
-                    explorer.ApplyWorkspaceAdoption(opened);
-                    sourceManager.ApplyWorkspaceAdoption(opened);
-                });
+                operations, dispatcher, opened => ApplyWorkspaceAdoption(opened, explorer, sourceManager));
             return new MainWindow(workspace, explorer, sourceManager);
         });
         return services.BuildServiceProvider(new ServiceProviderOptions
@@ -55,5 +52,20 @@ public static class DesktopServices
             ValidateScopes = true,
             ValidateOnBuild = true
         });
+    }
+
+    /// <summary>Resets each workspace-scoped presentation even if one module's synchronous observer throws.</summary>
+    internal static void ApplyWorkspaceAdoption(WorkspaceOpenPresentation opened,
+        WorkspaceExplorerViewModel explorer, SourceManagerViewModel sourceManager)
+    {
+        List<Exception>? failures = null;
+        try { explorer.ApplyWorkspaceAdoption(opened); }
+        catch (Exception error) { (failures ??= []).Add(error); }
+        try { sourceManager.ApplyWorkspaceAdoption(opened); }
+        catch (Exception error) { (failures ??= []).Add(error); }
+
+        if (failures is null) return;
+        if (failures.Count == 1) ExceptionDispatchInfo.Capture(failures[0]).Throw();
+        throw new AggregateException("Multiple workspace presentation observers failed.", failures);
     }
 }
