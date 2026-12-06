@@ -536,6 +536,7 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
         if (!IsCurrentWorkspaceOpenAttempt(openAttempt) || !CanApplyOperationResult(operationSession, cancellationToken)) return;
 
         IWorkspaceResources? superseded = null;
+        IWorkspaceResources? transferredResources = null;
         var committed = false;
         try
         {
@@ -545,30 +546,47 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
                 {
                     if (openAttempt != _workspaceOpenAttempt || !CanApplyOperationResult(operationSession, cancellationToken)) return;
                     var preparedResources = preparation.TransferResources();
+                    transferredResources = preparedResources;
                     RotateWorkspaceImportLifetime();
-                    superseded = _presentation.AdoptWorkspace(preparedResources.Session, preparedResources,
+                    var adoption = _presentation.AdoptWorkspace(preparedResources.Session, preparedResources,
                         preparation.ExcludedSourceIds, preparation.VisibleSources);
+                    superseded = adoption.PreviousResources;
                     committed = true;
-                    WorkspacePath = preparation.Root;
-                    PendingRevocationCleanup.Clear();
-                    foreach (var cleanupCandidate in preparation.RevocationCleanupCandidates) PendingRevocationCleanup.Add(cleanupCandidate);
-                    this.RaisePropertyChanged(nameof(HasPendingRevocationCleanup));
-                    Scan = null; SelectedDocument = null; _selectedDocumentSourceId = null;
-                    _lastImportDisposition = null; _pendingIndexSourceId = null;
-                    _search.ClearForWorkspaceChange(); SelectedSource = null;
-                    _lastCompleteScan = null; this.RaisePropertyChanged(nameof(LastCompleteScan));
-                    this.RaisePropertyChanged(nameof(IsWorkspaceOpen));
-                    this.RaisePropertyChanged(nameof(WorkspaceHeader));
-                    ExplorerStatus = preparation.RevocationCleanupStateUnknown && preparation.RevocationCleanupCandidates.Count > 0
-                        ? Copy.RevocationIndexUnknown
-                        : Copy.WorkspaceLabel + ": " + Path.GetFileName(preparation.Root);
-                    preparedResources.Activate();
+                    transferredResources = null;
+                    try
+                    {
+                        WorkspacePath = preparation.Root;
+                        PendingRevocationCleanup.Clear();
+                        foreach (var cleanupCandidate in preparation.RevocationCleanupCandidates) PendingRevocationCleanup.Add(cleanupCandidate);
+                        this.RaisePropertyChanged(nameof(HasPendingRevocationCleanup));
+                        Scan = null; SelectedDocument = null; _selectedDocumentSourceId = null;
+                        _lastImportDisposition = null; _pendingIndexSourceId = null;
+                        _search.ClearForWorkspaceChange(); SelectedSource = null;
+                        _lastCompleteScan = null; this.RaisePropertyChanged(nameof(LastCompleteScan));
+                        this.RaisePropertyChanged(nameof(IsWorkspaceOpen));
+                        this.RaisePropertyChanged(nameof(WorkspaceHeader));
+                        ExplorerStatus = preparation.RevocationCleanupStateUnknown && preparation.RevocationCleanupCandidates.Count > 0
+                            ? Copy.RevocationIndexUnknown
+                            : Copy.WorkspaceLabel + ": " + Path.GetFileName(preparation.Root);
+                        _presentation.PublishWorkspaceSources(adoption);
+                    }
+                    finally
+                    {
+                        preparedResources.Activate();
+                    }
                 }
             });
         }
         finally
         {
-            if (committed && superseded is not null) await superseded.DisposeAsync().ConfigureAwait(false);
+            if (committed)
+            {
+                if (superseded is not null) await superseded.DisposeAsync().ConfigureAwait(false);
+            }
+            else if (transferredResources is not null)
+            {
+                await transferredResources.DisposeAsync().ConfigureAwait(false);
+            }
         }
     }
 

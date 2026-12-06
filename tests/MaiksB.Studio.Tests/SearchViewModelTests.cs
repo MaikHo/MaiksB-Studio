@@ -51,6 +51,24 @@ public sealed class SearchViewModelTests
 
     [Fact]
     [Trait("Suite", "Unit")]
+    public async Task UnexpectedSearchAdapterFailureIsLocalizedAndDoesNotFaultTheCommand()
+    {
+        var dispatcher = new InlineSearchDispatcher();
+        var source = new SourceGrant("source-one", "/synthetic/source", true);
+        var session = new SearchSession("workspace-one", [source]);
+        session.Search = (_, _, _, _, _) => throw new InvalidOperationException("/private/path/secret.md");
+        var (viewModel, operations, _) = Create(dispatcher, session, source);
+
+        await Execute(viewModel.SearchCommand);
+
+        Assert.Equal(SearchViewModel.SearchOperationError.Unexpected, viewModel.OperationError);
+        Assert.Equal(WorkspaceCopy.For(UiLanguage.Deutsch).ScanFailed, viewModel.Status);
+        Assert.DoesNotContain("secret.md", viewModel.Status, StringComparison.Ordinal);
+        Assert.False(operations.IsBusy);
+    }
+
+    [Fact]
+    [Trait("Suite", "Unit")]
     public async Task BusyRejectedSearchDoesNotClearItsPreviousMessage()
     {
         var dispatcher = new InlineSearchDispatcher();

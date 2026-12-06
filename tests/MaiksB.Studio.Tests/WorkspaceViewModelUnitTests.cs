@@ -1,3 +1,4 @@
+using System.Collections.Specialized;
 using System.Reactive;
 using System.Reactive.Threading.Tasks;
 using ReactiveUI;
@@ -132,6 +133,62 @@ public sealed class WorkspaceViewModelUnitTests
         await viewModel.DisposeSourceWatchersAsync();
     }
 
+    [Fact]
+    [Trait("Suite", "Unit")]
+    public async Task WorkspaceObserverFailureAfterOwnerTransitionStillDisposesSupersededOwner()
+    {
+        using var workspaceA = new TemporaryDirectory();
+        using var workspaceB = new TemporaryDirectory();
+        using var sourceA = new TemporaryDirectory();
+        using var sourceB = new TemporaryDirectory();
+        var grantA = new SourceGrant("source-a", sourceA.Path, true);
+        var grantB = new SourceGrant("source-b", sourceB.Path, true);
+        FakeWorkspaceSession? sessionB = null;
+        var sessions = new RoutingSessionFactory((root, id) =>
+        {
+            var workspaceIsA = Path.GetFullPath(root) == Path.GetFullPath(workspaceA.Path);
+            var session = new FakeWorkspaceSession(id.Value, [workspaceIsA ? grantA : grantB]);
+            if (!workspaceIsA) sessionB = session;
+            return session;
+        });
+        var resources = new TrackingWorkspaceResourcesFactory();
+        var viewModel = WorkspaceViewModelFixture.Create(sessionFactory: sessions, resourcesFactory: resources,
+            uiDispatcher: new InlineUiDispatcher());
+
+        await viewModel.OpenWorkspaceAsync(workspaceA.Path);
+        var oldOwner = Assert.Single(resources.Created);
+        var throwOnReset = true;
+        ((INotifyCollectionChanged)viewModel.Sources).CollectionChanged += (_, args) =>
+        {
+            if (args.Action == NotifyCollectionChangedAction.Reset && throwOnReset)
+            {
+                throwOnReset = false;
+                throw new InvalidOperationException("Synthetic observer failure.");
+            }
+        };
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => viewModel.OpenWorkspaceAsync(workspaceB.Path));
+
+        Assert.Equal(2, resources.Created.Count);
+        Assert.Equal(1, oldOwner.DisposeCalls);
+        Assert.Equal(Path.GetFullPath(workspaceB.Path), viewModel.WorkspacePath);
+        Assert.True(resources.Created[1].Activated);
+        Assert.False(resources.Created[1].IsDisposed);
+        var searchCalls = 0;
+        Assert.NotNull(sessionB);
+        sessionB!.Search = (_, _, _, scope) =>
+        {
+            searchCalls++;
+            Assert.Equal([grantB.SourceId], scope);
+            return Task.FromResult<IReadOnlyList<SearchHit>>([]);
+        };
+        viewModel.ActivateOperations();
+        await Execute(viewModel.Search.SearchCommand);
+        Assert.Equal(1, searchCalls);
+        viewModel.DeactivateOperations();
+        resources.Created[1].Dispose();
+    }
+
     private static Task<Unit> Execute(System.Windows.Input.ICommand command) =>
         ((ReactiveCommand<Unit, Unit>)command).Execute().ToTask();
 
@@ -245,6 +302,35 @@ public sealed class WorkspaceViewModelUnitTests
     {
         public IWorkspaceResources Create(IWorkspaceSession session, IReadOnlyList<SourceGrant> grants,
             CancellationToken cancellationToken) => new EmptyWorkspaceResources(session);
+    }
+
+    private sealed class TrackingWorkspaceResourcesFactory : IWorkspaceResourcesFactory
+    {
+        public List<TrackingWorkspaceResources> Created { get; } = [];
+        public IWorkspaceResources Create(IWorkspaceSession session, IReadOnlyList<SourceGrant> grants,
+            CancellationToken cancellationToken)
+        {
+            var resources = new TrackingWorkspaceResources(session);
+            Created.Add(resources);
+            return resources;
+        }
+    }
+
+    private sealed class TrackingWorkspaceResources(IWorkspaceSession session) : IWorkspaceResources
+    {
+        public IWorkspaceSession Session { get; } = session;
+        public IReadOnlyCollection<string> UnavailableSourceIds => Array.Empty<string>();
+        public bool IsDisposed { get; private set; }
+        public int DisposeCalls { get; private set; }
+        public bool Activated { get; private set; }
+        public ISourceReconciler? GetReconciler(string sourceId) => null;
+        public bool TryAddReconciler(SourceGrant grant) => true;
+        public ValueTask StopAndDrainSourceAsync(string sourceId) => ValueTask.CompletedTask;
+        public void StopWatchers() { }
+        public ValueTask StopWatchersAsync() => ValueTask.CompletedTask;
+        public void Activate() => Activated = true;
+        public void Dispose() { DisposeCalls++; IsDisposed = true; }
+        public ValueTask DisposeAsync() { Dispose(); return ValueTask.CompletedTask; }
     }
 
     private sealed class EmptyWorkspaceResources(IWorkspaceSession session) : IWorkspaceResources
