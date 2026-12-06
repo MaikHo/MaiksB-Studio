@@ -16,7 +16,8 @@ internal static class WorkspaceViewModelFixture
     public static (DocumentViewModel Document, SearchViewModel Search, SourceManagerViewModel SourceManager, WorkspaceViewModel Workspace) Create(IProgress<string>? scanProgress = null,
         IMarkdownSourceScanner? scanner = null, ImportMarkdownSource? importMarkdownSource = null,
         IWorkspaceResourcesFactory? resourcesFactory = null, IMarkdownSourceScanner? openHitScanner = null,
-        IWorkspaceSessionFactory? sessionFactory = null, IUiDispatcher? uiDispatcher = null)
+        IWorkspaceSessionFactory? sessionFactory = null, IUiDispatcher? uiDispatcher = null,
+        IMarkdownSourceBrowser? sourceBrowser = null)
     {
         var actualScanner = scanner ?? new MarkdownSourceScanner();
         var openWorkspace = new OpenWorkspace(new WorkspaceIdentityResolver(), sessionFactory ?? new WorkspaceStoreFactory(),
@@ -28,23 +29,24 @@ internal static class WorkspaceViewModelFixture
         {
             SearchQuery = "synthetic query"
         };
-        SourceManagerViewModel? sourceManager = null;
-        var explorer = new DocumentViewModel(search.WhenAnyValue(owner => owner.SelectedHit), search.IsSelected, presentation, operations,
-            new OpenSearchHit(openHitScanner ?? actualScanner), dispatcher,
-            indexed => sourceManager?.ConfirmIndexed(indexed));
-        sourceManager = new SourceManagerViewModel(importMarkdownSource ?? new ImportMarkdownSource(actualScanner),
+        DocumentViewModel? explorer = null;
+        var sourceManager = new SourceManagerViewModel(importMarkdownSource ?? new ImportMarkdownSource(actualScanner),
             new MaiksB.Studio.Core.Sources.RevokeSource(), presentation, operations, dispatcher,
-            explorer.ApplySourceScan, sourceId => ApplySourceRevocation(sourceId, search, explorer), scanProgress);
+            scan => explorer?.ApplySourceScan(scan), sourceId => ApplySourceRevocation(sourceId, search, explorer), scanProgress);
+        explorer = new DocumentViewModel(search.WhenAnyValue(owner => owner.SelectedHit), search.IsSelected,
+            sourceManager.WhenAnyValue(owner => owner.SelectedSource), presentation, operations,
+            new OpenSearchHit(openHitScanner ?? actualScanner), new BrowseSourceDocuments(sourceBrowser ?? actualScanner as IMarkdownSourceBrowser ?? new MarkdownSourceScanner()), dispatcher,
+            indexed => sourceManager.ConfirmIndexed(indexed));
         var workspace = new WorkspaceViewModel(openWorkspace, presentation, operations, dispatcher,
             opened => DesktopServices.ApplyWorkspaceAdoption(opened, explorer, search, sourceManager));
         return (explorer, search, sourceManager, workspace);
     }
 
-    private static void ApplySourceRevocation(string sourceId, SearchViewModel search, DocumentViewModel document)
+    private static void ApplySourceRevocation(string sourceId, SearchViewModel search, DocumentViewModel? document)
     {
         List<Exception>? failures = null;
         try { search.RemoveSource(sourceId); } catch (Exception error) { (failures ??= []).Add(error); }
-        try { document.OnSourceRevoked(sourceId); } catch (Exception error) { (failures ??= []).Add(error); }
+        try { document?.OnSourceRevoked(sourceId); } catch (Exception error) { (failures ??= []).Add(error); }
         if (failures is { Count: 1 }) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failures[0]).Throw();
         if (failures is not null) throw new AggregateException(failures);
     }

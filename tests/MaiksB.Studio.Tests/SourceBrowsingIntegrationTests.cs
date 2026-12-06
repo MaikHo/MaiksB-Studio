@@ -1,0 +1,105 @@
+using MaiksB.Studio.Core.Sources;
+using MaiksB.Studio.Core.Workspaces;
+using MaiksB.Studio.Infrastructure.Sources;
+using MaiksB.Studio.Persistence;
+
+namespace MaiksB.Studio.Tests;
+
+public sealed class SourceBrowsingIntegrationTests
+{
+    [Fact, Trait("Suite", "Integration")]
+    public async Task ListingIsMetadataOnlyBoundedAndOpeningReadsOnlyTheChosenCandidate()
+    {
+        using var root = new TemporaryDirectory();
+        using var outside = new TemporaryDirectory();
+        await File.WriteAllTextAsync(Path.Combine(root.Path, "one.md"), "one");
+        await File.WriteAllTextAsync(Path.Combine(root.Path, "two.md"), "two");
+        await File.WriteAllTextAsync(Path.Combine(root.Path, "three.md"), "three");
+        await File.WriteAllTextAsync(Path.Combine(root.Path, "ignored.txt"), "ignored");
+        var linkedPath = Path.Combine(root.Path, "linked.md");
+        var externalFile = Path.Combine(outside.Path, "external.md");
+        await File.WriteAllTextAsync(externalFile, "outside");
+        File.CreateSymbolicLink(linkedPath, externalFile);
+        var scanner = new MarkdownSourceScanner(new MarkdownScanLimits(MaxFiles: 2));
+
+        var listing = await scanner.ListAsync(root.Path);
+        Assert.Equal(ScanStatus.Incomplete, listing.Status);
+        Assert.Equal("file-count-limit", listing.ErrorCode);
+        Assert.Equal(2, listing.Candidates.Count);
+        Assert.DoesNotContain(listing.Candidates, item => item.RelativePath == "linked.md");
+        Assert.All(listing.Candidates, item => Assert.True(Path.IsPathFullyQualified(item.RelativePath) is false));
+        Assert.All(listing.Candidates, item => Assert.InRange(item.Length, 0, 5));
+
+        var selected = listing.Candidates[0];
+        var expectedContent = await File.ReadAllTextAsync(Path.Combine(root.Path, selected.RelativePath));
+        var opened = await scanner.OpenAsync(root.Path, selected);
+        Assert.NotNull(opened);
+        Assert.Equal(selected.RelativePath, opened.RelativePath);
+        Assert.Equal(expectedContent, opened.Content);
+        Assert.Null(await scanner.OpenAsync(root.Path, new MarkdownDocumentCandidate("../outside.md", 0)));
+        Assert.Null(await scanner.OpenAsync(root.Path, new MarkdownDocumentCandidate("%2e%2e/outside.md", 0)));
+
+        await File.WriteAllTextAsync(Path.Combine(root.Path, "large.md"), "more than five bytes");
+        var byteBounded = new MarkdownSourceScanner(new MarkdownScanLimits(MaxFileBytes: 5));
+        var byteListing = await byteBounded.ListAsync(root.Path);
+        Assert.Equal(ScanStatus.Incomplete, byteListing.Status);
+        Assert.DoesNotContain(byteListing.Candidates, item => item.RelativePath == "large.md");
+        Assert.Null(await byteBounded.OpenAsync(root.Path, new MarkdownDocumentCandidate("large.md", 20)));
+    }
+
+    [Fact, Trait("Suite", "Integration")]
+    public async Task SameRelativeNameStaysBoundToTheSelectedSourceAndWorkspaceWithoutIndexWrites()
+    {
+        using var root = new TemporaryDirectory();
+        var workspaceAPath = Path.Combine(root.Path, "workspace-a");
+        var workspaceBPath = Path.Combine(root.Path, "workspace-b");
+        var sourceAPath = Path.Combine(root.Path, "source-a");
+        var sourceBPath = Path.Combine(root.Path, "source-b");
+        var sourceCPath = Path.Combine(root.Path, "source-c");
+        Directory.CreateDirectory(sourceAPath);
+        Directory.CreateDirectory(sourceBPath);
+        Directory.CreateDirectory(sourceCPath);
+        await File.WriteAllTextAsync(Path.Combine(sourceAPath, "same.md"), "workspace A source A");
+        await File.WriteAllTextAsync(Path.Combine(sourceBPath, "same.md"), "workspace A source B");
+        await File.WriteAllTextAsync(Path.Combine(sourceCPath, "same.md"), "workspace B source C");
+
+        var storeA = await WorkspaceStore.OpenAsync(workspaceAPath, WorkspaceId.Create());
+        var storeB = await WorkspaceStore.OpenAsync(workspaceBPath, WorkspaceId.Create());
+        var grantA = new SourceGrant(WorkspaceId.Create().Value, sourceAPath, true);
+        var grantB = new SourceGrant(WorkspaceId.Create().Value, sourceBPath, true);
+        var grantC = new SourceGrant(WorkspaceId.Create().Value, sourceCPath, true);
+        await ((ISourceGrantStore)storeA).GrantSourceAsync(storeA.Id, grantA.SourceId, grantA.Root, CancellationToken.None);
+        await ((ISourceGrantStore)storeA).GrantSourceAsync(storeA.Id, grantB.SourceId, grantB.Root, CancellationToken.None);
+        await ((ISourceGrantStore)storeB).GrantSourceAsync(storeB.Id, grantC.SourceId, grantC.Root, CancellationToken.None);
+        var useCase = new BrowseSourceDocuments(new MarkdownSourceScanner());
+
+        var docA = await Open(storeA, grantA, [grantA, grantB], useCase);
+        var docB = await Open(storeA, grantB, [grantA, grantB], useCase);
+        var docC = await Open(storeB, grantC, [grantC], useCase);
+
+        Assert.Equal("same.md", docA.RelativePath);
+        Assert.Equal("workspace A source A", docA.Content);
+        Assert.Equal("workspace A source B", docB.Content);
+        Assert.Equal("workspace B source C", docC.Content);
+        Assert.Empty(await storeA.GetIndexedSourceIdsAsync(storeA.Id));
+        Assert.Empty(await storeB.GetIndexedSourceIdsAsync(storeB.Id));
+        Assert.Equal(2, (await ((ISourceGrantStore)storeA).GetSourceGrantsAsync(storeA.Id, CancellationToken.None)).Count);
+        Assert.Single(await ((ISourceGrantStore)storeB).GetSourceGrantsAsync(storeB.Id, CancellationToken.None));
+    }
+
+    private static async Task<MarkdownDocument> Open(IWorkspaceSession session, SourceGrant selected,
+        IReadOnlyList<SourceGrant> scope, BrowseSourceDocuments useCase)
+    {
+        var list = await useCase.ListAsync(session, session.Id, selected, scope);
+        Assert.Equal(BrowseSourceDisposition.Complete, list.Disposition);
+        return Assert.IsType<MarkdownDocument>((await useCase.OpenAsync(session, session.Id, selected, scope,
+            Assert.Single(list.Candidates))).Document);
+    }
+
+    private sealed class TemporaryDirectory : IDisposable
+    {
+        public string Path { get; } = System.IO.Path.Combine(System.IO.Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        public TemporaryDirectory() => Directory.CreateDirectory(Path);
+        public void Dispose() => Directory.Delete(Path, recursive: true);
+    }
+}

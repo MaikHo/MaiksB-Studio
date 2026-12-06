@@ -13,9 +13,18 @@
       <TextBlock Text="{Binding Copy.EmptyDescription}" TextWrapping="Wrap" />
       <TabControl x:Name="WorkspaceTabs">
         <TabItem Header="{Binding Copy.MarkdownTab}">
-          <ListBox x:Name="DocumentList" x:CompileBindings="False" ItemsSource="{Binding Scan.Documents}" SelectedItem="{Binding SelectedDocument, Mode=TwoWay}">
-            <ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding RelativePath}" TextWrapping="Wrap" /></DataTemplate></ListBox.ItemTemplate>
-          </ListBox>
+          <StackPanel Spacing="6">
+            <Button x:Name="BrowseSourceButton" Command="{Binding BrowseSourceCommand}"><TextBlock Text="{Binding BrowseDocumentsLabel}" /></Button>
+            <TextBlock x:Name="BrowseStatus" Text="{Binding BrowseStatus}" TextWrapping="Wrap" />
+            <ListBox x:Name="DocumentList" x:CompileBindings="False" ItemsSource="{Binding Scan.Documents}" SelectedItem="{Binding SelectedDocument, Mode=TwoWay}">
+              <ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding RelativePath}" TextWrapping="Wrap" /></DataTemplate></ListBox.ItemTemplate>
+            </ListBox>
+            <ListBox x:Name="SourceDocumentList" x:CompileBindings="False" ItemsSource="{Binding DocumentCandidates}" SelectedItem="{Binding SelectedCandidate, Mode=TwoWay}">
+              <ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding RelativePath}" TextWrapping="Wrap" /></DataTemplate></ListBox.ItemTemplate>
+            </ListBox>
+            <Button x:CompileBindings="False" x:Name="OpenDocumentButton" Command="{Binding OpenDocumentCommand}"
+                    CommandParameter="{Binding SelectedCandidate}"><TextBlock Text="{Binding OpenDocumentLabel}" /></Button>
+          </StackPanel>
         </TabItem>
         <TabItem x:CompileBindings="False" x:Name="SearchResultsTab"
                  Header="{Binding Search.ResultsLabel, ElementName=DocumentRoot}">

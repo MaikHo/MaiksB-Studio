@@ -47,4 +47,12 @@
   <data name="MarkdownImageNotLoaded" xml:space="preserve"><value>Bild nicht geladen</value></data>
   <data name="ShutdownWaiting" xml:space="preserve"><value>Die Bereinigung läuft noch. Die Anwendung bleibt geöffnet; bitte später erneut schließen.</value></data>
   <data name="ShutdownFailed" xml:space="preserve"><value>Die Bereinigung konnte nicht sicher bestätigt werden. Die Anwendung bleibt geöffnet.</value></data>
+  <data name="BrowseDocuments" xml:space="preserve"><value>Dokumente anzeigen</value></data>
+  <data name="OpenDocument" xml:space="preserve"><value>Dokument öffnen</value></data>
+  <data name="BrowseLoading" xml:space="preserve"><value>Dokumentliste wird gelesen …</value></data>
+  <data name="BrowseEmpty" xml:space="preserve"><value>Diese Quelle enthält keine passenden Markdown-Dokumente.</value></data>
+  <data name="BrowseIncomplete" xml:space="preserve"><value>Die Liste ist wegen eines Sicherheitslimits unvollständig.</value></data>
+  <data name="BrowseUnavailable" xml:space="preserve"><value>Die freigegebene Quelle ist nicht erreichbar oder nicht mehr freigegeben.</value></data>
+  <data name="BrowseFailed" xml:space="preserve"><value>Dokumente konnten nicht sicher gelesen werden.</value></data>
+  <data name="BrowseCancelled" xml:space="preserve"><value>Der Vorgang wurde abgebrochen.</value></data>
 </root>
