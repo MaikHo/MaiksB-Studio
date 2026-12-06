@@ -91,6 +91,33 @@ public sealed class WorkspaceStoreTests
 
     [Fact]
     [Trait("Suite", "Integration")]
+    public async Task ActiveGrantReadUsesOnlyEnabledRowsWhileGrantHistoryRetainsDisabledRows()
+    {
+        var root = NewRoot();
+        try
+        {
+            var id = WorkspaceId.Create();
+            var store = await WorkspaceStore.OpenAsync(root, id);
+            var disabledId = Guid.NewGuid().ToString("N");
+            var activeId = Guid.NewGuid().ToString("N");
+            await store.GrantSourceAsync(disabledId, Path.Combine(root, "revoked"));
+            await store.DisableSourceAsync(disabledId);
+            await store.GrantSourceAsync(activeId, Path.Combine(root, "active"));
+
+            var enabled = await store.GetEnabledSourcesAsync();
+            var allGrants = await ((ISourceGrantStore)store).GetSourceGrantsAsync(id.Value, CancellationToken.None);
+
+            Assert.Equal(activeId, Assert.Single(enabled).SourceId);
+            Assert.Equal(new[] { disabledId, activeId }.Order(StringComparer.Ordinal),
+                allGrants.Select(grant => grant.SourceId));
+            Assert.False(Assert.Single(allGrants, grant => grant.SourceId == disabledId).IsEnabled);
+            Assert.True(Assert.Single(allGrants, grant => grant.SourceId == activeId).IsEnabled);
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
+    [Trait("Suite", "Integration")]
     public async Task WorkspaceStateSurvivesFreshTestHostProcess()
     {
         var inheritedRoot = Environment.GetEnvironmentVariable("MAIKSB_PROCESS_STORE_ROOT");
