@@ -427,7 +427,16 @@ public sealed class WorkspaceStoreTests
     {
         var path = Path.Combine(Path.GetTempPath(), "maiksb-workspace-tests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(path);
-        return path;
+        var fullPath = Path.GetFullPath(path);
+        var current = Path.GetPathRoot(fullPath)!;
+        foreach (var component in Path.GetRelativePath(current, fullPath)
+                     .Split(new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar }, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var candidate = Path.Combine(current, component);
+            var entry = new DirectoryInfo(candidate);
+            current = entry.ResolveLinkTarget(returnFinalTarget: true)?.FullName ?? candidate;
+        }
+        return current;
     }
 
     private static string FindTestProjectPath()
