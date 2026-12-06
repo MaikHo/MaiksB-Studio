@@ -32,6 +32,24 @@ public sealed class WorkspaceOpeningIntegrationTests
             Assert.True(File.Exists(Path.Combine(root, identity, "index.sqlite")));
             await using var reopened = await openWorkspace.PrepareAsync(root);
             Assert.Equal(firstSessionId, reopened.Resources.Session.Id);
+
+            // Repeat first-publication races on fresh roots so callers exercise both marker-missing
+            // probes and the atomic-publish observation, rather than only reopening one established marker.
+            for (var attempt = 0; attempt < 8; attempt++)
+            {
+                var competingRoot = NewRoot();
+                try
+                {
+                    var concurrent = await Task.WhenAll(Enumerable.Range(0, 24)
+                        .Select(_ => resolver.ResolveAsync(competingRoot, CancellationToken.None)));
+                    var concurrentIdentity = Assert.Single(concurrent.Select(item => item.Id.Value).Distinct(StringComparer.Ordinal));
+                    Assert.All(concurrent, item => Assert.Equal(competingRoot, item.Root));
+                    Assert.Equal(concurrentIdentity,
+                        (await File.ReadAllTextAsync(Path.Combine(competingRoot, ".maiksb-workspace-id"))).Trim());
+                    Assert.Empty(Directory.EnumerateFiles(competingRoot, ".maiksb-workspace-id.*.tmp"));
+                }
+                finally { Directory.Delete(competingRoot, recursive: true); }
+            }
         }
         finally { Directory.Delete(root, recursive: true); }
     }
@@ -53,6 +71,14 @@ public sealed class WorkspaceOpeningIntegrationTests
             await Assert.ThrowsAsync<WorkspaceOpenRejectedException>(() => new WorkspaceIdentityResolver()
                 .ResolveAsync(root, CancellationToken.None));
 
+            Assert.Equal(before, await File.ReadAllBytesAsync(workspaceFile));
+            Assert.False(File.Exists(Path.Combine(root, ".maiksb-workspace-id")));
+            Assert.False(File.Exists(Path.Combine(root, ".maiksb-workspace-id.lock")));
+
+            // A stale non-authoritative lock sidecar does not turn marker-less stores into an adoptable workspace.
+            await File.WriteAllTextAsync(Path.Combine(root, ".maiksb-workspace-id.lock"), string.Empty);
+            await Assert.ThrowsAsync<WorkspaceOpenRejectedException>(() => new WorkspaceIdentityResolver()
+                .ResolveAsync(root, CancellationToken.None));
             Assert.Equal(before, await File.ReadAllBytesAsync(workspaceFile));
             Assert.False(File.Exists(Path.Combine(root, ".maiksb-workspace-id")));
         }

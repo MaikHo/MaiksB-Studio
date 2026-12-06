@@ -231,10 +231,8 @@ public sealed class WorkspaceExplorerViewModel : ReactiveObject, IActivatableVie
     /// <summary>Localized, data-free message for the current operation error.</summary>
     public string OperationErrorMessage => HasOperationError ? Copy.ScanFailed : string.Empty;
 
-    /// <summary>Opens the workspace selected through the native picker.</summary>
     /// <summary>Imports the source selected through the native picker.</summary>
     public ReactiveCommand<Unit, Unit> ImportSourceCommand { get; }
-    /// <summary>Executes the bounded workspace search.</summary>
     /// <summary>Reconciles the selected source.</summary>
     public ReactiveCommand<Unit, Unit> ReindexCommand { get; }
     /// <summary>Revokes the selected source.</summary>
@@ -292,6 +290,15 @@ public sealed class WorkspaceExplorerViewModel : ReactiveObject, IActivatableVie
             this.WhenAnyValue(viewModel => viewModel.Language)
                 .Select(WorkspaceCopy.For)
                 .Subscribe(copy => Copy = copy)
+                .DisposeWith(disposables);
+
+            _operations.WhenAnyValue(owner => owner.IsBusy)
+                .Where(isBusy => isBusy)
+                .Subscribe(_ =>
+                {
+                    if (OperationError.HasValue) ExplorerStatus = string.Empty;
+                    OperationError = null;
+                })
                 .DisposeWith(disposables);
         });
     }
@@ -485,8 +492,7 @@ public sealed class WorkspaceExplorerViewModel : ReactiveObject, IActivatableVie
     public ObservableCollection<SourceGrant> PendingRevocationCleanup { get; } = new();
     /// <summary>Whether the current workspace has idempotent cleanup work to retry.</summary>
     public bool HasPendingRevocationCleanup => PendingRevocationCleanup.Count != 0;
-    /// <summary>Current bounded full-text search results.</summary>
-        /// <summary>Selected granted source.</summary>
+    /// <summary>Selected granted source.</summary>
     public SourceGrant? SelectedSource { get => _selectedSource; set => this.RaiseAndSetIfChanged(ref _selectedSource, value); }
     /// <summary>Localized-neutral status for workspace and search operations.</summary>
     public string ExplorerStatus { get => _explorerStatus; private set => this.RaiseAndSetIfChanged(ref _explorerStatus, value); }
@@ -511,6 +517,7 @@ public sealed class WorkspaceExplorerViewModel : ReactiveObject, IActivatableVie
     /// <summary>Resets source/document presentation after the workspace owner commits its transition.</summary>
     internal void ApplyWorkspaceAdoption(WorkspaceOpenPresentation opened)
     {
+        OperationError = null;
         RotateWorkspaceImportLifetime();
         PendingRevocationCleanup.Clear();
         foreach (var cleanupCandidate in opened.RevocationCleanupCandidates)

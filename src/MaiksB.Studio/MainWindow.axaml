@@ -34,7 +34,7 @@
       <views:SearchView x:Name="SearchInputView" />
       <Grid Grid.Column="1">
         <TextBlock VerticalAlignment="Center" Text="{Binding ExplorerStatus}" TextTrimming="CharacterEllipsis" IsVisible="{Binding HasExplorerStatus}" />
-        <TextBlock VerticalAlignment="Center" Text="{Binding OperationErrorMessage}" TextTrimming="CharacterEllipsis" IsVisible="{Binding HasOperationError}" />
+        <TextBlock x:Name="OperationErrorMessage" VerticalAlignment="Center" Text="{Binding OperationErrorMessage}" TextTrimming="CharacterEllipsis" IsVisible="{Binding HasOperationError}" />
         <ProgressBar Height="3" VerticalAlignment="Bottom" IsIndeterminate="True" IsVisible="{Binding Operations.IsBusy}" />
       </Grid>
     </Grid>

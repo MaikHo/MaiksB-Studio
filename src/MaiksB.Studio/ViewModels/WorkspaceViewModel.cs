@@ -17,7 +17,6 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
     private readonly Action<WorkspaceOpenPresentation> _applyWorkspaceAdoption;
     private readonly object _openGate = new();
     private int _openAttempt;
-    private string _status = string.Empty;
     private WorkspaceOperationError? _operationError;
 
     /// <summary>Safe presentation category for the most recent workspace-opening failure.</summary>
@@ -49,7 +48,13 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
                 {
                     this.RaisePropertyChanged(nameof(WorkspaceHeader));
                     this.RaisePropertyChanged(nameof(OpenWorkspaceLabel));
+                    this.RaisePropertyChanged(nameof(Status));
                 })
+                .DisposeWith(disposables);
+
+            _operations.WhenAnyValue(owner => owner.IsBusy)
+                .Where(isBusy => isBusy)
+                .Subscribe(_ => OperationError = null)
                 .DisposeWith(disposables);
         });
     }
@@ -76,7 +81,7 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
     public bool IsWorkspaceOpen => _presentation.CaptureOwner().Session is not null;
 
     /// <summary>Localized, data-free status for workspace opening.</summary>
-    public string Status { get => _status; private set => this.RaiseAndSetIfChanged(ref _status, value); }
+    public string Status => OperationError.HasValue ? Copy.ScanFailed : string.Empty;
 
     /// <summary>Safe failure category without exception text or private paths.</summary>
     public WorkspaceOperationError? OperationError
@@ -86,6 +91,7 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
         {
             this.RaiseAndSetIfChanged(ref _operationError, value);
             this.RaisePropertyChanged(nameof(HasOperationError));
+            this.RaisePropertyChanged(nameof(Status));
         }
     }
 
@@ -120,10 +126,8 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
     {
         if (!_operations.CanApply(session, token)) return;
         OperationError = Classify(error);
-        Status = Copy.ScanFailed;
     }, () =>
     {
-        Status = string.Empty;
         OperationError = null;
     });
 
@@ -169,7 +173,6 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
                         this.RaisePropertyChanged(nameof(WorkspacePath));
                         this.RaisePropertyChanged(nameof(WorkspaceHeader));
                         this.RaisePropertyChanged(nameof(IsWorkspaceOpen));
-                        Status = string.Empty;
                         OperationError = null;
                     }
                     finally { adopted!.Activate(); }

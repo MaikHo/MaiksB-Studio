@@ -113,6 +113,82 @@ public sealed class WorkspaceWindowSmokeTests
         viewModel.DisposeSourceWatchers();
     }
 
+    /// <summary>A successful workspace handoff invalidates the previous explorer error in the visible shell.</summary>
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task SuccessfulWorkspaceSwitchClearsPreviousExplorerError()
+    {
+        SetupHeadless();
+        using var workspace = new TemporaryDirectory();
+        var picker = new ControlledFolderPicker(workspace.Path)
+        {
+            Failure = new IOException("/private/synthetic-picker-error")
+        };
+        var modules = WorkspaceViewModelFixture.Create();
+        var explorer = modules.Explorer;
+        var workspaceViewModel = modules.Workspace;
+        var window = new MainWindow(workspaceViewModel, explorer, picker);
+        window.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+
+        await ExecuteBoundCommand(window.FindControl<Button>("ImportButton")!.Command!);
+        Assert.Equal(WorkspaceExplorerViewModel.ExplorerOperationError.Expected, explorer.OperationError);
+        var errorMessage = window.FindControl<TextBlock>("OperationErrorMessage");
+        Assert.True(errorMessage?.IsVisible);
+        Assert.Equal(explorer.Copy.ScanFailed, errorMessage!.Text);
+
+        picker.Failure = null;
+        await workspaceViewModel.OpenWorkspaceAsync(workspace.Path);
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+
+        Assert.Null(explorer.OperationError);
+        Assert.False(explorer.HasOperationError);
+        Assert.Empty(explorer.OperationErrorMessage);
+        Assert.False(errorMessage.IsVisible);
+        window.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        await explorer.DisposeSourceWatchersAsync();
+    }
+
+    /// <summary>Workspace errors stay safe and localized, then clear when a newer Explorer operation starts.</summary>
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task WorkspacePickerErrorTracksLanguageAndClearsOnNextExplorerOperation()
+    {
+        SetupHeadless();
+        using var workspace = new TemporaryDirectory();
+        using var source = new TemporaryDirectory();
+        await File.WriteAllTextAsync(Path.Combine(source.Path, "note.md"), "synthetic content");
+        var picker = new ControlledFolderPicker(workspace.Path)
+        {
+            Failure = new IOException("/private/synthetic-workspace-error")
+        };
+        var modules = WorkspaceViewModelFixture.Create();
+        var explorer = modules.Explorer;
+        var workspaceViewModel = modules.Workspace;
+        var window = new MainWindow(workspaceViewModel, explorer, picker);
+        window.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+
+        await ExecuteBoundCommand(FindOpenWorkspaceButton(window).Command!);
+        var status = window.FindControl<WorkspaceView>("WorkspaceSelectionView")!.FindControl<TextBlock>("WorkspaceStatus")!;
+        Assert.Equal(WorkspaceViewModel.WorkspaceOperationError.Expected, workspaceViewModel.OperationError);
+        Assert.Equal("Scan fehlgeschlagen. Bestehende Einträge bleiben erhalten.", status.Text);
+        Assert.DoesNotContain("private", status.Text, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("synthetic", status.Text, StringComparison.OrdinalIgnoreCase);
+
+        ExecuteBoundCommandDetached(window.FindControl<Button>("LanguageButton")!.Command!);
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.Equal("Scan failed. Existing entries are kept.", status.Text);
+
+        picker.Failure = null;
+        picker.Folder = source.Path;
+        await ExecuteBoundCommand(window.FindControl<Button>("ImportButton")!.Command!);
+
+        Assert.Null(workspaceViewModel.OperationError);
+        Assert.Empty(workspaceViewModel.Status);
+        Assert.Equal(ScanStatus.Complete, explorer.Scan?.Status);
+        window.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        await explorer.DisposeSourceWatchersAsync();
+    }
+
     /// <summary>Checks the production provider graph, constructor boundaries, and bindings on its loaded XAML instance.</summary>
     [AvaloniaFact]
     [Trait("Suite", "Headless")]
@@ -1929,6 +2005,7 @@ public sealed class WorkspaceWindowSmokeTests
 
     private sealed class ControlledFolderPicker(string? folder) : IMarkdownFolderPicker
     {
+        public string? Folder { get; set; } = folder;
         public int CallCount { get; private set; }
         public bool WaitForCancellation { get; set; }
         public Exception? Failure { get; set; }
@@ -1942,7 +2019,7 @@ public sealed class WorkspaceWindowSmokeTests
             if (CallCount > 1) CalledAgain.TrySetResult();
             if (Failure is not null) throw Failure;
             if (WaitForCancellation) await Task.Delay(Timeout.Infinite, cancellationToken);
-            return folder;
+            return Folder;
         }
     }
 
