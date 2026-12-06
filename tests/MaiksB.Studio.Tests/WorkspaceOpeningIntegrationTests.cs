@@ -21,6 +21,7 @@ public sealed class WorkspaceOpeningIntegrationTests
             var identity = Assert.Single(identities.Select(item => item.Id.Value).Distinct(StringComparer.Ordinal));
             Assert.All(identities, item => Assert.Equal(root, item.Root));
             Assert.Equal(identity, (await File.ReadAllTextAsync(Path.Combine(root, ".maiksb-workspace-id"))).Trim());
+            Assert.True(File.Exists(Path.Combine(root, ".maiksb-workspace-id.lock")));
             Assert.Empty(Directory.EnumerateFiles(root, ".maiksb-workspace-id.*.tmp"));
 
             var openWorkspace = CreateOpenWorkspace();
@@ -101,7 +102,13 @@ public sealed class WorkspaceOpeningIntegrationTests
 
     private static string NewRoot()
     {
-        var path = Path.Combine(Path.GetTempPath(), "maiksb-workspace-open-tests", Guid.NewGuid().ToString("N"));
+        // macOS exposes its per-user temp directory below /var, whose /var -> /private/var
+        // system symlink is intentionally rejected by the scanner's no-link root policy.
+        // Use the canonical system temp path there so this fixture models an ordinary selected directory.
+        var tempRoot = OperatingSystem.IsMacOS() && Directory.Exists("/private/tmp")
+            ? "/private/tmp"
+            : Path.GetTempPath();
+        var path = Path.Combine(tempRoot, "maiksb-workspace-open-tests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(path);
         return path;
     }

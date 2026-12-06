@@ -9,6 +9,7 @@ namespace MaiksB.Studio.Persistence;
 public sealed class WorkspaceIdentityResolver : IWorkspaceIdentityResolver
 {
     private const string MarkerName = ".maiksb-workspace-id";
+    private const string MarkerLockName = ".maiksb-workspace-id.lock";
 
     /// <inheritdoc />
     public Task<WorkspaceIdentityResolution> ResolveAsync(string selectedRoot, CancellationToken cancellationToken) =>
@@ -34,6 +35,14 @@ public sealed class WorkspaceIdentityResolver : IWorkspaceIdentityResolver
                 return new WorkspaceIdentityResolution(root, await ReadIdentityAsync(marker, cancellationToken).ConfigureAwait(false));
 
             cancellationToken.ThrowIfCancellationRequested();
+            if (ContainsUnmarkedWorkspaceDatabase(root)) throw new WorkspaceOpenRejectedException();
+
+            // Serialize first initialization across processes as well as callers in this process.
+            // The lock file is a non-authoritative sidecar; the marker remains the only identity source.
+            await using var markerLock = await AcquireMarkerLockAsync(root, cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (File.Exists(marker))
+                return new WorkspaceIdentityResolution(root, await ReadIdentityAsync(marker, cancellationToken).ConfigureAwait(false));
             if (ContainsUnmarkedWorkspaceDatabase(root)) throw new WorkspaceOpenRejectedException();
 
             var created = WorkspaceId.Create();
@@ -67,13 +76,46 @@ public sealed class WorkspaceIdentityResolver : IWorkspaceIdentityResolver
     {
         try
         {
+            var attributes = File.GetAttributes(marker);
+            if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint | FileAttributes.Device)) != 0)
+                throw new WorkspaceOpenRejectedException();
             var value = (await File.ReadAllTextAsync(marker, cancellationToken).ConfigureAwait(false)).Trim();
             return WorkspaceId.Parse(value);
         }
+        catch (WorkspaceOpenRejectedException) { throw; }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or DecoderFallbackException)
         {
             throw new WorkspaceOpenRejectedException();
+        }
+    }
+
+    private static async Task<FileStream> AcquireMarkerLockAsync(string root, CancellationToken cancellationToken)
+    {
+        var lockPath = Path.Combine(root, MarkerLockName);
+        var deadline = Environment.TickCount64 + 15_000;
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                if (File.Exists(lockPath) && (File.GetAttributes(lockPath) & FileAttributes.ReparsePoint) != 0)
+                    throw new WorkspaceOpenRejectedException();
+                var stream = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None,
+                    bufferSize: 1, FileOptions.Asynchronous | FileOptions.WriteThrough);
+                if ((File.GetAttributes(lockPath) & (FileAttributes.Directory | FileAttributes.ReparsePoint | FileAttributes.Device)) != 0)
+                {
+                    await stream.DisposeAsync().ConfigureAwait(false);
+                    throw new WorkspaceOpenRejectedException();
+                }
+                return stream;
+            }
+            catch (WorkspaceOpenRejectedException) { throw; }
+            catch (IOException) when (Environment.TickCount64 < deadline)
+            {
+                await Task.Delay(25, cancellationToken).ConfigureAwait(false);
+            }
+            catch (IOException) { throw new WorkspaceOpenRejectedException(); }
         }
     }
 
