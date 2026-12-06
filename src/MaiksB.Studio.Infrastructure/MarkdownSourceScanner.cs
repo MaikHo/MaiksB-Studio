@@ -3,7 +3,7 @@ using System.Text;
 namespace MaiksB.Studio.Sources;
 
 /// <summary>Scans an explicitly selected local directory without following links or modifying files.</summary>
-public sealed class MarkdownSourceScanner
+public sealed class MarkdownSourceScanner : IMarkdownSourceScanner
 {
     private static readonly HashSet<string> AllowedExtensions = new(StringComparer.OrdinalIgnoreCase) { ".md", ".markdown", ".mdown" };
     private static readonly HashSet<string> ExcludedDirectories = new(StringComparer.OrdinalIgnoreCase)

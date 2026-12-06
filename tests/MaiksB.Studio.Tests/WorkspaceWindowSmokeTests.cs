@@ -56,6 +56,30 @@ public sealed class WorkspaceWindowSmokeTests
         }
     }
 
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task ImportPreviewCompletingAfterWorkspaceChangeIsDiscarded()
+    {
+        SetupHeadless();
+        using var source = new TemporaryDirectory();
+        using var workspace = new TemporaryDirectory();
+        var scanner = new BlockingMarkdownScanner();
+        var viewModel = WorkspaceViewModelFixture.Create(importMarkdownSource: new ImportMarkdownSource(scanner));
+
+        var importing = viewModel.ImportFolderAsync(source.Path);
+        await scanner.Entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        await viewModel.OpenWorkspaceAsync(workspace.Path);
+        scanner.Release.TrySetResult(new MarkdownScanResult(ScanStatus.Complete,
+            [new("note.md", "synthetic")], SourcePath: System.IO.Path.GetFullPath(source.Path)));
+        await importing;
+
+        Assert.True(viewModel.IsWorkspaceOpen);
+        Assert.Null(viewModel.Scan);
+        Assert.Null(viewModel.LastCompleteScan);
+        Assert.DoesNotContain(source.Path, viewModel.ExplorerStatus, StringComparison.Ordinal);
+        viewModel.DisposeSourceWatchers();
+    }
+
     /// <summary>Checks the production provider graph, constructor boundaries, and bindings on its loaded XAML instance.</summary>
     [AvaloniaFact]
     [Trait("Suite", "Headless")]
@@ -66,7 +90,7 @@ public sealed class WorkspaceWindowSmokeTests
         var viewModelConstructors = typeof(WorkspaceViewModel).GetConstructors();
         var viewModelConstructor = Assert.Single(viewModelConstructors);
         Assert.Equal(new[] { typeof(MarkdownSourceScanner), typeof(MaiksB.Studio.Core.Search.SearchDocuments),
-            typeof(IWorkspaceStoreFactory), typeof(IProgress<string>) },
+            typeof(ImportMarkdownSource), typeof(IWorkspaceStoreFactory), typeof(IProgress<string>) },
             viewModelConstructor.GetParameters().Select(parameter => parameter.ParameterType));
         var windowConstructor = Assert.Single(typeof(MainWindow).GetConstructors());
         Assert.Equal(new[] { typeof(WorkspaceViewModel) },
@@ -194,7 +218,7 @@ public sealed class WorkspaceWindowSmokeTests
         ExecuteBoundCommandDetached(pickerWindow.FindControl<Button>("CancelImportButton")!.Command!);
         await activeImport;
         await WaitForCanExecute(pickerWindow.FindControl<Button>("ImportButton")!.Command!, true);
-        Assert.True(pickerViewModel.Scan?.Status == ScanStatus.Cancelled, pickerViewModel.Scan?.ErrorCode);
+        Assert.Equal(ScanStatus.Cancelled, pickerViewModel.Scan?.Status);
         Assert.Equal(ScanStatus.Complete, pickerViewModel.LastCompleteScan?.Status);
         Assert.Equal("Scan abgebrochen. Bestehende Einträge bleiben erhalten.", pickerViewModel.ScanSummary);
         pickerViewModel.Language = UiLanguage.English;
@@ -206,7 +230,7 @@ public sealed class WorkspaceWindowSmokeTests
         cancelNextScannedEntry = true;
         await ExecuteBoundCommand(pickerWindow.FindControl<Button>("ImportButton")!.Command!);
         Assert.Null(cancelCallbackError);
-        Assert.True(pickerViewModel.Scan?.Status == ScanStatus.Cancelled, pickerViewModel.Scan?.ErrorCode);
+        Assert.Equal(ScanStatus.Cancelled, pickerViewModel.Scan?.Status);
         Assert.Equal(ScanStatus.Complete, pickerViewModel.LastCompleteScan?.Status);
         picker.Failure = new InvalidOperationException("synthetic picker failure");
         await ExecuteBoundCommand(pickerWindow.FindControl<Button>("ImportButton")!.Command!);
@@ -761,6 +785,7 @@ public sealed class WorkspaceWindowSmokeTests
         picker.CompleteFirst(lateSource.Path);
         await import.WaitAsync(TimeSpan.FromSeconds(3));
         Assert.Equal(ScanStatus.Cancelled, viewModel.Scan?.Status);
+        Assert.Equal("Scan abgebrochen. Bestehende Einträge bleiben erhalten.", viewModel.ScanSummary);
         Assert.Empty(viewModel.Sources);
         Assert.False(viewModel.IsBusy);
 
@@ -908,6 +933,130 @@ public sealed class WorkspaceWindowSmokeTests
 
     [AvaloniaFact]
     [Trait("Suite", "Headless")]
+    public async Task WorkspaceSwitchCancelsImportAuthorizationBeforeOldWorkspaceCommit()
+    {
+        SetupHeadless();
+        using var workspaceA = new TemporaryDirectory();
+        using var workspaceB = new TemporaryDirectory();
+        using var source = new TemporaryDirectory();
+        var scanner = new NonCooperativeCompleteScanner();
+        var viewModel = WorkspaceViewModelFixture.Create(importMarkdownSource: new ImportMarkdownSource(scanner));
+        var window = new MainWindow(viewModel);
+        window.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        await viewModel.OpenWorkspaceAsync(workspaceA.Path);
+        var import = viewModel.ImportFolderAsync(source.Path);
+        await scanner.Entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+
+        await viewModel.OpenWorkspaceAsync(workspaceB.Path);
+        scanner.Release.TrySetResult();
+        await import.WaitAsync(TimeSpan.FromSeconds(3));
+        await viewModel.OpenWorkspaceAsync(workspaceA.Path);
+
+        var idA = WorkspaceId.Parse((await File.ReadAllTextAsync(Path.Combine(workspaceA.Path, ".maiksb-workspace-id"))).Trim());
+        var idB = WorkspaceId.Parse((await File.ReadAllTextAsync(Path.Combine(workspaceB.Path, ".maiksb-workspace-id"))).Trim());
+        var storeA = await WorkspaceStore.OpenAsync(workspaceA.Path, idA);
+        var storeB = await WorkspaceStore.OpenAsync(workspaceB.Path, idB);
+        Assert.Empty(await storeA.GetEnabledSourcesAsync());
+        Assert.Empty(await storeB.GetEnabledSourcesAsync());
+        Assert.Empty(await storeA.SearchAsync(idA.Value, "synthetic sentinel", 10, Array.Empty<string>(), CancellationToken.None));
+        Assert.Empty(await storeB.SearchAsync(idB.Value, "synthetic sentinel", 10, Array.Empty<string>(), CancellationToken.None));
+        window.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task IndexCancellationAfterGrantKeepsPartStateWithoutReturningDocuments()
+    {
+        SetupHeadless();
+        using var workspace = new TemporaryDirectory();
+        using var source = new TemporaryDirectory();
+        using var pendingSource = new TemporaryDirectory();
+        await File.WriteAllTextAsync(Path.Combine(source.Path, "previous.md"), "previous completed state remains");
+        await File.WriteAllTextAsync(Path.Combine(pendingSource.Path, "private-synthetic.md"), "synthetic document is not handed off");
+        var indexEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var viewModel = WorkspaceViewModelFixture.Create();
+        var window = new MainWindow(viewModel);
+        window.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        await viewModel.OpenWorkspaceAsync(workspace.Path);
+        await viewModel.ImportFolderAsync(source.Path);
+        var previousScan = viewModel.Scan;
+        var previousComplete = viewModel.LastCompleteScan;
+        Assert.Equal(ScanStatus.Complete, previousComplete?.Status);
+        viewModel.SourceIndexerOverride = _ => new BlockingIndexCancellationIndexer(indexEntered);
+        using var cancellation = new CancellationTokenSource();
+        var import = viewModel.ImportFolderAsync(pendingSource.Path, cancellation.Token);
+        await indexEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        cancellation.Cancel();
+        await import.WaitAsync(TimeSpan.FromSeconds(3));
+
+        Assert.Same(previousScan, viewModel.Scan);
+        Assert.Same(previousComplete, viewModel.LastCompleteScan);
+        Assert.Equal("Quelle ist freigegeben; der Suchindex muss noch erstellt werden. Erneut importieren oder neu abgleichen.", viewModel.ScanSummary);
+        Assert.DoesNotContain("private-synthetic.md", viewModel.ScanSummary, StringComparison.Ordinal);
+        var grant = Assert.Single(viewModel.Sources, item => item.Root == pendingSource.Path);
+        var workspaceId = WorkspaceId.Parse((await File.ReadAllTextAsync(Path.Combine(workspace.Path, ".maiksb-workspace-id"))).Trim());
+        var store = await WorkspaceStore.OpenAsync(workspace.Path, workspaceId);
+        Assert.Contains((await store.GetEnabledSourcesAsync()), item => item.SourceId == grant.SourceId);
+        Assert.Empty(await store.SearchAsync(workspaceId.Value, "synthetic document", 10, [grant.SourceId], CancellationToken.None));
+        var previousGrant = Assert.Single(viewModel.Sources, item => item.Root == source.Path);
+        Assert.Single(await store.SearchAsync(workspaceId.Value, "previous completed state", 10, [previousGrant.SourceId], CancellationToken.None));
+        window.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task CancellationAfterRealIndexCommitSuppressesLatePreviewButReportsPersistence()
+    {
+        SetupHeadless();
+        using var workspace = new TemporaryDirectory();
+        using var previousSource = new TemporaryDirectory();
+        using var committedSource = new TemporaryDirectory();
+        await File.WriteAllTextAsync(Path.Combine(previousSource.Path, "previous.md"), "prior complete preview marker");
+        await File.WriteAllTextAsync(Path.Combine(committedSource.Path, "committed.md"), "real sqlite commit marker");
+
+        var indexCommitted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseAcknowledgement = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var picker = new ControlledFolderPicker(committedSource.Path);
+        var viewModel = WorkspaceViewModelFixture.Create();
+        var window = new MainWindow(viewModel, picker);
+        window.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        await viewModel.OpenWorkspaceAsync(workspace.Path);
+        await viewModel.ImportFolderAsync(previousSource.Path);
+        var previousScan = viewModel.Scan;
+        var previousComplete = viewModel.LastCompleteScan;
+        Assert.Equal(ScanStatus.Complete, previousComplete?.Status);
+
+        viewModel.SourceIndexerOverride = store => new CommitThenDelayAcknowledgementIndexer(
+            store, indexCommitted, releaseAcknowledgement);
+        viewModel.BeforeImportUiCommitOverride = () =>
+            ExecuteBoundCommandDetached(window.FindControl<Button>("CancelImportButton")!.Command!);
+
+        var import = ExecuteBoundCommand(window.FindControl<Button>("ImportButton")!.Command!);
+        await indexCommitted.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        var workspaceId = WorkspaceId.Parse((await File.ReadAllTextAsync(Path.Combine(workspace.Path, ".maiksb-workspace-id"))).Trim());
+        var store = await WorkspaceStore.OpenAsync(workspace.Path, workspaceId);
+        var committedGrant = Assert.Single(await store.GetEnabledSourcesAsync(), grant => grant.Root == committedSource.Path);
+        Assert.Single(await store.SearchAsync(workspaceId.Value, "real sqlite commit marker", 10,
+            [committedGrant.SourceId], CancellationToken.None));
+
+        releaseAcknowledgement.TrySetResult();
+        await import.WaitAsync(TimeSpan.FromSeconds(3));
+
+        Assert.Same(previousScan, viewModel.Scan);
+        Assert.Same(previousComplete, viewModel.LastCompleteScan);
+        Assert.Equal("Quelle wurde freigegeben und indexiert; wegen Abbruch wurde keine neue Dokumentvorschau übernommen.", viewModel.ExplorerStatus);
+        Assert.DoesNotContain(committedSource.Path, viewModel.ExplorerStatus, StringComparison.Ordinal);
+        Assert.DoesNotContain("committed.md", viewModel.ExplorerStatus, StringComparison.Ordinal);
+        Assert.DoesNotContain("real sqlite commit marker", viewModel.ExplorerStatus, StringComparison.Ordinal);
+        Assert.Single(await store.SearchAsync(workspaceId.Value, "real sqlite commit marker", 10,
+            [committedGrant.SourceId], CancellationToken.None));
+        Assert.False(viewModel.IsBusy);
+        window.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        await viewModel.DisposeSourceWatchersAsync();
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
     public async Task UnavailableSavedSourceDoesNotBlockWorkspaceOrOtherSourceAndStorageCannotBeImported()
     {
         SetupHeadless();
@@ -1025,6 +1174,54 @@ public sealed class WorkspaceWindowSmokeTests
         {
             signal.TrySetResult();
             return selection;
+        }
+    }
+
+    private sealed class BlockingMarkdownScanner : IMarkdownSourceScanner
+    {
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource<MarkdownScanResult> Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Task<MarkdownScanResult> ScanAsync(string root, CancellationToken cancellationToken = default,
+            IProgress<string>? inspectedEntries = null)
+        {
+            Entered.TrySetResult();
+            return Release.Task.WaitAsync(cancellationToken);
+        }
+    }
+
+    private sealed class NonCooperativeCompleteScanner : IMarkdownSourceScanner
+    {
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public async Task<MarkdownScanResult> ScanAsync(string root, CancellationToken cancellationToken = default,
+            IProgress<string>? inspectedEntries = null)
+        {
+            Entered.TrySetResult();
+            await Release.Task;
+            return new MarkdownScanResult(ScanStatus.Complete,
+                [new MarkdownDocument("sentinel.md", "synthetic sentinel")], SourcePath: Path.GetFullPath(root));
+        }
+    }
+
+    private sealed class BlockingIndexCancellationIndexer(TaskCompletionSource entered) : ISourceIndexer
+    {
+        public async Task IndexCompleteSourceAsync(string workspaceId, string sourceId, MarkdownScanResult scan,
+            CancellationToken cancellationToken)
+        {
+            entered.TrySetResult();
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+        }
+    }
+
+    private sealed class CommitThenDelayAcknowledgementIndexer(WorkspaceStore store, TaskCompletionSource committed,
+        TaskCompletionSource releaseAcknowledgement) : ISourceIndexer
+    {
+        public async Task IndexCompleteSourceAsync(string workspaceId, string sourceId, MarkdownScanResult scan,
+            CancellationToken cancellationToken)
+        {
+            await ((ISourceIndexer)store).IndexCompleteSourceAsync(workspaceId, sourceId, scan, cancellationToken);
+            committed.TrySetResult();
+            await releaseAcknowledgement.Task;
         }
     }
 

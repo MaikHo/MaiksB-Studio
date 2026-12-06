@@ -162,3 +162,25 @@ git diff --check
 | Diff-Prüfung | `git diff --check` sauber |
 
 Headless belegt Command-Binding und deterministische Zustands-/Lebenszyklusfälle. Es belegt keine plattformspezifischen Dialogeigenschaften. Das Release-/Installer-Profil und der Produktumfang wurden nicht geändert; kein natives Release wurde erstellt.
+
+## Issue #22/#23: expliziter Quellenimport und getrennte Grant-/Indexgrenzen
+
+Abnahme des ersten Import-Schnitts lokal auf Debian 13 / Linux x64 / .NET SDK 10.0.404 mit dem vorhandenen SDK- und NuGet-Cache unter `/workspace/.maiksb-tools`. Restore lief locked; keine Lockfiles oder Paketversionen änderten sich.
+
+| Prüfschritt | Befehl | Ergebnis |
+|---|---|---|
+| Locked Restore | `dotnet restore MaiksB.Studio.sln --locked-mode` | Exit 0; alle Projekte aktuell |
+| Strict Release-Build | `dotnet build MaiksB.Studio.sln --configuration Release --no-restore -warnaserror` | Exit 0; 0 Warnungen, 0 Fehler |
+| Plattformmatrix-Filter | `dotnet test tests/MaiksB.Studio.Tests/MaiksB.Studio.Tests.csproj --configuration Release --no-build --filter 'Suite=Unit|Suite=Integration'` | Exit 0; 42 bestanden, 0 übersprungen |
+| Core-/Architektur-Gate | `dotnet test tests/MaiksB.Studio.Core.Tests/MaiksB.Studio.Core.Tests.csproj --configuration Release --no-build` | Exit 0; 47 bestanden |
+| CI-SBOM-Graphgate | `python3 -m unittest tools/test_create_sbom.py` | Exit 0; 1 bestanden |
+| Avalonia Headless | `dotnet test tests/MaiksB.Studio.Tests/MaiksB.Studio.Tests.csproj --configuration Release --no-build --filter 'Suite=Headless'` | Exit 0; 19 bestanden |
+| Gesamtsuite | `dotnet test MaiksB.Studio.sln --configuration Release --no-build --no-restore` | Exit 0; 47 Core- plus 61 Desktoptests bestanden (108 gesamt) |
+| SPDX SBOM | `python3 tools/create-sbom.py --packages /workspace/.maiksb-tools/.nuget/packages --output /tmp/maiksb-studio-source-import.spdx.json` | Exit 0; SPDX 2.3, 53 NuGet-Pakete, 5 Projekte; SHA-256 `e4deabf9f94ca9b2222d49d387bbee56f12b6bf28762e14820ec420077f68e5e` |
+| Vulnerability-Audit | `dotnet list MaiksB.Studio.sln package --include-transitive --vulnerable` | Exit 0; keine anfälligen Pakete in den fünf Projekten |
+
+Die UI-freien Fakes prüfen Grant-/Scan-/Index-Reihenfolge, Workspace- und aktive Quellenüberschneidung vor Enumeration, geänderte Grants nach Scan, vollständigen/unvollständigen Scan, fehlende/fremde Wurzelbindung auch in der Vorschau, ignorierte Cancellation, Vor-Commit-Abbruch, erwartete Indexspeicherprobleme und unerwartete Defekte getrennt. Pfadtests halten exakte Ordinal-Bindung getrennt von der Ausschlussregel: Windows/macOS vergleichen Scope-Schreibweisen konservativ ohne Beweis physischer Identität, Linux ordinal; Segmentpräfixe ohne Verzeichnisgrenze bleiben ausgeschlossen. Workspace- und aktive Quellenfälle prüfen explizit, dass ausgeschlossene Roots nicht gescannt werden. Die SQLite-Integration belegt getrennte Commit-Grenzen, Grant ohne Index nach Fehler, Neustart und erfolgreichen vollständigen Wiederimport; bestehende Widerrufs-, Scope- und Suchisolationstests bleiben aktiv. Headless deckt den echten Ablauf Workspace A → blockierter nicht-kooperativer Scan → Workspace B → verspätetes `Complete` ab und prüft nach erneutem Öffnen von A den fehlenden Grant/Indexeffekt sowie unverändertes B. Ein Headless-Test verzögert nach echtem SQLite-Indexcommit die Rückmeldung, cancelt über den aktiven Command und bestätigt, dass der Index bestehen bleibt, aber Scan, Vorschau und `LastCompleteScan` unverändert bleiben; Busy endet und ein lokalisierter Status meldet den tatsächlichen Persistenzstand ohne Dokumentpayload. Ein weiterer Headless-Test bestätigt nach Grant und Indexabbruch den ausstehenden Teilzustand und bewahrt den vorigen vollständigen Scan. Picker-/Scan-Cancellation-Assertions prüfen den letzten vollständigen Stand und einen zweiten Versuch. Der verknüpfte Workspace-/Import-Cancellation-Token wird nach Ende des letzten Picker-/Import-Captures entsorgt; der Import-Capture besitzt dabei seine eigene CTS-Lebensdauer.
+
+**Plattform-CI für den vorherigen Head `613b5a8e69922992e21489aa545481c1dc8dbdca`:** [Desktop CI Run 47594140836](https://github.com/MaikHo/MaiksB-Studio/actions/runs/47594140836) war 5/5 erfolgreich. Die Unit-/Integrationstests liefen auf `ubuntu-latest`, `macos-15-intel`, `macos-latest` (arm64) und `windows-latest`; Avalonia Headless lief auf Ubuntu. Die Plattformmatrix des abschließenden Heads wird im PR-Nachweis geführt.
+
+**Separater Windows-SQLite-Kontentionsbefund:** `WorkspaceStoreTests.IndependentConnectionsSerializeWritesWithoutLosingValues` parallelisiert 32 Schreibaufgaben über zwei unabhängige Store-Instanzen. Der Test lief auch im Windows-Job des abschließenden PR-Heads erfolgreich. Der Timeout blieb 2 Sekunden und der Test wurde nicht gelockert. Es gab keinen nativen GUI-Start.

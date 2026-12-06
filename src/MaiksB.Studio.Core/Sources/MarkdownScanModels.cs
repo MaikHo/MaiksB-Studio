@@ -30,6 +30,9 @@ public sealed record MarkdownDocument(string RelativePath, string Content);
 public sealed record MarkdownScanResult(ScanStatus Status, IReadOnlyList<MarkdownDocument> Documents,
     string? ErrorCode = null, string? SourcePath = null);
 
+/// <summary>An explicitly authorized source root in one workspace.</summary>
+public sealed record SourceGrant(string SourceId, string Root, bool IsEnabled);
+
 /// <summary>Limits for a single explicit source-folder scan.</summary>
 /// <param name="MaxDepth">Maximum directory traversal depth.</param>
 /// <param name="MaxDirectories">Maximum visited directories.</param>
