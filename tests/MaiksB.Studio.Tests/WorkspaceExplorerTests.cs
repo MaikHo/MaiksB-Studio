@@ -175,7 +175,7 @@ public sealed class WorkspaceExplorerTests
             Assert.Equal(ScanStatus.Complete, afterDuplicateHints.Status);
             Assert.Empty(await SearchScopeAsync(store, "initial")); Assert.Single(await SearchScopeAsync(store, "updated"));
 
-            await File.WriteAllTextAsync(Path.Combine(source, "note.md"), "unannounced content");
+            await File.WriteAllTextAsync(Path.Combine(source, "unannounced.md"), "unannounced content");
             // Simulates a lost event: startup/manual reconciliation scans the same complete root.
             await reconciler.ReconcileAsync();
             Assert.Single(await SearchScopeAsync(store, "unannounced"));
