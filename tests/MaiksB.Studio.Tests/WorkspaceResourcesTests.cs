@@ -27,7 +27,7 @@ public sealed class WorkspaceResourcesTests
 
     [Fact]
     [Trait("Suite", "Unit")]
-    public async Task EveryConcurrentRetireCallClosesTheAdapterGateBeforeReturning()
+    public async Task HandoffRetirementAndTerminalDisposeBothCloseTheAdapterGateBeforeReturning()
     {
         var session = new ControlledRetirementSession();
         var resources = (InfrastructureWorkspaceResources)new WorkspaceResourcesFactory(new MarkdownSourceScanner())
@@ -35,7 +35,7 @@ public sealed class WorkspaceResourcesTests
 
         var first = Task.Run(resources.Retire);
         await session.FirstEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
-        var second = Task.Run(resources.Retire);
+        var second = Task.Run(async () => await resources.DisposeAsync());
         try
         {
             await session.SecondEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
@@ -47,6 +47,7 @@ public sealed class WorkspaceResourcesTests
         await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(3));
         Assert.True(session.AdmissionClosed);
         Assert.Equal(2, session.RetireCalls);
+        Assert.True(resources.IsDisposed);
     }
 
     /// <summary>Checks the German and English resource sets used by the shell.</summary>
