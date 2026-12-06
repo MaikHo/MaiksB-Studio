@@ -20,7 +20,7 @@ public sealed class MarkdownSourceReconciler : IDisposable, IAsyncDisposable
     private readonly Task _periodicTask;
 
     /// <summary>Starts watching one already-granted source; watcher errors trigger the same full reconciliation.</summary>
-    public MarkdownSourceReconciler(WorkspaceStore store, WorkspaceStore.SourceGrant grant, MarkdownSourceScanner? scanner = null)
+    public MarkdownSourceReconciler(WorkspaceStore store, SourceGrant grant, MarkdownSourceScanner? scanner = null)
     {
         _store = store; _scanner = scanner ?? new MarkdownSourceScanner(); _sourceId = grant.SourceId; _root = grant.Root;
         _watcher = new FileSystemWatcher(_root) { IncludeSubdirectories = true, NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size, EnableRaisingEvents = true };

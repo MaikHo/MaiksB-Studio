@@ -15,6 +15,8 @@ public static class DesktopServices
     {
         var services = new ServiceCollection();
         services.AddSingleton<MarkdownSourceScanner>();
+        services.AddSingleton<IMarkdownSourceScanner>(provider => provider.GetRequiredService<MarkdownSourceScanner>());
+        services.AddSingleton<ImportMarkdownSource>();
         services.AddSingleton<SearchDocuments>();
         services.AddSingleton<IWorkspaceStoreFactory, WorkspaceStoreFactory>();
         services.AddTransient<WorkspaceViewModel>();

@@ -24,6 +24,8 @@ public sealed class WorkspaceResourcesTests
         Assert.Equal(workspaceLabel, copy.WorkspaceLabel);
         Assert.Equal(languageButton, copy.LanguageButton);
         Assert.Equal(emptyTitle, copy.EmptyTitle);
+        Assert.Contains(language == UiLanguage.Deutsch ? "Suchindex" : "search index", copy.IndexPending,
+            StringComparison.OrdinalIgnoreCase);
         Assert.False(string.IsNullOrWhiteSpace(copy.EmptyDescription));
     }
 

@@ -162,3 +162,23 @@ git diff --check
 | Diff-Prüfung | `git diff --check` sauber |
 
 Headless belegt Command-Binding und deterministische Zustands-/Lebenszyklusfälle. Es belegt keine plattformspezifischen Dialogeigenschaften. Das Release-/Installer-Profil und der Produktumfang wurden nicht geändert; kein natives Release wurde erstellt.
+
+## Issue #22/#23: expliziter Quellenimport und getrennte Grant-/Indexgrenzen
+
+Abnahme des ersten Import-Schnitts lokal auf Debian 13 / Linux x64 / .NET SDK 10.0.404 mit dem vorhandenen SDK- und NuGet-Cache unter `/workspace/.maiksb-tools`. Restore lief locked; keine Lockfiles oder Paketversionen änderten sich.
+
+| Prüfschritt | Befehl | Ergebnis |
+|---|---|---|
+| Locked Restore | `dotnet restore MaiksB.Studio.sln --locked-mode` | Exit 0; alle Projekte aktuell |
+| Strict Release-Build | `dotnet build MaiksB.Studio.sln --configuration Release --no-restore -warnaserror` | Exit 0; 0 Warnungen, 0 Fehler |
+| Plattformmatrix-Filter | `dotnet test tests/MaiksB.Studio.Tests/MaiksB.Studio.Tests.csproj --configuration Release --no-build --filter 'Suite=Unit|Suite=Integration'` | Exit 0; 42 bestanden, 0 übersprungen |
+| Core-/Architektur-Gate | `dotnet test tests/MaiksB.Studio.Core.Tests/MaiksB.Studio.Core.Tests.csproj --configuration Release --no-build` | Exit 0; 38 bestanden |
+| CI-SBOM-Graphgate | `python3 -m unittest tools/test_create_sbom.py` | Exit 0; 1 bestanden |
+| Avalonia Headless | `dotnet test tests/MaiksB.Studio.Tests/MaiksB.Studio.Tests.csproj --configuration Release --no-build --filter 'Suite=Headless'` | Exit 0; 16 bestanden |
+| Gesamtsuite | `dotnet test MaiksB.Studio.sln --configuration Release --no-build --no-restore` | Exit 0; 38 Core- plus 58 Desktoptests bestanden |
+| SPDX SBOM | `python3 tools/create-sbom.py --packages /workspace/.maiksb-tools/.nuget/packages --output /tmp/maiksb-studio-source-import.spdx.json` | Exit 0; SPDX 2.3, 53 NuGet-Pakete, 5 Projekte; SHA-256 `e4deabf9f94ca9b2222d49d387bbee56f12b6bf28762e14820ec420077f68e5e` |
+| Vulnerability-Audit | `dotnet list MaiksB.Studio.sln package --include-transitive --vulnerable` | Exit 0; keine anfälligen Pakete in den fünf Projekten |
+
+Die Fakes prüfen Importreihenfolge, vollständigen gegenüber Teilscan, Cancellation unmittelbar vor dem Grant, Indexfehler und Indexabbruch nach erfolgreichem Grant, Wiederholung, deaktivierten Grant, Scope und Überschneidung. SQLite-Integration belegt einen autoritativen Grant ohne FTS-Eintrag nach Indexfehler, WorkspaceStore-Neuöffnung und anschließenden Index-Retry. Headless deckt den verzögerten read-only Vorschauabschluss nach Workspacewechsel und verworfene UI-Ergebnisse bei Picker-/Scan-Cancellation ab. Bestehende Tests für Workspace-Scope, Widerruf, Neustart, FTS und Fehlergrenzen liefen in der Gesamtsuite mit.
+
+**Separater Windows-Parallel-Schreibbefund:** `WorkspaceStoreTests.IndependentConnectionsSerializeWritesWithoutLosingValues` startet 32 Schreibaufgaben über zwei unabhängige Store-Instanzen. Der SQLite-Busy-Timeout ist weiterhin 2 Sekunden. Der Test bestand im Linux-Lauf der 42 Unit-/Integrationstests; Windows kann in dieser Cloud-Umgebung nicht nativ ausgeführt werden und wird deshalb ausschließlich durch den Windows-Job der PR-Matrix bewertet. Der Timeout wurde nicht erhöht und der Test nicht abgeschwächt. Ein mögliches Windows-Scheitern muss anhand des konkreten CI-Fehlers (SQLITE_BUSY/Dateihandle/Assertion) separat diagnostiziert werden, statt es aus dem Linux-Ergebnis abzuleiten. macOS x64/arm64 und Windows sind lokal nicht geprüft; kein nativer GUI-Start fand statt.

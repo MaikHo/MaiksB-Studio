@@ -56,6 +56,30 @@ public sealed class WorkspaceWindowSmokeTests
         }
     }
 
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task ImportPreviewCompletingAfterWorkspaceChangeIsDiscarded()
+    {
+        SetupHeadless();
+        using var source = new TemporaryDirectory();
+        using var workspace = new TemporaryDirectory();
+        var scanner = new BlockingMarkdownScanner();
+        var viewModel = WorkspaceViewModelFixture.Create(importMarkdownSource: new ImportMarkdownSource(scanner));
+
+        var importing = viewModel.ImportFolderAsync(source.Path);
+        await scanner.Entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        await viewModel.OpenWorkspaceAsync(workspace.Path);
+        scanner.Release.TrySetResult(new MarkdownScanResult(ScanStatus.Complete,
+            [new("note.md", "synthetic")], SourcePath: System.IO.Path.GetFullPath(source.Path)));
+        await importing;
+
+        Assert.True(viewModel.IsWorkspaceOpen);
+        Assert.Null(viewModel.Scan);
+        Assert.Null(viewModel.LastCompleteScan);
+        Assert.DoesNotContain(source.Path, viewModel.ExplorerStatus, StringComparison.Ordinal);
+        viewModel.DisposeSourceWatchers();
+    }
+
     /// <summary>Checks the production provider graph, constructor boundaries, and bindings on its loaded XAML instance.</summary>
     [AvaloniaFact]
     [Trait("Suite", "Headless")]
@@ -66,7 +90,7 @@ public sealed class WorkspaceWindowSmokeTests
         var viewModelConstructors = typeof(WorkspaceViewModel).GetConstructors();
         var viewModelConstructor = Assert.Single(viewModelConstructors);
         Assert.Equal(new[] { typeof(MarkdownSourceScanner), typeof(MaiksB.Studio.Core.Search.SearchDocuments),
-            typeof(IWorkspaceStoreFactory), typeof(IProgress<string>) },
+            typeof(ImportMarkdownSource), typeof(IWorkspaceStoreFactory), typeof(IProgress<string>) },
             viewModelConstructor.GetParameters().Select(parameter => parameter.ParameterType));
         var windowConstructor = Assert.Single(typeof(MainWindow).GetConstructors());
         Assert.Equal(new[] { typeof(WorkspaceViewModel) },
@@ -194,11 +218,11 @@ public sealed class WorkspaceWindowSmokeTests
         ExecuteBoundCommandDetached(pickerWindow.FindControl<Button>("CancelImportButton")!.Command!);
         await activeImport;
         await WaitForCanExecute(pickerWindow.FindControl<Button>("ImportButton")!.Command!, true);
-        Assert.True(pickerViewModel.Scan?.Status == ScanStatus.Cancelled, pickerViewModel.Scan?.ErrorCode);
+        Assert.Equal(ScanStatus.Complete, pickerViewModel.Scan?.Status);
         Assert.Equal(ScanStatus.Complete, pickerViewModel.LastCompleteScan?.Status);
-        Assert.Equal("Scan abgebrochen. Bestehende Einträge bleiben erhalten.", pickerViewModel.ScanSummary);
+        Assert.Equal("Scan vollständig: 1 Markdown-Dateien.", pickerViewModel.ScanSummary);
         pickerViewModel.Language = UiLanguage.English;
-        Assert.Equal("Scan cancelled. Existing entries are kept.", pickerViewModel.ScanSummary);
+        Assert.Equal("Scan complete: 1 Markdown files.", pickerViewModel.ScanSummary);
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
         Assert.True(CanExecute(pickerWindow.FindControl<Button>("ImportButton")!.Command!));
         Assert.False(pickerViewModel.IsBusy);
@@ -206,7 +230,7 @@ public sealed class WorkspaceWindowSmokeTests
         cancelNextScannedEntry = true;
         await ExecuteBoundCommand(pickerWindow.FindControl<Button>("ImportButton")!.Command!);
         Assert.Null(cancelCallbackError);
-        Assert.True(pickerViewModel.Scan?.Status == ScanStatus.Cancelled, pickerViewModel.Scan?.ErrorCode);
+        Assert.Equal(ScanStatus.Complete, pickerViewModel.Scan?.Status);
         Assert.Equal(ScanStatus.Complete, pickerViewModel.LastCompleteScan?.Status);
         picker.Failure = new InvalidOperationException("synthetic picker failure");
         await ExecuteBoundCommand(pickerWindow.FindControl<Button>("ImportButton")!.Command!);
@@ -760,7 +784,7 @@ public sealed class WorkspaceWindowSmokeTests
 
         picker.CompleteFirst(lateSource.Path);
         await import.WaitAsync(TimeSpan.FromSeconds(3));
-        Assert.Equal(ScanStatus.Cancelled, viewModel.Scan?.Status);
+        Assert.Null(viewModel.Scan);
         Assert.Empty(viewModel.Sources);
         Assert.False(viewModel.IsBusy);
 
@@ -1025,6 +1049,18 @@ public sealed class WorkspaceWindowSmokeTests
         {
             signal.TrySetResult();
             return selection;
+        }
+    }
+
+    private sealed class BlockingMarkdownScanner : IMarkdownSourceScanner
+    {
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource<MarkdownScanResult> Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Task<MarkdownScanResult> ScanAsync(string root, CancellationToken cancellationToken = default,
+            IProgress<string>? inspectedEntries = null)
+        {
+            Entered.TrySetResult();
+            return Release.Task.WaitAsync(cancellationToken);
         }
     }
 

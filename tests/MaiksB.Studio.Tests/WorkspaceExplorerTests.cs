@@ -9,6 +9,35 @@ public sealed class WorkspaceExplorerTests
 {
     [Fact]
     [Trait("Suite", "Integration")]
+    public async Task ImportCommitsGrantSeparatelyAndRetryBuildsIndexAfterReopen()
+    {
+        var data = NewRoot(); var sourceRoot = NewRoot();
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(sourceRoot, "note.md"), "separate boundary phrase");
+            var workspaceId = WorkspaceId.Create();
+            var store = await WorkspaceStore.OpenAsync(data, workspaceId);
+            var importer = new ImportMarkdownSource(new MarkdownSourceScanner());
+
+            var first = await importer.ExecuteAsync(workspaceId.Value, data, sourceRoot, store, new FailingIndexer());
+
+            Assert.Equal(SourceImportDisposition.GrantCommittedIndexPending, first.Disposition);
+            var committed = Assert.Single(await store.GetEnabledSourcesAsync());
+            Assert.Equal(sourceRoot, committed.Root);
+            Assert.Empty(await SearchScopeAsync(store, "separate boundary"));
+
+            store = await WorkspaceStore.OpenAsync(data, workspaceId);
+            var retry = await importer.RetryIndexAsync(workspaceId.Value, committed.SourceId, sourceRoot, store, store);
+
+            Assert.Equal(SourceImportDisposition.AlreadyGrantedIndexed, retry.Disposition);
+            var hit = Assert.Single(await SearchScopeAsync(store, "separate boundary"));
+            Assert.Equal(committed.SourceId, hit.SourceId);
+        }
+        finally { Directory.Delete(data, true); Directory.Delete(sourceRoot, true); }
+    }
+
+    [Fact]
+    [Trait("Suite", "Integration")]
     public async Task RecognizedVersionTwoPairMigratesAndInitializesFts5()
     {
         var data = NewRoot(); var source = NewRoot();
@@ -242,4 +271,10 @@ public sealed class WorkspaceExplorerTests
 
     // File path is a stable workspace identity source only in this synthetic test fixture.
     private static Task<string> ReadWorkspaceId(WorkspaceStore store) => Task.FromResult(Path.GetFileName(Path.GetDirectoryName(store.WorkspaceFilePath)!));
+
+    private sealed class FailingIndexer : ISourceIndexer
+    {
+        public Task IndexCompleteSourceAsync(string workspaceId, string sourceId, MarkdownScanResult scan,
+            CancellationToken cancellationToken) => throw new IOException("synthetic index failure");
+    }
 }

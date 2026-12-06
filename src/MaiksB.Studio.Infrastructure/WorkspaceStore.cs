@@ -7,7 +7,7 @@ using MaiksB.Studio.Core.Search;
 namespace MaiksB.Studio.Persistence;
 
 /// <summary>Small local store with separate authoritative workspace and rebuildable index files.</summary>
-public sealed class WorkspaceStore : ISearchIndex
+public sealed class WorkspaceStore : ISearchIndex, ISourceGrantStore, ISourceIndexer
 {
     private const int SchemaVersion = 3;
     private const int MaxSourcesPerWorkspace = 512;
@@ -149,14 +149,19 @@ public sealed class WorkspaceStore : ISearchIndex
         ValidateSource(sourceId, root);
         var fullRoot = Path.GetFullPath(root);
         var existed = false;
+        cancellationToken.ThrowIfCancellationRequested();
         using (var connection = OpenVerified(_workspacePath, DatabaseKind.Workspace))
         using (var transaction = connection.BeginTransaction(deferred: false))
         {
             using var lookup = connection.CreateCommand(); lookup.Transaction = transaction;
             lookup.CommandText = "SELECT root FROM source_grants WHERE source_id=$id;"; lookup.Parameters.AddWithValue("$id", sourceId);
             var previousRoot = lookup.ExecuteScalar() as string;
-            if (previousRoot is not null && !string.Equals(previousRoot, fullRoot, StringComparison.Ordinal))
-                throw new InvalidOperationException("Eine Quellen-ID ist unveränderlich an ihre ausgewählte Wurzel gebunden.");
+            if (previousRoot is not null)
+            {
+                if (!SourcePathRules.SamePath(previousRoot, fullRoot))
+                    throw new InvalidOperationException("Eine Quellen-ID ist unveränderlich an ihre ausgewählte Wurzel gebunden.");
+                fullRoot = previousRoot;
+            }
             using (var count = connection.CreateCommand())
             {
                 count.Transaction = transaction;
@@ -167,10 +172,12 @@ public sealed class WorkspaceStore : ISearchIndex
             }
             existed = previousRoot is not null;
             using var command = connection.CreateCommand(); command.Transaction = transaction;
+            cancellationToken.ThrowIfCancellationRequested();
             command.CommandText = existed
                 ? "UPDATE source_grants SET enabled=0 WHERE source_id=$id;"
                 : "INSERT INTO source_grants(source_id,root,enabled) VALUES($id,$root,1);";
             command.Parameters.AddWithValue("$id", sourceId); command.Parameters.AddWithValue("$root", fullRoot); command.ExecuteNonQuery();
+            cancellationToken.ThrowIfCancellationRequested();
             transaction.Commit();
         }
         if (existed)
@@ -185,7 +192,9 @@ public sealed class WorkspaceStore : ISearchIndex
             cancellationToken.ThrowIfCancellationRequested();
             using var connection = OpenVerified(_workspacePath, DatabaseKind.Workspace);
             using var activate = connection.CreateCommand(); activate.CommandText = "UPDATE source_grants SET enabled=1 WHERE source_id=$id AND root=$root;";
-            activate.Parameters.AddWithValue("$id", sourceId); activate.Parameters.AddWithValue("$root", fullRoot); activate.ExecuteNonQuery();
+            activate.Parameters.AddWithValue("$id", sourceId); activate.Parameters.AddWithValue("$root", fullRoot);
+            cancellationToken.ThrowIfCancellationRequested();
+            activate.ExecuteNonQuery();
         }
     }, cancellationToken);
 
@@ -222,7 +231,8 @@ public sealed class WorkspaceStore : ISearchIndex
     {
         if (scan.Status != ScanStatus.Complete || scan.SourcePath is null) throw new InvalidOperationException("Nur ein vollständiger Scan darf abgeglichen werden.");
         var root = GetEnabledSourceRoot(sourceId);
-        if (!string.Equals(Path.GetFullPath(root), Path.GetFullPath(scan.SourcePath), StringComparison.Ordinal)) throw new InvalidOperationException("Scan und Freigabequelle stimmen nicht überein.");
+        if (!SourcePathRules.SamePath(root, scan.SourcePath)) throw new InvalidOperationException("Scan und Freigabequelle stimmen nicht überein.");
+        cancellationToken.ThrowIfCancellationRequested();
         using var connection = OpenVerified(_indexPath, DatabaseKind.Index);
         using var transaction = connection.BeginTransaction(deferred: false);
         Execute(connection, transaction, "DELETE FROM search_fts WHERE source_id=$id;", ("$id", sourceId));
@@ -234,8 +244,37 @@ public sealed class WorkspaceStore : ISearchIndex
             Execute(connection, transaction, "INSERT INTO search_fts(source_id,relative_path,revision,content) VALUES($id,$path,$rev,$content);",
                 ("$id", sourceId), ("$path", document.RelativePath), ("$rev", revision), ("$content", document.Content));
         }
+        cancellationToken.ThrowIfCancellationRequested();
         transaction.Commit();
     }, cancellationToken);
+
+    Task<IReadOnlyList<SourceGrant>> ISourceGrantStore.GetSourceGrantsAsync(string workspaceId,
+        CancellationToken cancellationToken) => Task.Run<IReadOnlyList<SourceGrant>>(() =>
+    {
+        EnsureWorkspace(workspaceId);
+        cancellationToken.ThrowIfCancellationRequested();
+        using var connection = OpenVerified(_workspacePath, DatabaseKind.Workspace);
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT source_id,root,enabled FROM source_grants ORDER BY source_id;";
+        using var reader = command.ExecuteReader();
+        var grants = new List<SourceGrant>();
+        while (reader.Read()) grants.Add(new(reader.GetString(0), reader.GetString(1), reader.GetInt32(2) == 1));
+        return grants;
+    }, cancellationToken);
+
+    Task ISourceGrantStore.GrantSourceAsync(string workspaceId, string sourceId, string root,
+        CancellationToken cancellationToken)
+    {
+        EnsureWorkspace(workspaceId);
+        return GrantSourceAsync(sourceId, root, cancellationToken);
+    }
+
+    Task ISourceIndexer.IndexCompleteSourceAsync(string workspaceId, string sourceId, MarkdownScanResult scan,
+        CancellationToken cancellationToken)
+    {
+        EnsureWorkspace(workspaceId);
+        return IndexCompleteSourceAsync(sourceId, scan, cancellationToken);
+    }
 
     /// <summary>Returns active grants from this workspace after checking the requested identity.</summary>
     public Task<IReadOnlyCollection<string>> GetEnabledSourceIdsAsync(string workspaceId, CancellationToken cancellationToken) => Task.Run<IReadOnlyCollection<string>>(() =>
@@ -293,7 +332,7 @@ public sealed class WorkspaceStore : ISearchIndex
     {
         using var connection = OpenVerified(_workspacePath, DatabaseKind.Workspace); using var command = connection.CreateCommand();
         command.CommandText = "SELECT source_id,root FROM source_grants WHERE enabled=1 ORDER BY source_id;";
-        using var reader = command.ExecuteReader(); var list = new List<SourceGrant>(); while (reader.Read()) list.Add(new(reader.GetString(0), reader.GetString(1))); return list;
+        using var reader = command.ExecuteReader(); var list = new List<SourceGrant>(); while (reader.Read()) list.Add(new(reader.GetString(0), reader.GetString(1), true)); return list;
     }, cancellationToken);
 
     private string GetEnabledSourceRoot(string id)
@@ -317,8 +356,6 @@ public sealed class WorkspaceStore : ISearchIndex
     private static string SearchExpression(string query) =>
         string.Join(" AND ", SearchQueryRules.ValidateQuery(query).Select(term => "\"" + term + "\""));
 
-    /// <summary>One opaque source grant.</summary>
-    public sealed record SourceGrant(string SourceId, string Root);
     /// <summary>Runs database I/O off the caller/UI thread through Task.Run APIs.</summary>
     public string WorkspaceFilePath => _workspacePath;
 
