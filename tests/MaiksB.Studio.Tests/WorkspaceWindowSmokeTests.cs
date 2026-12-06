@@ -1270,7 +1270,15 @@ public sealed class WorkspaceWindowSmokeTests
 
     [AvaloniaFact]
     [Trait("Suite", "Headless")]
-    public async Task IncompleteManualReindexKeepsLastCompleteScanHitsAndIndex()
+    public Task IncompleteManualReindexKeepsLastCompleteScanHitsAndIndex() =>
+        AssertRejectedManualReindexKeepsLastCompleteScanHitsAndIndex(ScanStatus.Incomplete);
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public Task FailedManualReindexKeepsLastCompleteScanHitsAndIndex()
+        => AssertRejectedManualReindexKeepsLastCompleteScanHitsAndIndex(ScanStatus.Failed);
+
+    private async Task AssertRejectedManualReindexKeepsLastCompleteScanHitsAndIndex(ScanStatus status)
     {
         SetupHeadless();
 
@@ -1291,14 +1299,58 @@ public sealed class WorkspaceWindowSmokeTests
         Assert.NotNull(completeScan);
         Assert.NotNull(lastComplete);
 
-        scanner.NextResult = new MarkdownScanResult(ScanStatus.Incomplete, [], SourcePath: source.Path);
+        scanner.NextResult = new MarkdownScanResult(status, [], SourcePath: source.Path);
         viewModel.SelectedSource = Assert.Single(viewModel.Sources);
         await viewModel.ReindexAsync();
 
         Assert.Same(completeScan, viewModel.Scan);
         Assert.Same(lastComplete, viewModel.LastCompleteScan);
         Assert.Same(hit, Assert.Single(viewModel.SearchHits));
+        Assert.Equal(status == ScanStatus.Incomplete ? viewModel.Copy.ScanIncomplete : viewModel.Copy.ScanFailed, viewModel.ExplorerStatus);
+        window.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        await viewModel.DisposeSourceWatchersAsync();
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task StaleHitWithRejectedReconciliationDoesNotReportRefreshOrReplaceIndex()
+    {
+        SetupHeadless();
+
+        using var workspace = new TemporaryDirectory();
+        using var source = new TemporaryDirectory();
+        await File.WriteAllTextAsync(Path.Combine(source.Path, "note.md"), "baseline stale hit phrase");
+        var scanner = new ReindexScenarioScanner();
+        var viewModel = WorkspaceViewModelFixture.Create(scanner: scanner);
+        var window = new MainWindow(viewModel);
+        window.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        await viewModel.OpenWorkspaceAsync(workspace.Path);
+        await viewModel.ImportFolderAsync(source.Path);
+        viewModel.SearchQuery = "baseline stale hit";
+        await viewModel.SearchAsync();
+        var hit = Assert.Single(viewModel.SearchHits);
+        viewModel.SelectedHit = hit;
+        var previousDocument = viewModel.SelectedDocument;
+        var previousScan = viewModel.Scan;
+        var previousComplete = viewModel.LastCompleteScan;
+        var workspaceId = WorkspaceId.Parse((await File.ReadAllTextAsync(Path.Combine(workspace.Path, ".maiksb-workspace-id"))).Trim());
+        var indexPath = Path.Combine(workspace.Path, workspaceId.Value, "index.sqlite");
+        var rowsBefore = await CountSourceIndexRowsAsync(indexPath, hit.SourceId);
+
+        scanner.EnqueueResult(new MarkdownScanResult(ScanStatus.Complete,
+            [new MarkdownDocument("note.md", "changed stale hit phrase")], SourcePath: source.Path));
+        scanner.EnqueueResult(new MarkdownScanResult(ScanStatus.Incomplete, [], SourcePath: source.Path));
+        Assert.False(await viewModel.OpenSelectedHitAsync());
+
+        Assert.Same(previousDocument, viewModel.SelectedDocument);
+        Assert.Same(previousScan, viewModel.Scan);
+        Assert.Same(previousComplete, viewModel.LastCompleteScan);
         Assert.Equal(viewModel.Copy.ScanIncomplete, viewModel.ExplorerStatus);
+        Assert.Equal(rowsBefore, await CountSourceIndexRowsAsync(indexPath, hit.SourceId));
+        var store = await WorkspaceStore.OpenAsync(workspace.Path, workspaceId);
+        Assert.Single(await store.SearchAsync(workspaceId.Value, "baseline stale hit", 10, [hit.SourceId], CancellationToken.None));
+        Assert.Empty(await store.SearchAsync(workspaceId.Value, "changed stale hit", 10, [hit.SourceId], CancellationToken.None));
+
         window.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
         await viewModel.DisposeSourceWatchersAsync();
     }
@@ -1426,6 +1478,7 @@ public sealed class WorkspaceWindowSmokeTests
         var scanBeforeUnavailableReindex = viewModel.Scan;
         await viewModel.ReindexAsync();
         Assert.Equal(scanBeforeUnavailableReindex, viewModel.Scan);
+        Assert.Equal(viewModel.Copy.ScanUnreachable, viewModel.ExplorerStatus);
         viewModel.SearchQuery = "workspace storage token";
         await viewModel.SearchAsync();
         Assert.Empty(viewModel.SearchHits);
@@ -1519,12 +1572,15 @@ public sealed class WorkspaceWindowSmokeTests
     private sealed class ReindexScenarioScanner : IMarkdownSourceScanner
     {
         private readonly MarkdownSourceScanner _inner = new();
+        private readonly Queue<MarkdownScanResult> _queuedResults = new();
         public MarkdownScanResult? NextResult { get; set; }
+        public void EnqueueResult(MarkdownScanResult result) => _queuedResults.Enqueue(result);
         public Task<MarkdownScanResult> ScanAsync(string root, CancellationToken cancellationToken = default,
             IProgress<string>? inspectedEntries = null)
         {
-            var next = NextResult;
-            NextResult = null;
+            MarkdownScanResult? next;
+            if (_queuedResults.TryDequeue(out var queued)) next = queued;
+            else { next = NextResult; NextResult = null; }
             return next is null
                 ? _inner.ScanAsync(root, cancellationToken, inspectedEntries)
                 : Task.FromResult(next with { SourcePath = Path.GetFullPath(root) });
