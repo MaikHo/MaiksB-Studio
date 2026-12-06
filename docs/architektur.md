@@ -14,7 +14,9 @@ Das Workspace-ViewModel behält nativen Dialog, ReactiveCommand, Busy-/Cancellat
 
 Details zum Importschnitt stehen in [ADR 0008](adr/0008.md); Öffnungsgrenzen, Fehlerzustände und Testbelege stehen in [ADR 0009](adr/0009.md).
 
-Markdown wird mit Markdig 1.6.0 und deaktiviertem HTML in AST geparst und als native Avalonia-Textcontrols angezeigt. Die erste Darstellung unterstützt Überschriften, Absätze, Listen und Codeblöcke; nicht unterstützte Blocktypen werden ausgelassen. Links, Bilder, HTML und Mermaid bleiben inert. FTS5 liegt in `index.sqlite`; Quellenfreigaben sind autoritativ in `workspace.sqlite`. Der Dateiwatcher löst ausschließlich denselben begrenzten Vollabgleich aus; Fehler und unvollständige Scans schreiben keinen neuen Indexstand.
+Manuelles Reindexieren und alle technischen Dateisystem-, Overflow- und Periodiksignale laufen durch Core `ReconcileSource`. Der Use Case verlangt vor Scan und vor Indexierung eine aktive, exakt Workspace-/Source-/Root-gebundene Freigabe; nur einen vollständigen, korrekt gebundenen Scan indexiert er. `MarkdownSourceReconciler` plant den Use Case über den bereits vorhandenen Workspace-Owner-Semaphore und führt keine fachliche Grantentscheidung aus. Unvollständige, abgebrochene oder nicht gebundene Ergebnisse ersetzen weder Index noch die aktuelle Dokument-/Preview-/`LastCompleteScan`-Anzeige. Die UI übernimmt einen erfolgreichen vollständigen Indexstand nur nach den existierenden Workspace-, Operation- und Quellenepochen am Dispatcher. ADR 0011 hält Ablauf, Abwägung und Grenzen fest.
+
+Markdown wird mit Markdig 1.6.0 und deaktiviertem HTML in AST geparst und als native Avalonia-Textcontrols angezeigt. Die erste Darstellung unterstützt Überschriften, Absätze, Listen und Codeblöcke; nicht unterstützte Blocktypen werden ausgelassen. Links, Bilder, HTML und Mermaid bleiben inert. FTS5 liegt in `index.sqlite`; Quellenfreigaben sind autoritativ in `workspace.sqlite`. Ein vollständig erfolgreiches Reconciliation ersetzt den Index einer Quelle transaktional; Grantlesung und Indexdatei sind keine gemeinsame Transaktion und keine prozessübergreifende Atomaritätszusage.
 
 - [ADR 0001: Ein modularer Monolith mit zwei Hosts](adr/0001.md)
 - [ADR 0002: Workspace-Grenzen und getrennte Datenlebenszyklen](adr/0002.md)
@@ -24,6 +26,7 @@ Markdown wird mit Markdig 1.6.0 und deaktiviertem HTML in AST geparst und als na
 - [ADR 0006: Drei Produktionsprojekte und ein überprüfbares Such-Gate](adr/0006.md)
 - [ADR 0007: Core koordiniert den ersten expliziten Suchschnitt](adr/0007.md)
 - [ADR 0008: Core importiert explizit ausgewählte Quellen](adr/0008.md)
+- [ADR 0011: Reindexierung und Watcher teilen einen Reconciliation-Use-Case](adr/0011.md)
 
 Entscheidungen werden versioniert revidiert. Ungeprüfte Plattform- und Paketannahmen bleiben als solche kenntlich.
 

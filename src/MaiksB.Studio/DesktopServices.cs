@@ -19,6 +19,7 @@ public static class DesktopServices
         services.AddSingleton<MarkdownSourceScanner>();
         services.AddSingleton<IMarkdownSourceScanner>(provider => provider.GetRequiredService<MarkdownSourceScanner>());
         services.AddSingleton<ImportMarkdownSource>();
+        services.AddSingleton<ReconcileSource>();
         services.AddSingleton<SearchDocuments>();
         services.AddSingleton<IWorkspaceIdentityResolver, WorkspaceIdentityResolver>();
         services.AddSingleton<IWorkspaceSessionFactory, WorkspaceStoreFactory>();

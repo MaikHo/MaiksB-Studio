@@ -347,25 +347,30 @@ public sealed class WorkspaceExplorerTests
             var store = await WorkspaceStore.OpenAsync(data, WorkspaceId.Create()); var sourceId = Guid.NewGuid().ToString("N");
             await store.GrantSourceAsync(sourceId, source);
             var grant = Assert.Single(await store.GetEnabledSourcesAsync());
-            reconciler = new MarkdownSourceReconciler((ISourceIndexer)store, store.Id, grant, new MarkdownSourceScanner());
-            await reconciler.ReconcileAsync();
+            var reconciliation = new ReconcileSource(new MarkdownSourceScanner());
+            reconciler = new MarkdownSourceReconciler(store, grant, reconciliation);
+            var initial = await reconciler.ReconcileAsync(grant);
+            Assert.Equal(SourceReconciliationDisposition.Indexed, initial.Disposition);
             Assert.Single(await SearchScopeAsync(store, "initial"));
 
             await File.WriteAllTextAsync(Path.Combine(source, "note.md"), "updated content");
             reconciler.SignalForReconciliation(); reconciler.SignalForReconciliation();
-            var afterDuplicateHints = await reconciler.ReconcileAsync();
+            var afterDuplicateHints = await reconciler.ReconcileAsync(grant);
+            Assert.Equal(SourceReconciliationDisposition.Indexed, afterDuplicateHints.Disposition);
             Assert.Equal(ScanStatus.Complete, afterDuplicateHints.Status);
             Assert.Empty(await SearchScopeAsync(store, "initial")); Assert.Single(await SearchScopeAsync(store, "updated"));
 
             await File.WriteAllTextAsync(Path.Combine(source, "unannounced.md"), "unannounced content");
             // Simulates a lost event: startup/manual reconciliation scans the same complete root.
-            await reconciler.ReconcileAsync();
+            await reconciler.ReconcileAsync(grant);
             Assert.Single(await SearchScopeAsync(store, "unannounced"));
 
             await File.WriteAllTextAsync(Path.Combine(source, "too-large.md"), "123456789");
             var limitedScanner = new MarkdownSourceScanner(new MarkdownScanLimits(MaxFileBytes: 4));
-            limited = new MarkdownSourceReconciler((ISourceIndexer)store, store.Id, grant, limitedScanner);
-            var incomplete = await limited.ReconcileAsync();
+            limited = new MarkdownSourceReconciler(store, grant, new ReconcileSource(limitedScanner));
+            var incomplete = await limited.ReconcileAsync(grant);
+            Assert.Equal(SourceReconciliationDisposition.ScanRejected, incomplete.Disposition);
+            Assert.Empty(incomplete.Documents);
             Assert.Equal(ScanStatus.Incomplete, incomplete.Status);
             Assert.Single(await SearchScopeAsync(store, "unannounced"));
         }
@@ -377,10 +382,67 @@ public sealed class WorkspaceExplorerTests
         }
     }
 
+    [Fact]
+    [Trait("Suite", "Integration")]
+    public async Task SqliteGrantChangedDuringBoundedReconciliationPreservesPreviousIndexRows()
+    {
+        var data = NewRoot();
+        var source = NewRoot();
+        MarkdownSourceReconciler? reconciler = null;
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(source, "note.md"), "previous indexed phrase");
+            var store = await WorkspaceStore.OpenAsync(data, WorkspaceId.Create());
+            var sourceId = Guid.NewGuid().ToString("N");
+            await store.GrantSourceAsync(sourceId, source);
+            var grant = Assert.Single(await store.GetEnabledSourcesAsync());
+            await store.IndexCompleteSourceAsync(sourceId, await new MarkdownSourceScanner().ScanAsync(source));
+            var rowsBefore = await CountIndexedRowsAsync(data, store.Id, sourceId);
+            await File.WriteAllTextAsync(Path.Combine(source, "note.md"), "replacement phrase");
+            var scanner = new ActionAfterScanScanner(new MarkdownSourceScanner(), () => store.DisableSourceAsync(sourceId));
+            reconciler = new MarkdownSourceReconciler(store, grant, new ReconcileSource(scanner));
+
+            var result = await reconciler.ReconcileAsync(grant);
+
+            Assert.Equal(SourceReconciliationDisposition.NotAuthorized, result.Disposition);
+            Assert.Empty(result.Documents);
+            Assert.Equal(rowsBefore, await CountIndexedRowsAsync(data, store.Id, sourceId));
+            Assert.Empty(await store.GetEnabledSourcesAsync());
+        }
+        finally
+        {
+            if (reconciler is not null) await reconciler.DisposeAsync();
+            Directory.Delete(data, true);
+            Directory.Delete(source, true);
+        }
+    }
+
     private static async Task<IReadOnlyList<MaiksB.Studio.Core.Search.SearchHit>> SearchScopeAsync(WorkspaceStore store, string query, int limit = 20)
     {
         var scope = (await store.GetEnabledSourcesAsync()).Select(source => source.SourceId).ToArray();
         return await store.SearchAsync(store.Id, query, limit, scope, CancellationToken.None);
+    }
+
+    private static async Task<long> CountIndexedRowsAsync(string dataRoot, string workspaceId, string sourceId)
+    {
+        var indexPath = Path.Combine(dataRoot, workspaceId, "index.sqlite");
+        await using var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = indexPath, Pooling = false }.ToString());
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT COUNT(*) FROM search_fts WHERE source_id=$id;";
+        command.Parameters.AddWithValue("$id", sourceId);
+        return (long)(await command.ExecuteScalarAsync())!;
+    }
+
+    private sealed class ActionAfterScanScanner(IMarkdownSourceScanner inner, Func<Task> afterScan) : IMarkdownSourceScanner
+    {
+        public async Task<MarkdownScanResult> ScanAsync(string root, CancellationToken cancellationToken = default,
+            IProgress<string>? inspectedEntries = null)
+        {
+            var result = await inner.ScanAsync(root, cancellationToken, inspectedEntries);
+            await afterScan();
+            return result;
+        }
     }
 
     private static async Task<long> CountSourceIndexRowsAsync(WorkspaceStore store, string sourceId)
@@ -443,8 +505,9 @@ public sealed class WorkspaceExplorerTests
         public int FailuresRemaining { get; set; } = failuresRemaining;
         public int DisposeAsyncCalls { get; private set; }
         public void Activate() { }
-        public Task<MarkdownScanResult> ReconcileAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult(new MarkdownScanResult(ScanStatus.Complete, Array.Empty<MarkdownDocument>(), SourcePath: Path.GetTempPath()));
+        public Task<SourceReconciliationResult> ReconcileAsync(SourceGrant expectedGrant, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new SourceReconciliationResult(SourceReconciliationDisposition.Indexed,
+                new MarkdownScanResult(ScanStatus.Complete, Array.Empty<MarkdownDocument>(), SourcePath: expectedGrant.Root)));
         public void SignalForReconciliation() { }
         public void Dispose() { }
         public async ValueTask DisposeAsync()

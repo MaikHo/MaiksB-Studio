@@ -1,5 +1,6 @@
 using MaiksB.Studio.Sources;
 using MaiksB.Studio.Core.Workspaces;
+using MaiksB.Studio.Core.Sources;
 using System.Diagnostics;
 
 namespace MaiksB.Studio.Sources;
@@ -12,7 +13,11 @@ public sealed class WorkspaceResourcesFactory : IWorkspaceResourcesFactory
 
     /// <summary>Creates production resources using the bounded Markdown reconciler.</summary>
     public WorkspaceResourcesFactory(IMarkdownSourceScanner scanner)
-        : this(scanner, static (session, grant, sourceScanner) => new MarkdownSourceReconciler(session, session.Id, grant, sourceScanner)) { }
+        : this(scanner, new ReconcileSource(scanner)) { }
+
+    /// <summary>Creates production resources that route every reconciliation trigger through one Core use case.</summary>
+    public WorkspaceResourcesFactory(IMarkdownSourceScanner scanner, ReconcileSource reconcileSource)
+        : this(scanner, (session, grant, _) => new MarkdownSourceReconciler(session, grant, reconcileSource)) { }
 
     internal WorkspaceResourcesFactory(IMarkdownSourceScanner scanner,
         Func<IWorkspaceSession, SourceGrant, IMarkdownSourceScanner, ISourceReconciler> createReconciler)

@@ -1,15 +1,16 @@
 using MaiksB.Studio.Sources;
 using MaiksB.Studio.Core.Workspaces;
+using MaiksB.Studio.Core.Sources;
 
 namespace MaiksB.Studio.Sources;
 
 /// <summary>Treats watcher notifications as hints and converges through the bounded scanner.</summary>
 public sealed class MarkdownSourceReconciler : ISourceReconciler
 {
-    private readonly ISourceIndexer _indexer;
-    private readonly IMarkdownSourceScanner _scanner;
+    private readonly IWorkspaceSession _session;
+    private readonly ReconcileSource _reconcileSource;
+    private readonly SourceGrant _grant;
     private readonly string _workspaceId;
-    private readonly string _sourceId;
     private readonly string _root;
     private readonly FileSystemWatcher _watcher;
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -24,10 +25,12 @@ public sealed class MarkdownSourceReconciler : ISourceReconciler
     private int _activated;
 
     /// <summary>Prepares a passive watcher for one already-granted source.</summary>
-    public MarkdownSourceReconciler(ISourceIndexer indexer, string workspaceId, SourceGrant grant,
-        IMarkdownSourceScanner scanner)
+    public MarkdownSourceReconciler(IWorkspaceSession session, SourceGrant grant, ReconcileSource reconcileSource)
     {
-        _indexer = indexer; _workspaceId = workspaceId; _scanner = scanner; _sourceId = grant.SourceId; _root = grant.Root;
+        _session = session ?? throw new ArgumentNullException(nameof(session));
+        _reconcileSource = reconcileSource ?? throw new ArgumentNullException(nameof(reconcileSource));
+        _grant = grant ?? throw new ArgumentNullException(nameof(grant));
+        _workspaceId = session.Id; _root = grant.Root;
         _watcher = new FileSystemWatcher(_root) { IncludeSubdirectories = true, NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size, EnableRaisingEvents = false };
         _watcher.Changed += Signal; _watcher.Created += Signal; _watcher.Deleted += Signal; _watcher.Renamed += Signal;
         _watcher.Error += (_, _) => SignalForReconciliation();
@@ -55,18 +58,23 @@ public sealed class MarkdownSourceReconciler : ISourceReconciler
     }
 
     /// <summary>For a file event, overflow recovery, startup catch-up or explicit manual reindex.</summary>
-    public async Task<MarkdownScanResult> ReconcileAsync(CancellationToken cancellationToken = default)
+    public async Task<SourceReconciliationResult> ReconcileAsync(SourceGrant expectedGrant,
+        CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(expectedGrant);
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         using var operation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _lifetime.Token);
-        await _gate.WaitAsync(operation.Token).ConfigureAwait(false);
+        try { await _gate.WaitAsync(operation.Token).ConfigureAwait(false); }
+        catch (OperationCanceledException) when (operation.IsCancellationRequested)
+        { return new(SourceReconciliationDisposition.Cancelled); }
         try
         {
             ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
-            var scan = await _scanner.ScanAsync(_root, operation.Token).ConfigureAwait(false);
-            if (scan.Status == ScanStatus.Complete)
-                await _indexer.IndexCompleteSourceAsync(_workspaceId, _sourceId, scan, operation.Token).ConfigureAwait(false);
-            return scan;
+            if (!string.Equals(expectedGrant.SourceId, _grant.SourceId, StringComparison.Ordinal) ||
+                !SourcePathRules.SamePath(expectedGrant.Root, _grant.Root))
+                return new(SourceReconciliationDisposition.InvalidBinding);
+            return await _reconcileSource.ExecuteAsync(_session, _workspaceId, expectedGrant, operation.Token)
+                .ConfigureAwait(false);
         }
         finally { _gate.Release(); }
     }
@@ -90,7 +98,7 @@ public sealed class MarkdownSourceReconciler : ISourceReconciler
             while (Volatile.Read(ref _disposed) == 0 && Volatile.Read(ref _activated) != 0)
             {
                 Interlocked.Exchange(ref _dirty, 0);
-                try { await ReconcileAsync().ConfigureAwait(false); }
+                try { await ReconcileAsync(_grant).ConfigureAwait(false); }
                 catch (OperationCanceledException) { }
                 catch (Exception) { /* A later watcher signal or manual reconciliation retries without logging local paths. */ }
                 if (Volatile.Read(ref _dirty) == 0) break;
