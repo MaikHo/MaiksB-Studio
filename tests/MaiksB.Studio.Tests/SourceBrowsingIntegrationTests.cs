@@ -98,8 +98,27 @@ public sealed class SourceBrowsingIntegrationTests
 
     private sealed class TemporaryDirectory : IDisposable
     {
-        public string Path { get; } = System.IO.Path.Combine(System.IO.Path.GetTempPath(), Guid.NewGuid().ToString("N"));
-        public TemporaryDirectory() => Directory.CreateDirectory(Path);
+        public string Path { get; }
+        public TemporaryDirectory()
+        {
+            var raw = System.IO.Path.Combine(System.IO.Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(raw);
+            Path = ResolveAliases(raw);
+        }
         public void Dispose() => Directory.Delete(Path, recursive: true);
+
+        private static string ResolveAliases(string path)
+        {
+            var full = System.IO.Path.GetFullPath(path);
+            var current = System.IO.Path.GetPathRoot(full)!;
+            foreach (var part in System.IO.Path.GetRelativePath(current, full)
+                         .Split(System.IO.Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+            {
+                current = System.IO.Path.Combine(current, part);
+                var info = new DirectoryInfo(current);
+                if (info.Exists && info.ResolveLinkTarget(returnFinalTarget: true) is { } target) current = target.FullName;
+            }
+            return current;
+        }
     }
 }
