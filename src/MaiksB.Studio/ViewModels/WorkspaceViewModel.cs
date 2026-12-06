@@ -436,7 +436,7 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
         }
     }
 
-    internal static void ObservePickerCompletion(Task<string?> pending)
+    private static void ObservePickerCompletion(Task<string?> pending)
     {
         _ = pending.ContinueWith(completed => _ = completed.Exception, CancellationToken.None,
             TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);

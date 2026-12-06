@@ -13,8 +13,10 @@ using MaiksB.Studio.Core.Workspaces;
 using Microsoft.Extensions.DependencyInjection;
 using MaiksB.Studio.Persistence;
 using System.Collections.Specialized;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
 using System.Reactive.Threading.Tasks;
 using System.Reactive;
 using ReactiveUI;
@@ -1055,7 +1057,10 @@ public sealed class WorkspaceWindowSmokeTests
     {
         if (Environment.GetEnvironmentVariable("MAIKSB_PICKER_FAULT_PROBE") == "1")
         {
-            AssertLatePickerFaultIsObserved();
+            var expectedAssemblyHash = Environment.GetEnvironmentVariable("MAIKSB_PICKER_ASSEMBLY_SHA256");
+            var actualAssemblyHash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(typeof(WorkspaceWindowSmokeTests).Assembly.Location)));
+            Assert.Equal(expectedAssemblyHash, actualAssemblyHash);
+            await AssertLatePickerFaultIsObservedAsync();
             return;
         }
 
@@ -1065,15 +1070,15 @@ public sealed class WorkspaceWindowSmokeTests
             RedirectStandardOutput = true,
             RedirectStandardError = true
         };
-        startInfo.ArgumentList.Add("test");
-        startInfo.ArgumentList.Add(FindTestProjectPath());
-        startInfo.ArgumentList.Add("--configuration");
-        startInfo.ArgumentList.Add("Release");
-        startInfo.ArgumentList.Add("--no-build");
-        startInfo.ArgumentList.Add("--no-restore");
-        startInfo.ArgumentList.Add("--filter");
-        startInfo.ArgumentList.Add("FullyQualifiedName=MaiksB.Studio.Tests.WorkspaceWindowSmokeTests.LatePickerFaultIsObservedByItsTaskLifecycleInAnIsolatedProcess");
+        var assemblyPath = typeof(WorkspaceWindowSmokeTests).Assembly.Location;
+        var testFilter = "FullyQualifiedName=MaiksB.Studio.Tests.WorkspaceWindowSmokeTests.LatePickerFaultIsObservedByItsTaskLifecycleInAnIsolatedProcess";
+        startInfo.ArgumentList.Add("vstest");
+        startInfo.ArgumentList.Add(assemblyPath);
+        startInfo.ArgumentList.Add($"--TestCaseFilter:{testFilter}");
+        startInfo.ArgumentList.Add("--logger:console;verbosity=normal");
         startInfo.Environment["MAIKSB_PICKER_FAULT_PROBE"] = "1";
+        startInfo.Environment["MAIKSB_PICKER_ASSEMBLY_SHA256"] =
+            Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(assemblyPath)));
 
         using var process = Process.Start(startInfo)!;
         var outputTask = process.StandardOutput.ReadToEndAsync();
@@ -1090,26 +1095,29 @@ public sealed class WorkspaceWindowSmokeTests
         }
         var output = await outputTask;
         var error = await errorTask;
-        Assert.True(process.ExitCode == 0, $"Isolated picker-observation probe exited {process.ExitCode}.\n{output}\n{error}");
+        Assert.True(process.ExitCode == 0,
+            $"Isolated picker-observation probe failed for the current test assembly '{assemblyPath}'.\n{output}\n{error}");
+        Assert.Contains(nameof(LatePickerFaultIsObservedByItsTaskLifecycleInAnIsolatedProcess), output, StringComparison.Ordinal);
+        Assert.Matches(@"Total tests:\s*1\s+Passed:\s*1", output);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void AssertLatePickerFaultIsObserved()
+    private static async Task AssertLatePickerFaultIsObservedAsync()
     {
-        var unobserved = new List<AggregateException>();
-        EventHandler<UnobservedTaskExceptionEventArgs> handler = (_, args) => unobserved.Add(args.Exception);
-        // Only the isolated child installs this process-global finalizer observer.
+        var unobserved = new ConcurrentQueue<AggregateException>();
+        EventHandler<UnobservedTaskExceptionEventArgs> handler = (_, args) => unobserved.Enqueue(args.Exception);
+        // Only the isolated child observes the TPL finalizer event; the picker workflow never reads its late task.
         TaskScheduler.UnobservedTaskException += handler;
         try
         {
-            var lateTask = CreateFaultedPickerTaskWithoutOwners();
-            for (var attempt = 0; attempt < 6 && lateTask.IsAlive; attempt++)
+            var lateTask = await RunCancelledPickerLifecycleAsync().WaitAsync(TimeSpan.FromSeconds(30));
+            for (var attempt = 0; attempt < 12 && lateTask.IsAlive; attempt++)
             {
                 GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: false);
                 GC.WaitForPendingFinalizers();
                 GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: false);
             }
-            Assert.False(lateTask.IsAlive, "The completed picker task remained strongly referenced after its owners ended.");
+            Assert.False(lateTask.IsAlive, "Der abgeschlossene Picker-Task blieb nach Ende des produktiven Lifecycles referenziert.");
             Assert.Empty(unobserved);
         }
         finally
@@ -1119,27 +1127,35 @@ public sealed class WorkspaceWindowSmokeTests
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static WeakReference CreateFaultedPickerTaskWithoutOwners()
+    private static async Task<WeakReference> RunCancelledPickerLifecycleAsync()
     {
-        // Completion runs ExecuteSynchronously continuations before the finalization probe begins.
         var pickerTask = new TaskCompletionSource<string?>();
+        var pickerEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var viewModel = WorkspaceViewModelFixture.Create(uiDispatcher: new InlineTestUiDispatcher());
+        using var pickerHandler = viewModel.PickFolder.RegisterHandler(context =>
+        {
+            context.SetOutput(pickerTask.Task);
+            pickerEntered.TrySetResult();
+        });
+        viewModel.ActivateOperations();
+        var import = viewModel.ImportSourceCommand.Execute().ToTask();
+        await pickerEntered.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        viewModel.DeactivateOperations();
+        await import.WaitAsync(TimeSpan.FromSeconds(30));
+
+        // The task faults only after HandleFolderPicker has returned through its deactivation path.
         var pending = pickerTask.Task;
-        WorkspaceViewModel.ObservePickerCompletion(pending);
         var weakTask = new WeakReference(pending);
-        pickerTask.TrySetException(new IOException("isolated late picker failure"));
+        pickerTask.TrySetException(new IOException("isolated late picker lifecycle failure"));
         return weakTask;
     }
 
-    private static string FindTestProjectPath()
+    private sealed class InlineTestUiDispatcher : IUiDispatcher
     {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory is not null)
-        {
-            var projectPath = Path.Combine(directory.FullName, "MaiksB.Studio.Tests.csproj");
-            if (File.Exists(projectPath)) return projectPath;
-            directory = directory.Parent;
-        }
-        throw new DirectoryNotFoundException("Das Testprojekt wurde im Buildpfad nicht gefunden.");
+        public bool CheckAccess() => true;
+        public void Post(Action action) => action();
+        public Task InvokeAsync(Action action) { action(); return Task.CompletedTask; }
+        public Task<T> InvokeAsync<T>(Func<T> action) => Task.FromResult(action());
     }
 
     [AvaloniaFact]
