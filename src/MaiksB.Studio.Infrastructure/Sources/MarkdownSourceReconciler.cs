@@ -6,7 +6,7 @@ namespace MaiksB.Studio.Infrastructure.Sources;
 /// <summary>Treats watcher notifications as hints and converges through the bounded scanner.</summary>
 public sealed class MarkdownSourceReconciler : ISourceReconciler
 {
-    private readonly IWorkspaceSession _session;
+    private readonly IWorkspaceReconciliationSession _session;
     private readonly ReconcileSource _reconcileSource;
     private readonly SourceGrant _grant;
     private readonly string _workspaceId;
@@ -24,12 +24,12 @@ public sealed class MarkdownSourceReconciler : ISourceReconciler
     private int _activated;
 
     /// <summary>Prepares a passive watcher for one already-granted source.</summary>
-    public MarkdownSourceReconciler(IWorkspaceSession session, SourceGrant grant, ReconcileSource reconcileSource)
+    public MarkdownSourceReconciler(IWorkspaceReconciliationSession session, SourceGrant grant, ReconcileSource reconcileSource)
     {
         _session = session ?? throw new ArgumentNullException(nameof(session));
         _reconcileSource = reconcileSource ?? throw new ArgumentNullException(nameof(reconcileSource));
         _grant = grant ?? throw new ArgumentNullException(nameof(grant));
-        _workspaceId = session.Id; _root = grant.Root;
+        _workspaceId = session.WorkspaceId; _root = grant.Root;
         _watcher = new FileSystemWatcher(_root) { IncludeSubdirectories = true, NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size, EnableRaisingEvents = false };
         _watcher.Changed += Signal; _watcher.Created += Signal; _watcher.Deleted += Signal; _watcher.Renamed += Signal;
         _watcher.Error += (_, _) => SignalForReconciliation();

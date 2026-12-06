@@ -13,16 +13,15 @@ public interface IWorkspaceSourceGrantReader
     Task<IReadOnlyList<SourceGrant>> ReadSourceGrantsAsync(string workspaceId, CancellationToken cancellationToken);
 }
 
-/// <summary>Workspace-bound grant and derived-index boundary used by source reconciliation.</summary>
-public interface IWorkspaceReconciliationSession : ISourceGrantStore, ISourceIndexer
-{
-    /// <summary>Opaque identity of the reconciliation session's workspace.</summary>
-    string Id { get; }
-}
+/// <summary>Workspace-bound read and derived-index boundary used by source reconciliation.</summary>
+public interface IWorkspaceReconciliationSession : IWorkspaceSourceGrantReader, ISourceIndexer { }
 
 /// <summary>Workspace-bound persistence session, exposing only application contracts to its host.</summary>
-public interface IWorkspaceSession : ISearchIndex, IWorkspaceReconciliationSession, IWorkspaceSourceGrantReader
+public interface IWorkspaceSession : ISearchIndex, IWorkspaceReconciliationSession, ISourceGrantStore
 {
+    /// <summary>Opaque identity of this workspace session and its resource owner.</summary>
+    string Id { get; }
+
     /// <inheritdoc />
     string IWorkspaceSourceGrantReader.WorkspaceId => Id;
 

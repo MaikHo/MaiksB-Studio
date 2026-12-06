@@ -36,6 +36,15 @@ public sealed class ArchitectureGateTests
     }
 
     [Fact]
+    public void ReconciliationSession_DoesNotRequireSourceGrantWrites()
+    {
+        var port = typeof(MaiksB.Studio.Core.Workspaces.IWorkspaceReconciliationSession);
+
+        Assert.False(typeof(MaiksB.Studio.Core.Sources.ISourceGrantStore).IsAssignableFrom(port));
+        Assert.DoesNotContain(port.GetMethods(), method => method.Name == nameof(MaiksB.Studio.Core.Sources.ISourceGrantStore.GrantSourceAsync));
+    }
+
+    [Fact]
     public void Parser_RejectsAvaloniaBaseAssetsAndMissingRestoreAssets()
     {
         using var temporary = new TemporaryDirectory();
