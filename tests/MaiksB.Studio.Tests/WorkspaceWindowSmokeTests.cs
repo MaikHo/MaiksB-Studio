@@ -1,3 +1,6 @@
+using MaiksB.Studio.Localization;
+using MaiksB.Studio.Infrastructure.Workspaces;
+using MaiksB.Studio.Infrastructure.Sources;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -6,11 +9,10 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Avalonia.ReactiveUI;
 using MaiksB.Studio.ViewModels;
-using MaiksB.Studio.Core;
+using MaiksB.Studio.Core.Workspaces;
 using MaiksB.Studio.Core.Sources;
 using MaiksB.Studio.Sources;
 using MaiksB.Studio.Views;
-using MaiksB.Studio.Core.Workspaces;
 using Microsoft.Extensions.DependencyInjection;
 using MaiksB.Studio.Persistence;
 using System.Reactive.Threading.Tasks;
@@ -440,7 +442,7 @@ public sealed class WorkspaceWindowSmokeTests
         window.SetShutdownStatus(shell.Workspace.Copy.ShutdownWaiting);
         Assert.True(status.IsVisible);
         Assert.Equal("Die Bereinigung läuft noch. Die Anwendung bleibt geöffnet; bitte später erneut schließen.", status.Text);
-        window.SetShutdownStatus(MaiksB.Studio.ViewModels.WorkspaceCopy.For(UiLanguage.English).ShutdownFailed);
+        window.SetShutdownStatus(MaiksB.Studio.Localization.WorkspaceCopy.For(UiLanguage.English).ShutdownFailed);
         Assert.True(status.IsVisible);
         Assert.Equal("Cleanup could not be safely confirmed. The application remains open.", status.Text);
         window.SetShutdownStatus(null);

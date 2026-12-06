@@ -1,7 +1,6 @@
 using MaiksB.Studio.Core.Search;
 using MaiksB.Studio.Core.Sources;
 using MaiksB.Studio.Core.Workspaces;
-using MaiksB.Studio.Sources;
 
 namespace MaiksB.Studio.Core.Tests;
 

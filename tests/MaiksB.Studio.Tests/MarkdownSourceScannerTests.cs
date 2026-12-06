@@ -1,4 +1,5 @@
-using MaiksB.Studio.Sources;
+using MaiksB.Studio.Infrastructure.Sources;
+using MaiksB.Studio.Core.Sources;
 using System.Diagnostics;
 
 namespace MaiksB.Studio.Tests;

@@ -1,15 +1,4 @@
-using System.Reactive;
-using System.Reactive.Linq;
-using ReactiveUI;
-using System.Reactive.Disposables;
-using MaiksB.Studio.Localization;
-using MaiksB.Studio.Sources;
-using MaiksB.Studio.Core.Workspaces;
-using MaiksB.Studio.Core.Search;
-using MaiksB.Studio.Core.Sources;
-using System.Collections.ObjectModel;
-
-namespace MaiksB.Studio.ViewModels;
+namespace MaiksB.Studio.Localization;
 
 /// <summary>Selectable interface language for the desktop shell.</summary>
 public enum UiLanguage

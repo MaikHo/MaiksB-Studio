@@ -1,4 +1,3 @@
-using MaiksB.Studio.Core;
 using MaiksB.Studio.Core.Workspaces;
 
 namespace MaiksB.Studio.Persistence;

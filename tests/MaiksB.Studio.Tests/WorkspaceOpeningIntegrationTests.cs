@@ -1,7 +1,8 @@
-using MaiksB.Studio.Core;
+using MaiksB.Studio.Infrastructure.Sources;
+using MaiksB.Studio.Infrastructure.Workspaces;
+using MaiksB.Studio.Core.Sources;
 using MaiksB.Studio.Core.Workspaces;
 using MaiksB.Studio.Persistence;
-using MaiksB.Studio.Sources;
 
 namespace MaiksB.Studio.Tests;
 

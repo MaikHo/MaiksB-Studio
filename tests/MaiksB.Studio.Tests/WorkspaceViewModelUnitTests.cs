@@ -1,11 +1,10 @@
+using MaiksB.Studio.Infrastructure.Sources;
 using System.Reactive;
 using System.Reactive.Threading.Tasks;
 using ReactiveUI;
-using MaiksB.Studio.Core;
+using MaiksB.Studio.Core.Workspaces;
 using MaiksB.Studio.Core.Search;
 using MaiksB.Studio.Core.Sources;
-using MaiksB.Studio.Core.Workspaces;
-using MaiksB.Studio.Sources;
 using MaiksB.Studio.ViewModels;
 
 namespace MaiksB.Studio.Tests;

@@ -1,9 +1,8 @@
-using MaiksB.Studio.Sources;
-using MaiksB.Studio.Core.Workspaces;
 using MaiksB.Studio.Core.Sources;
+using MaiksB.Studio.Core.Workspaces;
 using System.Diagnostics;
 
-namespace MaiksB.Studio.Sources;
+namespace MaiksB.Studio.Infrastructure.Sources;
 
 /// <summary>Creates one disposable owner for a workspace session's watcher adapters.</summary>
 public sealed class WorkspaceResourcesFactory : IWorkspaceResourcesFactory

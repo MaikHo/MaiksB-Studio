@@ -1,5 +1,5 @@
 using Microsoft.Data.Sqlite;
-using MaiksB.Studio.Core;
+using MaiksB.Studio.Core.Workspaces;
 using MaiksB.Studio.Persistence;
 
 namespace MaiksB.Studio.Persistence;

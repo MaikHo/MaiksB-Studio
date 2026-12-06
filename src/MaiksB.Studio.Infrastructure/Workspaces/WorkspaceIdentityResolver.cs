@@ -1,9 +1,9 @@
 using System.Text;
-using MaiksB.Studio.Core;
 using MaiksB.Studio.Core.Workspaces;
-using MaiksB.Studio.Sources;
+using MaiksB.Studio.Core.Sources;
+using MaiksB.Studio.Infrastructure.Sources;
 
-namespace MaiksB.Studio.Persistence;
+namespace MaiksB.Studio.Infrastructure.Workspaces;
 
 /// <summary>Resolves existing workspace markers or safely publishes a new marker for an explicit directory.</summary>
 public sealed class WorkspaceIdentityResolver : IWorkspaceIdentityResolver

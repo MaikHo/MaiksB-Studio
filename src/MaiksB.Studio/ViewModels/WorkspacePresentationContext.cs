@@ -1,3 +1,4 @@
+using MaiksB.Studio.Localization;
 using System.Collections.ObjectModel;
 using MaiksB.Studio.Core.Search;
 using MaiksB.Studio.Core.Sources;

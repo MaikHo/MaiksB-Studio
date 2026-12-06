@@ -1,4 +1,4 @@
-namespace MaiksB.Studio.Core;
+namespace MaiksB.Studio.Core.Workspaces;
 
 /// <summary>Stable opaque identifier used as the only workspace directory component.</summary>
 public readonly record struct WorkspaceId
