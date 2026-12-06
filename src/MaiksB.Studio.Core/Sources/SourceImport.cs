@@ -153,8 +153,6 @@ public sealed class ImportMarkdownSource
         try
         {
             await indexer!.IndexCompleteSourceAsync(workspaceId, grant.SourceId, scan, cancellationToken).ConfigureAwait(false);
-            if (cancellationToken.IsCancellationRequested)
-                return new(ScanStatus.Complete, SourceImportDisposition.GrantCommittedIndexPending, Array.Empty<MarkdownDocument>(), grant.SourceId);
             return new(ScanStatus.Complete, wasGranted ? SourceImportDisposition.AlreadyGrantedIndexed :
                 SourceImportDisposition.GrantCommittedIndexed, scan.Documents.ToArray(), grant.SourceId);
         }
