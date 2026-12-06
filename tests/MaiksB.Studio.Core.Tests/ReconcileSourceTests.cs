@@ -199,6 +199,25 @@ public sealed class ReconcileSourceTests
         }
     }
 
+    [Fact]
+    public async Task RetiredOwnerAfterHeldScanReturnsTypedDispositionWithoutDocuments()
+    {
+        var scanner = new FakeScanner(Complete("/source"));
+        var session = new FakeReconciliationSession("workspace", [new("source", "/source", true)])
+        {
+            IndexFailure = new WorkspaceOwnerRetiredException()
+        };
+
+        var result = await new ReconcileSource(scanner).ExecuteAsync(session, "workspace",
+            new SourceGrant("source", "/source", true));
+
+        Assert.Equal(SourceReconciliationDisposition.OwnerRetired, result.Disposition);
+        Assert.Empty(result.Documents);
+        Assert.Equal(1, scanner.Calls);
+        Assert.Equal(1, session.IndexCalls);
+        Assert.Equal(2, session.GrantReads);
+    }
+
     private static async Task AssertNoIndexAfterScanChange(FakeReconciliationSession session, FakeScanner scanner)
     {
         var result = await new ReconcileSource(scanner).ExecuteAsync(session, "workspace",

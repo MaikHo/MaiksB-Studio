@@ -33,7 +33,9 @@ public sealed class WorkspaceResourcesFactory : IWorkspaceResourcesFactory
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(grants);
-        var resources = new WorkspaceResources(session, _createReconciler);
+        if (session is not IWorkspaceIndexWriteRetirement retirement)
+            throw new InvalidOperationException("Workspace sessions must support index-write retirement.");
+        var resources = new WorkspaceResources(session, retirement, _createReconciler);
         try
         {
             foreach (var grant in grants)
@@ -53,7 +55,7 @@ public sealed class WorkspaceResourcesFactory : IWorkspaceResourcesFactory
 }
 
 /// <summary>Owns all watcher/reconciliation objects prepared for one explicitly opened workspace.</summary>
-internal sealed class WorkspaceResources(IWorkspaceSession session,
+internal sealed class WorkspaceResources(IWorkspaceSession session, IWorkspaceIndexWriteRetirement retirement,
     Func<IWorkspaceReconciliationSession, SourceGrant, ISourceReconciler> createReconciler) : IWorkspaceResources
 {
     private readonly object _gate = new();
@@ -68,6 +70,7 @@ internal sealed class WorkspaceResources(IWorkspaceSession session,
     private Task? _disposeTask;
 
     public IWorkspaceSession Session { get; } = session;
+    private IWorkspaceIndexWriteRetirement Retirement { get; } = retirement;
     public bool IsDisposed { get { lock (_gate) return _disposed; } }
     public IReadOnlyCollection<string> UnavailableSourceIds { get { lock (_gate) return _unavailable.ToArray(); } }
 
@@ -131,8 +134,10 @@ internal sealed class WorkspaceResources(IWorkspaceSession session,
     /// <summary>Closes old-owner index admission synchronously without stopping or draining on the caller thread.</summary>
     public void Retire()
     {
-        if (Interlocked.Exchange(ref _retired, 1) != 0) return;
-        if (Session is IWorkspaceIndexWriteRetirement retirement) retirement.RetireIndexWrites();
+        // Close adapter admission on every call before allowing any caller to observe local retirement.
+        // The capability only flips an in-memory gate; it does not wait for SQL, callbacks or drains.
+        Retirement.RetireIndexWrites();
+        Interlocked.Exchange(ref _retired, 1);
     }
 
     public ValueTask StopWatchersAsync() => new(ObserveBestEffort(Stop(disposeOwner: false)));

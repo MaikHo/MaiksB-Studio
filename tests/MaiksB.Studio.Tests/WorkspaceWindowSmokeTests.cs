@@ -2429,68 +2429,6 @@ public sealed class WorkspaceWindowSmokeTests
 
     [AvaloniaFact]
     [Trait("Suite", "Headless")]
-    public async Task WorkspaceSwitchDuringNonCooperativeManualReindexCannotCommitOrPublishOldResult()
-    {
-        SetupHeadless();
-
-        using var workspaceA = new TemporaryDirectory();
-        using var workspaceB = new TemporaryDirectory();
-        using var source = new TemporaryDirectory();
-        var file = Path.Combine(source.Path, "note.md");
-        await File.WriteAllTextAsync(file, "old revision marker");
-        var scanner = new NonCooperativeReindexScanner();
-        var viewModelModules = WorkspaceViewModelFixture.Create(scanner: scanner);
-        var viewModel = viewModelModules.Document;
-        var viewModelSearch = viewModelModules.Search;
-        var viewModelSources = viewModelModules.SourceManager;
-        var viewModelWorkspace = viewModelModules.Workspace;
-        var window = new MainWindow(viewModelWorkspace, viewModelSearch, viewModel, viewModelSources);
-        window.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        await viewModelWorkspace.OpenWorkspaceAsync(workspaceA.Path);
-        await viewModelSources.ImportFolderAsync(source.Path);
-        var sourceGrant = Assert.Single(viewModelSources.Sources);
-        viewModelSources.SelectedSource = sourceGrant;
-        Assert.NotNull(viewModel.LastCompleteScan);
-        var workspaceId = WorkspaceId.Parse((await File.ReadAllTextAsync(Path.Combine(workspaceA.Path, ".maiksb-workspace-id"))).Trim());
-        var indexPath = Path.Combine(workspaceA.Path, workspaceId.Value, "index.sqlite");
-        var rowsBefore = await CountSourceIndexRowsAsync(indexPath, sourceGrant.SourceId);
-        scanner.NextResult = new MarkdownScanResult(ScanStatus.Complete,
-            [new MarkdownDocument("note.md", "new revision marker")], SourcePath: source.Path);
-
-        scanner.BlockNextScan();
-        var reindex = viewModelSources.ReindexAsync();
-        await scanner.ScanEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
-        var openingB = viewModelWorkspace.OpenWorkspaceAsync(workspaceB.Path);
-        for (var attempt = 0; attempt < 300 && viewModelWorkspace.WorkspacePath != Path.GetFullPath(workspaceB.Path); attempt++)
-        {
-            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-            await Task.Delay(10);
-        }
-        Assert.Equal(Path.GetFullPath(workspaceB.Path), viewModelWorkspace.WorkspacePath);
-        Assert.Empty(viewModelSources.Sources);
-        Assert.Empty(viewModelSearch.Results);
-        Assert.Null(viewModel.Scan);
-        Assert.Null(viewModel.LastCompleteScan);
-
-        scanner.ReleaseScan.TrySetResult();
-        await Task.WhenAll(reindex, openingB).WaitAsync(TimeSpan.FromSeconds(3));
-        Assert.Empty(viewModelSources.Sources);
-        Assert.Empty(viewModelSearch.Results);
-        Assert.Null(viewModel.Scan);
-        Assert.Null(viewModel.LastCompleteScan);
-        Assert.Equal(rowsBefore, await CountSourceIndexRowsAsync(indexPath, sourceGrant.SourceId));
-        var reopenedA = await WorkspaceStore.OpenAsync(workspaceA.Path, workspaceId);
-        Assert.Single(await reopenedA.SearchAsync(workspaceId.Value, "old revision", 10,
-            [sourceGrant.SourceId], CancellationToken.None));
-        Assert.Empty(await reopenedA.SearchAsync(workspaceId.Value, "new revision", 10,
-            [sourceGrant.SourceId], CancellationToken.None));
-
-        window.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        await viewModelSources.DisposeWatchersAsync();
-    }
-
-    [AvaloniaFact]
-    [Trait("Suite", "Headless")]
     public Task ManualReindexCannotCommitAfterOwnerHandoffBeforeDispatcherCompletion() =>
         AssertHeldReconciliationCannotCommitAfterOwnerHandoffAsync(watcherTriggered: false);
 
@@ -2542,16 +2480,17 @@ public sealed class WorkspaceWindowSmokeTests
             Assert.Equal((1, 0), (oldHitsBefore.Count, newHitsBefore.Count));
 
             completions.Arm();
-            scanner.HoldNextScans();
+            scanner.HoldNextScans(watcherTriggered ? null : new MarkdownScanResult(ScanStatus.Complete,
+                [new MarkdownDocument("note.md", "new handoff marker")], SourcePath: source.Path));
             if (watcherTriggered)
             {
                 await File.WriteAllTextAsync(file, "new handoff marker");
             }
             else
             {
-                await File.WriteAllTextAsync(file, "new handoff marker");
                 manualReindex = modules.SourceManager.ReindexAsync();
             }
+            Assert.Equal(watcherTriggered ? "new handoff marker" : "old handoff marker", await File.ReadAllTextAsync(file));
             await scanner.ScanEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
             dispatcherCompletion = dispatcher.PauseNextInvokeCompletion();
@@ -2795,35 +2734,18 @@ public sealed class WorkspaceWindowSmokeTests
         }
     }
 
-    private sealed class NonCooperativeReindexScanner : IMarkdownSourceScanner
-    {
-        private readonly MarkdownSourceScanner _inner = new();
-        private int _blockNext;
-        public MarkdownScanResult? NextResult { get; set; }
-        public TaskCompletionSource ScanEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public TaskCompletionSource ReleaseScan { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public void BlockNextScan() => Interlocked.Exchange(ref _blockNext, 1);
-        public async Task<MarkdownScanResult> ScanAsync(string root, CancellationToken cancellationToken = default,
-            IProgress<string>? inspectedEntries = null)
-        {
-            if (Interlocked.Exchange(ref _blockNext, 0) == 1)
-            {
-                ScanEntered.TrySetResult();
-                await ReleaseScan.Task;
-                return NextResult is { } next ? next with { SourcePath = Path.GetFullPath(root) }
-                    : await _inner.ScanAsync(root, CancellationToken.None, inspectedEntries);
-            }
-            return await _inner.ScanAsync(root, cancellationToken, inspectedEntries);
-        }
-    }
-
     private sealed class HeldReconciliationScanner : IMarkdownSourceScanner
     {
         private readonly MarkdownSourceScanner _inner = new();
         private int _hold;
+        private MarkdownScanResult? _heldResult;
         public TaskCompletionSource ScanEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource ReleaseScans { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public void HoldNextScans() => Volatile.Write(ref _hold, 1);
+        public void HoldNextScans(MarkdownScanResult? result = null)
+        {
+            _heldResult = result;
+            Volatile.Write(ref _hold, 1);
+        }
 
         public async Task<MarkdownScanResult> ScanAsync(string root, CancellationToken cancellationToken = default,
             IProgress<string>? inspectedEntries = null)
@@ -2833,6 +2755,7 @@ public sealed class WorkspaceWindowSmokeTests
             {
                 ScanEntered.TrySetResult();
                 await ReleaseScans.Task;
+                if (_heldResult is { } held) return held with { SourcePath = Path.GetFullPath(root) };
             }
             return scan;
         }
