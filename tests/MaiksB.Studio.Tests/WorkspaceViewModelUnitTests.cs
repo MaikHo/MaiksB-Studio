@@ -44,10 +44,10 @@ public sealed class WorkspaceViewModelUnitTests
             searchCalls++;
             return Task.FromResult<IReadOnlyList<SearchHit>>([]);
         };
-        modules.Explorer.ActivateOperations();
-        await Execute(modules.Explorer.Search.SearchCommand);
+        ActivateWindowOperations(modules.Workspace);
+        await Execute(modules.Search.SearchCommand);
         Assert.Equal(1, searchCalls);
-        modules.Explorer.DeactivateOperations();
+        DeactivateWindowOperations(modules.Workspace);
         await modules.SourceManager.DisposeWatchersAsync();
     }
 
@@ -56,7 +56,8 @@ public sealed class WorkspaceViewModelUnitTests
     public void SelectedDocumentIsUINeutralReactiveState()
     {
         var viewModelModules = WorkspaceViewModelFixture.Create(uiDispatcher: new InlineUiDispatcher());
-        var viewModel = viewModelModules.Explorer;
+        var viewModel = viewModelModules.Document;
+        var viewModelSearch = viewModelModules.Search;
         var viewModelSources = viewModelModules.SourceManager;
         var viewModelWorkspace = viewModelModules.Workspace;
         var notifications = new List<string?>();
@@ -66,8 +67,50 @@ public sealed class WorkspaceViewModelUnitTests
         viewModel.SelectedDocument = document;
 
         Assert.Same(document, viewModel.SelectedDocument);
-        Assert.Contains(nameof(WorkspaceExplorerViewModel.SelectedDocument), notifications);
+        Assert.Contains(nameof(DocumentViewModel.SelectedDocument), notifications);
         Assert.DoesNotContain(notifications, name => name?.Contains("Control", StringComparison.Ordinal) == true);
+    }
+
+    [Fact]
+    [Trait("Suite", "Unit")]
+    public async Task DocumentModuleOpensOnlyTheSelectedRevisionThroughFakeWorkspacePorts()
+    {
+        using var workspaceRoot = new TemporaryDirectory();
+        using var sourceRoot = new TemporaryDirectory();
+        var grant = new SourceGrant("unit-source", Path.GetFullPath(sourceRoot.Path), true);
+        FakeWorkspaceSession? session = null;
+        var sessionFactory = new RoutingSessionFactory((_, id) => session = new FakeWorkspaceSession(id.Value, [grant]));
+        var document = new MarkdownDocument("note.md", "exact preview");
+        var scanner = new QueueMarkdownScanner(
+            new MarkdownScanResult(ScanStatus.Complete, [document], SourcePath: Path.GetFullPath(sourceRoot.Path)),
+            new MarkdownScanResult(ScanStatus.Complete, [document with { Content = "changed after indexing" }],
+                SourcePath: Path.GetFullPath(sourceRoot.Path)));
+        var modules = WorkspaceViewModelFixture.Create(scanner: scanner, openHitScanner: scanner,
+            sessionFactory: sessionFactory, resourcesFactory: new EmptyWorkspaceResourcesFactory(),
+            uiDispatcher: new InlineUiDispatcher());
+        await modules.Workspace.OpenWorkspaceAsync(workspaceRoot.Path);
+        ActivateWindowOperations(modules.Workspace);
+
+        var hit = new SearchHit(session!.Id, grant.SourceId, document.RelativePath,
+            DocumentRevision.Compute(document.Content), "untrusted snippet");
+        modules.Search.SelectedHit = hit;
+
+        Assert.True(CanExecute(modules.Document.OpenResultCommand));
+        await ExecuteHit(modules.Document.OpenResultCommand, hit);
+
+        Assert.Equal(document, modules.Document.SelectedDocument);
+        Assert.Equal(document, Assert.Single(modules.Document.Scan!.Documents));
+        Assert.Equal(Path.GetFullPath(sourceRoot.Path), modules.Document.Scan.SourcePath);
+        Assert.Equal(1, scanner.Calls);
+
+        var staleHit = hit with { Revision = DocumentRevision.Compute("older indexed content") };
+        modules.Search.SelectedHit = staleHit;
+        await ExecuteHit(modules.Document.OpenResultCommand, staleHit);
+        Assert.Same(document, modules.Document.SelectedDocument);
+        Assert.Equal(2, scanner.Calls);
+        Assert.Equal(0, session.WriteCalls);
+        DeactivateWindowOperations(modules.Workspace);
+        await modules.SourceManager.DisposeWatchersAsync();
     }
 
     [Fact]
@@ -81,7 +124,8 @@ public sealed class WorkspaceViewModelUnitTests
         var sessions = new NeverOpenSessionFactory();
         var viewModelModules = WorkspaceViewModelFixture.Create(scanner: scanner, sessionFactory: sessions,
             uiDispatcher: new InlineUiDispatcher());
-        var viewModel = viewModelModules.Explorer;
+        var viewModel = viewModelModules.Document;
+        var viewModelSearch = viewModelModules.Search;
         var viewModelSources = viewModelModules.SourceManager;
         var viewModelWorkspace = viewModelModules.Workspace;
 
@@ -106,7 +150,8 @@ public sealed class WorkspaceViewModelUnitTests
         var sessions = new NeverOpenSessionFactory();
         var viewModelModules = WorkspaceViewModelFixture.Create(scanner: scanner, sessionFactory: sessions,
             uiDispatcher: new InlineUiDispatcher());
-        var viewModel = viewModelModules.Explorer;
+        var viewModel = viewModelModules.Document;
+        var viewModelSearch = viewModelModules.Search;
         var viewModelSources = viewModelModules.SourceManager;
         var viewModelWorkspace = viewModelModules.Workspace;
 
@@ -169,7 +214,8 @@ public sealed class WorkspaceViewModelUnitTests
         var dispatcher = new BarrierUiDispatcher();
         var viewModelModules = WorkspaceViewModelFixture.Create(sessionFactory: sessions,
             resourcesFactory: new EmptyWorkspaceResourcesFactory(), uiDispatcher: dispatcher);
-        var viewModel = viewModelModules.Explorer;
+        var viewModel = viewModelModules.Document;
+        var viewModelSearch = viewModelModules.Search;
         var viewModelSources = viewModelModules.SourceManager;
         var viewModelWorkspace = viewModelModules.Workspace;
 
@@ -181,31 +227,31 @@ public sealed class WorkspaceViewModelUnitTests
             oldSession.SearchEntered.TrySetResult();
             return oldSession.ReleaseSearch.Task;
         };
-        viewModel.ActivateOperations();
-        var oldSearch = Execute(viewModel.Search.SearchCommand);
+        ActivateWindowOperations(viewModelWorkspace);
+        var oldSearch = Execute(viewModelSearch.SearchCommand);
         await oldSession.SearchEntered.Task;
 
         var queued = dispatcher.PauseNextInvoke();
         oldSession.ReleaseSearch.TrySetResult([oldHit]);
         await queued.Entered.Task;
 
-        viewModel.DeactivateOperations();
-        viewModel.ActivateOperations();
+        DeactivateWindowOperations(viewModelWorkspace);
+        ActivateWindowOperations(viewModelWorkspace);
         await viewModelWorkspace.OpenWorkspaceAsync(workspaceB.Path);
         var newSession = Assert.IsType<FakeWorkspaceSession>(sessionB);
         var newHit = new SearchHit(newSession.Id, sourceGrantB.SourceId, "new.md", "new", "new result");
         newSession.Search = (_, _, _, _) => Task.FromResult<IReadOnlyList<SearchHit>>([newHit]);
-        var newSearch = Execute(viewModel.Search.SearchCommand);
+        var newSearch = Execute(viewModelSearch.SearchCommand);
         await newSearch;
-        Assert.Same(newHit, Assert.Single(viewModel.Search.Results));
+        Assert.Same(newHit, Assert.Single(viewModelSearch.Results));
 
         queued.Release.TrySetResult();
         await oldSearch;
 
-        Assert.Same(newHit, Assert.Single(viewModel.Search.Results));
+        Assert.Same(newHit, Assert.Single(viewModelSearch.Results));
         Assert.Equal(0, oldSession.WriteCalls);
         Assert.Equal(0, newSession.WriteCalls);
-        viewModel.DeactivateOperations();
+        DeactivateWindowOperations(viewModelWorkspace);
         await viewModelSources.DisposeWatchersAsync();
     }
 
@@ -230,7 +276,8 @@ public sealed class WorkspaceViewModelUnitTests
         var resources = new TrackingWorkspaceResourcesFactory();
         var viewModelModules = WorkspaceViewModelFixture.Create(sessionFactory: sessions, resourcesFactory: resources,
             uiDispatcher: new InlineUiDispatcher());
-        var viewModel = viewModelModules.Explorer;
+        var viewModel = viewModelModules.Document;
+        var viewModelSearch = viewModelModules.Search;
         var viewModelSources = viewModelModules.SourceManager;
         var viewModelWorkspace = viewModelModules.Workspace;
 
@@ -263,15 +310,27 @@ public sealed class WorkspaceViewModelUnitTests
             Assert.Equal([grantB.SourceId], scope);
             return Task.FromResult<IReadOnlyList<SearchHit>>([]);
         };
-        viewModel.ActivateOperations();
-        await Execute(viewModel.Search.SearchCommand);
+        ActivateWindowOperations(viewModelWorkspace);
+        await Execute(viewModelSearch.SearchCommand);
         Assert.Equal(1, searchCalls);
-        viewModel.DeactivateOperations();
+        DeactivateWindowOperations(viewModelWorkspace);
         resources.Created[1].Dispose();
     }
 
+    private static void ActivateWindowOperations(WorkspaceViewModel workspace)
+    {
+        workspace.Operations.Deactivate();
+        workspace.Operations.Activate();
+        workspace.Presentation.CaptureOwner().Resources?.Activate();
+    }
+
+    private static void DeactivateWindowOperations(WorkspaceViewModel workspace) => workspace.Operations.Deactivate();
+
     private static Task<Unit> Execute(System.Windows.Input.ICommand command) =>
         ((ReactiveCommand<Unit, Unit>)command).Execute().ToTask();
+
+    private static Task<Unit> ExecuteHit(System.Windows.Input.ICommand command, SearchHit hit) =>
+        ((ReactiveCommand<SearchHit, Unit>)command).Execute(hit).ToTask();
 
     private sealed class InlineUiDispatcher : IUiDispatcher
     {

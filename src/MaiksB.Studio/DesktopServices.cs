@@ -7,6 +7,7 @@ using MaiksB.Studio.Core.Workspaces;
 using MaiksB.Studio.Core.Sources;
 using MaiksB.Studio.Views;
 using System.Runtime.ExceptionServices;
+using ReactiveUI;
 
 namespace MaiksB.Studio;
 
@@ -37,15 +38,15 @@ public static class DesktopServices
             var operations = new WorkspaceOperationLifecycle(dispatcher);
             var search = new SearchViewModel(provider.GetRequiredService<SearchDocuments>(), presentation, operations, dispatcher);
             SourceManagerViewModel? sourceManager = null;
-            var explorer = new WorkspaceExplorerViewModel(search, presentation, operations,
-                provider.GetRequiredService<OpenSearchHit>(), dispatcher,
+            var document = new DocumentViewModel(search.WhenAnyValue(owner => owner.SelectedHit), search.IsSelected,
+                presentation, operations, provider.GetRequiredService<OpenSearchHit>(), dispatcher,
                 indexed => sourceManager?.ConfirmIndexed(indexed));
             sourceManager = new SourceManagerViewModel(provider.GetRequiredService<ImportMarkdownSource>(),
                 provider.GetRequiredService<RevokeSource>(), presentation, operations, dispatcher,
-                explorer.ApplySourceScan, explorer.OnSourceRevoked);
+                document.ApplySourceScan, sourceId => ApplySourceRevocation(sourceId, search, document));
             var workspace = new WorkspaceViewModel(provider.GetRequiredService<OpenWorkspace>(), presentation,
-                operations, dispatcher, opened => ApplyWorkspaceAdoption(opened, explorer, sourceManager));
-            return new MainWindow(workspace, explorer, sourceManager);
+                operations, dispatcher, opened => ApplyWorkspaceAdoption(opened, document, search, sourceManager));
+            return new MainWindow(workspace, search, document, sourceManager);
         });
         return services.BuildServiceProvider(new ServiceProviderOptions
         {
@@ -56,10 +57,12 @@ public static class DesktopServices
 
     /// <summary>Resets each workspace-scoped presentation even if one module's synchronous observer throws.</summary>
     internal static void ApplyWorkspaceAdoption(WorkspaceOpenPresentation opened,
-        WorkspaceExplorerViewModel explorer, SourceManagerViewModel sourceManager)
+        DocumentViewModel document, SearchViewModel search, SourceManagerViewModel sourceManager)
     {
         List<Exception>? failures = null;
-        try { explorer.ApplyWorkspaceAdoption(opened); }
+        try { document.ApplyWorkspaceAdoption(opened); }
+        catch (Exception error) { (failures ??= []).Add(error); }
+        try { search.ClearForWorkspaceChange(); }
         catch (Exception error) { (failures ??= []).Add(error); }
         try { sourceManager.ApplyWorkspaceAdoption(opened); }
         catch (Exception error) { (failures ??= []).Add(error); }
@@ -67,5 +70,17 @@ public static class DesktopServices
         if (failures is null) return;
         if (failures.Count == 1) ExceptionDispatchInfo.Capture(failures[0]).Throw();
         throw new AggregateException("Multiple workspace presentation observers failed.", failures);
+    }
+
+    private static void ApplySourceRevocation(string sourceId, SearchViewModel search, DocumentViewModel document)
+    {
+        List<Exception>? failures = null;
+        try { search.RemoveSource(sourceId); }
+        catch (Exception error) { (failures ??= []).Add(error); }
+        try { document.OnSourceRevoked(sourceId); }
+        catch (Exception error) { (failures ??= []).Add(error); }
+        if (failures is null) return;
+        if (failures.Count == 1) ExceptionDispatchInfo.Capture(failures[0]).Throw();
+        throw new AggregateException("Multiple source revocation observers failed.", failures);
     }
 }

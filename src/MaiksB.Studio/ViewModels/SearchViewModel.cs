@@ -4,6 +4,7 @@ using MaiksB.Studio.Core.Search;
 using MaiksB.Studio.Localization;
 using ReactiveUI;
 using System.Reactive.Disposables;
+using System.Runtime.ExceptionServices;
 
 namespace MaiksB.Studio.ViewModels;
 
@@ -84,19 +85,46 @@ public sealed class SearchViewModel : ReactiveObject, IActivatableViewModel
 
     internal void ClearForWorkspaceChange()
     {
-        Results.Clear();
-        SelectedHit = null;
-        Status = string.Empty;
-        OperationError = null;
+        var selectedChanged = _selectedHit is not null;
+        var statusChanged = _status.Length > 0;
+        var errorChanged = _operationError is not null;
+        _selectedHit = null;
+        _status = string.Empty;
+        _operationError = null;
+        List<Exception>? failures = null;
+        void Publish(Action notification)
+        {
+            try { notification(); }
+            catch (Exception error) { (failures ??= []).Add(error); }
+        }
+        Publish(Results.Clear);
+        if (selectedChanged) Publish(() => this.RaisePropertyChanged(nameof(SelectedHit)));
+        if (statusChanged) Publish(() => this.RaisePropertyChanged(nameof(Status)));
+        if (errorChanged) Publish(() => this.RaisePropertyChanged(nameof(OperationError)));
+        if (failures is { Count: 1 }) ExceptionDispatchInfo.Capture(failures[0]).Throw();
+        if (failures is not null) throw new AggregateException("Search workspace reset observers failed.", failures);
     }
 
     internal bool IsSelected(SearchHit hit) => Equals(SelectedHit, hit);
 
     internal void RemoveSource(string sourceId)
     {
+        var selectedChanged = _selectedHit?.SourceId == sourceId;
+        if (selectedChanged) _selectedHit = null;
+        List<Exception>? failures = null;
         for (var index = Results.Count - 1; index >= 0; index--)
-            if (Results[index].SourceId == sourceId) Results.RemoveAt(index);
-        if (SelectedHit?.SourceId == sourceId) SelectedHit = null;
+        {
+            if (Results[index].SourceId != sourceId) continue;
+            try { Results.RemoveAt(index); }
+            catch (Exception error) { (failures ??= []).Add(error); }
+        }
+        if (selectedChanged)
+        {
+            try { this.RaisePropertyChanged(nameof(SelectedHit)); }
+            catch (Exception error) { (failures ??= []).Add(error); }
+        }
+        if (failures is { Count: 1 }) ExceptionDispatchInfo.Capture(failures[0]).Throw();
+        if (failures is not null) throw new AggregateException("Search source reset observers failed.", failures);
     }
 
     private async Task SearchAsync(CancellationToken cancellationToken, WorkspaceOperationSession operationSession)

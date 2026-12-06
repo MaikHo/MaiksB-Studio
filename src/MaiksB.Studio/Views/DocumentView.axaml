@@ -1,0 +1,38 @@
+<rxui:ReactiveUserControl xmlns="https://github.com/avaloniaui"
+                         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                         xmlns:rxui="using:Avalonia.ReactiveUI"
+                         xmlns:vm="using:MaiksB.Studio.ViewModels"
+                         xmlns:views="using:MaiksB.Studio.Views"
+                         x:Class="MaiksB.Studio.Views.DocumentView"
+                         x:Name="DocumentRoot"
+                         x:DataType="vm:DocumentViewModel">
+  <Grid ColumnDefinitions="230,*" RowDefinitions="Auto,*" ColumnSpacing="14" RowSpacing="10">
+    <TextBlock Grid.ColumnSpan="2" x:Name="ScanSummary" Text="{Binding ScanSummary}" TextWrapping="Wrap" />
+    <StackPanel Grid.Row="1" Spacing="8">
+      <TextBlock x:Name="EmptyStateTitle" FontSize="18" FontWeight="SemiBold" Text="{Binding Copy.EmptyTitle}" />
+      <TextBlock Text="{Binding Copy.EmptyDescription}" TextWrapping="Wrap" />
+      <TabControl x:Name="WorkspaceTabs">
+        <TabItem Header="{Binding Copy.MarkdownTab}">
+          <ListBox x:Name="DocumentList" x:CompileBindings="False" ItemsSource="{Binding Scan.Documents}" SelectedItem="{Binding SelectedDocument, Mode=TwoWay}">
+            <ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding RelativePath}" TextWrapping="Wrap" /></DataTemplate></ListBox.ItemTemplate>
+          </ListBox>
+        </TabItem>
+        <TabItem x:CompileBindings="False" x:Name="SearchResultsTab"
+                 Header="{Binding Search.ResultsLabel, ElementName=DocumentRoot}">
+          <views:SearchResultsView x:Name="EmbeddedSearchResultsView"
+                                   DataContext="{Binding Search, ElementName=DocumentRoot}" />
+        </TabItem>
+      </TabControl>
+      <Button x:CompileBindings="False" x:Name="OpenResultButton" Command="{Binding OpenResultCommand}"
+              CommandParameter="{Binding Search.SelectedHit, ElementName=DocumentRoot}">
+        <TextBlock Text="{Binding Copy.OpenResult}" />
+      </Button>
+    </StackPanel>
+    <ScrollViewer Grid.Row="1" Grid.Column="1" VerticalScrollBarVisibility="Auto">
+      <StackPanel Spacing="8">
+        <TextBlock x:Name="DocumentStatus" Text="{Binding DocumentStatus}" TextWrapping="Wrap" />
+        <views:MarkdownDocumentPresenter x:Name="MarkdownPreview" Document="{Binding SelectedDocument}" />
+      </StackPanel>
+    </ScrollViewer>
+  </Grid>
+</rxui:ReactiveUserControl>

@@ -1,0 +1,154 @@
+using System.Reactive;
+using System.Reactive.Linq;
+using ReactiveUI;
+using System.Reactive.Disposables;
+using MaiksB.Studio.Localization;
+using MaiksB.Studio.Sources;
+using MaiksB.Studio.Core.Workspaces;
+using MaiksB.Studio.Core.Search;
+using MaiksB.Studio.Core.Sources;
+using System.Collections.ObjectModel;
+
+namespace MaiksB.Studio.ViewModels;
+
+/// <summary>Selectable interface language for the desktop shell.</summary>
+public enum UiLanguage
+{
+    /// <summary>German interface text.</summary>
+    Deutsch,
+
+    /// <summary>English interface text.</summary>
+    English
+}
+/// <summary>Localized labels displayed by the empty workspace shell.</summary>
+/// <param name="AppTitle">The application title.</param>
+/// <param name="WorkspaceLabel">The workspace section label.</param>
+/// <param name="LanguageButton">The label for switching to the other language.</param>
+/// <param name="EmptyTitle">The empty workspace heading.</param>
+/// <param name="EmptyDescription">The explanation shown while no workspace is open.</param>
+/// <param name="ImportFolder">The explicit source folder picker label.</param>
+/// <param name="ScanComplete">Complete scan message with a document count placeholder.</param>
+/// <param name="ScanIncomplete">Incomplete scan message.</param>
+/// <param name="ScanUnreachable">Unavailable source message.</param>
+/// <param name="ScanExcluded">Message shown for a selected but excluded source.</param>
+/// <param name="ScanFailed">Failed scan message.</param>
+/// <param name="ScanCancelled">Cancelled scan message.</param>
+/// <param name="IndexPending">Message shown after grant commit when indexing needs a retry.</param>
+/// <param name="IndexUnexpected">Message shown after grant commit when an unexpected index defect occurred.</param>
+/// <param name="ImportIndexedNoPreview">Message shown when indexing committed but cancellation suppressed the new preview.</param>
+/// <param name="CancelImport">The active folder-picker cancel action.</param>
+/// <param name="OpenWorkspace">The explicit workspace folder action.</param>
+/// <param name="Search">The local full-text search action.</param>
+/// <param name="SearchPlaceholder">The bounded query hint.</param>
+/// <param name="Reindex">The selected-source reconciliation action.</param>
+/// <param name="Revoke">The selected-source revocation action.</param>
+/// <param name="RetryCleanup">The action to retry derived-index cleanup for a revoked source.</param>
+/// <param name="RevocationComplete">The safe message shown when revocation and cleanup complete.</param>
+/// <param name="RevocationPending">The safe message shown when cleanup remains pending after revocation.</param>
+/// <param name="RevocationUnknown">The safe message shown when the authoritative grant state is unknown.</param>
+/// <param name="RevocationFailed">The safe message shown when revocation did not commit.</param>
+/// <param name="RevocationUnexpected">The safe message shown for an unexpected revocation failure.</param>
+/// <param name="RevocationUnexpectedComplete">The safe message shown when an unexpected failure occurred but cleanup completed.</param>
+/// <param name="RevocationCancelled">The safe message shown when revocation is cancelled before commit.</param>
+/// <param name="RevocationReauthorized">The safe message shown when cleanup is skipped after reauthorization.</param>
+/// <param name="RevocationIndexUnknown">The safe message shown when pending index state could not be read during workspace opening.</param>
+/// <param name="OpenResult">The revision-checked result action.</param>
+/// <param name="Sources">The granted-source list heading.</param>
+/// <param name="WorkspaceClosed">The no-workspace status.</param>
+/// <param name="SearchResults">Localized result count.</param>
+/// <param name="IndexRefreshed">Localized stale-revision result.</param>
+/// <param name="MarkdownTab">The source document tab.</param>
+/// <param name="SearchResultsTab">The search result tab.</param>
+public sealed record WorkspaceCopy(
+    string AppTitle,
+    string WorkspaceLabel,
+    string LanguageButton,
+    string EmptyTitle,
+    string EmptyDescription,
+    string ImportFolder,
+    string ScanComplete,
+    string ScanIncomplete,
+    string ScanUnreachable,
+    string ScanExcluded,
+    string ScanFailed,
+    string ScanCancelled,
+    string IndexPending,
+    string IndexUnexpected,
+    string ImportIndexedNoPreview,
+    string CancelImport,
+    string OpenWorkspace,
+    string Search,
+    string SearchPlaceholder,
+    string Reindex,
+    string Revoke,
+    string RetryCleanup,
+    string RevocationComplete,
+    string RevocationPending,
+    string RevocationUnknown,
+    string RevocationFailed,
+    string RevocationUnexpected,
+    string RevocationUnexpectedComplete,
+    string RevocationCancelled,
+    string RevocationReauthorized,
+    string RevocationIndexUnknown,
+    string OpenResult,
+    string Sources,
+    string WorkspaceClosed,
+    string SearchResults,
+    string IndexRefreshed,
+    string MarkdownTab,
+    string SearchResultsTab)
+{
+    /// <summary>Returns the shell text from the localized resources for the requested language.</summary>
+    /// <param name="language">The selected interface language.</param>
+    /// <returns>Localized labels for the workspace shell.</returns>
+    public static WorkspaceCopy For(UiLanguage language)
+    {
+        var culture = language switch
+        {
+            UiLanguage.Deutsch => WorkspaceResources.GermanCulture,
+            UiLanguage.English => WorkspaceResources.EnglishCulture,
+            _ => throw new ArgumentOutOfRangeException(nameof(language), language, "Unknown interface language.")
+        };
+
+        return new WorkspaceCopy(
+            WorkspaceResources.GetString(nameof(AppTitle), culture),
+            WorkspaceResources.GetString(nameof(WorkspaceLabel), culture),
+            WorkspaceResources.GetString(nameof(LanguageButton), culture),
+            WorkspaceResources.GetString(nameof(EmptyTitle), culture),
+            WorkspaceResources.GetString(nameof(EmptyDescription), culture),
+            WorkspaceResources.GetString(nameof(ImportFolder), culture),
+            WorkspaceResources.GetString(nameof(ScanComplete), culture),
+            WorkspaceResources.GetString(nameof(ScanIncomplete), culture),
+            WorkspaceResources.GetString(nameof(ScanUnreachable), culture),
+            WorkspaceResources.GetString(nameof(ScanExcluded), culture),
+            WorkspaceResources.GetString(nameof(ScanFailed), culture),
+            WorkspaceResources.GetString(nameof(ScanCancelled), culture),
+            WorkspaceResources.GetString(nameof(IndexPending), culture),
+            WorkspaceResources.GetString(nameof(IndexUnexpected), culture),
+            WorkspaceResources.GetString(nameof(ImportIndexedNoPreview), culture),
+            WorkspaceResources.GetString(nameof(CancelImport), culture),
+            WorkspaceResources.GetString(nameof(OpenWorkspace), culture),
+            WorkspaceResources.GetString(nameof(Search), culture),
+            WorkspaceResources.GetString(nameof(SearchPlaceholder), culture),
+            WorkspaceResources.GetString(nameof(Reindex), culture),
+            WorkspaceResources.GetString(nameof(Revoke), culture),
+            WorkspaceResources.GetString(nameof(RetryCleanup), culture),
+            WorkspaceResources.GetString(nameof(RevocationComplete), culture),
+            WorkspaceResources.GetString(nameof(RevocationPending), culture),
+            WorkspaceResources.GetString(nameof(RevocationUnknown), culture),
+            WorkspaceResources.GetString(nameof(RevocationFailed), culture),
+            WorkspaceResources.GetString(nameof(RevocationUnexpected), culture),
+            WorkspaceResources.GetString(nameof(RevocationUnexpectedComplete), culture),
+            WorkspaceResources.GetString(nameof(RevocationCancelled), culture),
+            WorkspaceResources.GetString(nameof(RevocationReauthorized), culture),
+            WorkspaceResources.GetString(nameof(RevocationIndexUnknown), culture),
+            WorkspaceResources.GetString(nameof(OpenResult), culture),
+            WorkspaceResources.GetString(nameof(Sources), culture),
+            WorkspaceResources.GetString(nameof(WorkspaceClosed), culture),
+            WorkspaceResources.GetString(nameof(SearchResults), culture),
+            WorkspaceResources.GetString(nameof(IndexRefreshed), culture),
+            WorkspaceResources.GetString(nameof(MarkdownTab), culture),
+            WorkspaceResources.GetString(nameof(SearchResultsTab), culture));
+    }
+}
