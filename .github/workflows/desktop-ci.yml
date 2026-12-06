@@ -33,8 +33,11 @@ jobs:
           dotnet-version: 10.0.404
       - name: Restore locked dependencies
         run: dotnet restore MaiksB.Studio.sln --locked-mode
-      - name: Build Release
-        run: dotnet build MaiksB.Studio.sln --configuration Release --no-restore
+      - name: Negative XAML warning whitelist probe
+        if: runner.os == 'Linux'
+        run: python3 tools/verify_avalonia_xaml_warning.py --negative-probe
+      - name: Strict Release build and XAML warning whitelist
+        run: python3 tools/verify_avalonia_xaml_warning.py --verify
       - name: Run unit and integration tests
         run: dotnet test tests/MaiksB.Studio.Tests/MaiksB.Studio.Tests.csproj --configuration Release --no-build --filter "Suite=Unit|Suite=Integration"
       - name: Run isolated Core and architecture gate tests
@@ -56,7 +59,7 @@ jobs:
           dotnet-version: 10.0.404
       - name: Restore locked dependencies
         run: dotnet restore MaiksB.Studio.sln --locked-mode
-      - name: Build Release
-        run: dotnet build MaiksB.Studio.sln --configuration Release --no-restore
+      - name: Strict Release build and XAML warning whitelist
+        run: python3 tools/verify_avalonia_xaml_warning.py --verify
       - name: Run Avalonia headless test
         run: dotnet test tests/MaiksB.Studio.Tests/MaiksB.Studio.Tests.csproj --configuration Release --no-build --filter "Suite=Headless"
