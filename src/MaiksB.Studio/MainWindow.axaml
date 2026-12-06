@@ -4,7 +4,7 @@
                      xmlns:vm="using:MaiksB.Studio.ViewModels"
                      xmlns:views="using:MaiksB.Studio.Views"
                      x:Class="MaiksB.Studio.MainWindow"
-                     x:DataType="vm:WorkspaceViewModel"
+                     x:DataType="vm:WorkspaceExplorerViewModel"
                      Title="Maik’s B-Studio"
                      Width="900"
                      Height="620"
@@ -14,10 +14,10 @@
     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
       <StackPanel Spacing="4">
         <TextBlock FontSize="22" FontWeight="SemiBold" Text="{Binding Copy.AppTitle}" />
-        <TextBlock Opacity="0.72" Text="{Binding Copy.WorkspaceLabel}" />
       </StackPanel>
-      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10">
-        <Button x:Name="OpenWorkspaceButton" Command="{Binding OpenWorkspaceCommand}"><TextBlock Text="{Binding Copy.OpenWorkspace}" /></Button>
+      <Grid Grid.Column="1" ColumnDefinitions="Auto,Auto" ColumnSpacing="10">
+        <views:WorkspaceView x:Name="WorkspaceSelectionView" />
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10">
         <Button x:Name="ImportButton" Command="{Binding ImportSourceCommand}">
           <TextBlock Text="{Binding Copy.ImportFolder}" />
         </Button>
@@ -27,13 +27,14 @@
         <Button x:Name="LanguageButton" Command="{Binding ToggleLanguage}">
           <TextBlock Text="{Binding Copy.LanguageButton}" />
         </Button>
-      </StackPanel>
+        </StackPanel>
+      </Grid>
     </Grid>
     <Grid Grid.Row="1" ColumnDefinitions="*,2*" ColumnSpacing="10">
       <views:SearchView x:Name="SearchInputView" />
       <Grid Grid.Column="1">
         <TextBlock VerticalAlignment="Center" Text="{Binding ExplorerStatus}" TextTrimming="CharacterEllipsis" IsVisible="{Binding HasExplorerStatus}" />
-        <TextBlock VerticalAlignment="Center" Text="{Binding OperationErrorMessage}" TextTrimming="CharacterEllipsis" IsVisible="{Binding HasOperationError}" />
+        <TextBlock x:Name="OperationErrorMessage" VerticalAlignment="Center" Text="{Binding OperationErrorMessage}" TextTrimming="CharacterEllipsis" IsVisible="{Binding HasOperationError}" />
         <ProgressBar Height="3" VerticalAlignment="Bottom" IsIndeterminate="True" IsVisible="{Binding Operations.IsBusy}" />
       </Grid>
     </Grid>
@@ -52,7 +53,7 @@
                   IsVisible="{Binding HasPendingRevocationCleanup}"><TextBlock Text="{Binding Copy.RetryCleanup}" /></Button>
         </StackPanel>
         <StackPanel Grid.Row="1" Grid.Column="1" Spacing="8">
-          <TextBlock x:Name="EmptyStateTitle" FontSize="18" FontWeight="SemiBold" Text="{Binding WorkspaceHeader}" />
+          <TextBlock x:Name="EmptyStateTitle" FontSize="18" FontWeight="SemiBold" Text="{Binding Copy.EmptyTitle}" />
           <TextBlock Text="{Binding Copy.EmptyDescription}" TextWrapping="Wrap" />
           <TabControl x:Name="WorkspaceTabs">
             <TabItem Header="{Binding Copy.MarkdownTab}">

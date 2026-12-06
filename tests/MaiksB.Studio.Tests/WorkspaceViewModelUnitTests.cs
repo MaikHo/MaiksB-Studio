@@ -14,9 +14,48 @@ public sealed class WorkspaceViewModelUnitTests
 {
     [Fact]
     [Trait("Suite", "Unit")]
+    public async Task WorkspaceModuleOwnsExplicitSelectionAndPublishesPreparedOwner()
+    {
+        using var workspaceRoot = new TemporaryDirectory();
+        using var sourceRoot = new TemporaryDirectory();
+        var grant = new SourceGrant("workspace-source", sourceRoot.Path, true);
+        FakeWorkspaceSession? openedSession = null;
+        var sessions = new RoutingSessionFactory((_, id) =>
+        {
+            openedSession = new FakeWorkspaceSession(id.Value, [grant]);
+            return openedSession;
+        });
+        var modules = WorkspaceViewModelFixture.Create(sessionFactory: sessions,
+            resourcesFactory: new EmptyWorkspaceResourcesFactory(), uiDispatcher: new InlineUiDispatcher());
+
+        Assert.Null(modules.Workspace.WorkspacePath);
+        Assert.False(modules.Workspace.IsWorkspaceOpen);
+        await modules.Workspace.OpenWorkspaceAsync(workspaceRoot.Path);
+
+        Assert.Equal(Path.GetFullPath(workspaceRoot.Path), modules.Workspace.WorkspacePath);
+        Assert.Equal(Path.GetFileName(Path.GetFullPath(workspaceRoot.Path)), modules.Workspace.WorkspaceHeader);
+        Assert.True(modules.Workspace.IsWorkspaceOpen);
+        Assert.Equal(modules.Workspace.WorkspacePath, modules.Explorer.WorkspacePath);
+        var searchCalls = 0;
+        openedSession!.Search = (_, _, _, _) =>
+        {
+            searchCalls++;
+            return Task.FromResult<IReadOnlyList<SearchHit>>([]);
+        };
+        modules.Explorer.ActivateOperations();
+        await Execute(modules.Explorer.Search.SearchCommand);
+        Assert.Equal(1, searchCalls);
+        modules.Explorer.DeactivateOperations();
+        await modules.Explorer.DisposeSourceWatchersAsync();
+    }
+
+    [Fact]
+    [Trait("Suite", "Unit")]
     public void SelectedDocumentIsUINeutralReactiveState()
     {
-        var viewModel = WorkspaceViewModelFixture.Create(uiDispatcher: new InlineUiDispatcher());
+        var viewModelModules = WorkspaceViewModelFixture.Create(uiDispatcher: new InlineUiDispatcher());
+        var viewModel = viewModelModules.Explorer;
+        var viewModelWorkspace = viewModelModules.Workspace;
         var notifications = new List<string?>();
         viewModel.PropertyChanged += (_, args) => notifications.Add(args.PropertyName);
         var document = new MarkdownDocument("note.md", "# Preview");
@@ -24,7 +63,7 @@ public sealed class WorkspaceViewModelUnitTests
         viewModel.SelectedDocument = document;
 
         Assert.Same(document, viewModel.SelectedDocument);
-        Assert.Contains(nameof(WorkspaceViewModel.SelectedDocument), notifications);
+        Assert.Contains(nameof(WorkspaceExplorerViewModel.SelectedDocument), notifications);
         Assert.DoesNotContain(notifications, name => name?.Contains("Control", StringComparison.Ordinal) == true);
     }
 
@@ -37,8 +76,10 @@ public sealed class WorkspaceViewModelUnitTests
         var scanner = new QueueMarkdownScanner(new MarkdownScanResult(ScanStatus.Complete, [document],
             SourcePath: Path.GetFullPath(source.Path)));
         var sessions = new NeverOpenSessionFactory();
-        var viewModel = WorkspaceViewModelFixture.Create(scanner: scanner, sessionFactory: sessions,
+        var viewModelModules = WorkspaceViewModelFixture.Create(scanner: scanner, sessionFactory: sessions,
             uiDispatcher: new InlineUiDispatcher());
+        var viewModel = viewModelModules.Explorer;
+        var viewModelWorkspace = viewModelModules.Workspace;
 
         await viewModel.ImportFolderAsync(source.Path);
 
@@ -59,8 +100,10 @@ public sealed class WorkspaceViewModelUnitTests
         using var source = new TemporaryDirectory();
         var scanner = new QueueMarkdownScanner(new MarkdownScanResult(ScanStatus.Unreachable, []));
         var sessions = new NeverOpenSessionFactory();
-        var viewModel = WorkspaceViewModelFixture.Create(scanner: scanner, sessionFactory: sessions,
+        var viewModelModules = WorkspaceViewModelFixture.Create(scanner: scanner, sessionFactory: sessions,
             uiDispatcher: new InlineUiDispatcher());
+        var viewModel = viewModelModules.Explorer;
+        var viewModelWorkspace = viewModelModules.Workspace;
 
         await viewModel.ImportFolderAsync(source.Path);
 
@@ -93,10 +136,12 @@ public sealed class WorkspaceViewModelUnitTests
             return session;
         });
         var dispatcher = new BarrierUiDispatcher();
-        var viewModel = WorkspaceViewModelFixture.Create(sessionFactory: sessions,
+        var viewModelModules = WorkspaceViewModelFixture.Create(sessionFactory: sessions,
             resourcesFactory: new EmptyWorkspaceResourcesFactory(), uiDispatcher: dispatcher);
+        var viewModel = viewModelModules.Explorer;
+        var viewModelWorkspace = viewModelModules.Workspace;
 
-        await viewModel.OpenWorkspaceAsync(workspaceA.Path);
+        await viewModelWorkspace.OpenWorkspaceAsync(workspaceA.Path);
         var oldSession = Assert.IsType<FakeWorkspaceSession>(sessionA);
         var oldHit = new SearchHit(oldSession.Id, sourceGrantA.SourceId, "old.md", "old", "old result");
         oldSession.Search = (_, _, _, _) =>
@@ -114,7 +159,7 @@ public sealed class WorkspaceViewModelUnitTests
 
         viewModel.DeactivateOperations();
         viewModel.ActivateOperations();
-        await viewModel.OpenWorkspaceAsync(workspaceB.Path);
+        await viewModelWorkspace.OpenWorkspaceAsync(workspaceB.Path);
         var newSession = Assert.IsType<FakeWorkspaceSession>(sessionB);
         var newHit = new SearchHit(newSession.Id, sourceGrantB.SourceId, "new.md", "new", "new result");
         newSession.Search = (_, _, _, _) => Task.FromResult<IReadOnlyList<SearchHit>>([newHit]);
@@ -151,10 +196,12 @@ public sealed class WorkspaceViewModelUnitTests
             return session;
         });
         var resources = new TrackingWorkspaceResourcesFactory();
-        var viewModel = WorkspaceViewModelFixture.Create(sessionFactory: sessions, resourcesFactory: resources,
+        var viewModelModules = WorkspaceViewModelFixture.Create(sessionFactory: sessions, resourcesFactory: resources,
             uiDispatcher: new InlineUiDispatcher());
+        var viewModel = viewModelModules.Explorer;
+        var viewModelWorkspace = viewModelModules.Workspace;
 
-        await viewModel.OpenWorkspaceAsync(workspaceA.Path);
+        await viewModelWorkspace.OpenWorkspaceAsync(workspaceA.Path);
         var oldOwner = Assert.Single(resources.Created);
         var throwOnSourcesNotification = true;
         viewModel.PropertyChanged += (_, args) =>
@@ -166,7 +213,7 @@ public sealed class WorkspaceViewModelUnitTests
             }
         };
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => viewModel.OpenWorkspaceAsync(workspaceB.Path));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => viewModelWorkspace.OpenWorkspaceAsync(workspaceB.Path));
 
         Assert.Equal(2, resources.Created.Count);
         Assert.Equal(1, oldOwner.DisposeCalls);

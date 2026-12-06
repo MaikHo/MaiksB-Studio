@@ -18,6 +18,7 @@ internal sealed class WorkspacePresentationContext : ReactiveObject
     private UiLanguage _language = UiLanguage.Deutsch;
     private IWorkspaceSession? _session;
     private IWorkspaceResources? _resources;
+    private string? _workspaceRoot;
     private int _workspaceEpoch;
 
     internal WorkspacePresentationContext() { }
@@ -26,18 +27,19 @@ internal sealed class WorkspacePresentationContext : ReactiveObject
     {
         get { lock (_gate) return _sources; }
     }
+    internal string? WorkspaceRoot { get { lock (_gate) return _workspaceRoot; } }
     internal UiLanguage Language { get => _language; set => this.RaiseAndSetIfChanged(ref _language, value); }
     internal WorkspaceCopy Copy => WorkspaceCopy.For(Language);
 
     /// <summary>Captures the matching session, resource owner, and workspace epoch under one gate.</summary>
     internal WorkspaceOwnerCapture CaptureOwner()
     {
-        lock (_gate) return new WorkspaceOwnerCapture(_session, _resources, _workspaceEpoch);
+        lock (_gate) return new WorkspaceOwnerCapture(_session, _resources, _workspaceEpoch, _workspaceRoot);
     }
 
     /// <summary>Publishes a prepared workspace owner as one identity transition and resets only workspace-scoped projections.</summary>
     internal WorkspaceAdoption AdoptWorkspace(IWorkspaceSession session, IWorkspaceResources? resources,
-        IEnumerable<string> excludedSourceIds, IEnumerable<SourceGrant>? visibleSources = null)
+        IEnumerable<string> excludedSourceIds, IEnumerable<SourceGrant>? visibleSources = null, string? workspaceRoot = null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(excludedSourceIds);
@@ -56,6 +58,7 @@ internal sealed class WorkspacePresentationContext : ReactiveObject
             _workspaceEpoch = nextEpoch;
             _resources = resources;
             _session = session;
+            _workspaceRoot = workspaceRoot;
             _excludedSourceIds = excluded;
             _revokingSourceIds = revoking;
             _sourceEpochs = sourceEpochs;
@@ -210,7 +213,8 @@ internal sealed class WorkspacePresentationContext : ReactiveObject
         _resources?.UnavailableSourceIds.Contains(sourceId) == true;
 }
 
-internal sealed record WorkspaceOwnerCapture(IWorkspaceSession? Session, IWorkspaceResources? Resources, int WorkspaceEpoch);
+internal sealed record WorkspaceOwnerCapture(IWorkspaceSession? Session, IWorkspaceResources? Resources, int WorkspaceEpoch,
+    string? WorkspaceRoot);
 internal sealed record WorkspaceAdoption(IWorkspaceResources? PreviousResources);
 internal sealed record SearchScopeCapture(IWorkspaceSession Session, IWorkspaceResources? Resources,
     int WorkspaceEpoch, IReadOnlyDictionary<string, int> SourceEpochs)
