@@ -3,6 +3,7 @@ using Avalonia.Markup.Xaml;
 using Avalonia.Controls;
 using MaiksB.Studio.Sources;
 using MaiksB.Studio.ViewModels;
+using MaiksB.Studio.Views;
 using ReactiveUI;
 using System.Reactive.Disposables;
 
@@ -27,6 +28,10 @@ public sealed partial class MainWindow : ReactiveWindow<WorkspaceViewModel>
         AvaloniaXamlLoader.Load(this);
         ViewModel = viewModel;
         DataContext = viewModel;
+        // The window composes the two native search fragments with their specialized presentation model.
+        var searchView = this.FindControl<SearchView>("SearchInputView")!;
+        searchView.ViewModel = viewModel.Search;
+        searchView.DataContext = viewModel.Search;
         _folderPicker = folderPickerFactory(this);
         this.WhenActivated(disposables =>
         {

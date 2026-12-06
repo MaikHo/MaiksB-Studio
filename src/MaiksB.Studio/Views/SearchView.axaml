@@ -1,0 +1,16 @@
+<rxui:ReactiveUserControl xmlns="https://github.com/avaloniaui"
+                          xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                          xmlns:rxui="using:Avalonia.ReactiveUI"
+                          xmlns:vm="using:MaiksB.Studio.ViewModels"
+                          x:Class="MaiksB.Studio.Views.SearchView"
+                          x:DataType="vm:SearchViewModel">
+  <Grid RowDefinitions="Auto,Auto" RowSpacing="3">
+    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+      <TextBox x:Name="SearchBox" Watermark="{Binding SearchPlaceholder}" Text="{Binding SearchQuery, Mode=TwoWay}" />
+      <Button Grid.Column="1" x:Name="SearchButton" Command="{Binding SearchCommand}">
+        <TextBlock Text="{Binding SearchLabel}" />
+      </Button>
+    </Grid>
+    <TextBlock Grid.Row="1" x:Name="SearchStatus" Text="{Binding Status}" TextWrapping="Wrap" />
+  </Grid>
+</rxui:ReactiveUserControl>
