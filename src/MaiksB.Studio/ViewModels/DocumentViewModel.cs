@@ -2,162 +2,19 @@ using System.Reactive;
 using System.Reactive.Linq;
 using ReactiveUI;
 using System.Reactive.Disposables;
-using MaiksB.Studio.Localization;
 using MaiksB.Studio.Sources;
 using MaiksB.Studio.Core.Workspaces;
 using MaiksB.Studio.Core.Search;
 using MaiksB.Studio.Core.Sources;
-using System.Collections.ObjectModel;
+using System.Runtime.ExceptionServices;
 
 namespace MaiksB.Studio.ViewModels;
 
-/// <summary>Selectable interface language for the desktop shell.</summary>
-public enum UiLanguage
-{
-    /// <summary>German interface text.</summary>
-    Deutsch,
-
-    /// <summary>English interface text.</summary>
-    English
-}
-/// <summary>Localized labels displayed by the empty workspace shell.</summary>
-/// <param name="AppTitle">The application title.</param>
-/// <param name="WorkspaceLabel">The workspace section label.</param>
-/// <param name="LanguageButton">The label for switching to the other language.</param>
-/// <param name="EmptyTitle">The empty workspace heading.</param>
-/// <param name="EmptyDescription">The explanation shown while no workspace is open.</param>
-/// <param name="ImportFolder">The explicit source folder picker label.</param>
-/// <param name="ScanComplete">Complete scan message with a document count placeholder.</param>
-/// <param name="ScanIncomplete">Incomplete scan message.</param>
-/// <param name="ScanUnreachable">Unavailable source message.</param>
-/// <param name="ScanExcluded">Message shown for a selected but excluded source.</param>
-/// <param name="ScanFailed">Failed scan message.</param>
-/// <param name="ScanCancelled">Cancelled scan message.</param>
-/// <param name="IndexPending">Message shown after grant commit when indexing needs a retry.</param>
-/// <param name="IndexUnexpected">Message shown after grant commit when an unexpected index defect occurred.</param>
-/// <param name="ImportIndexedNoPreview">Message shown when indexing committed but cancellation suppressed the new preview.</param>
-/// <param name="CancelImport">The active folder-picker cancel action.</param>
-/// <param name="OpenWorkspace">The explicit workspace folder action.</param>
-/// <param name="Search">The local full-text search action.</param>
-/// <param name="SearchPlaceholder">The bounded query hint.</param>
-/// <param name="Reindex">The selected-source reconciliation action.</param>
-/// <param name="Revoke">The selected-source revocation action.</param>
-/// <param name="RetryCleanup">The action to retry derived-index cleanup for a revoked source.</param>
-/// <param name="RevocationComplete">The safe message shown when revocation and cleanup complete.</param>
-/// <param name="RevocationPending">The safe message shown when cleanup remains pending after revocation.</param>
-/// <param name="RevocationUnknown">The safe message shown when the authoritative grant state is unknown.</param>
-/// <param name="RevocationFailed">The safe message shown when revocation did not commit.</param>
-/// <param name="RevocationUnexpected">The safe message shown for an unexpected revocation failure.</param>
-/// <param name="RevocationUnexpectedComplete">The safe message shown when an unexpected failure occurred but cleanup completed.</param>
-/// <param name="RevocationCancelled">The safe message shown when revocation is cancelled before commit.</param>
-/// <param name="RevocationReauthorized">The safe message shown when cleanup is skipped after reauthorization.</param>
-/// <param name="RevocationIndexUnknown">The safe message shown when pending index state could not be read during workspace opening.</param>
-/// <param name="OpenResult">The revision-checked result action.</param>
-/// <param name="Sources">The granted-source list heading.</param>
-/// <param name="WorkspaceClosed">The no-workspace status.</param>
-/// <param name="SearchResults">Localized result count.</param>
-/// <param name="IndexRefreshed">Localized stale-revision result.</param>
-/// <param name="MarkdownTab">The source document tab.</param>
-/// <param name="SearchResultsTab">The search result tab.</param>
-public sealed record WorkspaceCopy(
-    string AppTitle,
-    string WorkspaceLabel,
-    string LanguageButton,
-    string EmptyTitle,
-    string EmptyDescription,
-    string ImportFolder,
-    string ScanComplete,
-    string ScanIncomplete,
-    string ScanUnreachable,
-    string ScanExcluded,
-    string ScanFailed,
-    string ScanCancelled,
-    string IndexPending,
-    string IndexUnexpected,
-    string ImportIndexedNoPreview,
-    string CancelImport,
-    string OpenWorkspace,
-    string Search,
-    string SearchPlaceholder,
-    string Reindex,
-    string Revoke,
-    string RetryCleanup,
-    string RevocationComplete,
-    string RevocationPending,
-    string RevocationUnknown,
-    string RevocationFailed,
-    string RevocationUnexpected,
-    string RevocationUnexpectedComplete,
-    string RevocationCancelled,
-    string RevocationReauthorized,
-    string RevocationIndexUnknown,
-    string OpenResult,
-    string Sources,
-    string WorkspaceClosed,
-    string SearchResults,
-    string IndexRefreshed,
-    string MarkdownTab,
-    string SearchResultsTab)
-{
-    /// <summary>Returns the shell text from the localized resources for the requested language.</summary>
-    /// <param name="language">The selected interface language.</param>
-    /// <returns>Localized labels for the workspace shell.</returns>
-    public static WorkspaceCopy For(UiLanguage language)
-    {
-        var culture = language switch
-        {
-            UiLanguage.Deutsch => WorkspaceResources.GermanCulture,
-            UiLanguage.English => WorkspaceResources.EnglishCulture,
-            _ => throw new ArgumentOutOfRangeException(nameof(language), language, "Unknown interface language.")
-        };
-
-        return new WorkspaceCopy(
-            WorkspaceResources.GetString(nameof(AppTitle), culture),
-            WorkspaceResources.GetString(nameof(WorkspaceLabel), culture),
-            WorkspaceResources.GetString(nameof(LanguageButton), culture),
-            WorkspaceResources.GetString(nameof(EmptyTitle), culture),
-            WorkspaceResources.GetString(nameof(EmptyDescription), culture),
-            WorkspaceResources.GetString(nameof(ImportFolder), culture),
-            WorkspaceResources.GetString(nameof(ScanComplete), culture),
-            WorkspaceResources.GetString(nameof(ScanIncomplete), culture),
-            WorkspaceResources.GetString(nameof(ScanUnreachable), culture),
-            WorkspaceResources.GetString(nameof(ScanExcluded), culture),
-            WorkspaceResources.GetString(nameof(ScanFailed), culture),
-            WorkspaceResources.GetString(nameof(ScanCancelled), culture),
-            WorkspaceResources.GetString(nameof(IndexPending), culture),
-            WorkspaceResources.GetString(nameof(IndexUnexpected), culture),
-            WorkspaceResources.GetString(nameof(ImportIndexedNoPreview), culture),
-            WorkspaceResources.GetString(nameof(CancelImport), culture),
-            WorkspaceResources.GetString(nameof(OpenWorkspace), culture),
-            WorkspaceResources.GetString(nameof(Search), culture),
-            WorkspaceResources.GetString(nameof(SearchPlaceholder), culture),
-            WorkspaceResources.GetString(nameof(Reindex), culture),
-            WorkspaceResources.GetString(nameof(Revoke), culture),
-            WorkspaceResources.GetString(nameof(RetryCleanup), culture),
-            WorkspaceResources.GetString(nameof(RevocationComplete), culture),
-            WorkspaceResources.GetString(nameof(RevocationPending), culture),
-            WorkspaceResources.GetString(nameof(RevocationUnknown), culture),
-            WorkspaceResources.GetString(nameof(RevocationFailed), culture),
-            WorkspaceResources.GetString(nameof(RevocationUnexpected), culture),
-            WorkspaceResources.GetString(nameof(RevocationUnexpectedComplete), culture),
-            WorkspaceResources.GetString(nameof(RevocationCancelled), culture),
-            WorkspaceResources.GetString(nameof(RevocationReauthorized), culture),
-            WorkspaceResources.GetString(nameof(RevocationIndexUnknown), culture),
-            WorkspaceResources.GetString(nameof(OpenResult), culture),
-            WorkspaceResources.GetString(nameof(Sources), culture),
-            WorkspaceResources.GetString(nameof(WorkspaceClosed), culture),
-            WorkspaceResources.GetString(nameof(SearchResults), culture),
-            WorkspaceResources.GetString(nameof(IndexRefreshed), culture),
-            WorkspaceResources.GetString(nameof(MarkdownTab), culture),
-            WorkspaceResources.GetString(nameof(SearchResultsTab), culture));
-    }
-}
-
-/// <summary>Transitional document state for import previews and revision-checked result opening.</summary>
-public sealed class WorkspaceExplorerViewModel : ReactiveObject, IActivatableViewModel
+/// <summary>Owns document selection, inert preview state, and revision-checked search-hit opening.</summary>
+public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
 {
     /// <summary>Safe document-opening failure categories.</summary>
-    public enum ExplorerOperationError
+    public enum DocumentOperationError
     {
         /// <summary>A safe, expected failure when opening a document result.</summary>
         Expected,
@@ -169,22 +26,21 @@ public sealed class WorkspaceExplorerViewModel : ReactiveObject, IActivatableVie
     private readonly WorkspacePresentationContext _presentation;
     private readonly WorkspaceOperationLifecycle _operations;
     private readonly IUiDispatcher _uiDispatcher;
-    private readonly SearchViewModel _search;
+    private readonly Func<SearchHit, bool> _isSelectedHit;
     private readonly Action<SourceIndexedPresentation> _sourceIndexed;
     private MarkdownScanResult? _scan;
     private MarkdownScanResult? _lastCompleteScan;
-    private UiLanguage _language = UiLanguage.Deutsch;
-    private WorkspaceCopy _copy = WorkspaceCopy.For(UiLanguage.Deutsch);
     private MarkdownDocument? _selectedDocument;
     private string? _selectedDocumentSourceId;
     private string _documentStatus = string.Empty;
-    private ExplorerOperationError? _operationError;
+    private DocumentOperationError? _operationError;
 
-    internal WorkspaceExplorerViewModel(SearchViewModel search, WorkspacePresentationContext presentation,
+    internal DocumentViewModel(IObservable<SearchHit?> selectedHit, Func<SearchHit, bool> isSelectedHit, WorkspacePresentationContext presentation,
         WorkspaceOperationLifecycle operations, OpenSearchHit openSearchHit, IUiDispatcher uiDispatcher,
         Action<SourceIndexedPresentation> sourceIndexed)
     {
-        _search = search ?? throw new ArgumentNullException(nameof(search));
+        ArgumentNullException.ThrowIfNull(selectedHit);
+        _isSelectedHit = isSelectedHit ?? throw new ArgumentNullException(nameof(isSelectedHit));
         _presentation = presentation ?? throw new ArgumentNullException(nameof(presentation));
         _operations = operations ?? throw new ArgumentNullException(nameof(operations));
         _openSearchHit = openSearchHit ?? throw new ArgumentNullException(nameof(openSearchHit));
@@ -194,11 +50,10 @@ public sealed class WorkspaceExplorerViewModel : ReactiveObject, IActivatableVie
             (ct, session) => OpenSelectedHitCoreAsync(hit, ct, session), token,
             (error, session, ct) => SetOpenHitError(Classify(error), session, ct), ClearDocumentStatus),
             _operations.WhenAnyValue(owner => owner.IsBusy).Select(busy => !busy)
-                .CombineLatest(_search.WhenAnyValue(owner => owner.SelectedHit).Select(hit => hit is not null), (idle, selected) => idle && selected));
-        ToggleLanguage = ReactiveCommand.Create(() => { Language = Language == UiLanguage.Deutsch ? UiLanguage.English : UiLanguage.Deutsch; });
+                .CombineLatest(selectedHit.Select(hit => hit is not null), (idle, selected) => idle && selected));
         this.WhenActivated(disposables =>
         {
-            this.WhenAnyValue(owner => owner.Language).Select(WorkspaceCopy.For).Subscribe(copy => Copy = copy).DisposeWith(disposables);
+            _presentation.WhenAnyValue(owner => owner.Language).Skip(1).Subscribe(_ => { this.RaisePropertyChanged(nameof(Copy)); this.RaisePropertyChanged(nameof(ScanSummary)); this.RaisePropertyChanged(nameof(OperationErrorMessage)); this.RaisePropertyChanged(nameof(DocumentStatus)); }).DisposeWith(disposables);
         });
     }
 
@@ -206,20 +61,10 @@ public sealed class WorkspaceExplorerViewModel : ReactiveObject, IActivatableVie
     public ViewModelActivator Activator { get; } = new();
     /// <summary>The shared window operation lifecycle.</summary>
     public WorkspaceOperationLifecycle Operations => _operations;
-    /// <summary>The independent search module composed with this document presentation.</summary>
-    public SearchViewModel Search => _search;
-    /// <summary>Switches the shared shell language between German and English.</summary>
-    public ReactiveCommand<Unit, Unit> ToggleLanguage { get; }
     /// <summary>Opens the selected revision-bound hit through Core.</summary>
     public ReactiveCommand<SearchHit, Unit> OpenResultCommand { get; }
-    /// <summary>Selected language shared by the window presentation.</summary>
-    public UiLanguage Language
-    {
-        get => _language;
-        set { if (_language == value) return; this.RaiseAndSetIfChanged(ref _language, value); _presentation.Language = value; }
-    }
-    /// <summary>Localized workspace and document labels shared by the shell.</summary>
-    public WorkspaceCopy Copy { get => _copy; private set { this.RaiseAndSetIfChanged(ref _copy, value); this.RaisePropertyChanged(nameof(ScanSummary)); this.RaisePropertyChanged(nameof(OperationErrorMessage)); } }
+    /// <summary>Localized labels from the shared window presentation context.</summary>
+    public WorkspaceCopy Copy => _presentation.Copy;
     /// <summary>Latest bounded scan result presented as a document preview.</summary>
     public MarkdownScanResult? Scan { get => _scan; private set => SetScan(value, true); }
     /// <summary>Last complete scan retained across incomplete attempts.</summary>
@@ -227,7 +72,7 @@ public sealed class WorkspaceExplorerViewModel : ReactiveObject, IActivatableVie
     /// <summary>Currently selected neutral Markdown document.</summary>
     public MarkdownDocument? SelectedDocument { get => _selectedDocument; set => this.RaiseAndSetIfChanged(ref _selectedDocument, value); }
     /// <summary>Safe source-operation failure category.</summary>
-    public ExplorerOperationError? OperationError { get => _operationError; private set { if (_operationError == value) return; this.RaiseAndSetIfChanged(ref _operationError, value); this.RaisePropertyChanged(nameof(OperationErrorMessage)); } }
+    public DocumentOperationError? OperationError { get => _operationError; private set { if (_operationError == value) return; this.RaiseAndSetIfChanged(ref _operationError, value); this.RaisePropertyChanged(nameof(OperationErrorMessage)); } }
     /// <summary>Localized safe document-opening failure text.</summary>
     public string OperationErrorMessage => OperationError.HasValue ? Copy.ScanFailed : string.Empty;
     /// <summary>Localized document-opening or stale-hit status.</summary>
@@ -261,13 +106,32 @@ public sealed class WorkspaceExplorerViewModel : ReactiveObject, IActivatableVie
 
     internal void ApplyWorkspaceAdoption(WorkspaceOpenPresentation _)
     {
-        Scan = null;
-        SelectedDocument = null;
+        var scanChanged = _scan is not null;
+        var documentChanged = _selectedDocument is not null;
+        var lastScanChanged = _lastCompleteScan is not null;
+        var errorChanged = _operationError is not null;
+        var statusChanged = _documentStatus.Length > 0;
+        _scan = null;
+        _selectedDocument = null;
         _selectedDocumentSourceId = null;
         _lastCompleteScan = null;
-        this.RaisePropertyChanged(nameof(LastCompleteScan));
-        _search.ClearForWorkspaceChange();
-        ClearDocumentStatus();
+        _operationError = null;
+        _documentStatus = string.Empty;
+
+        List<Exception>? failures = null;
+        void Publish(string property)
+        {
+            try { this.RaisePropertyChanged(property); }
+            catch (Exception error) { (failures ??= []).Add(error); }
+        }
+        if (scanChanged) Publish(nameof(Scan));
+        Publish(nameof(ScanSummary));
+        if (documentChanged) Publish(nameof(SelectedDocument));
+        if (lastScanChanged) Publish(nameof(LastCompleteScan));
+        if (errorChanged) { Publish(nameof(OperationError)); Publish(nameof(OperationErrorMessage)); }
+        if (errorChanged || statusChanged) Publish(nameof(DocumentStatus));
+        if (failures is { Count: 1 }) ExceptionDispatchInfo.Capture(failures[0]).Throw();
+        if (failures is not null) throw new AggregateException("Document workspace reset observers failed.", failures);
     }
 
     internal void ApplySourceScan(SourceScanPresentation result)
@@ -290,13 +154,26 @@ public sealed class WorkspaceExplorerViewModel : ReactiveObject, IActivatableVie
 
     internal void OnSourceRevoked(string sourceId)
     {
-        _search.RemoveSource(sourceId);
         if (_selectedDocumentSourceId != sourceId) return;
-        Scan = null;
-        SelectedDocument = null;
+        var scanChanged = _scan is not null;
+        var documentChanged = _selectedDocument is not null;
+        var lastScanChanged = _lastCompleteScan is not null;
+        _scan = null;
+        _selectedDocument = null;
         _selectedDocumentSourceId = null;
         _lastCompleteScan = null;
-        this.RaisePropertyChanged(nameof(LastCompleteScan));
+        List<Exception>? failures = null;
+        void Publish(string property)
+        {
+            try { this.RaisePropertyChanged(property); }
+            catch (Exception error) { (failures ??= []).Add(error); }
+        }
+        if (scanChanged) Publish(nameof(Scan));
+        Publish(nameof(ScanSummary));
+        if (documentChanged) Publish(nameof(SelectedDocument));
+        if (lastScanChanged) Publish(nameof(LastCompleteScan));
+        if (failures is { Count: 1 }) ExceptionDispatchInfo.Capture(failures[0]).Throw();
+        if (failures is not null) throw new AggregateException("Document revocation reset observers failed.", failures);
     }
 
     /// <summary>Opens a selected search hit only after current workspace, source, grant, and revision checks.</summary>
@@ -321,7 +198,7 @@ public sealed class WorkspaceExplorerViewModel : ReactiveObject, IActivatableVie
             await _uiDispatcher.InvokeAsync(() =>
             {
                 if (!_operations.CanApply(session, token) || !_presentation.IsSourceProjectionCurrent(capture.Resources, capture.Session,
-                        hit.SourceId, capture.SourceEpoch, requireVisible: true) || !_search.IsSelected(hit) ||
+                        hit.SourceId, capture.SourceEpoch, requireVisible: true) || !_isSelectedHit(hit) ||
                     !_presentation.Sources.Any(source => source.SourceId == hit.SourceId && SourcePathRules.SamePath(source.Root, grant.Root))) return;
                 SetScan(scan, false); _selectedDocumentSourceId = hit.SourceId; _lastCompleteScan = scan;
                 this.RaisePropertyChanged(nameof(LastCompleteScan)); SelectedDocument = document; committed = true;
@@ -341,7 +218,7 @@ public sealed class WorkspaceExplorerViewModel : ReactiveObject, IActivatableVie
             await SetDocumentStatusAsync(message, hit, capture, session, token);
         }
         else if (opened.Disposition is OpenSearchHitDisposition.ExpectedFailure or OpenSearchHitDisposition.UnexpectedFailure)
-            await SetOpenHitErrorAsync(opened.Disposition == OpenSearchHitDisposition.ExpectedFailure ? ExplorerOperationError.Expected : ExplorerOperationError.Unexpected,
+            await SetOpenHitErrorAsync(opened.Disposition == OpenSearchHitDisposition.ExpectedFailure ? DocumentOperationError.Expected : DocumentOperationError.Unexpected,
                 hit, capture, session, token);
         return false;
     }
@@ -349,7 +226,7 @@ public sealed class WorkspaceExplorerViewModel : ReactiveObject, IActivatableVie
     private async Task<bool> ReconcileStaleHitAsync(SearchHit hit, SourceGrant grant, IWorkspaceSession store,
         IWorkspaceResources owner, int epoch, int sourceEpoch, WorkspaceOperationSession? session, CancellationToken token)
     {
-        if (!_presentation.IsSourceProjectionCurrent(owner, store, hit.SourceId, sourceEpoch, true) || !_search.IsSelected(hit)) return false;
+        if (!_presentation.IsSourceProjectionCurrent(owner, store, hit.SourceId, sourceEpoch, true) || !_isSelectedHit(hit)) return false;
         var reconciler = _presentation.ReconcilerForCurrentOwner(owner, grant);
         if (reconciler is null) return false;
         var result = await reconciler.ReconcileAsync(grant, token).ConfigureAwait(false);
@@ -388,7 +265,7 @@ public sealed class WorkspaceExplorerViewModel : ReactiveObject, IActivatableVie
     private bool CanApplyOpenHit(IWorkspaceSession store, IWorkspaceResources owner, SearchHit hit, int epoch, int sourceEpoch,
         WorkspaceOperationSession? session, CancellationToken token) =>
         _operations.CanApply(session, token) && _presentation.IsCurrent(store, epoch) &&
-        _presentation.IsSourceProjectionCurrent(owner, store, hit.SourceId, sourceEpoch, requireVisible: true) && _search.IsSelected(hit);
+        _presentation.IsSourceProjectionCurrent(owner, store, hit.SourceId, sourceEpoch, requireVisible: true) && _isSelectedHit(hit);
 
     private async Task SetDocumentStatusAsync(Func<WorkspaceCopy, string> status, SearchHit hit,
         (IWorkspaceSession? Session, IWorkspaceResources? Resources, int WorkspaceEpoch, int SourceEpoch, SourceGrant[] Scope) capture,
@@ -396,21 +273,21 @@ public sealed class WorkspaceExplorerViewModel : ReactiveObject, IActivatableVie
         {
             if (!_operations.CanApply(session, token) || capture.Session is null || capture.Resources is null ||
                 !_presentation.IsCurrent(capture.Session, capture.WorkspaceEpoch) ||
-                !_presentation.IsSourceProjectionCurrent(capture.Resources, capture.Session, hit.SourceId, capture.SourceEpoch, true) || !_search.IsSelected(hit)) return;
+                !_presentation.IsSourceProjectionCurrent(capture.Resources, capture.Session, hit.SourceId, capture.SourceEpoch, true) || !_isSelectedHit(hit)) return;
             SetDocumentStatus(status(Copy));
         });
 
-    private async Task SetOpenHitErrorAsync(ExplorerOperationError error, SearchHit hit,
+    private async Task SetOpenHitErrorAsync(DocumentOperationError error, SearchHit hit,
         (IWorkspaceSession? Session, IWorkspaceResources? Resources, int WorkspaceEpoch, int SourceEpoch, SourceGrant[] Scope) capture,
         WorkspaceOperationSession? session, CancellationToken token) => await _uiDispatcher.InvokeAsync(() =>
         {
             if (!_operations.CanApply(session, token) || capture.Session is null || capture.Resources is null ||
                 !_presentation.IsCurrent(capture.Session, capture.WorkspaceEpoch) ||
-                !_presentation.IsSourceProjectionCurrent(capture.Resources, capture.Session, hit.SourceId, capture.SourceEpoch, true) || !_search.IsSelected(hit)) return;
+                !_presentation.IsSourceProjectionCurrent(capture.Resources, capture.Session, hit.SourceId, capture.SourceEpoch, true) || !_isSelectedHit(hit)) return;
             OperationError = error; this.RaisePropertyChanged(nameof(DocumentStatus));
         });
 
-    private void SetOpenHitError(ExplorerOperationError error, WorkspaceOperationSession session, CancellationToken token)
+    private void SetOpenHitError(DocumentOperationError error, WorkspaceOperationSession session, CancellationToken token)
     {
         _uiDispatcher.Post(() =>
         {
@@ -419,8 +296,8 @@ public sealed class WorkspaceExplorerViewModel : ReactiveObject, IActivatableVie
         });
     }
 
-    private static ExplorerOperationError Classify(Exception error) => error is ArgumentException or InvalidOperationException or IOException
-        ? ExplorerOperationError.Expected : ExplorerOperationError.Unexpected;
+    private static DocumentOperationError Classify(Exception error) => error is ArgumentException or InvalidOperationException or IOException
+        ? DocumentOperationError.Expected : DocumentOperationError.Unexpected;
 
     private void ClearDocumentStatus()
     {

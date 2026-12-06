@@ -38,6 +38,10 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
         _operations = operations ?? throw new ArgumentNullException(nameof(operations));
         _uiDispatcher = uiDispatcher ?? throw new ArgumentNullException(nameof(uiDispatcher));
         _applyWorkspaceAdoption = applyWorkspaceAdoption ?? throw new ArgumentNullException(nameof(applyWorkspaceAdoption));
+        ToggleLanguage = ReactiveCommand.Create(() =>
+        {
+            _presentation.Language = _presentation.Language == UiLanguage.Deutsch ? UiLanguage.English : UiLanguage.Deutsch;
+        });
         OpenWorkspaceCommand = ReactiveCommand.CreateFromTask(OpenWorkspaceFromPickerAsync,
             _operations.WhenAnyValue(owner => owner.IsBusy).Select(busy => !busy));
 
@@ -46,6 +50,7 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
             _presentation.WhenAnyValue(owner => owner.Language)
                 .Subscribe(_ =>
                 {
+                    this.RaisePropertyChanged(nameof(Copy));
                     this.RaisePropertyChanged(nameof(WorkspaceHeader));
                     this.RaisePropertyChanged(nameof(OpenWorkspaceLabel));
                     this.RaisePropertyChanged(nameof(Status));
@@ -67,6 +72,19 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
 
     /// <summary>Opens a folder explicitly selected by the user.</summary>
     public ReactiveCommand<Unit, Unit> OpenWorkspaceCommand { get; }
+
+    /// <summary>Switches the shared window language between German and English.</summary>
+    public ReactiveCommand<Unit, Unit> ToggleLanguage { get; }
+
+    /// <summary>Current shared localized copy for shell-level bindings.</summary>
+    public WorkspaceCopy Copy => _presentation.Copy;
+
+    /// <summary>Selected interface language shared by all window modules.</summary>
+    public UiLanguage Language
+    {
+        get => _presentation.Language;
+        set => _presentation.Language = value;
+    }
 
     /// <summary>Canonical root of the selected workspace, from the shared owner transition.</summary>
     public string? WorkspacePath => _presentation.WorkspaceRoot;
@@ -98,8 +116,6 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
 
     /// <summary>Whether the latest workspace-opening command produced a safe failure.</summary>
     public bool HasOperationError => OperationError.HasValue;
-
-    private WorkspaceCopy Copy => WorkspaceCopy.For(_presentation.Language);
 
     /// <summary>Opens one explicit root through the UI-independent preparation use case.</summary>
     public Task OpenWorkspaceAsync(string root, CancellationToken cancellationToken = default) =>

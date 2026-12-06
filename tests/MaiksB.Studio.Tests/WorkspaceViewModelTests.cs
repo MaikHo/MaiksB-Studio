@@ -14,7 +14,7 @@ public sealed class WorkspaceViewModelTests
     public void LanguageSubscriptionFollowsActivationLifetime()
     {
         var viewModelModules = WorkspaceViewModelFixture.Create();
-        var viewModel = viewModelModules.Explorer;
+        var viewModel = viewModelModules.Workspace;
         var viewModelSources = viewModelModules.SourceManager;
         var viewModelWorkspace = viewModelModules.Workspace;
         var activatedCount = 0;
@@ -24,7 +24,7 @@ public sealed class WorkspaceViewModelTests
         using var deactivated = viewModel.Activator.Deactivated.Subscribe(_ => deactivatedCount++);
         viewModel.PropertyChanged += (_, args) =>
         {
-            if (args.PropertyName == nameof(WorkspaceExplorerViewModel.Copy))
+            if (args.PropertyName == nameof(WorkspaceViewModel.Copy))
                 copyChangedCount++;
         };
 
@@ -35,35 +35,37 @@ public sealed class WorkspaceViewModelTests
             Assert.Equal(1, activatedCount);
             viewModel.Language = UiLanguage.English;
             Assert.Equal("No workspace is open yet", viewModel.Copy.EmptyTitle);
-            Assert.Equal(1, copyChangedCount);
+            Assert.Equal(2, copyChangedCount);
             viewModel.Language = UiLanguage.Deutsch;
             Assert.Equal("Noch kein Arbeitsbereich geöffnet", viewModel.Copy.EmptyTitle);
-            Assert.Equal(2, copyChangedCount);
+            Assert.Equal(3, copyChangedCount);
         }
 
         Assert.Equal(1, deactivatedCount);
         var copyAtDeactivation = viewModel.Copy;
         viewModel.Language = UiLanguage.English;
-        Assert.Same(copyAtDeactivation, viewModel.Copy);
-        Assert.Equal(2, copyChangedCount);
+        Assert.NotSame(copyAtDeactivation, viewModel.Copy);
+        Assert.Equal("No workspace is open yet", viewModel.Copy.EmptyTitle);
+        Assert.Equal(3, copyChangedCount);
 
         using (viewModel.Activator.Activate())
         {
             Assert.Equal(2, activatedCount);
             Assert.Equal(1, deactivatedCount);
             Assert.Equal("No workspace is open yet", viewModel.Copy.EmptyTitle);
-            Assert.Equal(3, copyChangedCount);
+            Assert.Equal(4, copyChangedCount);
             viewModel.ToggleLanguage.Execute().Subscribe();
             Assert.Equal(UiLanguage.Deutsch, viewModel.Language);
             Assert.Equal("Noch kein Arbeitsbereich geöffnet", viewModel.Copy.EmptyTitle);
-            Assert.Equal(4, copyChangedCount);
+            Assert.Equal(5, copyChangedCount);
         }
 
         Assert.Equal(2, deactivatedCount);
         var inactiveCopy = viewModel.Copy;
         viewModel.Language = UiLanguage.English;
-        Assert.Same(inactiveCopy, viewModel.Copy);
-        Assert.Equal(4, copyChangedCount);
+        Assert.NotSame(inactiveCopy, viewModel.Copy);
+        Assert.Equal("No workspace is open yet", viewModel.Copy.EmptyTitle);
+        Assert.Equal(5, copyChangedCount);
     }
 
     /// <summary>Proves that a repeated activation does not retain or multiply an activation subscription.</summary>

@@ -6,13 +6,14 @@ using MaiksB.Studio.Persistence;
 using MaiksB.Studio.Sources;
 using MaiksB.Studio.ViewModels;
 using MaiksB.Studio.Views;
+using ReactiveUI;
 
 namespace MaiksB.Studio.Tests;
 
 /// <summary>Builds explicit test-only dependency graphs for isolated view model tests.</summary>
 internal static class WorkspaceViewModelFixture
 {
-    public static (WorkspaceExplorerViewModel Explorer, SourceManagerViewModel SourceManager, WorkspaceViewModel Workspace) Create(IProgress<string>? scanProgress = null,
+    public static (DocumentViewModel Document, SearchViewModel Search, SourceManagerViewModel SourceManager, WorkspaceViewModel Workspace) Create(IProgress<string>? scanProgress = null,
         IMarkdownSourceScanner? scanner = null, ImportMarkdownSource? importMarkdownSource = null,
         IWorkspaceResourcesFactory? resourcesFactory = null, IMarkdownSourceScanner? openHitScanner = null,
         IWorkspaceSessionFactory? sessionFactory = null, IUiDispatcher? uiDispatcher = null)
@@ -28,15 +29,24 @@ internal static class WorkspaceViewModelFixture
             SearchQuery = "synthetic query"
         };
         SourceManagerViewModel? sourceManager = null;
-        var explorer = new WorkspaceExplorerViewModel(search, presentation, operations,
+        var explorer = new DocumentViewModel(search.WhenAnyValue(owner => owner.SelectedHit), search.IsSelected, presentation, operations,
             new OpenSearchHit(openHitScanner ?? actualScanner), dispatcher,
             indexed => sourceManager?.ConfirmIndexed(indexed));
         sourceManager = new SourceManagerViewModel(importMarkdownSource ?? new ImportMarkdownSource(actualScanner),
             new MaiksB.Studio.Core.Sources.RevokeSource(), presentation, operations, dispatcher,
-            explorer.ApplySourceScan, explorer.OnSourceRevoked, scanProgress);
+            explorer.ApplySourceScan, sourceId => ApplySourceRevocation(sourceId, search, explorer), scanProgress);
         var workspace = new WorkspaceViewModel(openWorkspace, presentation, operations, dispatcher,
-            opened => DesktopServices.ApplyWorkspaceAdoption(opened, explorer, sourceManager));
-        return (explorer, sourceManager, workspace);
+            opened => DesktopServices.ApplyWorkspaceAdoption(opened, explorer, search, sourceManager));
+        return (explorer, search, sourceManager, workspace);
+    }
+
+    private static void ApplySourceRevocation(string sourceId, SearchViewModel search, DocumentViewModel document)
+    {
+        List<Exception>? failures = null;
+        try { search.RemoveSource(sourceId); } catch (Exception error) { (failures ??= []).Add(error); }
+        try { document.OnSourceRevoked(sourceId); } catch (Exception error) { (failures ??= []).Add(error); }
+        if (failures is { Count: 1 }) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failures[0]).Throw();
+        if (failures is not null) throw new AggregateException(failures);
     }
 
     public static TestWorkspaceSessionFactory CreateSessionFactory() => new(new WorkspaceStoreFactory());

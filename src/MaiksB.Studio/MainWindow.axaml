@@ -4,7 +4,7 @@
                      xmlns:vm="using:MaiksB.Studio.ViewModels"
                      xmlns:views="using:MaiksB.Studio.Views"
                      x:Class="MaiksB.Studio.MainWindow"
-                     x:DataType="vm:WorkspaceExplorerViewModel"
+                     x:DataType="vm:DesktopShellViewModel"
                      Title="Maik’s B-Studio"
                      Width="900"
                      Height="620"
@@ -12,58 +12,26 @@
                      MinHeight="400">
   <Grid RowDefinitions="Auto,Auto,*" Margin="24" RowSpacing="14">
     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
-      <StackPanel Spacing="4">
-        <TextBlock FontSize="22" FontWeight="SemiBold" Text="{Binding Copy.AppTitle}" />
-      </StackPanel>
+      <TextBlock FontSize="22" FontWeight="SemiBold" Text="{Binding Workspace.Copy.AppTitle}" />
       <Grid Grid.Column="1" ColumnDefinitions="Auto,Auto" ColumnSpacing="10">
         <views:WorkspaceView x:Name="WorkspaceSelectionView" />
-        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10">
-        <Button x:Name="LanguageButton" Command="{Binding ToggleLanguage}">
-          <TextBlock Text="{Binding Copy.LanguageButton}" />
+        <Button Grid.Column="1" x:Name="LanguageButton" Command="{Binding Workspace.ToggleLanguage}">
+          <TextBlock Text="{Binding Workspace.Copy.LanguageButton}" />
         </Button>
-        </StackPanel>
       </Grid>
     </Grid>
     <Grid Grid.Row="1" ColumnDefinitions="*,2*" ColumnSpacing="10">
       <views:SearchView x:Name="SearchInputView" />
       <Grid Grid.Column="1">
         <TextBlock VerticalAlignment="Center" Text="{Binding Search.Status}" TextTrimming="CharacterEllipsis" />
-        <ProgressBar Height="3" VerticalAlignment="Bottom" IsIndeterminate="True" IsVisible="{Binding Operations.IsBusy}" />
+        <ProgressBar Height="3" VerticalAlignment="Bottom" IsIndeterminate="True" IsVisible="{Binding Document.Operations.IsBusy}" />
       </Grid>
     </Grid>
     <Border Grid.Row="2" Padding="16" CornerRadius="12"
             BorderThickness="1" BorderBrush="{DynamicResource ThemeBorderLowBrush}">
-      <Grid ColumnDefinitions="190,230,*" RowDefinitions="Auto,*" ColumnSpacing="14" RowSpacing="10">
-        <TextBlock Grid.ColumnSpan="3" x:Name="ScanSummary" Text="{Binding ScanSummary}" TextWrapping="Wrap" />
-        <views:SourceManagerView x:Name="SourceManagerView" Grid.Row="1" />
-        <StackPanel Grid.Row="1" Grid.Column="1" Spacing="8">
-          <TextBlock x:Name="EmptyStateTitle" FontSize="18" FontWeight="SemiBold" Text="{Binding Copy.EmptyTitle}" />
-          <TextBlock Text="{Binding Copy.EmptyDescription}" TextWrapping="Wrap" />
-          <TabControl x:Name="WorkspaceTabs">
-            <TabItem Header="{Binding Copy.MarkdownTab}">
-              <ListBox x:CompileBindings="False" ItemsSource="{Binding Scan.Documents}" SelectedItem="{Binding SelectedDocument, Mode=TwoWay}">
-                <ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding RelativePath}" TextWrapping="Wrap" /></DataTemplate></ListBox.ItemTemplate>
-              </ListBox>
-            </TabItem>
-            <TabItem Header="{Binding Search.ResultsLabel}">
-              <ContentControl x:Name="SearchResultsContent" Content="{Binding Search}">
-                <ContentControl.ContentTemplate>
-                  <DataTemplate x:DataType="vm:SearchViewModel">
-                    <views:SearchResultsView />
-                  </DataTemplate>
-                </ContentControl.ContentTemplate>
-              </ContentControl>
-            </TabItem>
-          </TabControl>
-          <Button x:Name="OpenResultButton" Command="{Binding OpenResultCommand}"
-                  CommandParameter="{Binding Search.SelectedHit}"><TextBlock Text="{Binding Copy.OpenResult}" /></Button>
-        </StackPanel>
-        <ScrollViewer Grid.Row="1" Grid.Column="2" VerticalScrollBarVisibility="Auto">
-          <StackPanel Spacing="8">
-            <TextBlock x:Name="DocumentStatus" Text="{Binding DocumentStatus}" TextWrapping="Wrap" />
-            <views:MarkdownDocumentPresenter x:Name="MarkdownPreview" Document="{Binding SelectedDocument}" />
-          </StackPanel>
-        </ScrollViewer>
+      <Grid ColumnDefinitions="190,*" ColumnSpacing="14">
+        <views:SourceManagerView x:Name="SourceManagerView" />
+        <views:DocumentView x:Name="DocumentView" Grid.Column="1" />
       </Grid>
     </Border>
   </Grid>
