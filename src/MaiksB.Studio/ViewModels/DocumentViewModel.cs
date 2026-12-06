@@ -14,6 +14,8 @@ namespace MaiksB.Studio.ViewModels;
 /// <summary>Owns document selection, inert preview state, and revision-checked search-hit opening.</summary>
 public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
 {
+    private enum DocumentStatusKind { Empty, ScanIncomplete, ScanUnreachable, ScanExcluded, ScanFailed, IndexPending, IndexUnexpected, IndexRefreshed }
+
     /// <summary>Safe document-opening failure categories.</summary>
     public enum DocumentOperationError
     {
@@ -33,7 +35,7 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
     private MarkdownScanResult? _lastCompleteScan;
     private MarkdownDocument? _selectedDocument;
     private string? _selectedDocumentSourceId;
-    private string _documentStatus = string.Empty;
+    private DocumentStatusKind _documentStatus;
     private DocumentOperationError? _operationError;
 
     internal DocumentViewModel(IObservable<SearchHit?> selectedHit, Func<SearchHit, bool> isSelectedHit, WorkspacePresentationContext presentation,
@@ -77,7 +79,7 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
     /// <summary>Localized safe document-opening failure text.</summary>
     public string OperationErrorMessage => OperationError.HasValue ? Copy.ScanFailed : string.Empty;
     /// <summary>Localized document-opening or stale-hit status.</summary>
-    public string DocumentStatus => OperationError.HasValue ? Copy.ScanFailed : _documentStatus;
+    public string DocumentStatus => OperationError.HasValue ? Copy.ScanFailed : FormatDocumentStatus(Copy, _documentStatus);
     /// <summary>Localized scan summary without source paths.</summary>
     public string ScanSummary => Scan is null ? string.Empty : Scan.Status switch
     {
@@ -95,13 +97,13 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
         var documentChanged = _selectedDocument is not null;
         var lastScanChanged = _lastCompleteScan is not null;
         var errorChanged = _operationError is not null;
-        var statusChanged = _documentStatus.Length > 0;
+        var statusChanged = _documentStatus != DocumentStatusKind.Empty;
         _scan = null;
         _selectedDocument = null;
         _selectedDocumentSourceId = null;
         _lastCompleteScan = null;
         _operationError = null;
-        _documentStatus = string.Empty;
+        _documentStatus = DocumentStatusKind.Empty;
 
         List<Exception>? failures = null;
         void Publish(string property)
@@ -195,10 +197,10 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
             return false;
         if (opened.Disposition == OpenSearchHitDisposition.Unavailable && opened.ScanStatus is { } status && status != ScanStatus.Cancelled)
         {
-            Func<WorkspaceCopy, string> message = status switch
+            var message = status switch
             {
-                ScanStatus.Incomplete => copy => copy.ScanIncomplete, ScanStatus.Unreachable => copy => copy.ScanUnreachable,
-                ScanStatus.Excluded => copy => copy.ScanExcluded, _ => copy => copy.ScanFailed
+                ScanStatus.Incomplete => DocumentStatusKind.ScanIncomplete, ScanStatus.Unreachable => DocumentStatusKind.ScanUnreachable,
+                ScanStatus.Excluded => DocumentStatusKind.ScanExcluded, _ => DocumentStatusKind.ScanFailed
             };
             await SetDocumentStatusAsync(message, hit, capture, session, token);
         }
@@ -223,27 +225,27 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
                 if (!CanApplyOpenHit(store, owner, hit, epoch, sourceEpoch, session, token)) return;
                 ApplySourceScan(new SourceScanPresentation(scan, hit.SourceId, store, epoch, sourceEpoch, session, token));
                 _sourceIndexed(new SourceIndexedPresentation(hit.SourceId, store, owner, epoch, sourceEpoch));
-                SetDocumentStatus(Copy.IndexRefreshed);
+                SetDocumentStatus(DocumentStatusKind.IndexRefreshed);
             });
         }
         else if (GetReconciliationStatus(result) is { } status)
         {
             await _uiDispatcher.InvokeAsync(() =>
             {
-                if (CanApplyOpenHit(store, owner, hit, epoch, sourceEpoch, session, token)) SetDocumentStatus(status(Copy));
+                if (CanApplyOpenHit(store, owner, hit, epoch, sourceEpoch, session, token)) SetDocumentStatus(status);
             });
         }
         return false;
     }
 
-    private static Func<WorkspaceCopy, string>? GetReconciliationStatus(SourceReconciliationResult result) => result.Disposition switch
+    private static DocumentStatusKind? GetReconciliationStatus(SourceReconciliationResult result) => result.Disposition switch
     {
-        SourceReconciliationDisposition.ScanRejected when result.Status == ScanStatus.Incomplete => copy => copy.ScanIncomplete,
-        SourceReconciliationDisposition.ScanRejected when result.Status == ScanStatus.Unreachable => copy => copy.ScanUnreachable,
-        SourceReconciliationDisposition.ScanRejected when result.Status == ScanStatus.Excluded => copy => copy.ScanExcluded,
-        SourceReconciliationDisposition.ScanRejected when result.Status == ScanStatus.Failed => copy => copy.ScanFailed,
-        SourceReconciliationDisposition.IndexUnavailable => copy => copy.IndexPending,
-        SourceReconciliationDisposition.IndexFailed => copy => copy.IndexUnexpected,
+        SourceReconciliationDisposition.ScanRejected when result.Status == ScanStatus.Incomplete => DocumentStatusKind.ScanIncomplete,
+        SourceReconciliationDisposition.ScanRejected when result.Status == ScanStatus.Unreachable => DocumentStatusKind.ScanUnreachable,
+        SourceReconciliationDisposition.ScanRejected when result.Status == ScanStatus.Excluded => DocumentStatusKind.ScanExcluded,
+        SourceReconciliationDisposition.ScanRejected when result.Status == ScanStatus.Failed => DocumentStatusKind.ScanFailed,
+        SourceReconciliationDisposition.IndexUnavailable => DocumentStatusKind.IndexPending,
+        SourceReconciliationDisposition.IndexFailed => DocumentStatusKind.IndexUnexpected,
         _ => null
     };
 
@@ -252,14 +254,14 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
         _operations.CanApply(session, token) && _presentation.IsCurrent(store, epoch) &&
         _presentation.IsSourceProjectionCurrent(owner, store, hit.SourceId, sourceEpoch, requireVisible: true) && _isSelectedHit(hit);
 
-    private async Task SetDocumentStatusAsync(Func<WorkspaceCopy, string> status, SearchHit hit,
+    private async Task SetDocumentStatusAsync(DocumentStatusKind status, SearchHit hit,
         (IWorkspaceSession? Session, IWorkspaceResources? Resources, int WorkspaceEpoch, int SourceEpoch, SourceGrant[] Scope) capture,
         WorkspaceOperationSession? session, CancellationToken token) => await _uiDispatcher.InvokeAsync(() =>
         {
             if (!_operations.CanApply(session, token) || capture.Session is null || capture.Resources is null ||
                 !_presentation.IsCurrent(capture.Session, capture.WorkspaceEpoch) ||
                 !_presentation.IsSourceProjectionCurrent(capture.Resources, capture.Session, hit.SourceId, capture.SourceEpoch, true) || !_isSelectedHit(hit)) return;
-            SetDocumentStatus(status(Copy));
+            SetDocumentStatus(status);
         });
 
     private async Task SetOpenHitErrorAsync(DocumentOperationError error, SearchHit hit,
@@ -286,14 +288,26 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
 
     private void ClearDocumentStatus()
     {
-        OperationError = null; SetDocumentStatus(string.Empty);
+        OperationError = null; SetDocumentStatus(DocumentStatusKind.Empty);
     }
 
-    private void SetDocumentStatus(string value)
+    private void SetDocumentStatus(DocumentStatusKind value)
     {
         if (_documentStatus == value) return;
         _documentStatus = value; this.RaisePropertyChanged(nameof(DocumentStatus));
     }
+
+    private static string FormatDocumentStatus(WorkspaceCopy copy, DocumentStatusKind status) => status switch
+    {
+        DocumentStatusKind.ScanIncomplete => copy.ScanIncomplete,
+        DocumentStatusKind.ScanUnreachable => copy.ScanUnreachable,
+        DocumentStatusKind.ScanExcluded => copy.ScanExcluded,
+        DocumentStatusKind.ScanFailed => copy.ScanFailed,
+        DocumentStatusKind.IndexPending => copy.IndexPending,
+        DocumentStatusKind.IndexUnexpected => copy.IndexUnexpected,
+        DocumentStatusKind.IndexRefreshed => copy.IndexRefreshed,
+        _ => string.Empty
+    };
 
     private void SetScan(MarkdownScanResult? value, bool selectFirstDocument)
     {
