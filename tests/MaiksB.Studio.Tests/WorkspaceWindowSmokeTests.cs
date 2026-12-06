@@ -22,6 +22,7 @@ using ReactiveUI;
 using System.Reactive.Linq;
 using System.Reflection;
 using Microsoft.Data.Sqlite;
+using System.ComponentModel;
 
 namespace MaiksB.Studio.Tests;
 
@@ -180,11 +181,111 @@ public sealed class WorkspaceWindowSmokeTests
 
         picker.Failure = null;
         picker.Folder = source.Path;
+        var throwOnStatusNotification = true;
+        workspaceViewModel.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(workspaceViewModel.Status) && throwOnStatusNotification)
+            {
+                throwOnStatusNotification = false;
+                throw new InvalidOperationException("Synthetic status observer failure.");
+            }
+        };
+        var busyOperationEntered = false;
+        var busyObserverFailureReported = false;
+        await explorer.Operations.RunAsync((_, _) =>
+        {
+            busyOperationEntered = true;
+            return Task.CompletedTask;
+        }, CancellationToken.None,
+            (error, _, _) => busyObserverFailureReported = error is InvalidOperationException);
+        Assert.True(busyObserverFailureReported);
+        Assert.False(busyOperationEntered);
+        Assert.False(explorer.Operations.IsBusy);
+        Assert.Equal(1, picker.CallCount);
+
         await ExecuteBoundCommand(window.FindControl<Button>("ImportButton")!.Command!);
 
         Assert.Null(workspaceViewModel.OperationError);
         Assert.Empty(workspaceViewModel.Status);
         Assert.Equal(ScanStatus.Complete, explorer.Scan?.Status);
+        Assert.Equal(2, picker.CallCount);
+        window.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        await explorer.DisposeSourceWatchersAsync();
+    }
+
+    /// <summary>A throwing error-status observer cannot interrupt workspace-bound projection reset.</summary>
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task ThrowingErrorStatusObserverCannotRetainPreviousWorkspaceProjection()
+    {
+        SetupHeadless();
+        using var workspaceA = new TemporaryDirectory();
+        using var workspaceB = new TemporaryDirectory();
+        using var sourceA = new TemporaryDirectory();
+        using var sourceB = new TemporaryDirectory();
+        await File.WriteAllTextAsync(Path.Combine(sourceA.Path, "a.md"), "workspace A marker phrase");
+        await File.WriteAllTextAsync(Path.Combine(sourceB.Path, "b.md"), "workspace B marker phrase");
+
+        var workspaceBId = WorkspaceId.Create();
+        var sourceBId = WorkspaceId.Create().Value;
+        var workspaceBStore = await WorkspaceStore.OpenAsync(workspaceB.Path, workspaceBId);
+        await ((ISourceGrantStore)workspaceBStore).GrantSourceAsync(workspaceBId.Value, sourceBId, sourceB.Path, CancellationToken.None);
+        var scanB = await new MarkdownSourceScanner().ScanAsync(sourceB.Path);
+        Assert.Equal(ScanStatus.Complete, scanB.Status);
+        await ((ISourceIndexer)workspaceBStore).IndexCompleteSourceAsync(workspaceBId.Value, sourceBId, scanB, CancellationToken.None);
+        await File.WriteAllTextAsync(Path.Combine(workspaceB.Path, ".maiksb-workspace-id"), workspaceBId.Value);
+
+        var picker = new ControlledFolderPicker(sourceA.Path);
+        var modules = WorkspaceViewModelFixture.Create(openHitScanner: new FailingOpenHitScanner());
+        var explorer = modules.Explorer;
+        var workspaceViewModel = modules.Workspace;
+        var window = new MainWindow(workspaceViewModel, explorer, picker);
+        window.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        await workspaceViewModel.OpenWorkspaceAsync(workspaceA.Path);
+        await explorer.ImportFolderAsync(sourceA.Path);
+        Assert.NotNull(explorer.SelectedDocument);
+        Assert.Equal(ScanStatus.Complete, explorer.Scan?.Status);
+
+        explorer.Search.SearchQuery = "workspace A marker phrase";
+        await ExecuteSearch(explorer);
+        var hitA = Assert.Single(explorer.Search.Results);
+        explorer.Search.SelectedHit = hitA;
+
+        Assert.False(await explorer.OpenSelectedHitAsync(hitA));
+        Assert.Equal(WorkspaceExplorerViewModel.ExplorerOperationError.Expected, explorer.OperationError);
+        Assert.NotNull(explorer.SelectedDocument);
+        Assert.Equal(ScanStatus.Complete, explorer.Scan?.Status);
+        Assert.Single(explorer.Search.Results);
+
+        var observedErrorNotification = false;
+        PropertyChangedEventHandler observer = (_, args) =>
+        {
+            if (args.PropertyName != nameof(explorer.OperationErrorMessage) || observedErrorNotification) return;
+            observedErrorNotification = true;
+            throw new InvalidOperationException("Synthetic status observer failure.");
+        };
+        explorer.PropertyChanged += observer;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => workspaceViewModel.OpenWorkspaceAsync(workspaceB.Path));
+        explorer.PropertyChanged -= observer;
+
+        Assert.True(observedErrorNotification);
+        Assert.Equal(Path.GetFullPath(workspaceB.Path), workspaceViewModel.WorkspacePath);
+        Assert.True(workspaceViewModel.IsWorkspaceOpen);
+        Assert.Equal(workspaceViewModel.WorkspacePath, explorer.WorkspacePath);
+        Assert.Null(explorer.SelectedDocument);
+        Assert.Null(explorer.Scan);
+        Assert.Null(explorer.LastCompleteScan);
+        Assert.Null(explorer.SelectedSource);
+        Assert.Empty(explorer.Search.Results);
+        Assert.Null(explorer.Search.SelectedHit);
+        Assert.Equal(sourceBId, Assert.Single(explorer.Sources).SourceId);
+        Assert.Null(explorer.OperationError);
+
+        explorer.Search.SearchQuery = "workspace B marker phrase";
+        await ExecuteSearch(explorer);
+        var hitB = Assert.Single(explorer.Search.Results);
+        Assert.Equal(sourceBId, hitB.SourceId);
         window.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
         await explorer.DisposeSourceWatchersAsync();
     }
@@ -2166,6 +2267,13 @@ public sealed class WorkspaceWindowSmokeTests
             }
             return await inner.ScanAsync(root, CancellationToken.None, inspectedEntries);
         }
+    }
+
+    private sealed class FailingOpenHitScanner : IMarkdownSourceScanner
+    {
+        public Task<MarkdownScanResult> ScanAsync(string root, CancellationToken cancellationToken = default,
+            IProgress<string>? inspectedEntries = null) =>
+            Task.FromException<MarkdownScanResult>(new IOException("Synthetic open-hit failure."));
     }
 
     private sealed class OrderedSearchHitScanner(string sourceRoot, params MarkdownDocument[] documents) : IMarkdownSourceScanner

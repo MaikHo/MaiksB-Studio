@@ -89,6 +89,7 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
         get => _operationError;
         private set
         {
+            if (_operationError == value) return;
             this.RaiseAndSetIfChanged(ref _operationError, value);
             this.RaisePropertyChanged(nameof(HasOperationError));
             this.RaisePropertyChanged(nameof(Status));

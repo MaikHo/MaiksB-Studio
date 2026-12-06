@@ -215,6 +215,7 @@ public sealed class WorkspaceExplorerViewModel : ReactiveObject, IActivatableVie
         get => _operationError;
         private set
         {
+            if (_operationError == value) return;
             this.RaiseAndSetIfChanged(ref _operationError, value);
             this.RaisePropertyChanged(nameof(HasOperationError));
             this.RaisePropertyChanged(nameof(HasExplorerStatus));
@@ -517,7 +518,6 @@ public sealed class WorkspaceExplorerViewModel : ReactiveObject, IActivatableVie
     /// <summary>Resets source/document presentation after the workspace owner commits its transition.</summary>
     internal void ApplyWorkspaceAdoption(WorkspaceOpenPresentation opened)
     {
-        OperationError = null;
         RotateWorkspaceImportLifetime();
         PendingRevocationCleanup.Clear();
         foreach (var cleanupCandidate in opened.RevocationCleanupCandidates)
@@ -539,6 +539,7 @@ public sealed class WorkspaceExplorerViewModel : ReactiveObject, IActivatableVie
             ? Copy.RevocationIndexUnknown
             : Copy.WorkspaceLabel + ": " + Path.GetFileName(opened.Root);
         this.RaisePropertyChanged(nameof(Sources));
+        OperationError = null;
     }
 
     /// <summary>Indexes a source only after explicit picker selection and a complete bounded scan.</summary>

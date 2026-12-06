@@ -67,9 +67,9 @@ public sealed class WorkspaceOperationLifecycle : ReactiveObject
         session.UserRequestedCancellation = false;
         session.ActiveOperations++;
         _activeOperation = linked;
-        IsBusy = true;
         try
         {
+            IsBusy = true;
             onStarted?.Invoke();
             await operation(linked.Token, session);
         }
@@ -81,8 +81,14 @@ public sealed class WorkspaceOperationLifecycle : ReactiveObject
             else linked.Dispose();
             if (ReferenceEquals(_activeOperation, linked)) _activeOperation = null;
             session.ActiveOperations--;
-            if (ReferenceEquals(_session, session) && session.IsActive) IsBusy = false;
-            DisposeSessionWhenIdle(session);
+            try
+            {
+                if (ReferenceEquals(_session, session) && session.IsActive) IsBusy = false;
+            }
+            finally
+            {
+                DisposeSessionWhenIdle(session);
+            }
         }
     }
 
