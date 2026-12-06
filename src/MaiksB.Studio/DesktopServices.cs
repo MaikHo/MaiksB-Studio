@@ -47,8 +47,11 @@ public static class DesktopServices
                 scan => document?.ApplySourceScan(scan), sourceId => ApplySourceRevocation(sourceId, search, document));
             document = new DocumentViewModel(search.WhenAnyValue(owner => owner.SelectedHit), search.IsSelected,
                 sourceManager.WhenAnyValue(owner => owner.SelectedSource), presentation, operations,
-                provider.GetRequiredService<OpenSearchHit>(), provider.GetRequiredService<BrowseSourceDocuments>(), dispatcher,
+                provider.GetRequiredService<OpenSearchHit>(), dispatcher,
                 indexed => sourceManager?.ConfirmIndexed(indexed));
+            document.AttachBrowser(new SourceBrowserViewModel(provider.GetRequiredService<BrowseSourceDocuments>(),
+                sourceManager.WhenAnyValue(owner => owner.SelectedSource), presentation, operations, dispatcher,
+                document.ApplyBrowsedDocument));
             var workspace = new WorkspaceViewModel(provider.GetRequiredService<OpenWorkspace>(), presentation,
                 operations, dispatcher, opened => ApplyWorkspaceAdoption(opened, document, search, sourceManager));
             return new MainWindow(workspace, search, document, sourceManager);
@@ -65,6 +68,8 @@ public static class DesktopServices
         DocumentViewModel document, SearchViewModel search, SourceManagerViewModel sourceManager)
     {
         List<Exception>? failures = null;
+        try { document.Browser?.ApplyWorkspaceAdoption(opened); }
+        catch (Exception error) { (failures ??= []).Add(error); }
         try { document.ApplyWorkspaceAdoption(opened); }
         catch (Exception error) { (failures ??= []).Add(error); }
         try { search.ClearForWorkspaceChange(); }

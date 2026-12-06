@@ -53,6 +53,24 @@ public sealed class WorkspaceWindowSmokeTests
         viewModel.Operations.WhenAnyValue(operations => operations.IsBusy)
             .FirstAsync(isBusy => !isBusy).ToTask().WaitAsync(TimeSpan.FromSeconds(10));
 
+    private static async Task WaitForBrowserCandidateAsync(SourceBrowserViewModel browser, string relativePath)
+    {
+        if (browser.Candidates.Any(candidate => candidate.RelativePath == relativePath)) return;
+        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void Changed(object? sender, PropertyChangedEventArgs args)
+        {
+            if (args.PropertyName == nameof(SourceBrowserViewModel.Candidates) &&
+                browser.Candidates.Any(candidate => candidate.RelativePath == relativePath)) ready.TrySetResult();
+        }
+        browser.PropertyChanged += Changed;
+        try
+        {
+            if (browser.Candidates.Any(candidate => candidate.RelativePath == relativePath)) ready.TrySetResult();
+            await ready.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        }
+        finally { browser.PropertyChanged -= Changed; }
+    }
+
     private static Task<Unit> ExecuteBoundCommand(System.Windows.Input.ICommand command, SearchHit? hit = null) => command switch
     {
         ReactiveCommand<Unit, Unit> unitCommand => unitCommand.Execute().ToTask(),
@@ -1131,6 +1149,8 @@ public sealed class WorkspaceWindowSmokeTests
         Assert.Single(modules.Search.Results);
         documentView.IsVisible = true;
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        await WaitForDocumentIdleAsync(modules.Document);
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
         var tabs = FindDocumentControl<TabControl>(window, "WorkspaceTabs");
         var searchTab = FindDocumentControl<TabItem>(window, "SearchResultsTab");
         var openButton = FindDocumentControl<Button>(window, "OpenResultButton");
@@ -1139,12 +1159,17 @@ public sealed class WorkspaceWindowSmokeTests
         Assert.False(openButton.IsEffectivelyEnabled);
         Assert.Null(openButton.CommandParameter);
 
-        var documentsList = FindDocumentControl<ListBox>(window, "DocumentList");
-        Assert.Same(modules.Document.Scan!.Documents, documentsList.ItemsSource);
-        var selected = modules.Document.Scan.Documents.Single(document => document.RelativePath == "z-hit.md");
-        documentsList.SelectedItem = selected;
+        var browserView = FindDocumentControl<SourceBrowserView>(window, "SourceBrowserView")!;
+        var documentsList = browserView.FindControl<ListBox>("SourceDocumentList")!;
+        FindSourceControl<ListBox>(window, "SourceListBox").SelectedItem = Assert.Single(modules.SourceManager.Sources);
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        Assert.Same(selected, modules.Document.SelectedDocument);
+        await WaitForBrowserCandidateAsync(modules.Browser, "z-hit.md");
+        Assert.Same(modules.Browser.Candidates, documentsList.ItemsSource);
+        var candidate = modules.Browser.Candidates.Single(document => document.RelativePath == "z-hit.md");
+        documentsList.SelectedItem = candidate;
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.Same(candidate, modules.Browser.SelectedCandidate);
+        await modules.Browser.OpenDocumentCommand.Execute(candidate).ToTask().WaitAsync(TimeSpan.FromSeconds(5));
         var presenter = FindDocumentControl<MarkdownDocumentPresenter>(window, "MarkdownPreview");
         Assert.Contains(string.Join(" ", Assert.IsType<StackPanel>(presenter.Content).Children.OfType<TextBlock>().Select(block => block.Text)), "revision bound needle", StringComparison.OrdinalIgnoreCase);
 

@@ -15,7 +15,6 @@ namespace MaiksB.Studio.ViewModels;
 public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
 {
     private enum DocumentStatusKind { Empty, ScanIncomplete, ScanUnreachable, ScanExcluded, ScanFailed, IndexPending, IndexUnexpected, IndexRefreshed }
-    private enum BrowseStatusKind { Empty, Loading, Ready, NoDocuments, Incomplete, Unavailable, Failed, Cancelled, Revoked }
 
     /// <summary>Safe document-opening failure categories.</summary>
     public enum DocumentOperationError
@@ -27,7 +26,6 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
     }
 
     private readonly OpenSearchHit _openSearchHit;
-    private readonly BrowseSourceDocuments _browseSourceDocuments;
     private readonly IObservable<SourceGrant?> _selectedSource;
     private readonly WorkspacePresentationContext _presentation;
     private readonly WorkspaceOperationLifecycle _operations;
@@ -40,20 +38,13 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
     private string? _selectedDocumentSourceId;
     private DocumentStatusKind _documentStatus;
     private DocumentOperationError? _operationError;
-    private SourceGrant? _browseSource;
-    private IReadOnlyList<MarkdownDocumentCandidate> _candidates = Array.Empty<MarkdownDocumentCandidate>();
-    private MarkdownDocumentCandidate? _selectedCandidate;
-    private BrowseStatusKind _browseStatus;
-    private CancellationTokenSource? _sourceSelectionCancellation;
-    private CancellationTokenSource? _openCancellation;
-    private long _browseGeneration;
-    private long _openGeneration;
-    private bool _browsePending;
+    private SourceGrant? _selectedSourceGrant;
     private bool _hasExplicitlyOpenedDocument;
+    private SourceBrowserViewModel? _browser;
 
     internal DocumentViewModel(IObservable<SearchHit?> selectedHit, Func<SearchHit, bool> isSelectedHit,
         IObservable<SourceGrant?> selectedSource, WorkspacePresentationContext presentation,
-        WorkspaceOperationLifecycle operations, OpenSearchHit openSearchHit, BrowseSourceDocuments browseSourceDocuments, IUiDispatcher uiDispatcher,
+        WorkspaceOperationLifecycle operations, OpenSearchHit openSearchHit, IUiDispatcher uiDispatcher,
         Action<SourceIndexedPresentation> sourceIndexed)
     {
         ArgumentNullException.ThrowIfNull(selectedHit);
@@ -61,7 +52,6 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
         _presentation = presentation ?? throw new ArgumentNullException(nameof(presentation));
         _operations = operations ?? throw new ArgumentNullException(nameof(operations));
         _openSearchHit = openSearchHit ?? throw new ArgumentNullException(nameof(openSearchHit));
-        _browseSourceDocuments = browseSourceDocuments ?? throw new ArgumentNullException(nameof(browseSourceDocuments));
         _selectedSource = selectedSource ?? throw new ArgumentNullException(nameof(selectedSource));
         _uiDispatcher = uiDispatcher ?? throw new ArgumentNullException(nameof(uiDispatcher));
         _sourceIndexed = sourceIndexed ?? throw new ArgumentNullException(nameof(sourceIndexed));
@@ -70,32 +60,18 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
             (error, session, ct) => SetOpenHitError(Classify(error), session, ct), ClearDocumentStatus),
             _operations.WhenAnyValue(owner => owner.IsBusy).Select(busy => !busy)
                 .CombineLatest(selectedHit.Select(hit => hit is not null), (idle, selected) => idle && selected));
-        BrowseSourceCommand = ReactiveCommand.CreateFromTask(token => RunBrowseSourceAsync(token),
-            _operations.WhenAnyValue(owner => owner.IsBusy).Select(busy => !busy)
-                .CombineLatest(this.WhenAnyValue(owner => owner.HasBrowseSource), (idle, selected) => idle && selected));
-        OpenDocumentCommand = ReactiveCommand.CreateFromTask<MarkdownDocumentCandidate>((candidate, token) => RunOpenDocumentAsync(candidate, token),
-            _operations.WhenAnyValue(owner => owner.IsBusy).Select(busy => !busy)
-                .CombineLatest(this.WhenAnyValue(owner => owner.SelectedCandidate).Select(candidate => candidate is not null), (idle, selected) => idle && selected));
         this.WhenActivated(disposables =>
         {
-            _presentation.WhenAnyValue(owner => owner.Language).Subscribe(_ => { this.RaisePropertyChanged(nameof(Copy)); this.RaisePropertyChanged(nameof(ScanSummary)); this.RaisePropertyChanged(nameof(OperationErrorMessage)); this.RaisePropertyChanged(nameof(DocumentStatus)); this.RaisePropertyChanged(nameof(BrowseStatus)); this.RaisePropertyChanged(nameof(BrowseDocumentsLabel)); this.RaisePropertyChanged(nameof(OpenDocumentLabel)); }).DisposeWith(disposables);
+            _presentation.WhenAnyValue(owner => owner.Language).Subscribe(_ => { this.RaisePropertyChanged(nameof(Copy)); this.RaisePropertyChanged(nameof(ScanSummary)); this.RaisePropertyChanged(nameof(OperationErrorMessage)); this.RaisePropertyChanged(nameof(DocumentStatus)); }).DisposeWith(disposables);
             _selectedSource.Subscribe(OnSelectedSourceChanged).DisposeWith(disposables);
-            _operations.WhenAnyValue(owner => owner.IsBusy).Where(busy => !busy).Subscribe(_ => TryStartPendingBrowse()).DisposeWith(disposables);
         });
     }
 
     private void OnSelectedSourceChanged(SourceGrant? source)
     {
-        if (SameSource(_browseSource, source)) return;
-        var previousSelectionCancellation = _sourceSelectionCancellation;
-        var previousOpenCancellation = _openCancellation;
-        var hadPreviousSource = _browseSource is not null;
-        _browseGeneration++;
-        _openGeneration++;
-        _sourceSelectionCancellation = source is null ? null : new CancellationTokenSource();
-        _openCancellation = null;
-        _browseSource = source;
-        _browsePending = source is not null;
+        if (SameSource(_selectedSourceGrant, source)) return;
+        var hadPreviousSource = _selectedSourceGrant is not null;
+        _selectedSourceGrant = source;
         // Import/reindex may have selected this same source just before the selection
         // notification arrives. Keep its projection only when its recorded root still
         // matches the newly selected grant; a different source clears it immediately.
@@ -106,191 +82,25 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
         var lastScanChanged = _lastCompleteScan is not null && !keepLastScan;
         if (!keepCurrentScan) _scan = null;
         if (!keepLastScan) _lastCompleteScan = null;
-        _candidates = Array.Empty<MarkdownDocumentCandidate>();
-        _selectedCandidate = null;
         if (!keepDocument)
         {
             _selectedDocumentSourceId = null;
             _hasExplicitlyOpenedDocument = false;
             _selectedDocument = null;
         }
-        _browseStatus = source is null ? BrowseStatusKind.Empty : BrowseStatusKind.Loading;
         List<Exception>? failures = null;
-        try { CancelAndDispose(previousSelectionCancellation); }
-        catch (Exception error) { (failures ??= []).Add(error); }
-        try { CancelAndDispose(previousOpenCancellation); }
-        catch (Exception error) { (failures ??= []).Add(error); }
         void Publish(string property)
         {
             try { this.RaisePropertyChanged(property); }
             catch (Exception error) { (failures ??= []).Add(error); }
         }
-        Publish(nameof(HasBrowseSource));
         if (scanChanged) Publish(nameof(Scan));
         Publish(nameof(ScanSummary));
         if (lastScanChanged) Publish(nameof(LastCompleteScan));
-        Publish(nameof(DocumentCandidates));
-        Publish(nameof(SelectedCandidate));
         Publish(nameof(SelectedDocument));
-        Publish(nameof(BrowseStatus));
-        TryStartPendingBrowse();
         if (failures is { Count: 1 }) ExceptionDispatchInfo.Capture(failures[0]).Throw();
         if (failures is not null) throw new AggregateException("Document source transition observers failed.", failures);
     }
-
-    private async Task RunBrowseSourceAsync(CancellationToken commandToken)
-    {
-        var source = _browseSource;
-        var lifetime = _sourceSelectionCancellation;
-        var generation = _browseGeneration;
-        if (source is null || lifetime is null) return;
-        _browsePending = false;
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(commandToken, lifetime.Token);
-        await _operations.RunAsync(async (token, operationSession) =>
-        {
-            var capture = await _uiDispatcher.InvokeAsync(() =>
-            {
-                var owner = _presentation.CaptureOwner();
-                return (owner.Session, owner.Resources, owner.WorkspaceEpoch, SourceEpoch: _presentation.SourceEpoch(source.SourceId),
-                    Scope: _presentation.CaptureOpenScope());
-            });
-            if (!CanApplyBrowse(source, generation, capture.Session, capture.Resources, capture.WorkspaceEpoch,
-                    capture.SourceEpoch, operationSession, token)) return;
-            var result = await _browseSourceDocuments.ListAsync(capture.Session!, capture.Session!.Id, source, capture.Scope, token).ConfigureAwait(false);
-            if (result.Disposition == BrowseSourceDisposition.Cancelled)
-            {
-                await _uiDispatcher.InvokeAsync(() =>
-                {
-                    if (CanApplyCancelledBrowse(source, generation, capture.Session, capture.Resources, capture.WorkspaceEpoch,
-                            capture.SourceEpoch, operationSession)) SetBrowseStatus(BrowseStatusKind.Cancelled);
-                });
-                return;
-            }
-            await _uiDispatcher.InvokeAsync(() =>
-            {
-                if (!CanApplyBrowse(source, generation, capture.Session, capture.Resources, capture.WorkspaceEpoch,
-                        capture.SourceEpoch, operationSession, token)) return;
-                _candidates = result.Candidates.ToArray();
-                _selectedCandidate = null;
-                _browseStatus = result.Disposition switch
-                {
-                    BrowseSourceDisposition.Complete when _candidates.Count == 0 => BrowseStatusKind.NoDocuments,
-                    BrowseSourceDisposition.Complete => BrowseStatusKind.Ready,
-                    BrowseSourceDisposition.Incomplete => BrowseStatusKind.Incomplete,
-                    BrowseSourceDisposition.Cancelled => BrowseStatusKind.Cancelled,
-                    BrowseSourceDisposition.NotAuthorized => BrowseStatusKind.Revoked,
-                    BrowseSourceDisposition.Unavailable => BrowseStatusKind.Unavailable,
-                    _ => BrowseStatusKind.Failed
-                };
-                this.RaisePropertyChanged(nameof(DocumentCandidates));
-                this.RaisePropertyChanged(nameof(SelectedCandidate));
-                this.RaisePropertyChanged(nameof(BrowseStatus));
-            });
-        }, linked.Token, (error, session, token) =>
-        {
-            _uiDispatcher.Post(() =>
-            {
-                if (_operations.CanApply(session, token) && IsBrowseGenerationCurrent(source, generation))
-                    SetBrowseStatus(BrowseStatusKind.Failed);
-            });
-        }, () => SetBrowseStatus(BrowseStatusKind.Loading)).ConfigureAwait(false);
-    }
-
-    private async Task RunOpenDocumentAsync(MarkdownDocumentCandidate candidate, CancellationToken commandToken)
-    {
-        var source = _browseSource;
-        var lifetime = _sourceSelectionCancellation;
-        var generation = _browseGeneration;
-        var openGeneration = _openGeneration;
-        if (source is null || lifetime is null || !DocumentCandidates.Contains(candidate)) return;
-        var previousBrowseStatus = _browseStatus;
-        var openCancellation = new CancellationTokenSource();
-        _openCancellation = openCancellation;
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(commandToken, lifetime.Token, openCancellation.Token);
-        try
-        {
-            await _operations.RunAsync(async (token, operationSession) =>
-            {
-                var capture = await _uiDispatcher.InvokeAsync(() =>
-                {
-                    var owner = _presentation.CaptureOwner();
-                    return (owner.Session, owner.Resources, owner.WorkspaceEpoch, SourceEpoch: _presentation.SourceEpoch(source.SourceId),
-                        Scope: _presentation.CaptureOpenScope());
-                });
-                if (!CanApplyBrowse(source, generation, capture.Session, capture.Resources, capture.WorkspaceEpoch,
-                        capture.SourceEpoch, operationSession, token) || !IsOpenGenerationCurrent(openGeneration, candidate)) return;
-                var result = await _browseSourceDocuments.OpenAsync(capture.Session!, capture.Session!.Id, source, capture.Scope,
-                    candidate, token).ConfigureAwait(false);
-                if (result.Disposition == BrowseSourceDisposition.Cancelled)
-                {
-                    await _uiDispatcher.InvokeAsync(() =>
-                    {
-                        if (CanApplyCancelledBrowse(source, generation, capture.Session, capture.Resources, capture.WorkspaceEpoch,
-                                capture.SourceEpoch, operationSession) && IsOpenGenerationCurrent(openGeneration, candidate))
-                            SetBrowseStatus(BrowseStatusKind.Cancelled);
-                    });
-                    return;
-                }
-                await _uiDispatcher.InvokeAsync(() =>
-                {
-                    if (!CanApplyBrowse(source, generation, capture.Session, capture.Resources, capture.WorkspaceEpoch,
-                            capture.SourceEpoch, operationSession, token) || !IsOpenGenerationCurrent(openGeneration, candidate)) return;
-                    if (result.Disposition == BrowseSourceDisposition.Complete && result.Document is { } document)
-                    {
-                        SetExplicitlyOpenedDocument(source.SourceId, document);
-                        SetBrowseStatus(previousBrowseStatus == BrowseStatusKind.Incomplete
-                            ? BrowseStatusKind.Incomplete : BrowseStatusKind.Ready);
-                    }
-                    else
-                    {
-                        _selectedDocumentSourceId = null;
-                        _hasExplicitlyOpenedDocument = false;
-                        SelectedDocument = null;
-                        SetBrowseStatus(result.Disposition switch
-                        {
-                            BrowseSourceDisposition.Cancelled => BrowseStatusKind.Cancelled,
-                            BrowseSourceDisposition.NotAuthorized => BrowseStatusKind.Revoked,
-                            BrowseSourceDisposition.Unavailable => BrowseStatusKind.Unavailable,
-                            _ => BrowseStatusKind.Failed
-                        });
-                    }
-                });
-            }, linked.Token, (error, session, token) =>
-            {
-                _uiDispatcher.Post(() =>
-                {
-                    if (_operations.CanApply(session, token) && IsBrowseGenerationCurrent(source, generation) &&
-                        IsOpenGenerationCurrent(openGeneration, candidate)) SetBrowseStatus(BrowseStatusKind.Failed);
-                });
-            }, () => SetBrowseStatus(BrowseStatusKind.Loading)).ConfigureAwait(false);
-        }
-        finally
-        {
-            if (ReferenceEquals(_openCancellation, openCancellation)) _openCancellation = null;
-            openCancellation.Dispose();
-        }
-    }
-
-    private bool CanApplyBrowse(SourceGrant source, long generation, IWorkspaceSession? session, IWorkspaceResources? owner,
-        int workspaceEpoch, int sourceEpoch, WorkspaceOperationSession operation, CancellationToken token) =>
-        session is not null && owner is not null && ReferenceEquals(owner.Session, session) &&
-        IsBrowseGenerationCurrent(source, generation) && _operations.CanApply(operation, token) &&
-        _presentation.IsCurrent(session, workspaceEpoch) &&
-        _presentation.IsSourceProjectionCurrent(owner, session, source.SourceId, sourceEpoch, requireVisible: true) &&
-        _presentation.Sources.Any(item => item.IsEnabled && item.SourceId == source.SourceId && SourcePathRules.SamePath(item.Root, source.Root));
-
-    private bool CanApplyCancelledBrowse(SourceGrant source, long generation, IWorkspaceSession? session, IWorkspaceResources? owner,
-        int workspaceEpoch, int sourceEpoch, WorkspaceOperationSession operation) =>
-        session is not null && owner is not null && ReferenceEquals(owner.Session, session) &&
-        IsBrowseGenerationCurrent(source, generation) && _operations.CanApply(operation, CancellationToken.None) &&
-        _presentation.IsCurrent(session, workspaceEpoch) &&
-        _presentation.IsSourceProjectionCurrent(owner, session, source.SourceId, sourceEpoch, requireVisible: true);
-
-    private bool IsBrowseGenerationCurrent(SourceGrant source, long generation) => generation == _browseGeneration &&
-        SameSource(_browseSource, source);
-
-    private bool IsOpenGenerationCurrent(long generation, MarkdownDocumentCandidate candidate) =>
-        generation == _openGeneration && ReferenceEquals(_selectedCandidate, candidate) && DocumentCandidates.Contains(candidate);
 
     private static bool SameSource(SourceGrant? left, SourceGrant? right) => left is null ? right is null : right is not null &&
         left.IsEnabled == right.IsEnabled && left.SourceId == right.SourceId && SourcePathRules.SamePath(left.Root, right.Root);
@@ -302,36 +112,23 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
         catch (ArgumentException) { return false; }
     }
 
-    private void TryStartPendingBrowse()
-    {
-        if (!_browsePending || _browseSource is null || !_operations.IsActive || _operations.IsBusy) return;
-        _ = BrowseSourceCommand.Execute().Subscribe();
-    }
-
-    private void SetBrowseStatus(BrowseStatusKind value)
-    {
-        if (_browseStatus == value) return;
-        _browseStatus = value;
-        this.RaisePropertyChanged(nameof(BrowseStatus));
-    }
-
-    private static void CancelAndDispose(CancellationTokenSource? cancellation)
-    {
-        if (cancellation is null) return;
-        try { cancellation.Cancel(); }
-        finally { cancellation.Dispose(); }
-    }
-
     /// <summary>ReactiveUI activation owner for presentation subscriptions.</summary>
     public ViewModelActivator Activator { get; } = new();
     /// <summary>The shared lifecycle used to admit and reject document operations.</summary>
     internal WorkspaceOperationLifecycle Operations => _operations;
     /// <summary>Opens the selected revision-bound hit through Core.</summary>
     public ReactiveCommand<SearchHit, Unit> OpenResultCommand { get; }
-    /// <summary>Lists bounded documents for the currently selected authorized source.</summary>
-    public ReactiveCommand<Unit, Unit> BrowseSourceCommand { get; }
-    /// <summary>Opens only the currently selected candidate from the current bounded listing.</summary>
-    public ReactiveCommand<MarkdownDocumentCandidate, Unit> OpenDocumentCommand { get; }
+    /// <summary>The separately owned bounded source-browser presentation component.</summary>
+    public SourceBrowserViewModel? Browser => _browser;
+
+    /// <summary>Attaches the single source-browser component composed for this document module.</summary>
+    internal void AttachBrowser(SourceBrowserViewModel browser)
+    {
+        if (_browser is not null) throw new InvalidOperationException("A source browser is already attached.");
+        _browser = browser ?? throw new ArgumentNullException(nameof(browser));
+        this.RaisePropertyChanged(nameof(Browser));
+    }
+
     /// <summary>Localized labels from the shared window presentation context.</summary>
     public WorkspaceCopy Copy => _presentation.Copy;
     /// <summary>Latest bounded scan result presented as a document preview.</summary>
@@ -364,50 +161,6 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
         ScanStatus.Cancelled => Copy.ScanCancelled,
         _ => Copy.ScanFailed
     };
-    /// <summary>Metadata-only document candidates from the currently selected source.</summary>
-    public IReadOnlyList<MarkdownDocumentCandidate> DocumentCandidates
-    {
-        get => _candidates;
-        private set => this.RaiseAndSetIfChanged(ref _candidates, value);
-    }
-    /// <summary>The candidate selected for explicit opening.</summary>
-    public MarkdownDocumentCandidate? SelectedCandidate
-    {
-        get => _selectedCandidate;
-        set
-        {
-            if (ReferenceEquals(_selectedCandidate, value)) return;
-            _selectedCandidate = value;
-            this.RaisePropertyChanged();
-            _openGeneration++;
-            try { _openCancellation?.Cancel(); } catch (ObjectDisposedException) { }
-            _openCancellation = null;
-            if (_selectedDocumentSourceId == _browseSource?.SourceId)
-            {
-                _selectedDocumentSourceId = null;
-                _hasExplicitlyOpenedDocument = false;
-                SelectedDocument = null;
-            }
-        }
-    }
-    /// <summary>Localized state for the source's bounded document listing and explicit opening.</summary>
-    public string BrowseStatus => _browseStatus switch
-    {
-        BrowseStatusKind.Loading => Copy.BrowseLoading,
-        BrowseStatusKind.NoDocuments => Copy.BrowseEmpty,
-        BrowseStatusKind.Incomplete => Copy.BrowseIncomplete,
-        BrowseStatusKind.Unavailable or BrowseStatusKind.Revoked => Copy.BrowseUnavailable,
-        BrowseStatusKind.Failed => Copy.BrowseFailed,
-        BrowseStatusKind.Cancelled => Copy.BrowseCancelled,
-        _ => string.Empty
-    };
-    /// <summary>Whether a currently selected source is available for browsing.</summary>
-    public bool HasBrowseSource => _browseSource is not null;
-    /// <summary>Localized action to list documents for the selected source.</summary>
-    public string BrowseDocumentsLabel => Copy.BrowseDocuments;
-    /// <summary>Localized action to open the selected document.</summary>
-    public string OpenDocumentLabel => Copy.OpenDocument;
-
     internal void ApplyWorkspaceAdoption(WorkspaceOpenPresentation _)
     {
         OnSelectedSourceChanged(null);
@@ -460,28 +213,50 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
 
     internal void OnSourceRevoked(string sourceId)
     {
-        if (_browseSource?.SourceId == sourceId) OnSelectedSourceChanged(null);
-        if (_selectedDocumentSourceId != sourceId) return;
-        var scanChanged = _scan is not null;
-        var documentChanged = _selectedDocument is not null;
-        var lastScanChanged = _lastCompleteScan is not null;
-        _scan = null;
-        _selectedDocument = null;
-        _selectedDocumentSourceId = null;
-        _hasExplicitlyOpenedDocument = false;
-        _lastCompleteScan = null;
         List<Exception>? failures = null;
+        var ownsDocument = _selectedDocumentSourceId == sourceId;
+        var scanChanged = ownsDocument && _scan is not null;
+        var documentChanged = ownsDocument && _selectedDocument is not null;
+        var lastScanChanged = ownsDocument && _lastCompleteScan is not null;
+        if (ownsDocument)
+        {
+            _scan = null;
+            _selectedDocument = null;
+            _selectedDocumentSourceId = null;
+            _hasExplicitlyOpenedDocument = false;
+            _lastCompleteScan = null;
+        }
+        try { _browser?.OnSourceRevoked(sourceId); }
+        catch (Exception error) { (failures ??= []).Add(error); }
         void Publish(string property)
         {
             try { this.RaisePropertyChanged(property); }
             catch (Exception error) { (failures ??= []).Add(error); }
         }
         if (scanChanged) Publish(nameof(Scan));
-        Publish(nameof(ScanSummary));
+        if (ownsDocument) Publish(nameof(ScanSummary));
         if (documentChanged) Publish(nameof(SelectedDocument));
         if (lastScanChanged) Publish(nameof(LastCompleteScan));
         if (failures is { Count: 1 }) ExceptionDispatchInfo.Capture(failures[0]).Throw();
         if (failures is not null) throw new AggregateException("Document revocation reset observers failed.", failures);
+    }
+
+    /// <summary>Applies a document opened by the bounded browser on its validated UI handoff.</summary>
+    internal void ApplyBrowsedDocument(string sourceId, MarkdownDocument? document)
+    {
+        if (!_uiDispatcher.CheckAccess())
+            throw new InvalidOperationException("Browsed document projection must be committed on the UI thread.");
+        if (_selectedDocumentSourceId != sourceId && document is null) return;
+        if (document is null)
+        {
+            _selectedDocumentSourceId = null;
+            _hasExplicitlyOpenedDocument = false;
+            SelectedDocument = null;
+            return;
+        }
+        _selectedDocumentSourceId = sourceId;
+        _hasExplicitlyOpenedDocument = true;
+        this.RaiseAndSetIfChanged(ref _selectedDocument, document, nameof(SelectedDocument));
     }
 
     /// <summary>Opens a selected search hit only after current workspace, source, grant, and revision checks.</summary>

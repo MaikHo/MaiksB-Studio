@@ -61,6 +61,10 @@ public enum UiLanguage
 /// <param name="BrowseUnavailable">Status when the authorized source cannot be read.</param>
 /// <param name="BrowseFailed">Status for an unexpected listing or open failure.</param>
 /// <param name="BrowseCancelled">Status when listing or opening was cancelled.</param>
+/// <param name="BrowseRevoked">Status after the selected source grant is revoked.</param>
+/// <param name="BrowseUnselected">Status when a workspace is open but no source is selected.</param>
+/// <param name="BrowseOpening">Status while the selected listed document is opened.</param>
+/// <param name="BrowseOpenUnavailable">Status when the selected candidate is no longer readable.</param>
 public sealed record WorkspaceCopy(
     string AppTitle,
     string WorkspaceLabel,
@@ -112,7 +116,11 @@ public sealed record WorkspaceCopy(
     string BrowseIncomplete,
     string BrowseUnavailable,
     string BrowseFailed,
-    string BrowseCancelled)
+    string BrowseCancelled,
+    string BrowseRevoked,
+    string BrowseUnselected,
+    string BrowseOpening,
+    string BrowseOpenUnavailable)
 {
     /// <summary>Returns the shell text from the localized resources for the requested language.</summary>
     /// <param name="language">The selected interface language.</param>
@@ -177,6 +185,10 @@ public sealed record WorkspaceCopy(
             WorkspaceResources.GetString(nameof(BrowseIncomplete), culture),
             WorkspaceResources.GetString(nameof(BrowseUnavailable), culture),
             WorkspaceResources.GetString(nameof(BrowseFailed), culture),
-            WorkspaceResources.GetString(nameof(BrowseCancelled), culture));
+            WorkspaceResources.GetString(nameof(BrowseCancelled), culture),
+            WorkspaceResources.GetString(nameof(BrowseRevoked), culture),
+            WorkspaceResources.GetString(nameof(BrowseUnselected), culture),
+            WorkspaceResources.GetString(nameof(BrowseOpening), culture),
+            WorkspaceResources.GetString(nameof(BrowseOpenUnavailable), culture));
     }
 }

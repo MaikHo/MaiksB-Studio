@@ -13,7 +13,7 @@ namespace MaiksB.Studio.Tests;
 /// <summary>Builds explicit test-only dependency graphs for isolated view model tests.</summary>
 internal static class WorkspaceViewModelFixture
 {
-    public static (DocumentViewModel Document, SearchViewModel Search, SourceManagerViewModel SourceManager, WorkspaceViewModel Workspace) Create(IProgress<string>? scanProgress = null,
+    public static (DocumentViewModel Document, SourceBrowserViewModel Browser, SearchViewModel Search, SourceManagerViewModel SourceManager, WorkspaceViewModel Workspace) Create(IProgress<string>? scanProgress = null,
         IMarkdownSourceScanner? scanner = null, ImportMarkdownSource? importMarkdownSource = null,
         IWorkspaceResourcesFactory? resourcesFactory = null, IMarkdownSourceScanner? openHitScanner = null,
         IWorkspaceSessionFactory? sessionFactory = null, IUiDispatcher? uiDispatcher = null,
@@ -35,11 +35,15 @@ internal static class WorkspaceViewModelFixture
             scan => explorer?.ApplySourceScan(scan), sourceId => ApplySourceRevocation(sourceId, search, explorer), scanProgress);
         explorer = new DocumentViewModel(search.WhenAnyValue(owner => owner.SelectedHit), search.IsSelected,
             sourceManager.WhenAnyValue(owner => owner.SelectedSource), presentation, operations,
-            new OpenSearchHit(openHitScanner ?? actualScanner), new BrowseSourceDocuments(sourceBrowser ?? actualScanner as IMarkdownSourceBrowser ?? new MarkdownSourceScanner()), dispatcher,
+            new OpenSearchHit(openHitScanner ?? actualScanner), dispatcher,
             indexed => sourceManager.ConfirmIndexed(indexed));
+        var browser = new SourceBrowserViewModel(new BrowseSourceDocuments(sourceBrowser ?? actualScanner as IMarkdownSourceBrowser ?? new MarkdownSourceScanner()),
+            sourceManager.WhenAnyValue(owner => owner.SelectedSource), presentation, operations, dispatcher,
+            explorer.ApplyBrowsedDocument);
+        explorer.AttachBrowser(browser);
         var workspace = new WorkspaceViewModel(openWorkspace, presentation, operations, dispatcher,
             opened => DesktopServices.ApplyWorkspaceAdoption(opened, explorer, search, sourceManager));
-        return (explorer, search, sourceManager, workspace);
+        return (explorer, browser, search, sourceManager, workspace);
     }
 
     private static void ApplySourceRevocation(string sourceId, SearchViewModel search, DocumentViewModel? document)

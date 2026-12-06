@@ -55,4 +55,8 @@
   <data name="BrowseUnavailable" xml:space="preserve"><value>Die freigegebene Quelle ist nicht erreichbar oder nicht mehr freigegeben.</value></data>
   <data name="BrowseFailed" xml:space="preserve"><value>Dokumente konnten nicht sicher gelesen werden.</value></data>
   <data name="BrowseCancelled" xml:space="preserve"><value>Der Vorgang wurde abgebrochen.</value></data>
+  <data name="BrowseRevoked" xml:space="preserve"><value>Die Freigabe dieser Quelle wurde widerrufen.</value></data>
+  <data name="BrowseUnselected" xml:space="preserve"><value>Wähle eine freigegebene Quelle aus, um ihre Dokumente anzuzeigen.</value></data>
+  <data name="BrowseOpening" xml:space="preserve"><value>Dokument wird geöffnet …</value></data>
+  <data name="BrowseOpenUnavailable" xml:space="preserve"><value>Das ausgewählte Dokument ist nicht mehr verfügbar.</value></data>
 </root>

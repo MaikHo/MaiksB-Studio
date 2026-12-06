@@ -51,6 +51,9 @@ public sealed partial class MainWindow : ReactiveWindow<DesktopShellViewModel>
         documentView.ViewModel = document;
         documentView.DataContext = document;
         documentView.Search = search;
+        var sourceBrowserView = documentView.FindControl<SourceBrowserView>("SourceBrowserView")!;
+        sourceBrowserView.ViewModel = document.Browser ?? throw new InvalidOperationException("The document module has no source browser.");
+        sourceBrowserView.DataContext = document.Browser;
         _folderPicker = folderPickerFactory(this);
         this.WhenActivated(disposables =>
         {

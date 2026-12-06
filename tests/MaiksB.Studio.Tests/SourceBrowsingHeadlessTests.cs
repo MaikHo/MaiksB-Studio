@@ -1,13 +1,17 @@
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MaiksB.Studio.Core.Sources;
 using MaiksB.Studio.Core.Workspaces;
 using MaiksB.Studio.Infrastructure.Workspaces;
+using MaiksB.Studio.Localization;
 using MaiksB.Studio.Persistence;
 using MaiksB.Studio.ViewModels;
 using MaiksB.Studio.Views;
 using ReactiveUI;
+using System.Reactive;
 using System.ComponentModel;
 using System.Reactive.Threading.Tasks;
 
@@ -37,38 +41,47 @@ public sealed class SourceBrowsingHeadlessTests
         var modules = WorkspaceViewModelFixture.Create();
         var window = new MainWindow(modules.Workspace, modules.Search, modules.Document, modules.SourceManager);
         window.Show();
-        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        Dispatcher.UIThread.RunJobs();
+        window.FindControl<DocumentView>("DocumentView")!.FindControl<TabControl>("WorkspaceTabs")!.SelectedIndex = 0;
+        Dispatcher.UIThread.RunJobs();
         await modules.Workspace.OpenWorkspaceAsync(workspacePath);
+        await WorkspaceWindowSmokeTests.WaitForDocumentIdleAsync(modules.Document);
 
         var sourceList = window.FindControl<SourceManagerView>("SourceManagerView")!.FindControl<ListBox>("SourceListBox")!;
         Assert.Same(modules.SourceManager.Sources, sourceList.ItemsSource);
         var listLoaded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         void OnDocumentChanged(object? sender, PropertyChangedEventArgs args)
         {
-            if (args.PropertyName == nameof(DocumentViewModel.DocumentCandidates) && modules.Document.DocumentCandidates.Count == 2)
+            if (args.PropertyName == nameof(SourceBrowserViewModel.Candidates) && modules.Browser.Candidates.Count == 2)
                 listLoaded.TrySetResult();
         }
-        modules.Document.PropertyChanged += OnDocumentChanged;
+        modules.Browser.PropertyChanged += OnDocumentChanged;
         sourceList.SelectedItem = Assert.Single(modules.SourceManager.Sources);
-        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        Dispatcher.UIThread.RunJobs();
         await listLoaded.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        modules.Document.PropertyChanged -= OnDocumentChanged;
+        modules.Browser.PropertyChanged -= OnDocumentChanged;
         await WorkspaceWindowSmokeTests.WaitForDocumentIdleAsync(modules.Document);
 
         var documentView = window.FindControl<DocumentView>("DocumentView")!;
-        var documentList = documentView.FindControl<ListBox>("SourceDocumentList")!;
-        Assert.Same(modules.Document.DocumentCandidates, documentList.ItemsSource);
-        var candidate = modules.Document.DocumentCandidates.Single(item => item.RelativePath == "chosen.md");
+        var documentList = documentView.FindControl<SourceBrowserView>("SourceBrowserView")!.FindControl<ListBox>("SourceDocumentList")!;
+        Assert.Same(modules.Browser.Candidates, documentList.ItemsSource);
+        var candidate = modules.Browser.Candidates.Single(item => item.RelativePath == "chosen.md");
         documentList.SelectedItem = candidate;
         Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
-        var openButton = documentView.FindControl<Button>("OpenDocumentButton")!;
-        Assert.Same(modules.Document.OpenDocumentCommand, openButton.Command);
+        var openButton = documentView.FindControl<SourceBrowserView>("SourceBrowserView")!.FindControl<Button>("OpenDocumentButton")!;
+        Assert.Same(modules.Browser.OpenDocumentCommand, openButton.Command);
         Assert.True(openButton.Command!.CanExecute(candidate));
         await ((ReactiveCommand<MarkdownDocumentCandidate, System.Reactive.Unit>)openButton.Command).Execute(candidate)
             .ToTask().WaitAsync(TimeSpan.FromSeconds(10));
 
         Assert.Equal("chosen visible preview", modules.Document.SelectedDocument?.Content);
         Assert.Equal("chosen.md", modules.Document.SelectedDocument?.RelativePath);
+        await WorkspaceWindowSmokeTests.WaitForDocumentIdleAsync(modules.Document);
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        var preview = documentView.FindControl<MarkdownDocumentPresenter>("MarkdownPreview")!;
+        Assert.Same(modules.Document.SelectedDocument, preview.Document);
+        Assert.IsType<StackPanel>(preview.Content);
+        Assert.Contains("chosen visible preview", VisibleText(preview.Content));
         Assert.Empty(modules.Search.Results);
         var reopenedOwner = modules.Workspace.Presentation.CaptureOwner();
         Assert.NotNull(reopenedOwner.Session);
@@ -84,14 +97,15 @@ public sealed class SourceBrowsingHeadlessTests
         var emptyStatus = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         void OnBrowseChanged(object? sender, PropertyChangedEventArgs args)
         {
-            if (args.PropertyName == nameof(DocumentViewModel.BrowseStatus) && modules.Document.BrowseStatus == modules.Workspace.Copy.BrowseEmpty)
+            if (args.PropertyName == nameof(SourceBrowserViewModel.ListingStatus) && modules.Browser.ListingStatus == modules.Workspace.Copy.BrowseEmpty)
                 emptyStatus.TrySetResult();
         }
-        modules.Document.PropertyChanged += OnBrowseChanged;
-        await modules.Document.BrowseSourceCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(10));
+        modules.Browser.PropertyChanged += OnBrowseChanged;
+        await modules.Browser.BrowseSourceCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(10));
         await emptyStatus.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        modules.Document.PropertyChanged -= OnBrowseChanged;
-        var browseStatusText = documentView.FindControl<TextBlock>("BrowseStatus")!;
+        modules.Browser.PropertyChanged -= OnBrowseChanged;
+        var browseView = documentView.FindControl<SourceBrowserView>("SourceBrowserView")!;
+        var browseStatusText = browseView.FindControl<TextBlock>("BrowseStatus")!;
         Assert.Equal(modules.Workspace.Copy.BrowseEmpty, browseStatusText.Text);
         var operationAdmissions = 0;
         using var operationObserver = modules.Workspace.Operations.WhenAnyValue(owner => owner.IsBusy)
@@ -100,6 +114,8 @@ public sealed class SourceBrowsingHeadlessTests
         var index = parent.Children.IndexOf(documentView);
         var activationCount = 0;
         using var activation = modules.Document.Activator.Activated.Subscribe(_ => activationCount++);
+        var browserActivationCount = 0;
+        using var browserActivation = modules.Browser.Activator.Activated.Subscribe(_ => browserActivationCount++);
         parent.Children.Remove(documentView);
         Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
         modules.Workspace.Language = MaiksB.Studio.Localization.UiLanguage.English;
@@ -107,6 +123,7 @@ public sealed class SourceBrowsingHeadlessTests
         parent.Children.Insert(index, documentView);
         Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
         Assert.True(activationCount > 0);
+        Assert.True(browserActivationCount > 0);
         Assert.Equal("This source contains no supported Markdown documents.", browseStatusText.Text);
         Assert.Equal(0, operationAdmissions);
         modules.Workspace.Language = MaiksB.Studio.Localization.UiLanguage.Deutsch;
@@ -114,6 +131,7 @@ public sealed class SourceBrowsingHeadlessTests
         Assert.Equal("Diese Quelle enthält keine passenden Markdown-Dokumente.", browseStatusText.Text);
         Assert.Equal(0, operationAdmissions);
         window.Close();
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
         await modules.SourceManager.DisposeWatchersAsync();
     }
 
@@ -140,74 +158,369 @@ public sealed class SourceBrowsingHeadlessTests
         window.Show();
         Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
         await modules.Workspace.OpenWorkspaceAsync(workspacePath);
+        var tabs = window.FindControl<DocumentView>("DocumentView")!.FindControl<TabControl>("WorkspaceTabs")!;
+        tabs.SelectedIndex = 1;
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        tabs.SelectedIndex = 0;
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
         var sourceList = window.FindControl<SourceManagerView>("SourceManagerView")!.FindControl<ListBox>("SourceListBox")!;
         var aStarted = browser.FirstAListStarted.Task;
-        var waitForB = WaitForCandidateAsync(modules.Document, "b.md");
+        var waitForB = WaitForCandidateAsync(modules.Browser, "b.md");
         sourceList.SelectedItem = modules.SourceManager.Sources.Single(item => item.SourceId == grantA.SourceId);
         Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        Assert.Equal(grantA.SourceId, modules.SourceManager.SelectedSource?.SourceId);
         await aStarted.WaitAsync(TimeSpan.FromSeconds(5));
 
         sourceList.SelectedItem = modules.SourceManager.Sources.Single(item => item.SourceId == grantB.SourceId);
         Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
-        browser.ReleaseFirstAList(new MarkdownDocumentListResult(ScanStatus.Complete,
-            [new MarkdownDocumentCandidate("stale-a.md", 7)], SourcePath: sourceAPath));
-        await waitForB.WaitAsync(TimeSpan.FromSeconds(5));
-        Assert.Equal("b.md", Assert.Single(modules.Document.DocumentCandidates).RelativePath);
-        Assert.Equal(modules.Workspace.Copy.BrowseIncomplete, modules.Document.BrowseStatus);
-
-        var waitForAAgain = WaitForCandidateAsync(modules.Document, "a-current.md");
+        var waitForAAgain = WaitForCandidateAsync(modules.Browser, "a-current.md");
         sourceList.SelectedItem = modules.SourceManager.Sources.Single(item => item.SourceId == grantA.SourceId);
         Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        // A1 remains blocked through B and the return to the same A source ID.
+        Assert.False(waitForB.IsCompleted);
+        browser.ReleaseFirstAList(new MarkdownDocumentListResult(ScanStatus.Complete,
+            [new MarkdownDocumentCandidate("stale-a.md", 7)], SourcePath: sourceAPath));
         await waitForAAgain.WaitAsync(TimeSpan.FromSeconds(5));
         await WorkspaceWindowSmokeTests.WaitForDocumentIdleAsync(modules.Document);
-        Assert.Equal("a-current.md", Assert.Single(modules.Document.DocumentCandidates).RelativePath);
-        Assert.DoesNotContain(modules.Document.DocumentCandidates, item => item.RelativePath == "stale-a.md");
+        Assert.Equal("a-current.md", Assert.Single(modules.Browser.Candidates).RelativePath);
+        Assert.DoesNotContain(modules.Browser.Candidates, item => item.RelativePath == "stale-a.md");
+        Assert.DoesNotContain(modules.Browser.Candidates, item => item.RelativePath == "b.md");
 
-        var candidate = Assert.Single(modules.Document.DocumentCandidates);
-        var documentList = window.FindControl<DocumentView>("DocumentView")!.FindControl<ListBox>("SourceDocumentList")!;
+        var candidate = Assert.Single(modules.Browser.Candidates);
+        var browserView = window.FindControl<DocumentView>("DocumentView")!.FindControl<SourceBrowserView>("SourceBrowserView")!;
+        var documentList = browserView.FindControl<ListBox>("SourceDocumentList")!;
         documentList.SelectedItem = candidate;
         Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
-        var open = modules.Document.OpenDocumentCommand.Execute(candidate).ToTask();
+        var open = modules.Browser.OpenDocumentCommand.Execute(candidate).ToTask();
         await browser.OpenStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        var nextB = WaitForCandidateAsync(modules.Document, "b.md");
+        var nextB = WaitForCandidateAsync(modules.Browser, "b.md");
         sourceList.SelectedItem = modules.SourceManager.Sources.Single(item => item.SourceId == grantB.SourceId);
         Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
         browser.ReleaseOpen(new MarkdownDocument(candidate.RelativePath, "late stale A payload"));
         await open.WaitAsync(TimeSpan.FromSeconds(5));
         await nextB.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Null(modules.Document.SelectedDocument);
-        Assert.Equal("b.md", Assert.Single(modules.Document.DocumentCandidates).RelativePath);
-        Assert.Equal(modules.Workspace.Copy.BrowseIncomplete, modules.Document.BrowseStatus);
+        Assert.Equal("b.md", Assert.Single(modules.Browser.Candidates).RelativePath);
+        Assert.Equal(modules.Workspace.Copy.BrowseIncomplete, modules.Browser.ListingStatus);
         await WorkspaceWindowSmokeTests.WaitForDocumentIdleAsync(modules.Document);
-        var bCandidate = Assert.Single(modules.Document.DocumentCandidates);
+        var bCandidate = Assert.Single(modules.Browser.Candidates);
         documentList.SelectedItem = bCandidate;
         Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
-        await modules.Document.OpenDocumentCommand.Execute(bCandidate).ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+        await modules.Browser.OpenDocumentCommand.Execute(bCandidate).ToTask().WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal("current", modules.Document.SelectedDocument?.Content);
-        Assert.Equal(modules.Workspace.Copy.BrowseIncomplete, modules.Document.BrowseStatus);
+        Assert.Equal(modules.Workspace.Copy.BrowseIncomplete, modules.Browser.ListingStatus);
         window.Close();
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
         await modules.SourceManager.DisposeWatchersAsync();
     }
 
-    private static Task WaitForCandidateAsync(DocumentViewModel document, string relativePath)
+    [AvaloniaFact, Trait("Suite", "Headless")]
+    public async Task DeselectingBlockedCandidateDoesNotLeaveListingInLoadingAndNextCandidateOpensVisibly()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        using var root = new TemporaryDirectory();
+        var setup = await CreateGrantedWorkspaceAsync(root, "two-document-source");
+        Directory.CreateDirectory(setup.SourcePath);
+        var browser = new BlockedFirstDocumentBrowser(setup.SourcePath);
+        var modules = WorkspaceViewModelFixture.Create(sourceBrowser: browser);
+        var window = new MainWindow(modules.Workspace, modules.Search, modules.Document, modules.SourceManager);
+        var browserActivations = 0;
+        using var browserActivation = modules.Browser.Activator.Activated.Subscribe(_ => browserActivations++);
+        window.Show();
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        await modules.Workspace.OpenWorkspaceAsync(setup.WorkspacePath);
+        var tabs = window.FindControl<DocumentView>("DocumentView")!.FindControl<TabControl>("WorkspaceTabs")!;
+        tabs.SelectedIndex = 1;
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        tabs.SelectedIndex = 0;
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        Assert.True(browserActivations > 0, "The document module did not activate its source browser.");
+
+        var sourceList = window.FindControl<SourceManagerView>("SourceManagerView")!.FindControl<ListBox>("SourceListBox")!;
+        sourceList.SelectedItem = Assert.Single(modules.SourceManager.Sources);
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        Assert.NotNull(modules.SourceManager.SelectedSource);
+        await WaitForCandidateAsync(modules.Browser, "first.md");
+        await WorkspaceWindowSmokeTests.WaitForDocumentIdleAsync(modules.Document);
+
+        var view = window.FindControl<DocumentView>("DocumentView")!.FindControl<SourceBrowserView>("SourceBrowserView")!;
+        var list = view.FindControl<ListBox>("SourceDocumentList")!;
+        var openingText = view.FindControl<TextBlock>("OpenDocumentStatus")!;
+        var listingText = view.FindControl<TextBlock>("BrowseStatus")!;
+        var first = modules.Browser.Candidates.Single(item => item.RelativePath == "first.md");
+        list.SelectedItem = first;
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        var openButton = view.FindControl<Button>("OpenDocumentButton")!;
+        Assert.Same(first, openButton.CommandParameter);
+        Assert.True(openButton.Command!.CanExecute(first));
+        var open = modules.Browser.OpenDocumentCommand.Execute(first).ToTask();
+        await browser.FirstOpenStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(modules.Workspace.Copy.BrowseOpening, openingText.Text);
+
+        modules.Workspace.Language = UiLanguage.English;
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        Assert.Equal("Opening document …", openingText.Text);
+        Assert.Equal("The list is incomplete because a safety limit was reached.", listingText.Text);
+        modules.Workspace.Language = UiLanguage.Deutsch;
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        Assert.Equal("Dokument wird geöffnet …", openingText.Text);
+
+        // Clearing the actual ListBox selection invalidates this open generation while the fake ignores cancellation.
+        list.SelectedItem = null;
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        Assert.Null(modules.Browser.SelectedCandidate);
+        Assert.Equal(string.Empty, modules.Browser.OpeningStatus);
+        Assert.Equal(string.Empty, openingText.Text);
+        browser.ReleaseFirstOpen(new MarkdownDocument("first.md", "late deselected payload"));
+        await open.WaitAsync(TimeSpan.FromSeconds(5));
+        await WorkspaceWindowSmokeTests.WaitForDocumentIdleAsync(modules.Document);
+        Assert.Null(modules.Document.SelectedDocument);
+        Assert.NotEqual(modules.Workspace.Copy.BrowseLoading, modules.Browser.ListingStatus);
+        Assert.Equal(string.Empty, modules.Browser.OpeningStatus);
+
+        var second = modules.Browser.Candidates.Single(item => item.RelativePath == "second.md");
+        list.SelectedItem = second;
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        Assert.Same(second, openButton.CommandParameter);
+        Assert.True(openButton.Command.CanExecute(second));
+        await ((ReactiveCommand<MarkdownDocumentCandidate, Unit>)openButton.Command).Execute(second)
+            .ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal("current second document", modules.Document.SelectedDocument?.Content);
+        await WorkspaceWindowSmokeTests.WaitForDocumentIdleAsync(modules.Document);
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        var presenter = window.FindControl<DocumentView>("DocumentView")!.FindControl<MarkdownDocumentPresenter>("MarkdownPreview")!;
+        Assert.Same(modules.Document.SelectedDocument, presenter.Document);
+        Assert.Contains("current second document", VisibleText(presenter.Content));
+
+        var listCalls = browser.ListCalls;
+        var documentView = window.FindControl<DocumentView>("DocumentView")!;
+        var parent = Assert.IsAssignableFrom<Panel>(documentView.Parent);
+        var index = parent.Children.IndexOf(documentView);
+        var activations = 0;
+        using var activated = modules.Browser.Activator.Activated.Subscribe(_ => activations++);
+        parent.Children.Remove(documentView);
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        modules.Workspace.Language = UiLanguage.English;
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        parent.Children.Insert(index, documentView);
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        Assert.True(activations > 0);
+        Assert.Equal("The list is incomplete because a safety limit was reached.", listingText.Text);
+        Assert.Equal(listCalls, browser.ListCalls);
+        modules.Workspace.Language = UiLanguage.Deutsch;
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        Assert.Equal(modules.Workspace.Copy.BrowseIncomplete, listingText.Text);
+        Assert.Equal(listCalls, browser.ListCalls);
+
+        window.Close();
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        await modules.SourceManager.DisposeWatchersAsync();
+    }
+
+    [AvaloniaFact, Trait("Suite", "Headless"), Trait("Suite", "Integration")]
+    public async Task UnavailableDeselectedAndRevokedSourceStatusesAreDistinctAndClearPreview()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        using var root = new TemporaryDirectory();
+        var setup = await CreateGrantedWorkspaceAsync(root, "source-status-checks");
+        Directory.CreateDirectory(setup.SourcePath);
+        await File.WriteAllTextAsync(Path.Combine(setup.SourcePath, "selected.md"), "source preview before revoke");
+        var browser = new SwitchableAvailabilityBrowser(setup.SourcePath);
+        var modules = WorkspaceViewModelFixture.Create(sourceBrowser: browser);
+        var window = new MainWindow(modules.Workspace, modules.Search, modules.Document, modules.SourceManager);
+        window.Show();
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        await modules.Workspace.OpenWorkspaceAsync(setup.WorkspacePath);
+        var tabs = window.FindControl<DocumentView>("DocumentView")!.FindControl<TabControl>("WorkspaceTabs")!;
+        tabs.SelectedIndex = 1;
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        tabs.SelectedIndex = 0;
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        var sourceList = window.FindControl<SourceManagerView>("SourceManagerView")!.FindControl<ListBox>("SourceListBox")!;
+        var source = Assert.Single(modules.SourceManager.Sources);
+        var view = window.FindControl<DocumentView>("DocumentView")!.FindControl<SourceBrowserView>("SourceBrowserView")!;
+        var status = view.FindControl<TextBlock>("BrowseStatus")!;
+
+        browser.ReturnUnavailable = true;
+        var unavailable = WaitForListingStatusAsync(modules.Browser, modules.Workspace.Copy.BrowseUnavailable);
+        sourceList.SelectedItem = source;
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        Assert.Equal(source.SourceId, modules.SourceManager.SelectedSource?.SourceId);
+        await unavailable.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(modules.Workspace.Copy.BrowseUnavailable, status.Text);
+        Assert.NotEqual(modules.Workspace.Copy.BrowseRevoked, status.Text);
+
+        browser.ReturnUnavailable = false;
+        await WorkspaceWindowSmokeTests.WaitForDocumentIdleAsync(modules.Document);
+        await modules.Browser.BrowseSourceCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Contains(modules.Browser.Candidates, item => item.RelativePath == "selected.md");
+        var documentList = view.FindControl<ListBox>("SourceDocumentList")!;
+        documentList.SelectedItem = Assert.Single(modules.Browser.Candidates);
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        await modules.Browser.OpenDocumentCommand.Execute(modules.Browser.SelectedCandidate!).ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal("source preview before revoke", modules.Document.SelectedDocument?.Content);
+
+        sourceList.SelectedItem = null;
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        Assert.Empty(modules.Browser.Candidates);
+        Assert.Null(modules.Document.SelectedDocument);
+        Assert.Equal(modules.Workspace.Copy.BrowseUnselected, status.Text);
+
+        var reloaded = WaitForCandidateAsync(modules.Browser, "selected.md");
+        sourceList.SelectedItem = source;
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        await modules.Browser.BrowseSourceCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+        await reloaded.WaitAsync(TimeSpan.FromSeconds(5));
+        await WorkspaceWindowSmokeTests.WaitForDocumentIdleAsync(modules.Document);
+        documentList.SelectedItem = Assert.Single(modules.Browser.Candidates);
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        await modules.Browser.OpenDocumentCommand.Execute(modules.Browser.SelectedCandidate!).ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal("source preview before revoke", modules.Document.SelectedDocument?.Content);
+        await modules.SourceManager.RevokeCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Empty(modules.Browser.Candidates);
+        Assert.Null(modules.Browser.SelectedCandidate);
+        Assert.Null(modules.Document.SelectedDocument);
+        Assert.Equal(modules.Workspace.Copy.BrowseRevoked, modules.Browser.ListingStatus);
+        Assert.Equal(modules.Workspace.Copy.BrowseRevoked, status.Text);
+
+        window.Close();
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        await modules.SourceManager.DisposeWatchersAsync();
+    }
+
+    [AvaloniaFact, Trait("Suite", "Headless")]
+    public async Task ShutdownDiscardsANoncooperativeDocumentOpenAfterViewDeactivation()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        using var root = new TemporaryDirectory();
+        var setup = await CreateGrantedWorkspaceAsync(root, "shutdown-source");
+        var browser = new BlockedFirstDocumentBrowser(setup.SourcePath);
+        var modules = WorkspaceViewModelFixture.Create(sourceBrowser: browser);
+        var window = new MainWindow(modules.Workspace, modules.Search, modules.Document, modules.SourceManager);
+        window.Show();
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        await modules.Workspace.OpenWorkspaceAsync(setup.WorkspacePath);
+
+        var sourceList = window.FindControl<SourceManagerView>("SourceManagerView")!.FindControl<ListBox>("SourceListBox")!;
+        sourceList.SelectedItem = Assert.Single(modules.SourceManager.Sources);
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        await WaitForCandidateAsync(modules.Browser, "first.md");
+        await WorkspaceWindowSmokeTests.WaitForDocumentIdleAsync(modules.Document);
+
+        var view = window.FindControl<DocumentView>("DocumentView")!.FindControl<SourceBrowserView>("SourceBrowserView")!;
+        var list = view.FindControl<ListBox>("SourceDocumentList")!;
+        var first = modules.Browser.Candidates.Single(candidate => candidate.RelativePath == "first.md");
+        list.SelectedItem = first;
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        var open = modules.Browser.OpenDocumentCommand.Execute(first).ToTask();
+        await browser.FirstOpenStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(modules.Workspace.Copy.BrowseOpening, view.FindControl<TextBlock>("OpenDocumentStatus")!.Text);
+
+        window.Close();
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        Assert.Equal(modules.Workspace.Copy.BrowseCancelled, modules.Browser.OpeningStatus);
+        browser.ReleaseFirstOpen(new MarkdownDocument(first.RelativePath, "late shutdown payload"));
+        await open.WaitAsync(TimeSpan.FromSeconds(5));
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        Assert.Null(modules.Document.SelectedDocument);
+        Assert.Equal(modules.Workspace.Copy.BrowseCancelled, modules.Browser.OpeningStatus);
+        await modules.SourceManager.DisposeWatchersAsync();
+    }
+
+    [AvaloniaFact, Trait("Suite", "Headless")]
+    public async Task UserCancellationIsVisibleWithoutReplacingTheCurrentListing()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        using var root = new TemporaryDirectory();
+        var setup = await CreateGrantedWorkspaceAsync(root, "cancel-open-source");
+        var browser = new CancellationAwareDocumentBrowser(setup.SourcePath);
+        var modules = WorkspaceViewModelFixture.Create(sourceBrowser: browser);
+        var window = new MainWindow(modules.Workspace, modules.Search, modules.Document, modules.SourceManager);
+        window.Show();
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        await modules.Workspace.OpenWorkspaceAsync(setup.WorkspacePath);
+        var sourceList = window.FindControl<SourceManagerView>("SourceManagerView")!.FindControl<ListBox>("SourceListBox")!;
+        sourceList.SelectedItem = Assert.Single(modules.SourceManager.Sources);
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        await WaitForCandidateAsync(modules.Browser, "cancel.md");
+        await WorkspaceWindowSmokeTests.WaitForDocumentIdleAsync(modules.Document);
+        var view = window.FindControl<DocumentView>("DocumentView")!.FindControl<SourceBrowserView>("SourceBrowserView")!;
+        var candidate = Assert.Single(modules.Browser.Candidates);
+        view.FindControl<ListBox>("SourceDocumentList")!.SelectedItem = candidate;
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        var opening = modules.Browser.OpenDocumentCommand.Execute(candidate).ToTask();
+        await browser.OpenStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(modules.Workspace.Copy.BrowseOpening, view.FindControl<TextBlock>("OpenDocumentStatus")!.Text);
+
+        modules.Workspace.Operations.CancelOperationCommand.Execute(Unit.Default).Subscribe();
+        await opening.WaitAsync(TimeSpan.FromSeconds(5));
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        Assert.Equal(modules.Workspace.Copy.BrowseCancelled, modules.Browser.OpeningStatus);
+        Assert.Equal(modules.Workspace.Copy.BrowseCancelled, view.FindControl<TextBlock>("OpenDocumentStatus")!.Text);
+        Assert.Equal(string.Empty, modules.Browser.ListingStatus);
+        Assert.Null(modules.Document.SelectedDocument);
+        window.Close();
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        await modules.SourceManager.DisposeWatchersAsync();
+    }
+
+    private static Task WaitForCandidateAsync(SourceBrowserViewModel browser, string relativePath)
     {
         var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         void Changed(object? sender, PropertyChangedEventArgs args)
         {
-            if (args.PropertyName == nameof(DocumentViewModel.DocumentCandidates) &&
-                document.DocumentCandidates.Any(candidate => candidate.RelativePath == relativePath)) ready.TrySetResult();
+            if (args.PropertyName == nameof(SourceBrowserViewModel.Candidates) &&
+                browser.Candidates.Any(candidate => candidate.RelativePath == relativePath)) ready.TrySetResult();
         }
-        document.PropertyChanged += Changed;
-        if (document.DocumentCandidates.Any(candidate => candidate.RelativePath == relativePath)) ready.TrySetResult();
-        return AwaitAndDetachAsync(document, ready, Changed);
+        browser.PropertyChanged += Changed;
+        if (browser.Candidates.Any(candidate => candidate.RelativePath == relativePath)) ready.TrySetResult();
+        return AwaitAndDetachAsync(browser, ready, Changed);
     }
 
-    private static async Task AwaitAndDetachAsync(DocumentViewModel document, TaskCompletionSource ready,
+    private static Task WaitForListingStatusAsync(SourceBrowserViewModel browser, string status)
+    {
+        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void Changed(object? sender, PropertyChangedEventArgs args)
+        {
+            if (args.PropertyName == nameof(SourceBrowserViewModel.ListingStatus) && browser.ListingStatus == status)
+                ready.TrySetResult();
+        }
+        browser.PropertyChanged += Changed;
+        if (browser.ListingStatus == status) ready.TrySetResult();
+        return AwaitAndDetachAsync(browser, ready, Changed);
+    }
+
+    private static async Task AwaitAndDetachAsync(SourceBrowserViewModel browser, TaskCompletionSource ready,
         PropertyChangedEventHandler handler)
     {
         try { await ready.Task.WaitAsync(TimeSpan.FromSeconds(5)); }
-        finally { document.PropertyChanged -= handler; }
+        finally { browser.PropertyChanged -= handler; }
     }
+
+    private static IEnumerable<Control> Descendants(Control root)
+    {
+        yield return root;
+        if (root is ContentControl { Content: Control content })
+            foreach (var child in Descendants(content)) yield return child;
+        if (root is Panel panel)
+            foreach (var child in panel.Children.OfType<Control>())
+                foreach (var nested in Descendants(child)) yield return nested;
+        if (root is Decorator { Child: { } decoratorChild })
+            foreach (var child in Descendants(decoratorChild)) yield return child;
+    }
+
+    private static string VisibleText(object? content) => content is Control control
+        ? string.Join("\n", Descendants(control).OfType<TextBlock>().Select(block =>
+            block.Text ?? string.Concat(block.Inlines?.Select(FlattenInline) ?? Enumerable.Empty<string>())))
+        : content?.ToString() ?? string.Empty;
+
+    private static string FlattenInline(Inline inline) => inline switch
+    {
+        Run run => run.Text ?? string.Empty,
+        Span span => string.Concat(span.Inlines?.Select(FlattenInline) ?? Enumerable.Empty<string>()),
+        LineBreak => "\n",
+        _ => inline.ToString() ?? string.Empty
+    };
 
     private sealed class ControlledBrowser(string sourceA, string sourceB) : IMarkdownSourceBrowser
     {
@@ -243,6 +556,82 @@ public sealed class SourceBrowsingHeadlessTests
         }
         public void ReleaseFirstAList(MarkdownDocumentListResult result) => _firstA.TrySetResult(result);
         public void ReleaseOpen(MarkdownDocument document) => _open.TrySetResult(document);
+    }
+
+    private static async Task<(string WorkspacePath, string SourcePath, SourceGrant Grant)> CreateGrantedWorkspaceAsync(
+        TemporaryDirectory root, string sourceDirectory)
+    {
+        var workspacePath = Path.Combine(root.Path, "workspace");
+        var sourcePath = Path.Combine(root.Path, sourceDirectory);
+        Directory.CreateDirectory(workspacePath);
+        Directory.CreateDirectory(sourcePath);
+        var identity = await new WorkspaceIdentityResolver().ResolveAsync(workspacePath, CancellationToken.None);
+        var grant = new SourceGrant(WorkspaceId.Create().Value, sourcePath, true);
+        var session = await WorkspaceStore.OpenAsync(workspacePath, identity.Id);
+        await ((ISourceGrantStore)session).GrantSourceAsync(session.Id, grant.SourceId, grant.Root, CancellationToken.None);
+        return (workspacePath, sourcePath, grant);
+    }
+
+    private sealed class BlockedFirstDocumentBrowser(string sourcePath) : IMarkdownSourceBrowser
+    {
+        private readonly TaskCompletionSource<MarkdownDocument?> _firstOpen = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _firstOpenCalls;
+        private int _listCalls;
+        public TaskCompletionSource FirstOpenStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public int ListCalls => Volatile.Read(ref _listCalls);
+
+        public Task<MarkdownDocumentListResult> ListAsync(string root, CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref _listCalls);
+            return Task.FromResult(new MarkdownDocumentListResult(ScanStatus.Incomplete,
+                [new MarkdownDocumentCandidate("first.md", 5), new MarkdownDocumentCandidate("second.md", 6)],
+                "file-count-limit", sourcePath));
+        }
+
+        public Task<MarkdownDocument?> OpenAsync(string root, MarkdownDocumentCandidate candidate,
+            CancellationToken cancellationToken = default)
+        {
+            if (candidate.RelativePath == "first.md" && Interlocked.Increment(ref _firstOpenCalls) == 1)
+            {
+                FirstOpenStarted.TrySetResult();
+                return _firstOpen.Task; // deliberately ignores cancellation; selection generation is the commit guard
+            }
+            return Task.FromResult<MarkdownDocument?>(new(candidate.RelativePath,
+                candidate.RelativePath == "second.md" ? "current second document" : "current first document"));
+        }
+
+        public void ReleaseFirstOpen(MarkdownDocument document) => _firstOpen.TrySetResult(document);
+    }
+
+    private sealed class SwitchableAvailabilityBrowser(string sourcePath) : IMarkdownSourceBrowser
+    {
+        public bool ReturnUnavailable { get; set; }
+
+        public Task<MarkdownDocumentListResult> ListAsync(string root, CancellationToken cancellationToken = default) =>
+            Task.FromResult(ReturnUnavailable
+                ? new MarkdownDocumentListResult(ScanStatus.Unreachable, [], "source-unreachable", sourcePath)
+                : new MarkdownDocumentListResult(ScanStatus.Complete, [new MarkdownDocumentCandidate("selected.md", 30)], SourcePath: sourcePath));
+
+        public Task<MarkdownDocument?> OpenAsync(string root, MarkdownDocumentCandidate candidate,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<MarkdownDocument?>(new(candidate.RelativePath, "source preview before revoke"));
+    }
+
+    private sealed class CancellationAwareDocumentBrowser(string sourcePath) : IMarkdownSourceBrowser
+    {
+        public TaskCompletionSource OpenStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource<MarkdownDocument?> _open = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task<MarkdownDocumentListResult> ListAsync(string root, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new MarkdownDocumentListResult(ScanStatus.Complete,
+                [new MarkdownDocumentCandidate("cancel.md", 12)], SourcePath: sourcePath));
+
+        public async Task<MarkdownDocument?> OpenAsync(string root, MarkdownDocumentCandidate candidate,
+            CancellationToken cancellationToken = default)
+        {
+            OpenStarted.TrySetResult();
+            return await _open.Task.WaitAsync(cancellationToken);
+        }
     }
 
     private sealed class TemporaryDirectory : IDisposable
