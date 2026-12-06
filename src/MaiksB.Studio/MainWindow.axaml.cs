@@ -6,6 +6,7 @@ using MaiksB.Studio.ViewModels;
 using MaiksB.Studio.Views;
 using ReactiveUI;
 using System.Reactive.Disposables;
+using System.Diagnostics;
 
 namespace MaiksB.Studio;
 
@@ -84,7 +85,12 @@ public sealed partial class MainWindow : ReactiveWindow<DesktopShellViewModel>
         }
 
         args.Cancel = true;
-        CloseRequested.Invoke();
+        try { CloseRequested.Invoke(); }
+        catch (Exception error)
+        {
+            Trace.TraceError("A window-close observer failed; the close remains cancelled ({0}).", error.GetType().Name);
+        }
+        finally { args.Cancel = true; }
     }
 
     internal void ApproveClose() => _closeApproved = true;
@@ -93,8 +99,25 @@ public sealed partial class MainWindow : ReactiveWindow<DesktopShellViewModel>
 
     internal void SetShutdownStatus(string? message)
     {
-        var status = this.FindControl<TextBlock>("ShutdownStatus")!;
-        status.Text = message;
-        status.IsVisible = !string.IsNullOrEmpty(message);
+        TextBlock? status;
+        try { status = this.FindControl<TextBlock>("ShutdownStatus"); }
+        catch (Exception error)
+        {
+            Trace.TraceError("The shutdown-status control could not be resolved ({0}).", error.GetType().Name);
+            return;
+        }
+        if (status is null) return;
+
+        try { status.Text = message; }
+        catch (Exception error)
+        {
+            Trace.TraceError("A shutdown-status observer failed while updating text ({0}).", error.GetType().Name);
+        }
+
+        try { status.IsVisible = !string.IsNullOrEmpty(message); }
+        catch (Exception error)
+        {
+            Trace.TraceError("A shutdown-status observer failed while updating visibility ({0}).", error.GetType().Name);
+        }
     }
 }

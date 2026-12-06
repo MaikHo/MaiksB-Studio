@@ -59,7 +59,11 @@ public sealed partial class App : Application
     {
         if (Volatile.Read(ref _shutdownApproved) != 0 || _shutdown is null ||
             Interlocked.CompareExchange(ref _shutdownInProgress, 1, 0) != 0) return;
-        _mainWindow?.SetShutdownStatus(null);
+        try { QueueFinalShutdown(() => _mainWindow?.SetShutdownStatus(null)); }
+        catch (Exception error)
+        {
+            Trace.TraceError("The previous shutdown status could not be cleared ({0}).", error.GetType().Name);
+        }
         _ = CompleteControlledShutdownAsync();
     }
 

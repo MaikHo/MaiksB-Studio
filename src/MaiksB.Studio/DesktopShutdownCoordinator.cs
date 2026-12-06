@@ -57,6 +57,7 @@ internal sealed class DesktopShutdownCoordinator
     {
         var started = _timeProvider.GetTimestamp();
         IWorkspaceResources? resources = null;
+        Task? awaitedDrain = null;
         try
         {
             Task? terminalDisposal;
@@ -83,9 +84,9 @@ internal sealed class DesktopShutdownCoordinator
                 catch (Exception error) { watcherDrain = Task.FromException(error); }
             }
 
-            var drain = Task.WhenAll(transition.OperationDrain, transition.PickerDrain, watcherDrain);
-            ObserveFault(drain);
-            await drain.WaitAsync(Remaining(started), _timeProvider);
+            awaitedDrain = Task.WhenAll(transition.OperationDrain, transition.PickerDrain, watcherDrain);
+            ObserveFault(awaitedDrain);
+            await awaitedDrain.WaitAsync(Remaining(started), _timeProvider);
 
             if (resources is not null)
             {
@@ -103,10 +104,26 @@ internal sealed class DesktopShutdownCoordinator
 
             Complete(completion);
         }
-        catch (TimeoutException error)
+        catch (TimeoutException)
         {
             Task? terminalDisposal;
             lock (_gate) terminalDisposal = _terminalDisposal;
+            if (terminalDisposal?.IsFaulted == true)
+            {
+                Trace.TraceError("Terminal workspace disposal faulted before shutdown confirmation ({0}).",
+                    terminalDisposal.Exception?.GetBaseException().GetType().Name ?? "UnknownException");
+                completion.TrySetResult(DesktopShutdownResult.Failed);
+                return;
+            }
+
+            if (terminalDisposal is null && awaitedDrain?.IsFaulted == true)
+            {
+                Trace.TraceError("A shutdown drain task faulted ({0}); the window remains open.",
+                    awaitedDrain.Exception?.GetBaseException().GetType().Name ?? "UnknownException");
+                await RecoverAndReportAsync(resources, completion, DesktopShutdownResult.Failed);
+                return;
+            }
+
             if (terminalDisposal is null)
             {
                 Trace.TraceError("Ordered desktop shutdown exceeded its drain budget; the window remains open.");
@@ -114,7 +131,11 @@ internal sealed class DesktopShutdownCoordinator
             }
             else
             {
-                _ = error;
+                if (terminalDisposal.IsCompletedSuccessfully)
+                {
+                    Complete(completion);
+                    return;
+                }
                 Trace.TraceError("Terminal workspace disposal remains incomplete; the window remains open.");
                 completion.TrySetResult(DesktopShutdownResult.WaitingForCleanup);
             }

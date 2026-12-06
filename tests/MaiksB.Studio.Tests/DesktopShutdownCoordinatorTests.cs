@@ -215,7 +215,7 @@ public sealed class DesktopShutdownCoordinatorTests
             await releaseOperation.Task;
         }, CancellationToken.None, (_, _, _) => { });
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
-        var resources = new ControlledResources { FailStop = true };
+        var resources = new ControlledResources { StopFailure = new InvalidOperationException("synthetic stop failure") };
         var coordinator = new DesktopShutdownCoordinator(operations, () => resources, dispatcher, TimeSpan.FromSeconds(3));
 
         var shutdown = coordinator.RequestShutdownAsync();
@@ -272,12 +272,12 @@ public sealed class DesktopShutdownCoordinatorTests
 
     [Fact]
     [Trait("Suite", "Unit")]
-    public async Task TerminalDisposeFailureIsNotReportedAsSuccessfulShutdownOrRepeated()
+    public async Task TerminalDisposeTimeoutExceptionFaultIsNotBudgetTimeoutOrRepeated()
     {
         var dispatcher = new InlineUiDispatcher();
         var operations = new WorkspaceOperationLifecycle(dispatcher);
         operations.Activate();
-        var resources = new ControlledResources { FailDispose = true };
+        var resources = new ControlledResources { DisposeFailure = new TimeoutException("synthetic adapter timeout fault") };
         resources.ReleaseStop.TrySetResult();
         var coordinator = new DesktopShutdownCoordinator(operations, () => resources, dispatcher, TimeSpan.FromSeconds(3));
 
@@ -289,6 +289,28 @@ public sealed class DesktopShutdownCoordinatorTests
         Assert.False(operations.IsActive);
         Assert.Equal(1, resources.DisposeAsyncCalls);
         Assert.Equal(0, resources.ActivateCalls);
+    }
+
+    [Fact]
+    [Trait("Suite", "Unit")]
+    public async Task FaultedDrainWithTimeoutExceptionIsFailureNotBudgetTimeout()
+    {
+        var dispatcher = new InlineUiDispatcher();
+        var operations = new WorkspaceOperationLifecycle(dispatcher);
+        operations.Activate();
+        var resources = new ControlledResources
+        {
+            StopFailure = new TimeoutException("synthetic watcher fault, already completed")
+        };
+        var coordinator = new DesktopShutdownCoordinator(operations, () => resources, dispatcher, TimeSpan.FromSeconds(3));
+
+        Assert.Equal(DesktopShutdownResult.Failed,
+            await coordinator.RequestShutdownAsync().WaitAsync(TimeSpan.FromSeconds(3)));
+
+        Assert.True(operations.IsActive);
+        Assert.Equal(1, resources.StopCalls);
+        Assert.Equal(0, resources.DisposeAsyncCalls);
+        Assert.True(resources.ActivateCalls > 0);
     }
 
     [Fact]
@@ -346,8 +368,8 @@ public sealed class DesktopShutdownCoordinatorTests
         public int StopCalls { get; private set; }
         public int DisposeAsyncCalls { get; private set; }
         public int ActivateCalls { get; private set; }
-        public bool FailStop { get; init; }
-        public bool FailDispose { get; init; }
+        public Exception? StopFailure { get; init; }
+        public Exception? DisposeFailure { get; init; }
         public bool HoldDispose { get; init; }
         public string SessionId { get; } = Guid.NewGuid().ToString("N");
         public IWorkspaceSession Session => throw new NotSupportedException("No workspace operations are used by this lifecycle fixture.");
@@ -363,8 +385,8 @@ public sealed class DesktopShutdownCoordinatorTests
         {
             StopCalls++;
             StopStarted.TrySetResult();
-            return FailStop
-                ? ValueTask.FromException(new InvalidOperationException("synthetic stop failure"))
+            return StopFailure is { } failure
+                ? ValueTask.FromException(failure)
                 : new ValueTask(ReleaseStop.Task);
         }
 
@@ -375,7 +397,7 @@ public sealed class DesktopShutdownCoordinatorTests
             DisposeAsyncCalls++;
             IsDisposed = true;
             DisposeStarted.TrySetResult();
-            if (FailDispose) return ValueTask.FromException(new InvalidOperationException("synthetic dispose failure"));
+            if (DisposeFailure is { } failure) return ValueTask.FromException(failure);
             if (HoldDispose) return new ValueTask(ReleaseDispose.Task);
             return ValueTask.CompletedTask;
         }

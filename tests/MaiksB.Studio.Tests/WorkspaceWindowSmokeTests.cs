@@ -450,6 +450,53 @@ public sealed class WorkspaceWindowSmokeTests
         await window.ViewModel.Sources.DisposeWatchersAsync();
     }
 
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task ThrowingShutdownStatusObserverCannotBypassCancelledWindowClose()
+    {
+        SetupHeadless();
+
+        using var services = DesktopServices.CreateProvider();
+        var window = services.GetRequiredService<MainWindow>();
+        window.Show();
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+
+        var status = window.FindControl<TextBlock>("ShutdownStatus")!;
+        window.SetShutdownStatus("synthetic previous timeout");
+        EventHandler<AvaloniaPropertyChangedEventArgs> observer = (_, args) =>
+        {
+            if (args.Property == TextBlock.TextProperty && status.Text is null)
+                throw new InvalidOperationException("synthetic status observer failure");
+        };
+        Action clearStatus = () => window.SetShutdownStatus(null);
+        Action throwingCloseObserver = () => throw new InvalidOperationException("synthetic close observer failure");
+        status.PropertyChanged += observer;
+        window.CloseRequested += clearStatus;
+
+        try
+        {
+            var error = Record.Exception(window.Close);
+            Assert.Null(error);
+            Assert.True(window.IsVisible);
+
+            window.CloseRequested -= clearStatus;
+            window.CloseRequested += throwingCloseObserver;
+            var observerError = Record.Exception(window.Close);
+            Assert.Null(observerError);
+            Assert.True(window.IsVisible);
+        }
+        finally
+        {
+            window.CloseRequested -= clearStatus;
+            window.CloseRequested -= throwingCloseObserver;
+            status.PropertyChanged -= observer;
+            window.ApproveClose();
+            window.Close();
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Background);
+            await window.ViewModel!.Sources.DisposeWatchersAsync();
+        }
+    }
+
     /// <summary>Checks automatic activation, deactivation, and state refresh through real headless windows.</summary>
     [AvaloniaFact]
     [Trait("Suite", "Headless")]
