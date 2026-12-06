@@ -4,6 +4,13 @@ using MaiksB.Studio.ViewModels;
 
 namespace MaiksB.Studio;
 
+internal enum DesktopShutdownResult
+{
+    ReadyToExit,
+    WaitingForCleanup,
+    Failed
+}
+
 /// <summary>Orders one desktop close attempt across the existing window-operation and workspace-resource owners.</summary>
 internal sealed class DesktopShutdownCoordinator
 {
@@ -13,7 +20,9 @@ internal sealed class DesktopShutdownCoordinator
     private readonly TimeSpan _drainBudget;
     private readonly TimeProvider _timeProvider;
     private readonly object _gate = new();
-    private Task<bool>? _attempt;
+    private Task<DesktopShutdownResult>? _attempt;
+    private IWorkspaceResources? _terminalResources;
+    private Task? _terminalDisposal;
     private bool _completed;
 
     internal DesktopShutdownCoordinator(WorkspaceOperationLifecycle operations,
@@ -29,14 +38,14 @@ internal sealed class DesktopShutdownCoordinator
     }
 
     /// <summary>Runs a single bounded attempt; concurrent close requests share the same task.</summary>
-    internal Task<bool> RequestShutdownAsync()
+    internal Task<DesktopShutdownResult> RequestShutdownAsync()
     {
-        TaskCompletionSource<bool> completion;
+        TaskCompletionSource<DesktopShutdownResult> completion;
         lock (_gate)
         {
-            if (_completed) return Task.FromResult(true);
+            if (_completed) return Task.FromResult(DesktopShutdownResult.ReadyToExit);
             if (_attempt is { IsCompleted: false }) return _attempt;
-            completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            completion = new TaskCompletionSource<DesktopShutdownResult>(TaskCreationOptions.RunContinuationsAsynchronously);
             _attempt = completion.Task;
         }
 
@@ -44,67 +53,94 @@ internal sealed class DesktopShutdownCoordinator
         return completion.Task;
     }
 
-    private async Task RunAttemptAsync(TaskCompletionSource<bool> completion)
+    private async Task RunAttemptAsync(TaskCompletionSource<DesktopShutdownResult> completion)
     {
         var started = _timeProvider.GetTimestamp();
         IWorkspaceResources? resources = null;
-        Task operationDrain = Task.CompletedTask;
-        Task pickerDrain = Task.CompletedTask;
-        Task watcherDrain = Task.CompletedTask;
-        var finalOwnerDisposalStarted = false;
-
         try
         {
+            Task? terminalDisposal;
+            lock (_gate) terminalDisposal = _terminalDisposal;
+            if (terminalDisposal is not null)
+            {
+                _ = _terminalResources ?? throw new InvalidOperationException("Terminal owner disposal has no retained owner.");
+                await terminalDisposal.WaitAsync(Remaining(started), _timeProvider);
+                Complete(completion);
+                return;
+            }
+
             var transition = await _dispatcher.InvokeAsync(() =>
             {
                 resources = _captureResources();
                 return (OperationDrain: _operations.DeactivateAndDrainAsync(),
                     PickerDrain: _operations.WaitForNativePickerCompletionAsync());
             });
-            operationDrain = transition.OperationDrain;
-            pickerDrain = transition.PickerDrain;
 
+            Task watcherDrain = Task.CompletedTask;
             if (resources is not null)
             {
                 try { watcherDrain = resources.StopWatchersAsync().AsTask(); }
                 catch (Exception error) { watcherDrain = Task.FromException(error); }
             }
 
-            var drain = Task.WhenAll(operationDrain, pickerDrain, watcherDrain);
+            var drain = Task.WhenAll(transition.OperationDrain, transition.PickerDrain, watcherDrain);
             ObserveFault(drain);
             await drain.WaitAsync(Remaining(started), _timeProvider);
 
             if (resources is not null)
             {
-                finalOwnerDisposalStarted = true;
-                var disposal = resources.DisposeAsync().AsTask();
+                Task disposal;
+                try { disposal = resources.DisposeAsync().AsTask(); }
+                catch (Exception error) { disposal = Task.FromException(error); }
                 ObserveFault(disposal);
+                lock (_gate)
+                {
+                    _terminalResources = resources;
+                    _terminalDisposal = disposal;
+                }
                 await disposal.WaitAsync(Remaining(started), _timeProvider);
             }
 
-            lock (_gate) _completed = true;
-            completion.TrySetResult(true);
+            Complete(completion);
+        }
+        catch (TimeoutException error)
+        {
+            Task? terminalDisposal;
+            lock (_gate) terminalDisposal = _terminalDisposal;
+            if (terminalDisposal is null)
+            {
+                Trace.TraceError("Ordered desktop shutdown exceeded its drain budget; the window remains open.");
+                await RecoverAndReportAsync(resources, completion, DesktopShutdownResult.WaitingForCleanup);
+            }
+            else
+            {
+                _ = error;
+                Trace.TraceError("Terminal workspace disposal remains incomplete; the window remains open.");
+                completion.TrySetResult(DesktopShutdownResult.WaitingForCleanup);
+            }
         }
         catch (Exception error)
         {
-            if (finalOwnerDisposalStarted)
+            Task? terminalDisposal;
+            lock (_gate) terminalDisposal = _terminalDisposal;
+            if (terminalDisposal is not null)
             {
-                // Operation, picker, and watcher drains are already confirmed. The production owner has no
-                // active children at this point; observe its terminal disposal failure without reviving it.
-                Trace.TraceError("The drained workspace owner did not finish terminal disposal ({0}); shutdown continues.", error.GetType().Name);
-                lock (_gate) _completed = true;
-                completion.TrySetResult(true);
-                return;
+                // Once terminal disposal starts the owner cannot be revived or disposed a second time.
+                Trace.TraceError("Terminal workspace disposal failed ({0}); ordered exit is refused.", error.GetType().Name);
+                completion.TrySetResult(DesktopShutdownResult.Failed);
             }
-
-            Trace.TraceError("Ordered desktop shutdown did not complete ({0}); the window remains open.", error.GetType().Name);
-            try { await ReactivateAsync(resources); }
-            catch (Exception recoveryError)
+            else
             {
-                Trace.TraceError("The window could not recover after an incomplete shutdown ({0}).", recoveryError.GetType().Name);
+                Trace.TraceError("Ordered desktop shutdown failed ({0}); the window remains open.", error.GetType().Name);
+                await RecoverAndReportAsync(resources, completion, DesktopShutdownResult.Failed);
             }
-            completion.TrySetResult(false);
         }
+    }
+
+    private void Complete(TaskCompletionSource<DesktopShutdownResult> completion)
+    {
+        lock (_gate) _completed = true;
+        completion.TrySetResult(DesktopShutdownResult.ReadyToExit);
     }
 
     private TimeSpan Remaining(long started)
@@ -112,6 +148,18 @@ internal sealed class DesktopShutdownCoordinator
         var remaining = _drainBudget - _timeProvider.GetElapsedTime(started);
         if (remaining <= TimeSpan.Zero) throw new TimeoutException("The desktop shutdown drain budget expired.");
         return remaining;
+    }
+
+    private async Task RecoverAndReportAsync(IWorkspaceResources? resources,
+        TaskCompletionSource<DesktopShutdownResult> completion, DesktopShutdownResult result)
+    {
+        try { await ReactivateAsync(resources); }
+        catch (Exception recoveryError)
+        {
+            Trace.TraceError("The window could not recover after an incomplete shutdown ({0}).", recoveryError.GetType().Name);
+            result = DesktopShutdownResult.Failed;
+        }
+        completion.TrySetResult(result);
     }
 
     private async Task ReactivateAsync(IWorkspaceResources? resources)

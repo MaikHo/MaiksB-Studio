@@ -5,6 +5,7 @@ using Avalonia.Markup.Xaml;
 using Microsoft.Extensions.DependencyInjection;
 using MaiksB.Studio.ViewModels;
 using System.Diagnostics;
+using Avalonia.Threading;
 
 namespace MaiksB.Studio;
 
@@ -58,6 +59,7 @@ public sealed partial class App : Application
     {
         if (Volatile.Read(ref _shutdownApproved) != 0 || _shutdown is null ||
             Interlocked.CompareExchange(ref _shutdownInProgress, 1, 0) != 0) return;
+        _mainWindow?.SetShutdownStatus(null);
         _ = CompleteControlledShutdownAsync();
     }
 
@@ -65,24 +67,64 @@ public sealed partial class App : Application
     {
         try
         {
-            if (!await _shutdown!.RequestShutdownAsync().ConfigureAwait(false)) return;
-            var dispatcher = _services.GetRequiredService<IUiDispatcher>();
-            await dispatcher.InvokeAsync(() =>
+            var result = await _shutdown!.RequestShutdownAsync().ConfigureAwait(false);
+            if (result == DesktopShutdownResult.ReadyToExit)
             {
-                Interlocked.Exchange(ref _shutdownApproved, 1);
-                _mainWindow!.ApproveClose();
-                _desktop!.Shutdown();
-            }).ConfigureAwait(false);
+                QueueFinalShutdown(() =>
+                {
+                    try
+                    {
+                        Interlocked.Exchange(ref _shutdownApproved, 1);
+                        _mainWindow!.SetShutdownStatus(null);
+                        _mainWindow.ApproveClose();
+                        _desktop!.Shutdown();
+                    }
+                    catch (Exception error)
+                    {
+                        Interlocked.Exchange(ref _shutdownApproved, 0);
+                        _mainWindow!.ClearCloseApproval();
+                        Trace.TraceError("The application could not enter its final shutdown phase ({0}).", error.GetType().Name);
+                        ShowShutdownStatus(DesktopShutdownResult.Failed);
+                    }
+                });
+                return;
+            }
+
+            ShowShutdownStatus(result);
         }
         catch (Exception error)
         {
             Trace.TraceError("The application could not finish its ordered shutdown ({0}).", error.GetType().Name);
-        }
-        finally
-        {
-            if (Volatile.Read(ref _shutdownApproved) == 0) Interlocked.Exchange(ref _shutdownInProgress, 0);
+            ShowShutdownStatus(DesktopShutdownResult.Failed);
         }
     }
+
+    private void ShowShutdownStatus(DesktopShutdownResult result)
+    {
+        QueueFinalShutdown(() =>
+        {
+            try
+            {
+                if (Volatile.Read(ref _shutdownApproved) != 0) return;
+                var copy = _mainWindow!.ViewModel!.Workspace.Copy;
+                _mainWindow.SetShutdownStatus(result == DesktopShutdownResult.WaitingForCleanup
+                    ? copy.ShutdownWaiting
+                    : copy.ShutdownFailed);
+            }
+            catch (Exception error)
+            {
+                Trace.TraceError("A safe shutdown status could not be displayed ({0}).", error.GetType().Name);
+            }
+            finally
+            {
+                if (Volatile.Read(ref _shutdownApproved) == 0) Interlocked.Exchange(ref _shutdownInProgress, 0);
+            }
+        });
+    }
+
+    /// <summary>Queues the second shutdown phase after the native synchronous close event has returned.</summary>
+    internal static void QueueFinalShutdown(Action action) =>
+        Dispatcher.UIThread.Post(action, DispatcherPriority.Background);
 
     private void OnExit(object? sender, ControlledApplicationLifetimeExitEventArgs args)
     {

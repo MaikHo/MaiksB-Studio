@@ -88,4 +88,13 @@ public sealed partial class MainWindow : ReactiveWindow<DesktopShellViewModel>
     }
 
     internal void ApproveClose() => _closeApproved = true;
+
+    internal void ClearCloseApproval() => _closeApproved = false;
+
+    internal void SetShutdownStatus(string? message)
+    {
+        var status = this.FindControl<TextBlock>("ShutdownStatus")!;
+        status.Text = message;
+        status.IsVisible = !string.IsNullOrEmpty(message);
+    }
 }

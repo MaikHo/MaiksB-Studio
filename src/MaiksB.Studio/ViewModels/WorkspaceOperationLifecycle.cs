@@ -10,6 +10,8 @@ namespace MaiksB.Studio.ViewModels;
 public sealed class WorkspaceOperationLifecycle : ReactiveObject
 {
     private readonly IUiDispatcher _dispatcher;
+    private readonly object _drainingSessionsGate = new();
+    private readonly List<WorkspaceOperationSession> _drainingSessions = [];
     private WorkspaceOperationSession? _session;
     private CancellationTokenSource? _activeOperation;
     private Task _nativePickerCompletion = Task.CompletedTask;
@@ -59,6 +61,10 @@ public sealed class WorkspaceOperationLifecycle : ReactiveObject
         {
             _session = null;
             session.IsActive = false;
+            lock (_drainingSessionsGate)
+            {
+                if (!session.IsDisposed && !_drainingSessions.Contains(session)) _drainingSessions.Add(session);
+            }
             _activeOperation = null;
 
             var busyChanged = _isBusy;
@@ -92,11 +98,12 @@ public sealed class WorkspaceOperationLifecycle : ReactiveObject
     internal Task DeactivateAndDrainAsync()
     {
         VerifyUiThread();
-        var session = _session;
         Exception? deactivationFailure = null;
         try { Deactivate(); }
         catch (Exception error) { deactivationFailure = error; }
-        return AwaitSessionDrainAsync(session, deactivationFailure);
+        WorkspaceOperationSession[] sessions;
+        lock (_drainingSessionsGate) sessions = _drainingSessions.ToArray();
+        return AwaitSessionDrainAsync(sessions, deactivationFailure);
     }
 
     /// <summary>Captures the native picker slot that must finish before the desktop can close.</summary>
@@ -106,9 +113,9 @@ public sealed class WorkspaceOperationLifecycle : ReactiveObject
         return _nativePickerCompletion;
     }
 
-    private static async Task AwaitSessionDrainAsync(WorkspaceOperationSession? session, Exception? deactivationFailure)
+    private static async Task AwaitSessionDrainAsync(IReadOnlyList<WorkspaceOperationSession> sessions, Exception? deactivationFailure)
     {
-        if (session is not null) await session.DrainCompletion.Task.ConfigureAwait(false);
+        await Task.WhenAll(sessions.Select(session => session.DrainCompletion.Task)).ConfigureAwait(false);
         if (deactivationFailure is not null) ExceptionDispatchInfo.Capture(deactivationFailure).Throw();
     }
 
@@ -230,6 +237,7 @@ public sealed class WorkspaceOperationLifecycle : ReactiveObject
             session.IsDisposed = true;
             session.Lifetime.Dispose();
             session.DrainCompletion.TrySetResult();
+            lock (_drainingSessionsGate) _drainingSessions.Remove(session);
         }
     }
 

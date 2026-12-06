@@ -10,7 +10,7 @@
                      Height="620"
                      MinWidth="560"
                      MinHeight="400">
-  <Grid RowDefinitions="Auto,Auto,*" Margin="24" RowSpacing="14">
+  <Grid RowDefinitions="Auto,Auto,*,Auto" Margin="24" RowSpacing="14">
     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
       <TextBlock FontSize="22" FontWeight="SemiBold" Text="{Binding Workspace.Copy.AppTitle}" />
       <Grid Grid.Column="1" ColumnDefinitions="Auto,Auto" ColumnSpacing="10">
@@ -34,5 +34,6 @@
         <views:DocumentView x:Name="DocumentView" Grid.Column="1" />
       </Grid>
     </Border>
+    <TextBlock x:Name="ShutdownStatus" Grid.Row="3" IsVisible="False" TextWrapping="Wrap" />
   </Grid>
 </rxui:ReactiveWindow>

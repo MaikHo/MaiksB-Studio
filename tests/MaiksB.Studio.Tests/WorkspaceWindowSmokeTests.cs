@@ -404,22 +404,49 @@ public sealed class WorkspaceWindowSmokeTests
         window.Show();
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
         var closeRequests = 0;
-        window.CloseRequested += () => closeRequests++;
+        var closeInProgress = 0;
+        var insideNativeClosing = false;
+        var finalPhases = 0;
+        window.CloseRequested += () =>
+        {
+            closeRequests++;
+            if (Interlocked.CompareExchange(ref closeInProgress, 1, 0) != 0) return;
+            App.QueueFinalShutdown(() =>
+            {
+                Assert.False(insideNativeClosing);
+                finalPhases++;
+                window.ApproveClose();
+                window.Close();
+            });
+        };
         Assert.Equal("Maik’s B-Studio", window.Title);
         Assert.Same(viewModelSearch.SearchCommand, FindSearchButton(window).Command);
         Assert.Equal("Noch kein Arbeitsbereich geöffnet", FindDocumentControl<TextBlock>(window, "EmptyStateTitle")!.Text);
+        insideNativeClosing = true;
         window.Close();
+        insideNativeClosing = false;
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
         Assert.Equal(1, closeRequests);
         Assert.True(window.IsVisible);
+        Assert.Equal(0, finalPhases);
+        insideNativeClosing = true;
         window.Close();
+        insideNativeClosing = false;
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
         Assert.Equal(2, closeRequests);
         Assert.True(window.IsVisible);
-        window.ApproveClose();
-        window.Close();
-        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.Equal(0, finalPhases);
+        var status = window.FindControl<TextBlock>("ShutdownStatus")!;
+        window.SetShutdownStatus(shell.Workspace.Copy.ShutdownWaiting);
+        Assert.True(status.IsVisible);
+        Assert.Equal("Die Bereinigung läuft noch. Die Anwendung bleibt geöffnet; bitte später erneut schließen.", status.Text);
+        window.SetShutdownStatus(MaiksB.Studio.ViewModels.WorkspaceCopy.For(UiLanguage.English).ShutdownFailed);
+        Assert.True(status.IsVisible);
+        Assert.Equal("Cleanup could not be safely confirmed. The application remains open.", status.Text);
+        window.SetShutdownStatus(null);
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Background);
         Assert.False(window.IsVisible);
+        Assert.Equal(1, finalPhases);
         await window.ViewModel.Sources.DisposeWatchersAsync();
     }
 

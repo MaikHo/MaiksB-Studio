@@ -34,11 +34,11 @@ public sealed class DesktopShutdownCoordinatorTests
 
         releaseOperation.TrySetResult();
         resources.ReleaseStop.TrySetResult();
-        Assert.True(await firstClose.WaitAsync(TimeSpan.FromSeconds(3)));
+        Assert.Equal(DesktopShutdownResult.ReadyToExit, await firstClose.WaitAsync(TimeSpan.FromSeconds(3)));
         await operation.WaitAsync(TimeSpan.FromSeconds(3));
         Assert.Equal(1, resources.DisposeAsyncCalls);
         Assert.True(resources.IsDisposed);
-        Assert.True(await coordinator.RequestShutdownAsync());
+        Assert.Equal(DesktopShutdownResult.ReadyToExit, await coordinator.RequestShutdownAsync());
         Assert.Equal(1, resources.DisposeAsyncCalls);
     }
 
@@ -70,7 +70,7 @@ public sealed class DesktopShutdownCoordinatorTests
         resources.ReleaseStop.TrySetResult();
         time.Advance(TimeSpan.FromSeconds(11));
 
-        Assert.False(await shutdown.WaitAsync(TimeSpan.FromSeconds(3)));
+        Assert.Equal(DesktopShutdownResult.WaitingForCleanup, await shutdown.WaitAsync(TimeSpan.FromSeconds(3)));
         Assert.True(operations.IsActive);
         Assert.True(resources.ActivateCalls >= 1);
         Assert.Equal(0, resources.DisposeAsyncCalls);
@@ -80,6 +80,82 @@ public sealed class DesktopShutdownCoordinatorTests
         await operation.WaitAsync(TimeSpan.FromSeconds(3));
         Assert.Equal(0, applied);
         Assert.True(session.IsDisposed);
+    }
+
+    [Fact]
+    [Trait("Suite", "Unit")]
+    public async Task RetryWaitsForPreviouslyDeactivatedOperationGeneration()
+    {
+        var dispatcher = new InlineUiDispatcher();
+        var time = new ManualTimeProvider();
+        var operations = new WorkspaceOperationLifecycle(dispatcher);
+        operations.Activate();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseOperation = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var operation = operations.RunAsync(async (_, _) =>
+        {
+            entered.TrySetResult();
+            await releaseOperation.Task;
+        }, CancellationToken.None, (_, _, _) => { });
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+
+        // This generation is already inactive when shutdown begins, but still owns live work.
+        operations.Deactivate();
+        operations.Activate();
+        var resources = new ControlledResources();
+        resources.ReleaseStop.TrySetResult();
+        var coordinator = new DesktopShutdownCoordinator(operations, () => resources, dispatcher,
+            TimeSpan.FromSeconds(10), time);
+
+        var firstClose = coordinator.RequestShutdownAsync();
+        time.Advance(TimeSpan.FromSeconds(11));
+        Assert.Equal(DesktopShutdownResult.WaitingForCleanup, await firstClose.WaitAsync(TimeSpan.FromSeconds(3)));
+        Assert.Equal(0, resources.DisposeAsyncCalls);
+
+        var secondClose = coordinator.RequestShutdownAsync();
+        Assert.False(secondClose.IsCompleted);
+        Assert.Equal(0, resources.DisposeAsyncCalls);
+        time.Advance(TimeSpan.FromSeconds(11));
+        Assert.Equal(DesktopShutdownResult.WaitingForCleanup, await secondClose.WaitAsync(TimeSpan.FromSeconds(3)));
+        Assert.Equal(0, resources.DisposeAsyncCalls);
+
+        releaseOperation.TrySetResult();
+        await operation.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal(DesktopShutdownResult.ReadyToExit,
+            await coordinator.RequestShutdownAsync().WaitAsync(TimeSpan.FromSeconds(3)));
+        Assert.Equal(1, resources.DisposeAsyncCalls);
+    }
+
+    [Fact]
+    [Trait("Suite", "Unit")]
+    public async Task PendingTerminalDisposalRemainsTrackedAcrossBoundedRetries()
+    {
+        var dispatcher = new InlineUiDispatcher();
+        var time = new ManualTimeProvider();
+        var operations = new WorkspaceOperationLifecycle(dispatcher);
+        operations.Activate();
+        var resources = new ControlledResources { HoldDispose = true };
+        resources.ReleaseStop.TrySetResult();
+        var coordinator = new DesktopShutdownCoordinator(operations, () => resources, dispatcher,
+            TimeSpan.FromSeconds(10), time);
+
+        var firstClose = coordinator.RequestShutdownAsync();
+        await resources.DisposeStarted.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.False(firstClose.IsCompleted);
+        time.Advance(TimeSpan.FromSeconds(11));
+        Assert.Equal(DesktopShutdownResult.WaitingForCleanup, await firstClose.WaitAsync(TimeSpan.FromSeconds(3)));
+        Assert.Equal(1, resources.DisposeAsyncCalls);
+
+        var secondClose = coordinator.RequestShutdownAsync();
+        Assert.False(secondClose.IsCompleted);
+        Assert.Equal(1, resources.DisposeAsyncCalls);
+        time.Advance(TimeSpan.FromSeconds(11));
+        Assert.Equal(DesktopShutdownResult.WaitingForCleanup, await secondClose.WaitAsync(TimeSpan.FromSeconds(3)));
+
+        resources.ReleaseDispose.TrySetResult();
+        Assert.Equal(DesktopShutdownResult.ReadyToExit,
+            await coordinator.RequestShutdownAsync().WaitAsync(TimeSpan.FromSeconds(3)));
+        Assert.Equal(1, resources.DisposeAsyncCalls);
     }
 
     [Fact]
@@ -104,7 +180,7 @@ public sealed class DesktopShutdownCoordinatorTests
         await resources.StopStarted.Task.WaitAsync(TimeSpan.FromSeconds(3));
         Assert.False(shutdown.IsCompleted);
         releaseOperation.TrySetResult();
-        Assert.False(await shutdown.WaitAsync(TimeSpan.FromSeconds(3)));
+        Assert.Equal(DesktopShutdownResult.Failed, await shutdown.WaitAsync(TimeSpan.FromSeconds(3)));
         await operation.WaitAsync(TimeSpan.FromSeconds(3));
 
         Assert.True(operations.IsActive);
@@ -146,7 +222,7 @@ public sealed class DesktopShutdownCoordinatorTests
         releaseOperation.TrySetResult();
         resources.ReleaseStop.TrySetResult();
 
-        Assert.False(await shutdown.WaitAsync(TimeSpan.FromSeconds(3)));
+        Assert.Equal(DesktopShutdownResult.Failed, await shutdown.WaitAsync(TimeSpan.FromSeconds(3)));
         await operation.WaitAsync(TimeSpan.FromSeconds(3));
         Assert.Equal(0, resources.DisposeAsyncCalls);
         Assert.True(operations.IsActive);
@@ -154,7 +230,7 @@ public sealed class DesktopShutdownCoordinatorTests
 
     [Fact]
     [Trait("Suite", "Unit")]
-    public async Task TerminalDisposeFailureAfterConfirmedDrainsDoesNotReviveWorkspace()
+    public async Task TerminalDisposeFailureIsNotReportedAsSuccessfulShutdownOrRepeated()
     {
         var dispatcher = new InlineUiDispatcher();
         var operations = new WorkspaceOperationLifecycle(dispatcher);
@@ -163,7 +239,10 @@ public sealed class DesktopShutdownCoordinatorTests
         resources.ReleaseStop.TrySetResult();
         var coordinator = new DesktopShutdownCoordinator(operations, () => resources, dispatcher, TimeSpan.FromSeconds(3));
 
-        Assert.True(await coordinator.RequestShutdownAsync().WaitAsync(TimeSpan.FromSeconds(3)));
+        Assert.Equal(DesktopShutdownResult.Failed,
+            await coordinator.RequestShutdownAsync().WaitAsync(TimeSpan.FromSeconds(3)));
+        Assert.Equal(DesktopShutdownResult.Failed,
+            await coordinator.RequestShutdownAsync().WaitAsync(TimeSpan.FromSeconds(3)));
 
         Assert.False(operations.IsActive);
         Assert.Equal(1, resources.DisposeAsyncCalls);
@@ -202,7 +281,7 @@ public sealed class DesktopShutdownCoordinatorTests
         Assert.Equal(0, resources.DisposeAsyncCalls);
         nativeSelection.TrySetException(new IOException("synthetic late native-picker failure"));
 
-        Assert.True(await shutdown.WaitAsync(TimeSpan.FromSeconds(3)));
+        Assert.Equal(DesktopShutdownResult.ReadyToExit, await shutdown.WaitAsync(TimeSpan.FromSeconds(3)));
         await picker.LateCompletionObserved.WaitAsync(TimeSpan.FromSeconds(3));
         Assert.Equal(1, resources.DisposeAsyncCalls);
         Assert.True(session.IsDisposed);
@@ -220,11 +299,14 @@ public sealed class DesktopShutdownCoordinatorTests
     {
         public TaskCompletionSource StopStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource ReleaseStop { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource DisposeStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource ReleaseDispose { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public int StopCalls { get; private set; }
         public int DisposeAsyncCalls { get; private set; }
         public int ActivateCalls { get; private set; }
         public bool FailStop { get; init; }
         public bool FailDispose { get; init; }
+        public bool HoldDispose { get; init; }
         public string SessionId { get; } = Guid.NewGuid().ToString("N");
         public IWorkspaceSession Session => throw new NotSupportedException("No workspace operations are used by this lifecycle fixture.");
         public IReadOnlyCollection<string> UnavailableSourceIds => Array.Empty<string>();
@@ -250,7 +332,9 @@ public sealed class DesktopShutdownCoordinatorTests
         {
             DisposeAsyncCalls++;
             IsDisposed = true;
+            DisposeStarted.TrySetResult();
             if (FailDispose) return ValueTask.FromException(new InvalidOperationException("synthetic dispose failure"));
+            if (HoldDispose) return new ValueTask(ReleaseDispose.Task);
             return ValueTask.CompletedTask;
         }
     }
