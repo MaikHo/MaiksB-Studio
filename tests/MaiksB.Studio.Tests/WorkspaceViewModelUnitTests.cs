@@ -1,0 +1,290 @@
+using System.Reactive;
+using System.Reactive.Threading.Tasks;
+using ReactiveUI;
+using MaiksB.Studio.Core;
+using MaiksB.Studio.Core.Search;
+using MaiksB.Studio.Core.Sources;
+using MaiksB.Studio.Core.Workspaces;
+using MaiksB.Studio.Sources;
+using MaiksB.Studio.ViewModels;
+
+namespace MaiksB.Studio.Tests;
+
+public sealed class WorkspaceViewModelUnitTests
+{
+    [Fact]
+    [Trait("Suite", "Unit")]
+    public void SelectedDocumentIsUINeutralReactiveState()
+    {
+        var viewModel = WorkspaceViewModelFixture.Create(uiDispatcher: new InlineUiDispatcher());
+        var notifications = new List<string?>();
+        viewModel.PropertyChanged += (_, args) => notifications.Add(args.PropertyName);
+        var document = new MarkdownDocument("note.md", "# Preview");
+
+        viewModel.SelectedDocument = document;
+
+        Assert.Same(document, viewModel.SelectedDocument);
+        Assert.Contains(nameof(WorkspaceViewModel.SelectedDocument), notifications);
+        Assert.DoesNotContain(notifications, name => name?.Contains("Control", StringComparison.Ordinal) == true);
+    }
+
+    [Fact]
+    [Trait("Suite", "Unit")]
+    public async Task ReadOnlyImportPublishesFakeScanPreviewWithoutOpeningOrWritingWorkspace()
+    {
+        using var source = new TemporaryDirectory();
+        var document = new MarkdownDocument("note.md", "read-only preview");
+        var scanner = new QueueMarkdownScanner(new MarkdownScanResult(ScanStatus.Complete, [document],
+            SourcePath: Path.GetFullPath(source.Path)));
+        var sessions = new NeverOpenSessionFactory();
+        var viewModel = WorkspaceViewModelFixture.Create(scanner: scanner, sessionFactory: sessions,
+            uiDispatcher: new InlineUiDispatcher());
+
+        await viewModel.ImportFolderAsync(source.Path);
+
+        Assert.Equal(ScanStatus.Complete, viewModel.Scan?.Status);
+        Assert.Equal(document, Assert.Single(viewModel.Scan!.Documents));
+        Assert.Equal(string.Format(viewModel.Copy.ScanComplete, 1), viewModel.ScanSummary);
+        Assert.Null(viewModel.WorkspacePath);
+        Assert.Empty(viewModel.Sources);
+        Assert.Equal(1, scanner.Calls);
+        Assert.Equal(0, sessions.OpenCalls);
+        Assert.Equal(0, sessions.WriteCalls);
+    }
+
+    [Fact]
+    [Trait("Suite", "Unit")]
+    public async Task ReadOnlyImportKeepsUnreachableOutcomeDistinctAndDoesNotOpenWorkspace()
+    {
+        using var source = new TemporaryDirectory();
+        var scanner = new QueueMarkdownScanner(new MarkdownScanResult(ScanStatus.Unreachable, []));
+        var sessions = new NeverOpenSessionFactory();
+        var viewModel = WorkspaceViewModelFixture.Create(scanner: scanner, sessionFactory: sessions,
+            uiDispatcher: new InlineUiDispatcher());
+
+        await viewModel.ImportFolderAsync(source.Path);
+
+        Assert.Equal(ScanStatus.Unreachable, viewModel.Scan?.Status);
+        Assert.Equal(viewModel.Copy.ScanUnreachable, viewModel.ScanSummary);
+        Assert.Empty(viewModel.Sources);
+        Assert.Equal(1, scanner.Calls);
+        Assert.Equal(0, sessions.OpenCalls);
+        Assert.Equal(0, sessions.WriteCalls);
+    }
+
+    [Fact]
+    [Trait("Suite", "Unit")]
+    public async Task SearchQueuedForUiIsDiscardedAfterLifecycleAndWorkspaceChange()
+    {
+        using var workspaceA = new TemporaryDirectory();
+        using var workspaceB = new TemporaryDirectory();
+        using var sourceA = new TemporaryDirectory();
+        using var sourceB = new TemporaryDirectory();
+        var sourceGrantA = new SourceGrant("source-a", sourceA.Path, true);
+        var sourceGrantB = new SourceGrant("source-b", sourceB.Path, true);
+        FakeWorkspaceSession? sessionA = null;
+        FakeWorkspaceSession? sessionB = null;
+        var sessions = new RoutingSessionFactory((root, id) =>
+        {
+            var grant = Path.GetFullPath(root) == Path.GetFullPath(workspaceA.Path) ? sourceGrantA : sourceGrantB;
+            var session = new FakeWorkspaceSession(id.Value, [grant]);
+            if (grant.SourceId == sourceGrantA.SourceId) sessionA = session;
+            else sessionB = session;
+            return session;
+        });
+        var dispatcher = new BarrierUiDispatcher();
+        var viewModel = WorkspaceViewModelFixture.Create(sessionFactory: sessions,
+            resourcesFactory: new EmptyWorkspaceResourcesFactory(), uiDispatcher: dispatcher);
+
+        await viewModel.OpenWorkspaceAsync(workspaceA.Path);
+        var oldSession = Assert.IsType<FakeWorkspaceSession>(sessionA);
+        var oldHit = new SearchHit(oldSession.Id, sourceGrantA.SourceId, "old.md", "old", "old result");
+        oldSession.Search = (_, _, _, _) =>
+        {
+            oldSession.SearchEntered.TrySetResult();
+            return oldSession.ReleaseSearch.Task;
+        };
+        viewModel.ActivateOperations();
+        var oldSearch = Execute(viewModel.SearchCommand);
+        await oldSession.SearchEntered.Task;
+
+        var queued = dispatcher.PauseNextInvoke();
+        oldSession.ReleaseSearch.TrySetResult([oldHit]);
+        await queued.Entered.Task;
+
+        viewModel.DeactivateOperations();
+        viewModel.ActivateOperations();
+        await viewModel.OpenWorkspaceAsync(workspaceB.Path);
+        var newSession = Assert.IsType<FakeWorkspaceSession>(sessionB);
+        var newHit = new SearchHit(newSession.Id, sourceGrantB.SourceId, "new.md", "new", "new result");
+        newSession.Search = (_, _, _, _) => Task.FromResult<IReadOnlyList<SearchHit>>([newHit]);
+        var newSearch = Execute(viewModel.SearchCommand);
+        await newSearch;
+        Assert.Same(newHit, Assert.Single(viewModel.SearchHits));
+
+        queued.Release.TrySetResult();
+        await oldSearch;
+
+        Assert.Same(newHit, Assert.Single(viewModel.SearchHits));
+        Assert.Equal(0, oldSession.WriteCalls);
+        Assert.Equal(0, newSession.WriteCalls);
+        viewModel.DeactivateOperations();
+        await viewModel.DisposeSourceWatchersAsync();
+    }
+
+    private static Task<Unit> Execute(System.Windows.Input.ICommand command) =>
+        ((ReactiveCommand<Unit, Unit>)command).Execute().ToTask();
+
+    private sealed class InlineUiDispatcher : IUiDispatcher
+    {
+        public bool CheckAccess() => true;
+        public void Post(Action action) => action();
+        public Task InvokeAsync(Action action) { action(); return Task.CompletedTask; }
+        public Task<T> InvokeAsync<T>(Func<T> action) => Task.FromResult(action());
+    }
+
+    private sealed class BarrierUiDispatcher : IUiDispatcher
+    {
+        private Barrier? _next;
+        public bool CheckAccess() => true;
+        public void Post(Action action) => action();
+        public Barrier PauseNextInvoke()
+        {
+            var barrier = new Barrier();
+            Assert.Null(Interlocked.CompareExchange(ref _next, barrier, null));
+            return barrier;
+        }
+        public Task InvokeAsync(Action action)
+        {
+            var barrier = Interlocked.Exchange(ref _next, null);
+            return barrier is null ? Invoke(action) : WaitThenInvoke(action, barrier);
+        }
+        public Task<T> InvokeAsync<T>(Func<T> action)
+        {
+            var barrier = Interlocked.Exchange(ref _next, null);
+            return barrier is null ? Task.FromResult(action()) : WaitThenInvoke(action, barrier);
+        }
+        private static Task Invoke(Action action) { action(); return Task.CompletedTask; }
+        private static async Task WaitThenInvoke(Action action, Barrier barrier)
+        {
+            barrier.Entered.TrySetResult();
+            await barrier.Release.Task;
+            action();
+        }
+        private static async Task<T> WaitThenInvoke<T>(Func<T> action, Barrier barrier)
+        {
+            barrier.Entered.TrySetResult();
+            await barrier.Release.Task;
+            return action();
+        }
+        internal sealed class Barrier
+        {
+            public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+    }
+
+    private sealed class QueueMarkdownScanner(params MarkdownScanResult[] results) : IMarkdownSourceScanner
+    {
+        public int Calls { get; private set; }
+        public Task<MarkdownScanResult> ScanAsync(string root, CancellationToken cancellationToken = default,
+            IProgress<string>? inspectedEntries = null)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(results[Calls++]);
+        }
+    }
+
+    private sealed class NeverOpenSessionFactory : IWorkspaceSessionFactory
+    {
+        public int OpenCalls { get; private set; }
+        public int WriteCalls { get; private set; }
+        public Task<IWorkspaceSession> OpenAsync(string root, WorkspaceId id, CancellationToken cancellationToken)
+        {
+            OpenCalls++;
+            return Task.FromException<IWorkspaceSession>(new InvalidOperationException("Read-only preview must not open a session."));
+        }
+    }
+
+    private sealed class RoutingSessionFactory(Func<string, WorkspaceId, FakeWorkspaceSession> create) : IWorkspaceSessionFactory
+    {
+        public Task<IWorkspaceSession> OpenAsync(string root, WorkspaceId id, CancellationToken cancellationToken) =>
+            Task.FromResult<IWorkspaceSession>(create(root, id));
+    }
+
+    private sealed class FakeWorkspaceSession(string id, IReadOnlyList<SourceGrant> grants) : IWorkspaceSession
+    {
+        public string Id { get; } = id;
+        public int WriteCalls { get; private set; }
+        public Func<string, string, int, IReadOnlyCollection<string>, Task<IReadOnlyList<SearchHit>>> Search { get; set; } =
+            (_, _, _, _) => Task.FromResult<IReadOnlyList<SearchHit>>([]);
+        public TaskCompletionSource SearchEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource<IReadOnlyList<SearchHit>> ReleaseSearch { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Task<IReadOnlyList<SourceGrant>> GetSourceGrantsAsync(string workspaceId, CancellationToken cancellationToken) =>
+            Task.FromResult(grants);
+        public Task GrantSourceAsync(string workspaceId, string sourceId, string root, CancellationToken cancellationToken)
+        { WriteCalls++; return Task.CompletedTask; }
+        public Task IndexCompleteSourceAsync(string workspaceId, string sourceId, MarkdownScanResult scan, CancellationToken cancellationToken)
+        { WriteCalls++; return Task.CompletedTask; }
+        public Task<IReadOnlyCollection<string>> GetEnabledSourceIdsAsync(string workspaceId, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyCollection<string>>(grants.Where(grant => grant.IsEnabled).Select(grant => grant.SourceId).ToArray());
+        public Task<IReadOnlyList<SearchHit>> SearchAsync(string workspaceId, string query, int limit,
+            IReadOnlyCollection<string> sourceScope, CancellationToken cancellationToken) =>
+            Search(workspaceId, query, limit, sourceScope);
+        public Task<IReadOnlyList<SourceGrant>> GetEnabledSourcesAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<SourceGrant>>(grants.Where(grant => grant.IsEnabled).ToArray());
+        public Task<IReadOnlyCollection<string>> GetIndexedSourceIdsAsync(string workspaceId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyCollection<string>>(Array.Empty<string>());
+        public Task DisableSourceAsync(string sourceId, CancellationToken cancellationToken = default)
+        { WriteCalls++; return Task.CompletedTask; }
+        public Task<SourceIndexCleanupDisposition> CleanupRevokedSourceAsync(string sourceId, CancellationToken cancellationToken = default)
+        { WriteCalls++; return Task.FromResult(SourceIndexCleanupDisposition.Completed); }
+    }
+
+    private sealed class EmptyWorkspaceResourcesFactory : IWorkspaceResourcesFactory
+    {
+        public IWorkspaceResources Create(IWorkspaceSession session, IReadOnlyList<SourceGrant> grants,
+            CancellationToken cancellationToken) => new EmptyWorkspaceResources(session);
+    }
+
+    private sealed class EmptyWorkspaceResources(IWorkspaceSession session) : IWorkspaceResources
+    {
+        public IWorkspaceSession Session { get; } = session;
+        public IReadOnlyCollection<string> UnavailableSourceIds => Array.Empty<string>();
+        public bool IsDisposed { get; private set; }
+        public ISourceReconciler? GetReconciler(string sourceId) => null;
+        public bool TryAddReconciler(SourceGrant grant) => true;
+        public ValueTask StopAndDrainSourceAsync(string sourceId) => ValueTask.CompletedTask;
+        public void StopWatchers() { }
+        public ValueTask StopWatchersAsync() => ValueTask.CompletedTask;
+        public void Activate() { }
+        public void Dispose() => IsDisposed = true;
+        public ValueTask DisposeAsync() { Dispose(); return ValueTask.CompletedTask; }
+    }
+
+    private sealed class TemporaryDirectory : IDisposable
+    {
+        public TemporaryDirectory()
+        {
+            Path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "maiksb-presentation-unit", Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(Path);
+            Path = ResolveAliases(Path);
+        }
+        public string Path { get; }
+        public void Dispose() => Directory.Delete(Path, recursive: true);
+
+        private static string ResolveAliases(string path)
+        {
+            var full = System.IO.Path.GetFullPath(path);
+            var current = System.IO.Path.GetPathRoot(full)!;
+            foreach (var part in System.IO.Path.GetRelativePath(current, full).Split(System.IO.Path.DirectorySeparatorChar,
+                         StringSplitOptions.RemoveEmptyEntries))
+            {
+                current = System.IO.Path.Combine(current, part);
+                var info = new DirectoryInfo(current);
+                if (info.Exists && info.ResolveLinkTarget(returnFinalTarget: true) is { } target) current = target.FullName;
+            }
+            return current;
+        }
+    }
+}

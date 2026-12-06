@@ -5,6 +5,7 @@ using MaiksB.Studio.Core.Search;
 using MaiksB.Studio.Persistence;
 using MaiksB.Studio.Core.Workspaces;
 using MaiksB.Studio.Core.Sources;
+using MaiksB.Studio.Views;
 
 namespace MaiksB.Studio;
 
@@ -22,6 +23,7 @@ public static class DesktopServices
         services.AddSingleton<ReconcileSource>();
         services.AddSingleton<SearchDocuments>();
         services.AddSingleton<OpenSearchHit>();
+        services.AddSingleton<IUiDispatcher, AvaloniaUiDispatcher>();
         services.AddSingleton<IWorkspaceIdentityResolver, WorkspaceIdentityResolver>();
         services.AddSingleton<IWorkspaceSessionFactory, WorkspaceStoreFactory>();
         services.AddSingleton<IWorkspaceResourcesFactory, WorkspaceResourcesFactory>();

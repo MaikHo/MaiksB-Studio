@@ -104,7 +104,6 @@ public sealed class ReconcileSource
         {
             await session.IndexCompleteSourceAsync(workspaceId, selectedGrant.SourceId, boundScan, cancellationToken)
                 .ConfigureAwait(false);
-            return new(SourceReconciliationDisposition.Indexed, boundScan);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         { return new(SourceReconciliationDisposition.Cancelled); }
@@ -112,6 +111,21 @@ public sealed class ReconcileSource
         { return new(SourceReconciliationDisposition.IndexUnavailable); }
         catch
         { return new(SourceReconciliationDisposition.IndexFailed); }
+
+        if (cancellationToken.IsCancellationRequested)
+            return new(SourceReconciliationDisposition.Cancelled);
+        try { currentGrants = await session.GetSourceGrantsAsync(workspaceId, cancellationToken).ConfigureAwait(false); }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        { return new(SourceReconciliationDisposition.Cancelled); }
+        catch (WorkspacePersistenceException)
+        { return new(SourceReconciliationDisposition.GrantUnavailable); }
+
+        if (cancellationToken.IsCancellationRequested)
+            return new(SourceReconciliationDisposition.Cancelled);
+        if (!IsAuthorized(currentGrants, selectedGrant))
+            return new(SourceReconciliationDisposition.NotAuthorized);
+
+        return new(SourceReconciliationDisposition.Indexed, boundScan);
     }
 
     private static bool IsAuthorized(IReadOnlyList<SourceGrant> grants, SourceGrant selectedGrant)

@@ -18,6 +18,8 @@ Manuelles Reindexieren und alle technischen Dateisystem-, Overflow- und Periodik
 
 Das Öffnen eines Suchtreffers läuft über Core `OpenSearchHit`. Es verlangt den expliziten workspacegebundenen Grant-Reader, Workspace-ID, den revision-gebundenen Treffer und den aktuellen Host-Quellscope; eine aktive Grant-/Rootprüfung erfolgt vor dem bounded Scan und erneut danach. Nur ein `Complete`-Scan mit passender Rootbindung und exakt vorhandenem relativen Pfad kann ein Dokument mit übereinstimmender SHA-256-Revision liefern. Die reine BCL-Berechnung `DocumentRevision` wird vom Use Case und SQLite-Indexer geteilt. Ein vollständiger Scan ohne Trefferpfad oder mit geänderter Revision ist stale; der Host stößt dann nur den vorhandenen Reconciler des erfassten Workspace-Owners an und meldet Aktualisierung ausschließlich bei `Indexed`. Incomplete, Cancellation, erwartete Speicherfehler, unerwartete Defekte und fehlende Autorisierung bleiben getrennte Ergebnisse. Das ViewModel erhält weder Scanner- noch Grant-/Hash-Orchestrierung. Auf dem UI-Dispatcher werden Dokument, aktueller Scan und `LastCompleteScan` nach Session-, Quellen-, Auswahl- und Operationsepoche gemeinsam übernommen. Diese Prüfung ist lokal zu diesem Prozess; sie verhindert keine spätere Dateisystemänderung oder konkurrierende fremde Prozesse und verspricht keine Atomarität mit SQLite.
 
+Die Desktop-Präsentationsgrenzen aus #22/#33 sind in [ADR 0014](adr/0014-desktop-presentation-boundaries.md) festgehalten. Das ViewModel stellt den UI-neutralen `SelectedDocument` bereit; ein schmaler Avalonia-Adapter bindet ihn an die vorhandene inerte Markdown-Darstellung. Manuelles Reindexieren und stale Treffer erhalten ihr bestätigtes `Indexed`-Ergebnis erst nach der erneuten Core-Grant-/Rootprüfung in `ReconcileSource`. Tests kontrollieren die bestehenden Scanner-, Session-, Ressourcen- und Indexerports sowie die echte UI-Übergabe; Produktionskomposition, Dispatcher und ReactiveUI-Lifecycle bleiben nativ.
+
 Markdown wird mit Markdig 1.6.0 und deaktiviertem HTML in AST geparst und als native Avalonia-Textcontrols angezeigt. Die erste Darstellung unterstützt Überschriften, Absätze, Listen und Codeblöcke; nicht unterstützte Blocktypen werden ausgelassen. Links, Bilder, HTML und Mermaid bleiben inert. FTS5 liegt in `index.sqlite`; Quellenfreigaben sind autoritativ in `workspace.sqlite`. Ein vollständig erfolgreiches Reconciliation ersetzt den Index einer Quelle transaktional; Grantlesung und Indexdatei sind keine gemeinsame Transaktion und keine prozessübergreifende Atomaritätszusage.
 
 - [ADR 0001: Ein modularer Monolith mit zwei Hosts](adr/0001.md)
@@ -31,6 +33,7 @@ Markdown wird mit Markdig 1.6.0 und deaktiviertem HTML in AST geparst und als na
 - [ADR 0011: Reindexierung und Watcher teilen einen Reconciliation-Use-Case](adr/0011.md)
 - [ADR 0012: Core validiert und öffnet revision-gebundene Suchtreffer](adr/0012.md)
 - [ADR 0013: Gebundene SQLite-Rollen](adr/0013.md)
+- [ADR 0014: Desktop-Präsentation an echten Übergaben trennen](adr/0014-desktop-presentation-boundaries.md)
 
 Entscheidungen werden versioniert revidiert. Ungeprüfte Plattform- und Paketannahmen bleiben als solche kenntlich.
 
