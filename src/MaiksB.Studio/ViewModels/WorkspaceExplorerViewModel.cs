@@ -201,7 +201,7 @@ public sealed class WorkspaceExplorerViewModel : ReactiveObject, IActivatableVie
     public sealed record FolderPickerRequest(bool OpenWorkspace, CancellationToken CancellationToken);
 
     /// <summary>ReactiveUI boundary for the native folder-picker adapter.</summary>
-    public Interaction<FolderPickerRequest, Task<string?>> PickFolder { get; } = new();
+    public Interaction<FolderPickerRequest, FolderPickerOperation> PickFolder { get; } = new();
 
     /// <summary>The single window operation lifecycle shared with the search module.</summary>
     public WorkspaceOperationLifecycle Operations => _operations;
@@ -369,26 +369,7 @@ public sealed class WorkspaceExplorerViewModel : ReactiveObject, IActivatableVie
     private async Task<string?> HandleFolderPickerAsync(bool openWorkspace, CancellationToken token, WorkspaceOperationSession session)
     {
         var pending = await PickFolder.Handle(new FolderPickerRequest(openWorkspace, token));
-        try
-        {
-            return await pending.WaitAsync(token);
-        }
-        catch (OperationCanceledException) when (token.IsCancellationRequested)
-        {
-            try { await pending.WaitAsync(session.Token); }
-            catch (OperationCanceledException) when (session.Token.IsCancellationRequested)
-            {
-                ObservePickerCompletion(pending);
-            }
-            catch (Exception) { /* Awaiting the completed picker observes its failure; cancellation owns the result. */ }
-            throw;
-        }
-    }
-
-    private static void ObservePickerCompletion(Task<string?> pending)
-    {
-        _ = pending.ContinueWith(completed => _ = completed.Exception, CancellationToken.None,
-            TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        return await pending.AwaitSelectionAsync(token, session.Token);
     }
 
     private void ReportOperationError(ExplorerOperationError error, WorkspaceOperationSession session, CancellationToken token,

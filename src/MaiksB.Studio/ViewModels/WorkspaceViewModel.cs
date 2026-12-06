@@ -63,7 +63,7 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
     public ViewModelActivator Activator { get; } = new();
 
     /// <summary>Interaction handled by the window's native folder-picker adapter.</summary>
-    public Interaction<WorkspacePickerRequest, Task<string?>> PickFolder { get; } = new();
+    public Interaction<WorkspacePickerRequest, FolderPickerOperation> PickFolder { get; } = new();
 
     /// <summary>Opens a folder explicitly selected by the user.</summary>
     public ReactiveCommand<Unit, Unit> OpenWorkspaceCommand { get; }
@@ -108,19 +108,7 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
     private Task OpenWorkspaceFromPickerAsync(CancellationToken commandToken) => _operations.RunAsync(async (token, session) =>
     {
         var pending = await PickFolder.Handle(new WorkspacePickerRequest(token));
-        string? folder;
-        try { folder = await pending.WaitAsync(token); }
-        catch (OperationCanceledException) when (token.IsCancellationRequested)
-        {
-            try { await pending.WaitAsync(session.Token); }
-            catch (OperationCanceledException) when (session.Token.IsCancellationRequested)
-            {
-                _ = pending.ContinueWith(completed => _ = completed.Exception, CancellationToken.None,
-                    TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
-            }
-            catch (Exception) { /* The cancelled picker result is observed; cancellation owns the operation. */ }
-            throw;
-        }
+        var folder = await pending.AwaitSelectionAsync(token, session.Token);
         token.ThrowIfCancellationRequested();
         if (folder is not null) await OpenWorkspaceCoreAsync(folder, token, session);
     }, commandToken, (error, session, token) =>

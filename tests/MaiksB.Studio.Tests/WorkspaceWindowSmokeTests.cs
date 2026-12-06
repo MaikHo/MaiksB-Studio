@@ -12,10 +12,6 @@ using MaiksB.Studio.Views;
 using MaiksB.Studio.Core.Workspaces;
 using Microsoft.Extensions.DependencyInjection;
 using MaiksB.Studio.Persistence;
-using System.Collections.Concurrent;
-using System.Diagnostics;
-using System.Runtime.CompilerServices;
-using System.Security.Cryptography;
 using System.Reactive.Threading.Tasks;
 using System.Reactive;
 using ReactiveUI;
@@ -1392,117 +1388,6 @@ public sealed class WorkspaceWindowSmokeTests
         window.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
     }
 
-    /// <summary>Observes a picker fault after cancellation and deactivation without touching the new activation state.</summary>
-    [Fact]
-    [Trait("Suite", "Unit")]
-    public async Task LatePickerFaultIsObservedByItsTaskLifecycleInAnIsolatedProcess()
-    {
-        if (Environment.GetEnvironmentVariable("MAIKSB_PICKER_FAULT_PROBE") == "1")
-        {
-            var expectedAssemblyHash = Environment.GetEnvironmentVariable("MAIKSB_PICKER_ASSEMBLY_SHA256");
-            var actualAssemblyHash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(typeof(WorkspaceWindowSmokeTests).Assembly.Location)));
-            Assert.Equal(expectedAssemblyHash, actualAssemblyHash);
-            await AssertLatePickerFaultIsObservedAsync();
-            return;
-        }
-
-        var startInfo = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
-        {
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true
-        };
-        var assemblyPath = typeof(WorkspaceWindowSmokeTests).Assembly.Location;
-        var testFilter = "FullyQualifiedName=MaiksB.Studio.Tests.WorkspaceWindowSmokeTests.LatePickerFaultIsObservedByItsTaskLifecycleInAnIsolatedProcess";
-        startInfo.ArgumentList.Add("vstest");
-        startInfo.ArgumentList.Add(assemblyPath);
-        startInfo.ArgumentList.Add($"--TestCaseFilter:{testFilter}");
-        startInfo.ArgumentList.Add("--logger:console;verbosity=normal");
-        startInfo.Environment["DOTNET_CLI_UI_LANGUAGE"] = "en-US";
-        startInfo.Environment["MAIKSB_PICKER_FAULT_PROBE"] = "1";
-        startInfo.Environment["MAIKSB_PICKER_ASSEMBLY_SHA256"] =
-            Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(assemblyPath)));
-
-        using var process = Process.Start(startInfo)!;
-        var outputTask = process.StandardOutput.ReadToEndAsync();
-        var errorTask = process.StandardError.ReadToEndAsync();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(90));
-        try
-        {
-            await process.WaitForExitAsync(timeout.Token);
-        }
-        catch
-        {
-            process.Kill(entireProcessTree: true);
-            throw;
-        }
-        var output = await outputTask;
-        var error = await errorTask;
-        Assert.True(process.ExitCode == 0,
-            $"Isolated picker-observation probe failed for the current test assembly '{assemblyPath}'.\n{output}\n{error}");
-        Assert.Contains(nameof(LatePickerFaultIsObservedByItsTaskLifecycleInAnIsolatedProcess), output, StringComparison.Ordinal);
-        Assert.Matches(@"Total tests:\s*1\s+Passed:\s*1", output);
-    }
-
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static async Task AssertLatePickerFaultIsObservedAsync()
-    {
-        var unobserved = new ConcurrentQueue<AggregateException>();
-        EventHandler<UnobservedTaskExceptionEventArgs> handler = (_, args) => unobserved.Enqueue(args.Exception);
-        // Only the isolated child observes the TPL finalizer event; the picker workflow never reads its late task.
-        TaskScheduler.UnobservedTaskException += handler;
-        try
-        {
-            var lateTask = await RunCancelledPickerLifecycleAsync().WaitAsync(TimeSpan.FromSeconds(30));
-            for (var attempt = 0; attempt < 12 && lateTask.IsAlive; attempt++)
-            {
-                GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: false);
-                GC.WaitForPendingFinalizers();
-                GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: false);
-            }
-            Assert.False(lateTask.IsAlive, "Der abgeschlossene Picker-Task blieb nach Ende des produktiven Lifecycles referenziert.");
-            Assert.Empty(unobserved);
-        }
-        finally
-        {
-            TaskScheduler.UnobservedTaskException -= handler;
-        }
-    }
-
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static async Task<WeakReference> RunCancelledPickerLifecycleAsync()
-    {
-        var pickerTask = new TaskCompletionSource<string?>();
-        var pickerEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var viewModelModules = WorkspaceViewModelFixture.Create(uiDispatcher: new InlineTestUiDispatcher());
-        var viewModel = viewModelModules.Explorer;
-        var viewModelWorkspace = viewModelModules.Workspace;
-        using var pickerHandler = viewModel.PickFolder.RegisterHandler(context =>
-        {
-            context.SetOutput(pickerTask.Task);
-            pickerEntered.TrySetResult();
-        });
-        viewModel.ActivateOperations();
-        var import = viewModel.ImportSourceCommand.Execute().ToTask();
-        await pickerEntered.Task.WaitAsync(TimeSpan.FromSeconds(30));
-        viewModel.DeactivateOperations();
-        await import.WaitAsync(TimeSpan.FromSeconds(30));
-
-        // The task faults only after HandleFolderPicker has returned through its deactivation path.
-        var pending = pickerTask.Task;
-        var weakTask = new WeakReference(pending);
-        pickerTask.TrySetException(new IOException("isolated late picker lifecycle failure"));
-        return weakTask;
-    }
-
-    private sealed class InlineTestUiDispatcher : IUiDispatcher
-    {
-        public bool CheckAccess() => true;
-        public void Post(Action action) => action();
-        public Task InvokeAsync(Action action) { action(); return Task.CompletedTask; }
-        public Task<T> InvokeAsync<T>(Func<T> action) => Task.FromResult(action());
-    }
-
     [AvaloniaFact]
     [Trait("Suite", "Headless")]
     public async Task CancelledPickerFaultAfterDeactivationIsObservedAndCannotChangeNewActivation()
@@ -1538,12 +1423,55 @@ public sealed class WorkspaceWindowSmokeTests
         var currentScan = viewModel.Scan;
 
         picker.FailFirst(new IOException("synthetic late picker failure"));
+        await picker.FirstOperation!.LateCompletionObserved.WaitAsync(TimeSpan.FromSeconds(3));
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
         Assert.Same(currentScan, viewModel.Scan);
         Assert.Equal("current.md", Assert.Single(viewModel.Scan!.Documents).RelativePath);
         Assert.Equal(currentSource.Path, Assert.Single(viewModel.Sources).Root);
         Assert.Null(viewModel.OperationError);
         secondWindow.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+    }
+
+    /// <summary>A late workspace-picker fault is observed after a later activation opened its selected workspace.</summary>
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task LateWorkspacePickerFaultIsObservedWithoutChangingNewActivation()
+    {
+        SetupHeadless();
+        using var workspaceA = new TemporaryDirectory();
+        using var workspaceB = new TemporaryDirectory();
+        var picker = new DelayedFolderPicker();
+        var modules = WorkspaceViewModelFixture.Create();
+        var explorer = modules.Explorer;
+        var workspaceViewModel = modules.Workspace;
+        var firstWindow = new MainWindow(workspaceViewModel, explorer, picker);
+        firstWindow.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        await workspaceViewModel.OpenWorkspaceAsync(workspaceA.Path);
+
+        var oldOpen = ExecuteBoundCommand(FindOpenWorkspaceButton(firstWindow).Command!);
+        await picker.Called.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        firstWindow.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        await oldOpen.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.False(explorer.Operations.IsBusy);
+
+        var secondWindow = new MainWindow(workspaceViewModel, explorer, picker);
+        secondWindow.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        var newOpen = ExecuteBoundCommand(FindOpenWorkspaceButton(secondWindow).Command!);
+        await picker.CalledAgain.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        picker.CompleteSecond(workspaceB.Path);
+        await newOpen.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal(Path.GetFullPath(workspaceB.Path), workspaceViewModel.WorkspacePath);
+        Assert.True(workspaceViewModel.IsWorkspaceOpen);
+
+        picker.FailFirst(new IOException("synthetic late workspace-picker failure"));
+        await picker.FirstOperation!.LateCompletionObserved.WaitAsync(TimeSpan.FromSeconds(3));
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.Equal(Path.GetFullPath(workspaceB.Path), workspaceViewModel.WorkspacePath);
+        Assert.True(workspaceViewModel.IsWorkspaceOpen);
+        Assert.Null(workspaceViewModel.OperationError);
+        Assert.False(explorer.Operations.IsBusy);
+        secondWindow.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        await explorer.DisposeSourceWatchersAsync();
     }
 
     /// <summary>Picker interaction failures before adapter startup fail fast and allow a same-session retry.</summary>
@@ -1571,7 +1499,7 @@ public sealed class WorkspaceWindowSmokeTests
         using var handler = viewModel.PickFolder.RegisterHandler(context =>
         {
             pickerCalls++;
-            context.SetOutput(Task.FromResult<string?>(source.Path));
+            context.SetOutput(new FolderPickerOperation(Task.FromResult<string?>(source.Path)));
         });
         await viewModel.ImportSourceCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(3));
 
@@ -1581,6 +1509,14 @@ public sealed class WorkspaceWindowSmokeTests
         Assert.Equal(ScanStatus.Complete, viewModel.Scan?.Status);
         await viewModel.DisposeSourceWatchersAsync();
         viewModel.DeactivateOperations();
+    }
+
+    private sealed class InlineTestUiDispatcher : IUiDispatcher
+    {
+        public bool CheckAccess() => true;
+        public void Post(Action action) => action();
+        public Task InvokeAsync(Action action) { action(); return Task.CompletedTask; }
+        public Task<T> InvokeAsync<T>(Func<T> action) => Task.FromResult(action());
     }
 
     /// <summary>Cancellation during workspace preparation disposes only new adapters and retains the old workspace watchers.</summary>
@@ -2113,7 +2049,10 @@ public sealed class WorkspaceWindowSmokeTests
         public TaskCompletionSource Called { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource CalledAgain { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public async Task<string?> PickFolderAsync(string title, CancellationToken cancellationToken)
+        public FolderPickerOperation PickFolderAsync(string title, CancellationToken cancellationToken) =>
+            new(PickFolderCoreAsync(title, cancellationToken));
+
+        private async Task<string?> PickFolderCoreAsync(string title, CancellationToken cancellationToken)
         {
             CallCount++;
             Called.TrySetResult();
@@ -2127,7 +2066,8 @@ public sealed class WorkspaceWindowSmokeTests
     private sealed class SequenceFolderPicker(params string[] folders) : IMarkdownFolderPicker
     {
         private int _next;
-        public Task<string?> PickFolderAsync(string title, CancellationToken cancellationToken) => Task.FromResult<string?>(folders[_next++]);
+        public FolderPickerOperation PickFolderAsync(string title, CancellationToken cancellationToken) =>
+            new(Task.FromResult<string?>(folders[_next++]));
     }
 
     private sealed class DelayedFolderPicker : IMarkdownFolderPicker
@@ -2138,20 +2078,24 @@ public sealed class WorkspaceWindowSmokeTests
         public TaskCompletionSource Called { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource CalledAgain { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource FirstCancelled { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public FolderPickerOperation? FirstOperation { get; private set; }
         public int CallCount => Volatile.Read(ref _calls);
         public void CompleteFirst(string folder) => _firstSelection.TrySetResult(folder);
         public void CompleteSecond(string folder) => _secondSelection.TrySetResult(folder);
         public void FailFirst(Exception error) => _firstSelection.TrySetException(error);
-        public Task<string?> PickFolderAsync(string title, CancellationToken cancellationToken)
+        public FolderPickerOperation PickFolderAsync(string title, CancellationToken cancellationToken)
         {
             var call = Interlocked.Increment(ref _calls);
             if (call == 1)
                 cancellationToken.Register(() => FirstCancelled.TrySetResult());
-            return call switch
+            var selection = call switch
             {
                 1 => SetCalled(Called, _firstSelection.Task),
                 _ => SetCalled(CalledAgain, _secondSelection.Task)
             };
+            var operation = new FolderPickerOperation(selection);
+            if (call == 1) FirstOperation = operation;
+            return operation;
         }
 
         private static Task<string?> SetCalled(TaskCompletionSource signal, Task<string?> selection)
