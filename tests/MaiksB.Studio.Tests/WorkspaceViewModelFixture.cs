@@ -1,8 +1,11 @@
+using MaiksB.Studio.Core;
 using MaiksB.Studio.Core.Search;
+using MaiksB.Studio.Core.Sources;
 using MaiksB.Studio.Core.Workspaces;
 using MaiksB.Studio.Persistence;
 using MaiksB.Studio.Sources;
 using MaiksB.Studio.ViewModels;
+using MaiksB.Studio.Views;
 
 namespace MaiksB.Studio.Tests;
 
@@ -11,18 +14,56 @@ internal static class WorkspaceViewModelFixture
 {
     public static WorkspaceViewModel Create(IProgress<string>? scanProgress = null,
         IMarkdownSourceScanner? scanner = null, ImportMarkdownSource? importMarkdownSource = null,
-        IWorkspaceResourcesFactory? resourcesFactory = null, IMarkdownSourceScanner? openHitScanner = null)
+        IWorkspaceResourcesFactory? resourcesFactory = null, IMarkdownSourceScanner? openHitScanner = null,
+        IWorkspaceSessionFactory? sessionFactory = null, IUiDispatcher? uiDispatcher = null)
     {
         var actualScanner = scanner ?? new MarkdownSourceScanner();
-        var openWorkspace = new OpenWorkspace(new WorkspaceIdentityResolver(), new WorkspaceStoreFactory(),
+        var openWorkspace = new OpenWorkspace(new WorkspaceIdentityResolver(), sessionFactory ?? new WorkspaceStoreFactory(),
             resourcesFactory ?? new WorkspaceResourcesFactory(actualScanner));
         var viewModel = new WorkspaceViewModel(
             new SearchDocuments(), importMarkdownSource ?? new ImportMarkdownSource(actualScanner),
             openWorkspace, new MaiksB.Studio.Core.Sources.RevokeSource(),
-            new OpenSearchHit(openHitScanner ?? actualScanner), scanProgress)
+            new OpenSearchHit(openHitScanner ?? actualScanner), uiDispatcher ?? new AvaloniaUiDispatcher(), scanProgress)
         {
             SearchQuery = "synthetic query"
         };
         return viewModel;
+    }
+
+    public static TestWorkspaceSessionFactory CreateSessionFactory() => new(new WorkspaceStoreFactory());
+}
+
+/// <summary>Decorates the real workspace session at its application port for controlled UI workflow tests.</summary>
+internal sealed class TestWorkspaceSessionFactory(IWorkspaceSessionFactory inner) : IWorkspaceSessionFactory
+{
+    public Func<IWorkspaceSession, ISearchIndex>? SearchIndex { get; set; }
+    public Func<IWorkspaceSession, ISourceIndexer>? SourceIndexer { get; set; }
+
+    public async Task<IWorkspaceSession> OpenAsync(string root, WorkspaceId id, CancellationToken cancellationToken) =>
+        new TestWorkspaceSession(await inner.OpenAsync(root, id, cancellationToken).ConfigureAwait(false), this);
+
+    private sealed class TestWorkspaceSession(IWorkspaceSession inner, TestWorkspaceSessionFactory behavior) : IWorkspaceSession
+    {
+        public string Id => inner.Id;
+        public Task GrantSourceAsync(string workspaceId, string sourceId, string root, CancellationToken cancellationToken) =>
+            inner.GrantSourceAsync(workspaceId, sourceId, root, cancellationToken);
+        public Task<IReadOnlyList<SourceGrant>> GetSourceGrantsAsync(string workspaceId, CancellationToken cancellationToken) =>
+            inner.GetSourceGrantsAsync(workspaceId, cancellationToken);
+        public Task IndexCompleteSourceAsync(string workspaceId, string sourceId, MarkdownScanResult scan,
+            CancellationToken cancellationToken) => (behavior.SourceIndexer?.Invoke(inner) ?? inner)
+            .IndexCompleteSourceAsync(workspaceId, sourceId, scan, cancellationToken);
+        public Task<IReadOnlyList<SourceGrant>> GetEnabledSourcesAsync(CancellationToken cancellationToken = default) =>
+            inner.GetEnabledSourcesAsync(cancellationToken);
+        public Task<IReadOnlyCollection<string>> GetIndexedSourceIdsAsync(string workspaceId,
+            CancellationToken cancellationToken = default) => inner.GetIndexedSourceIdsAsync(workspaceId, cancellationToken);
+        public Task DisableSourceAsync(string sourceId, CancellationToken cancellationToken = default) =>
+            inner.DisableSourceAsync(sourceId, cancellationToken);
+        public Task<SourceIndexCleanupDisposition> CleanupRevokedSourceAsync(string sourceId,
+            CancellationToken cancellationToken = default) => inner.CleanupRevokedSourceAsync(sourceId, cancellationToken);
+        public Task<IReadOnlyCollection<string>> GetEnabledSourceIdsAsync(string workspaceId, CancellationToken cancellationToken) =>
+            inner.GetEnabledSourceIdsAsync(workspaceId, cancellationToken);
+        public Task<IReadOnlyList<SearchHit>> SearchAsync(string workspaceId, string query, int limit,
+            IReadOnlyCollection<string> sourceScope, CancellationToken cancellationToken) =>
+            (behavior.SearchIndex?.Invoke(inner) ?? inner).SearchAsync(workspaceId, query, limit, sourceScope, cancellationToken);
     }
 }
