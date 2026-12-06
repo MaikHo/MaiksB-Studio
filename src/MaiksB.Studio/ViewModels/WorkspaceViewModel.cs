@@ -866,23 +866,86 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
 
     private async Task ReindexCoreAsync(CancellationToken cancellationToken, OperationSession? operationSession)
     {
-        var grant = await OnUiAsync(() => SelectedSource);
-        if (grant is null) return;
-        var (store, epoch) = CaptureWorkspace();
-        if (store is null) return;
+        var capture = await OnUiAsync(() =>
+        {
+            lock (_stateGate)
+                return (Grant: SelectedSource, Store: _store, Owner: _workspaceResources,
+                    Epoch: Volatile.Read(ref _workspaceEpoch), SourceEpoch: SelectedSource is null ? 0 : _sourceEpochs.GetValueOrDefault(SelectedSource.SourceId));
+        });
+        var grant = capture.Grant;
+        var store = capture.Store;
+        var owner = capture.Owner;
+        var epoch = capture.Epoch;
+        var sourceEpoch = capture.SourceEpoch;
+        if (grant is null || store is null || owner is null || !ReferenceEquals(owner.Session, store)) return;
         ISourceReconciler? reconciler;
-        lock (_stateGate) reconciler = _workspaceResources?.GetReconciler(grant.SourceId);
+        lock (_stateGate) reconciler = ReferenceEquals(_workspaceResources, owner) ? owner.GetReconciler(grant.SourceId) : null;
         if (reconciler is null)
         {
-            await ApplyScanResultAsync(new MarkdownScanResult(ScanStatus.Unreachable, Array.Empty<MarkdownDocument>(), "source-unavailable"), grant.SourceId, epoch, store,
-                operationSession: operationSession, cancellationToken: cancellationToken);
+            await SetReconciliationStatusAsync(copy => copy.ScanUnreachable, store, epoch, grant.SourceId, sourceEpoch,
+                owner, grant.Root, allowUnavailableSelectedSource: true, requireSelectedSource: true,
+                expectedHit: null, operationSession, cancellationToken);
             return;
         }
-        var result = await reconciler.ReconcileAsync(cancellationToken).ConfigureAwait(false);
+        var result = await reconciler.ReconcileAsync(grant, cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
-        if (!IsCurrent(store, epoch) || !await IsGrantEnabledAsync(store, grant.SourceId, cancellationToken).ConfigureAwait(false)) return;
-        await ApplyScanResultAsync(result, grant.SourceId, epoch, store, operationSession: operationSession, cancellationToken: cancellationToken);
+        if (!IsCurrent(store, epoch) || !CanApplyOperationResult(operationSession, cancellationToken)) return;
+        if (result.Disposition == SourceReconciliationDisposition.Indexed && result.Scan is { } completeScan)
+        {
+            var currentGrant = (await store.GetSourceGrantsAsync(store.Id, cancellationToken).ConfigureAwait(false))
+                .FirstOrDefault(item => item.IsEnabled && item.SourceId == grant.SourceId);
+            if (!IsCurrent(store, epoch) || currentGrant is null || !SourcePathRules.SamePath(currentGrant.Root, grant.Root)) return;
+            cancellationToken.ThrowIfCancellationRequested();
+            await ApplyScanResultAsync(completeScan, grant.SourceId, epoch, store, sourceEpoch,
+                operationSession, cancellationToken);
+            return;
+        }
+
+        var status = GetReconciliationStatus(result);
+        if (status is not null)
+            await SetReconciliationStatusAsync(status, store, epoch, grant.SourceId, sourceEpoch,
+                owner, grant.Root, allowUnavailableSelectedSource: false, requireSelectedSource: true,
+                expectedHit: null, operationSession, cancellationToken);
     }
+
+    private async Task SetReconciliationStatusAsync(Func<WorkspaceCopy, string> getStatus, IWorkspaceSession store, int epoch,
+        string sourceId, int sourceEpoch, IWorkspaceResources owner, string root, bool allowUnavailableSelectedSource,
+        bool requireSelectedSource, SearchHit? expectedHit, OperationSession? operationSession, CancellationToken cancellationToken)
+    {
+        await OnUiAsync(() =>
+        {
+            if (!IsCurrent(store, epoch) || !CanApplyOperationResult(operationSession, cancellationToken)) return;
+            lock (_stateGate)
+            {
+                if (!ReferenceEquals(_workspaceResources, owner) || !ReferenceEquals(owner.Session, store) ||
+                    _sourceEpochs.GetValueOrDefault(sourceId) != sourceEpoch || _excludedSourceIds.Contains(sourceId) ||
+                    _revokingSourceIds.Contains(sourceId)) return;
+                if (requireSelectedSource)
+                {
+                    if (SelectedSource is not { } selected || selected.SourceId != sourceId ||
+                        !SourcePathRules.SamePath(selected.Root, root)) return;
+                }
+                else if (expectedHit is null || !Equals(SelectedHit, expectedHit)) return;
+                var unavailable = owner.UnavailableSourceIds.Contains(sourceId);
+                if (unavailable && !allowUnavailableSelectedSource) return;
+                if (allowUnavailableSelectedSource && !unavailable) return;
+            }
+            ExplorerStatus = getStatus(Copy);
+        });
+    }
+
+    private static Func<WorkspaceCopy, string>? GetReconciliationStatus(SourceReconciliationResult result) =>
+        result.Disposition switch
+        {
+            SourceReconciliationDisposition.ScanRejected when result.Status == ScanStatus.Incomplete => copy => copy.ScanIncomplete,
+            SourceReconciliationDisposition.ScanRejected when result.Status == ScanStatus.Unreachable => copy => copy.ScanUnreachable,
+            SourceReconciliationDisposition.ScanRejected when result.Status == ScanStatus.Excluded => copy => copy.ScanExcluded,
+            SourceReconciliationDisposition.ScanRejected when result.Status == ScanStatus.Failed => copy => copy.ScanFailed,
+            SourceReconciliationDisposition.IndexUnavailable => copy => copy.IndexPending,
+            SourceReconciliationDisposition.IndexFailed => copy => copy.IndexUnexpected,
+            SourceReconciliationDisposition.GrantUnavailable => copy => copy.ScanFailed,
+            _ => null
+        };
 
     /// <summary>Hides the source authoritatively before removing it from the UI and retryable index cleanup.</summary>
     public Task RevokeSelectedSourceAsync(CancellationToken cancellationToken = default) =>
@@ -1065,9 +1128,38 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
         if (!string.Equals(revision, hit.Revision, StringComparison.Ordinal))
         {
             ISourceReconciler? reconciler;
-            lock (_stateGate) reconciler = _workspaceResources?.GetReconciler(grant.SourceId);
-            if (reconciler is not null) await reconciler.ReconcileAsync(cancellationToken).ConfigureAwait(false);
-            await OnUiAsync(() => { if (IsCurrent(store, epoch) && CanApplyOperationResult(operationSession, cancellationToken)) ExplorerStatus = Copy.IndexRefreshed; });
+            IWorkspaceResources? owner;
+            lock (_stateGate)
+            {
+                owner = _workspaceResources;
+                reconciler = owner is not null && ReferenceEquals(owner.Session, store) ? owner.GetReconciler(grant.SourceId) : null;
+            }
+            if (reconciler is null || owner is null) return false;
+            var reconciliation = await reconciler.ReconcileAsync(grant, cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (reconciliation.Disposition != SourceReconciliationDisposition.Indexed || reconciliation.Scan is null)
+            {
+                var status = GetReconciliationStatus(reconciliation);
+                if (status is not null)
+                    await SetReconciliationStatusAsync(status, store, epoch, grant.SourceId, sourceEpoch,
+                        owner, grant.Root, allowUnavailableSelectedSource: false, requireSelectedSource: false,
+                        expectedHit: hit, operationSession, cancellationToken);
+                return false;
+            }
+            if (!IsCurrent(store, epoch) || !CanApplyOperationResult(operationSession, cancellationToken)) return false;
+            var currentGrant = (await store.GetSourceGrantsAsync(store.Id, cancellationToken).ConfigureAwait(false))
+                .FirstOrDefault(item => item.IsEnabled && item.SourceId == grant.SourceId);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!IsCurrent(store, epoch) || currentGrant is null || !SourcePathRules.SamePath(currentGrant.Root, grant.Root)) return false;
+            await OnUiAsync(() =>
+            {
+                lock (_stateGate)
+                    if (!ReferenceEquals(_workspaceResources, owner) || _sourceEpochs.GetValueOrDefault(hit.SourceId) != sourceEpoch ||
+                        _excludedSourceIds.Contains(hit.SourceId) || _revokingSourceIds.Contains(hit.SourceId) ||
+                        owner.UnavailableSourceIds.Contains(hit.SourceId) || !Equals(SelectedHit, hit)) return;
+                if (!IsCurrent(store, epoch) || !CanApplyOperationResult(operationSession, cancellationToken)) return;
+                ExplorerStatus = Copy.IndexRefreshed;
+            });
             return false;
         }
         if (OpenHitBeforeCommitOverride is { } beforeCommit)
@@ -1203,9 +1295,6 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
     {
         lock (_workspaceOpenGate) return attempt == _workspaceOpenAttempt;
     }
-
-    private static async Task<bool> IsGrantEnabledAsync(IWorkspaceSession store, string sourceId, CancellationToken cancellationToken) =>
-        (await store.GetEnabledSourcesAsync(cancellationToken).ConfigureAwait(false)).Any(source => source.SourceId == sourceId);
 
     /// <summary>Gets or sets the selected interface language.</summary>
     public UiLanguage Language

@@ -15,12 +15,16 @@ public interface IWorkspaceIdentityResolver
     Task<WorkspaceIdentityResolution> ResolveAsync(string selectedRoot, CancellationToken cancellationToken);
 }
 
-/// <summary>Workspace-bound persistence session, exposing only application contracts to its host.</summary>
-public interface IWorkspaceSession : ISearchIndex, ISourceGrantStore, ISourceIndexer
+/// <summary>Workspace-bound authority and derived-index boundary needed only for source reconciliation.</summary>
+public interface IWorkspaceReconciliationSession : ISourceGrantStore, ISourceIndexer
 {
     /// <summary>Opaque identity of this session's workspace.</summary>
     string Id { get; }
+}
 
+/// <summary>Workspace-bound persistence session, exposing only application contracts to its host.</summary>
+public interface IWorkspaceSession : ISearchIndex, IWorkspaceReconciliationSession
+{
     /// <summary>Reads enabled authorizations from the explicitly bound workspace.</summary>
     Task<IReadOnlyList<SourceGrant>> GetEnabledSourcesAsync(CancellationToken cancellationToken = default);
 
@@ -47,7 +51,8 @@ public interface ISourceReconciler : IDisposable, IAsyncDisposable
     /// <summary>Enables notifications only after its owning host has been published.</summary>
     void Activate();
     /// <summary>Runs one bounded reconciliation for the already-authorized source.</summary>
-    Task<MarkdownScanResult> ReconcileAsync(CancellationToken cancellationToken = default);
+    Task<SourceReconciliationResult> ReconcileAsync(SourceGrant expectedGrant,
+        CancellationToken cancellationToken = default);
     /// <summary>Schedules reconciliation without trusting event path payloads.</summary>
     void SignalForReconciliation();
 }
