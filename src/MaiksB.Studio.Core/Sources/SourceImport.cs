@@ -181,15 +181,24 @@ public static class SourcePathRules
     /// <summary>Checks canonical path equality conservatively without assuming case aliases identify one filesystem object.</summary>
     public static bool SamePath(string left, string right) => string.Equals(
         Path.TrimEndingDirectorySeparator(Path.GetFullPath(left)), Path.TrimEndingDirectorySeparator(Path.GetFullPath(right)), StringComparison.Ordinal);
-    /// <summary>Checks whether either explicit source root contains the other.</summary>
+    /// <summary>
+    /// Checks whether either path scope contains the other, using a conservative host policy for exclusion.
+    /// Windows and macOS treat scope spelling case-insensitively here; Linux uses ordinal spelling. This is
+    /// an exclusion policy only and does not establish physical filesystem identity.
+    /// </summary>
     public static bool Overlaps(string left, string right) => Within(left, right) || Within(right, left);
 
     private static bool Within(string parent, string candidate)
     {
         parent = Path.TrimEndingDirectorySeparator(Path.GetFullPath(parent));
         candidate = Path.TrimEndingDirectorySeparator(Path.GetFullPath(candidate));
-        if (string.Equals(parent, candidate, StringComparison.Ordinal)) return true;
+        var comparison = ScopePathComparison;
+        if (string.Equals(parent, candidate, comparison)) return true;
         var prefix = Path.EndsInDirectorySeparator(parent) ? parent : parent + Path.DirectorySeparatorChar;
-        return candidate.StartsWith(prefix, StringComparison.Ordinal);
+        return candidate.StartsWith(prefix, comparison);
     }
+
+    private static StringComparison ScopePathComparison => OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
+        ? StringComparison.OrdinalIgnoreCase
+        : StringComparison.Ordinal;
 }

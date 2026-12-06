@@ -221,6 +221,58 @@ public sealed class ImportMarkdownSourceTests
         Assert.False(SourcePathRules.Overlaps("/a", "/ab"));
         Assert.True(SourcePathRules.SamePath("/a/.", "/a"));
         Assert.False(SourcePathRules.SamePath("/Source", "/source"));
+
+        var root = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "MaiksB", "Source"));
+        var normalized = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "MaiksB", "folder", "..", "Source"));
+        var caseVariant = root.ToUpperInvariant();
+        var insensitiveHostPolicy = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS();
+        Assert.True(SourcePathRules.SamePath(root, normalized));
+        Assert.False(SourcePathRules.SamePath(root, caseVariant));
+        Assert.Equal(insensitiveHostPolicy, SourcePathRules.Overlaps(root, Path.Combine(caseVariant, "child")));
+        Assert.False(SourcePathRules.Overlaps(root, root.ToUpperInvariant() + "-suffix"));
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_CaseVariantActiveScopeIsExcludedBeforeScanByHostPolicy()
+    {
+        var events = new List<string>();
+        var root = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "MaiksB", "Source"));
+        var selected = root.ToUpperInvariant();
+        var grants = new FakeGrants(events, [new("existing", root, true)]);
+        var result = await new ImportMarkdownSource(new FakeScanner(Complete(selected), events)).ExecuteAsync(
+            "workspace", Path.Combine(Path.GetTempPath(), "OtherWorkspace"), selected, grants, new FakeIndexer(events));
+
+        if (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS())
+        {
+            Assert.Equal(SourceImportDisposition.OverlapRejected, result.Disposition);
+            Assert.DoesNotContain("scan", events);
+        }
+        else
+        {
+            Assert.Equal(SourceImportDisposition.GrantCommittedIndexed, result.Disposition);
+            Assert.Contains("scan", events);
+        }
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_CaseVariantWorkspaceScopeIsExcludedBeforeScanByHostPolicy()
+    {
+        var events = new List<string>();
+        var workspaceRoot = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "MaiksB", "Workspace"));
+        var selected = Path.Combine(workspaceRoot.ToUpperInvariant(), "source");
+        var result = await new ImportMarkdownSource(new FakeScanner(Complete(selected), events)).ExecuteAsync(
+            "workspace", workspaceRoot, selected, new FakeGrants(events), new FakeIndexer(events));
+
+        if (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS())
+        {
+            Assert.Equal(SourceImportDisposition.OverlapRejected, result.Disposition);
+            Assert.DoesNotContain("scan", events);
+        }
+        else
+        {
+            Assert.Equal(SourceImportDisposition.GrantCommittedIndexed, result.Disposition);
+            Assert.Contains("scan", events);
+        }
     }
 
     private static MarkdownScanResult Complete(string root) => new(ScanStatus.Complete,

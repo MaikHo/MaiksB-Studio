@@ -1005,6 +1005,58 @@ public sealed class WorkspaceWindowSmokeTests
 
     [AvaloniaFact]
     [Trait("Suite", "Headless")]
+    public async Task CancellationAfterRealIndexCommitSuppressesLatePreviewButReportsPersistence()
+    {
+        SetupHeadless();
+        using var workspace = new TemporaryDirectory();
+        using var previousSource = new TemporaryDirectory();
+        using var committedSource = new TemporaryDirectory();
+        await File.WriteAllTextAsync(Path.Combine(previousSource.Path, "previous.md"), "prior complete preview marker");
+        await File.WriteAllTextAsync(Path.Combine(committedSource.Path, "committed.md"), "real sqlite commit marker");
+
+        var indexCommitted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseAcknowledgement = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var picker = new ControlledFolderPicker(committedSource.Path);
+        var viewModel = WorkspaceViewModelFixture.Create();
+        var window = new MainWindow(viewModel, picker);
+        window.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        await viewModel.OpenWorkspaceAsync(workspace.Path);
+        await viewModel.ImportFolderAsync(previousSource.Path);
+        var previousScan = viewModel.Scan;
+        var previousComplete = viewModel.LastCompleteScan;
+        Assert.Equal(ScanStatus.Complete, previousComplete?.Status);
+
+        viewModel.SourceIndexerOverride = store => new CommitThenDelayAcknowledgementIndexer(
+            store, indexCommitted, releaseAcknowledgement);
+        viewModel.BeforeImportUiCommitOverride = () =>
+            ExecuteBoundCommandDetached(window.FindControl<Button>("CancelImportButton")!.Command!);
+
+        var import = ExecuteBoundCommand(window.FindControl<Button>("ImportButton")!.Command!);
+        await indexCommitted.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        var workspaceId = WorkspaceId.Parse((await File.ReadAllTextAsync(Path.Combine(workspace.Path, ".maiksb-workspace-id"))).Trim());
+        var store = await WorkspaceStore.OpenAsync(workspace.Path, workspaceId);
+        var committedGrant = Assert.Single(await store.GetEnabledSourcesAsync(), grant => grant.Root == committedSource.Path);
+        Assert.Single(await store.SearchAsync(workspaceId.Value, "real sqlite commit marker", 10,
+            [committedGrant.SourceId], CancellationToken.None));
+
+        releaseAcknowledgement.TrySetResult();
+        await import.WaitAsync(TimeSpan.FromSeconds(3));
+
+        Assert.Same(previousScan, viewModel.Scan);
+        Assert.Same(previousComplete, viewModel.LastCompleteScan);
+        Assert.Equal("Quelle wurde freigegeben und indexiert; wegen Abbruch wurde keine neue Dokumentvorschau übernommen.", viewModel.ExplorerStatus);
+        Assert.DoesNotContain(committedSource.Path, viewModel.ExplorerStatus, StringComparison.Ordinal);
+        Assert.DoesNotContain("committed.md", viewModel.ExplorerStatus, StringComparison.Ordinal);
+        Assert.DoesNotContain("real sqlite commit marker", viewModel.ExplorerStatus, StringComparison.Ordinal);
+        Assert.Single(await store.SearchAsync(workspaceId.Value, "real sqlite commit marker", 10,
+            [committedGrant.SourceId], CancellationToken.None));
+        Assert.False(viewModel.IsBusy);
+        window.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        await viewModel.DisposeSourceWatchersAsync();
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
     public async Task UnavailableSavedSourceDoesNotBlockWorkspaceOrOtherSourceAndStorageCannotBeImported()
     {
         SetupHeadless();
@@ -1158,6 +1210,18 @@ public sealed class WorkspaceWindowSmokeTests
         {
             entered.TrySetResult();
             await Task.Delay(Timeout.Infinite, cancellationToken);
+        }
+    }
+
+    private sealed class CommitThenDelayAcknowledgementIndexer(WorkspaceStore store, TaskCompletionSource committed,
+        TaskCompletionSource releaseAcknowledgement) : ISourceIndexer
+    {
+        public async Task IndexCompleteSourceAsync(string workspaceId, string sourceId, MarkdownScanResult scan,
+            CancellationToken cancellationToken)
+        {
+            await ((ISourceIndexer)store).IndexCompleteSourceAsync(workspaceId, sourceId, scan, cancellationToken);
+            committed.TrySetResult();
+            await releaseAcknowledgement.Task;
         }
     }
 
