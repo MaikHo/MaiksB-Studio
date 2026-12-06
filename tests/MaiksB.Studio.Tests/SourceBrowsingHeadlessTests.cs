@@ -178,6 +178,13 @@ public sealed class SourceBrowsingHeadlessTests
         Assert.Null(modules.Document.SelectedDocument);
         Assert.Equal("b.md", Assert.Single(modules.Document.DocumentCandidates).RelativePath);
         Assert.Equal(modules.Workspace.Copy.BrowseIncomplete, modules.Document.BrowseStatus);
+        await WorkspaceWindowSmokeTests.WaitForDocumentIdleAsync(modules.Document);
+        var bCandidate = Assert.Single(modules.Document.DocumentCandidates);
+        documentList.SelectedItem = bCandidate;
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        await modules.Document.OpenDocumentCommand.Execute(bCandidate).ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal("current", modules.Document.SelectedDocument?.Content);
+        Assert.Equal(modules.Workspace.Copy.BrowseIncomplete, modules.Document.BrowseStatus);
         window.Close();
         await modules.SourceManager.DisposeWatchersAsync();
     }
