@@ -4,6 +4,7 @@
                          xmlns:vm="using:MaiksB.Studio.ViewModels"
                          xmlns:views="using:MaiksB.Studio.Views"
                          x:Class="MaiksB.Studio.Views.DocumentView"
+                         x:Name="DocumentRoot"
                          x:DataType="vm:DocumentViewModel">
   <Grid ColumnDefinitions="230,*" RowDefinitions="Auto,*" ColumnSpacing="14" RowSpacing="10">
     <TextBlock Grid.ColumnSpan="2" x:Name="ScanSummary" Text="{Binding ScanSummary}" TextWrapping="Wrap" />
@@ -16,16 +17,16 @@
             <ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding RelativePath}" TextWrapping="Wrap" /></DataTemplate></ListBox.ItemTemplate>
           </ListBox>
         </TabItem>
-        <TabItem x:Name="SearchResultsTab">
-          <ContentControl x:CompileBindings="False" x:Name="SearchResultsContent" >
-            <ContentControl.ContentTemplate>
-              <DataTemplate x:DataType="vm:SearchViewModel"><views:SearchResultsView /></DataTemplate>
-            </ContentControl.ContentTemplate>
-          </ContentControl>
+        <TabItem x:CompileBindings="False" x:Name="SearchResultsTab"
+                 Header="{Binding Search.ResultsLabel, ElementName=DocumentRoot}">
+          <views:SearchResultsView x:Name="EmbeddedSearchResultsView"
+                                   DataContext="{Binding Search, ElementName=DocumentRoot}" />
         </TabItem>
       </TabControl>
       <Button x:CompileBindings="False" x:Name="OpenResultButton" Command="{Binding OpenResultCommand}"
-              ><TextBlock Text="{Binding Copy.OpenResult}" /></Button>
+              CommandParameter="{Binding Search.SelectedHit, ElementName=DocumentRoot}">
+        <TextBlock Text="{Binding Copy.OpenResult}" />
+      </Button>
     </StackPanel>
     <ScrollViewer Grid.Row="1" Grid.Column="1" VerticalScrollBarVisibility="Auto">
       <StackPanel Spacing="8">

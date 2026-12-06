@@ -59,8 +59,8 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
 
     /// <summary>ReactiveUI activation owner for presentation subscriptions.</summary>
     public ViewModelActivator Activator { get; } = new();
-    /// <summary>The shared window operation lifecycle.</summary>
-    public WorkspaceOperationLifecycle Operations => _operations;
+    /// <summary>The shared lifecycle used to admit and reject document operations.</summary>
+    internal WorkspaceOperationLifecycle Operations => _operations;
     /// <summary>Opens the selected revision-bound hit through Core.</summary>
     public ReactiveCommand<SearchHit, Unit> OpenResultCommand { get; }
     /// <summary>Localized labels from the shared window presentation context.</summary>
@@ -87,22 +87,6 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
         ScanStatus.Cancelled => Copy.ScanCancelled,
         _ => Copy.ScanFailed
     };
-
-    /// <summary>Starts the single window operation lifecycle for window activation.</summary>
-    public void ActivateOperations()
-    {
-        if (!_uiDispatcher.CheckAccess()) throw new InvalidOperationException("Operation lifecycle changes must be serialized on the UI thread.");
-        DeactivateOperations();
-        _operations.Activate();
-        _presentation.CaptureOwner().Resources?.Activate();
-    }
-
-    /// <summary>Cancels the active window generation so late presentation results are discarded.</summary>
-    public void DeactivateOperations()
-    {
-        if (!_uiDispatcher.CheckAccess()) throw new InvalidOperationException("Operation lifecycle changes must be serialized on the UI thread.");
-        _operations.Deactivate();
-    }
 
     internal void ApplyWorkspaceAdoption(WorkspaceOpenPresentation _)
     {

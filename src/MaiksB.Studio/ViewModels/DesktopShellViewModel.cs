@@ -12,4 +12,10 @@ public sealed class DesktopShellViewModel(WorkspaceViewModel workspace, SearchVi
     public SourceManagerViewModel Sources { get; } = sources ?? throw new ArgumentNullException(nameof(sources));
     /// <summary>Document module composed into the shell.</summary>
     public DocumentViewModel Document { get; } = document ?? throw new ArgumentNullException(nameof(document));
+
+    /// <summary>The same window lifecycle instance shared by all feature modules.</summary>
+    public WorkspaceOperationLifecycle Operations => Workspace.Operations;
+
+    /// <summary>The existing workspace owner used at the window activation boundary.</summary>
+    internal WorkspacePresentationContext Presentation => Workspace.Presentation;
 }

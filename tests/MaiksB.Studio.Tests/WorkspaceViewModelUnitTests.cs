@@ -44,10 +44,10 @@ public sealed class WorkspaceViewModelUnitTests
             searchCalls++;
             return Task.FromResult<IReadOnlyList<SearchHit>>([]);
         };
-        modules.Document.ActivateOperations();
+        ActivateWindowOperations(modules.Workspace);
         await Execute(modules.Search.SearchCommand);
         Assert.Equal(1, searchCalls);
-        modules.Document.DeactivateOperations();
+        DeactivateWindowOperations(modules.Workspace);
         await modules.SourceManager.DisposeWatchersAsync();
     }
 
@@ -89,7 +89,7 @@ public sealed class WorkspaceViewModelUnitTests
             sessionFactory: sessionFactory, resourcesFactory: new EmptyWorkspaceResourcesFactory(),
             uiDispatcher: new InlineUiDispatcher());
         await modules.Workspace.OpenWorkspaceAsync(workspaceRoot.Path);
-        modules.Document.ActivateOperations();
+        ActivateWindowOperations(modules.Workspace);
 
         var hit = new SearchHit(session!.Id, grant.SourceId, document.RelativePath,
             DocumentRevision.Compute(document.Content), "untrusted snippet");
@@ -109,7 +109,7 @@ public sealed class WorkspaceViewModelUnitTests
         Assert.Same(document, modules.Document.SelectedDocument);
         Assert.Equal(2, scanner.Calls);
         Assert.Equal(0, session.WriteCalls);
-        modules.Document.DeactivateOperations();
+        DeactivateWindowOperations(modules.Workspace);
         await modules.SourceManager.DisposeWatchersAsync();
     }
 
@@ -227,7 +227,7 @@ public sealed class WorkspaceViewModelUnitTests
             oldSession.SearchEntered.TrySetResult();
             return oldSession.ReleaseSearch.Task;
         };
-        viewModel.ActivateOperations();
+        ActivateWindowOperations(viewModelWorkspace);
         var oldSearch = Execute(viewModelSearch.SearchCommand);
         await oldSession.SearchEntered.Task;
 
@@ -235,8 +235,8 @@ public sealed class WorkspaceViewModelUnitTests
         oldSession.ReleaseSearch.TrySetResult([oldHit]);
         await queued.Entered.Task;
 
-        viewModel.DeactivateOperations();
-        viewModel.ActivateOperations();
+        DeactivateWindowOperations(viewModelWorkspace);
+        ActivateWindowOperations(viewModelWorkspace);
         await viewModelWorkspace.OpenWorkspaceAsync(workspaceB.Path);
         var newSession = Assert.IsType<FakeWorkspaceSession>(sessionB);
         var newHit = new SearchHit(newSession.Id, sourceGrantB.SourceId, "new.md", "new", "new result");
@@ -251,7 +251,7 @@ public sealed class WorkspaceViewModelUnitTests
         Assert.Same(newHit, Assert.Single(viewModelSearch.Results));
         Assert.Equal(0, oldSession.WriteCalls);
         Assert.Equal(0, newSession.WriteCalls);
-        viewModel.DeactivateOperations();
+        DeactivateWindowOperations(viewModelWorkspace);
         await viewModelSources.DisposeWatchersAsync();
     }
 
@@ -310,12 +310,21 @@ public sealed class WorkspaceViewModelUnitTests
             Assert.Equal([grantB.SourceId], scope);
             return Task.FromResult<IReadOnlyList<SearchHit>>([]);
         };
-        viewModel.ActivateOperations();
+        ActivateWindowOperations(viewModelWorkspace);
         await Execute(viewModelSearch.SearchCommand);
         Assert.Equal(1, searchCalls);
-        viewModel.DeactivateOperations();
+        DeactivateWindowOperations(viewModelWorkspace);
         resources.Created[1].Dispose();
     }
+
+    private static void ActivateWindowOperations(WorkspaceViewModel workspace)
+    {
+        workspace.Operations.Deactivate();
+        workspace.Operations.Activate();
+        workspace.Presentation.CaptureOwner().Resources?.Activate();
+    }
+
+    private static void DeactivateWindowOperations(WorkspaceViewModel workspace) => workspace.Operations.Deactivate();
 
     private static Task<Unit> Execute(System.Windows.Input.ICommand command) =>
         ((ReactiveCommand<Unit, Unit>)command).Execute().ToTask();

@@ -67,6 +67,12 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
     /// <summary>ReactiveUI activation owner for localized workspace bindings.</summary>
     public ViewModelActivator Activator { get; } = new();
 
+    /// <summary>The single window lifecycle instance shared with the other presentation modules.</summary>
+    internal WorkspaceOperationLifecycle Operations => _operations;
+
+    /// <summary>The window owner for the current session, resources, and local scope projections.</summary>
+    internal WorkspacePresentationContext Presentation => _presentation;
+
     /// <summary>Interaction handled by the window's native folder-picker adapter.</summary>
     public Interaction<WorkspacePickerRequest, FolderPickerOperation> PickFolder { get; } = new();
 

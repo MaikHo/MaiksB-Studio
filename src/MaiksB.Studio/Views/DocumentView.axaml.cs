@@ -1,42 +1,25 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Markup.Xaml;
-using Avalonia.ReactiveUI;
 using MaiksB.Studio.ViewModels;
-using ReactiveUI;
-using System.Reactive.Disposables;
+using Avalonia.ReactiveUI;
 
 namespace MaiksB.Studio.Views;
 
 /// <summary>Native document selection, inert preview, and revision-checked result presentation.</summary>
 public sealed partial class DocumentView : ReactiveUserControl<DocumentViewModel>
 {
-    private SearchViewModel? _search;
+    /// <summary>Search module projected into the document tab through native Avalonia bindings.</summary>
+    public static readonly StyledProperty<SearchViewModel?> SearchProperty =
+        AvaloniaProperty.Register<DocumentView, SearchViewModel?>(nameof(Search));
 
     /// <summary>Loads native bindings for the document module.</summary>
     public DocumentView() => AvaloniaXamlLoader.Load(this);
 
-    /// <summary>The separately owned search selection supplied by the window composition.</summary>
+    /// <summary>The separately owned search module supplied once by the window composition.</summary>
     public SearchViewModel? Search
     {
-        get => _search;
-        set
-        {
-            _search = value;
-            this.FindControl<ContentControl>("SearchResultsContent")!.Content = value;
-            var tab = this.FindControl<TabItem>("SearchResultsTab")!;
-            tab.Header = value?.ResultsLabel ?? string.Empty;
-            var button = this.FindControl<Button>("OpenResultButton")!;
-            button.CommandParameter = value?.SelectedHit;
-            this.WhenActivated(disposables =>
-            {
-                if (value is null) return;
-                value.WhenAnyValue(owner => owner.SelectedHit)
-                    .Subscribe(hit => button.CommandParameter = hit)
-                    .DisposeWith(disposables);
-                value.WhenAnyValue(owner => owner.ResultsLabel)
-                    .Subscribe(label => tab.Header = label)
-                    .DisposeWith(disposables);
-            });
-        }
+        get => GetValue(SearchProperty);
+        set => SetValue(SearchProperty, value);
     }
 }

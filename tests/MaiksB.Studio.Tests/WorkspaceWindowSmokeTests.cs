@@ -67,9 +67,19 @@ public sealed class WorkspaceWindowSmokeTests
 
     private static Task<Unit> ExecuteSearch(DocumentViewModel viewModel, SearchViewModel search)
     {
-        if (!viewModel.Operations.IsActive) viewModel.ActivateOperations();
+        if (!viewModel.Operations.IsActive)
+            throw new InvalidOperationException("The containing window must activate the shared operation lifecycle before a search command.");
         return ExecuteBoundCommand(search.SearchCommand);
     }
+
+    private static void ActivateWindowOperations(WorkspaceViewModel workspace)
+    {
+        workspace.Operations.Deactivate();
+        workspace.Operations.Activate();
+        workspace.Presentation.CaptureOwner().Resources?.Activate();
+    }
+
+    private static void DeactivateWindowOperations(WorkspaceViewModel workspace) => workspace.Operations.Deactivate();
 
     private static void ExecuteBoundCommandDetached(System.Windows.Input.ICommand command)
     {
@@ -452,9 +462,9 @@ public sealed class WorkspaceWindowSmokeTests
         Assert.Same(viewModelSearch.SearchCommand, FindSearchButton(window).Command);
         FindDocumentControl<TabControl>(window, "WorkspaceTabs")!.SelectedIndex = 1;
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        var searchResultsContent = FindDocumentControl<ContentControl>(window, "SearchResultsContent");
-        Assert.NotNull(searchResultsContent);
-        Assert.Same(viewModelSearch, searchResultsContent.Content);
+        var embeddedSearchResults = FindDocumentControl<SearchResultsView>(window, "EmbeddedSearchResultsView");
+        Assert.NotNull(embeddedSearchResults);
+        Assert.Same(viewModelSearch, embeddedSearchResults.DataContext);
 
         window.FindControl<Button>("LanguageButton")!.Command!.Execute(null);
         Assert.Equal("No workspace is open yet", FindDocumentControl<TextBlock>(window, "EmptyStateTitle")?.Text);
@@ -936,9 +946,27 @@ public sealed class WorkspaceWindowSmokeTests
         var window = new MainWindow(modules.Workspace, modules.Search, modules.Document, modules.SourceManager);
         window.Show();
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        var shell = Assert.IsType<DesktopShellViewModel>(window.ViewModel);
+        Assert.Same(modules.SourceManager.Operations, shell.Operations);
 
         await modules.Workspace.OpenWorkspaceAsync(workspaceRoot.Path);
+        var documentView = window.FindControl<DocumentView>("DocumentView")!;
+        documentView.IsVisible = false;
         await modules.SourceManager.ImportFolderAsync(sourceRoot.Path);
+        Assert.Equal(ScanStatus.Complete, modules.Document.Scan?.Status);
+        modules.Search.SearchQuery = "revision bound needle";
+        await ExecuteSearch(modules.Document, modules.Search);
+        Assert.Single(modules.Search.Results);
+        documentView.IsVisible = true;
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        var tabs = FindDocumentControl<TabControl>(window, "WorkspaceTabs");
+        var searchTab = FindDocumentControl<TabItem>(window, "SearchResultsTab");
+        var openButton = FindDocumentControl<Button>(window, "OpenResultButton");
+        Assert.Same(modules.Document.OpenResultCommand, openButton.Command);
+        Assert.False(openButton.Command!.CanExecute(null));
+        Assert.False(openButton.IsEffectivelyEnabled);
+        Assert.Null(openButton.CommandParameter);
+
         var documentsList = FindDocumentControl<ListBox>(window, "DocumentList");
         Assert.Same(modules.Document.Scan!.Documents, documentsList.ItemsSource);
         var selected = modules.Document.Scan.Documents.Single(document => document.RelativePath == "z-hit.md");
@@ -948,14 +976,54 @@ public sealed class WorkspaceWindowSmokeTests
         var presenter = FindDocumentControl<MarkdownDocumentPresenter>(window, "MarkdownPreview");
         Assert.Contains(string.Join(" ", Assert.IsType<StackPanel>(presenter.Content).Children.OfType<TextBlock>().Select(block => block.Text)), "revision bound needle", StringComparison.OrdinalIgnoreCase);
 
-        modules.Search.SearchQuery = "revision bound needle";
         await ExecuteSearch(modules.Document, modules.Search);
         var hit = Assert.Single(modules.Search.Results);
-        modules.Search.SelectedHit = hit;
+        tabs.SelectedIndex = 1;
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        var openButton = FindDocumentControl<Button>(window, "OpenResultButton");
+        var resultsView = FindDocumentControl<SearchResultsView>(window, "EmbeddedSearchResultsView")!;
+        Assert.Same(modules.Search, resultsView.DataContext);
+        var resultsList = resultsView.FindControl<ListBox>("SearchResultList")!;
+        Assert.Same(modules.Search.Results, resultsList.ItemsSource);
+        resultsList.SelectedItem = hit;
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.Same(hit, modules.Search.SelectedHit);
         Assert.Same(modules.Document.OpenResultCommand, openButton.Command);
         Assert.Same(hit, openButton.CommandParameter);
+        Assert.True(openButton.IsEffectivelyEnabled);
+        Assert.True(openButton.Command!.CanExecute(openButton.CommandParameter));
+        Assert.Equal(modules.Search.ResultsLabel, searchTab.Header);
+        resultsList.SelectedItem = null;
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.Null(modules.Search.SelectedHit);
+        Assert.Null(openButton.CommandParameter);
+        Assert.False(openButton.IsEffectivelyEnabled);
+        Assert.False(openButton.Command!.CanExecute(null));
+        resultsList.SelectedItem = hit;
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+
+        modules.Workspace.Language = UiLanguage.English;
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.Equal(modules.Search.ResultsLabel, searchTab.Header);
+        Assert.Equal("Search results", searchTab.Header);
+        modules.Workspace.Language = UiLanguage.Deutsch;
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.Equal("Suchtreffer", searchTab.Header);
+
+        // Hide and show the embedded result region; native bindings remain singular and current.
+        tabs.SelectedIndex = 0;
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        var nextHit = hit with { RelativePath = "another.md", Revision = "next-revision" };
+        modules.Search.Results.Add(nextHit);
+        tabs.SelectedIndex = 1;
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        resultsList.SelectedItem = nextHit;
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.Same(nextHit, modules.Search.SelectedHit);
+        Assert.Same(nextHit, openButton.CommandParameter);
+        Assert.True(openButton.Command!.CanExecute(nextHit));
+        resultsList.SelectedItem = hit;
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+
         await ExecuteBoundCommand(openButton.Command!, Assert.IsType<SearchHit>(openButton.CommandParameter));
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
         Assert.Equal("z-hit.md", modules.Document.SelectedDocument?.RelativePath);
@@ -1486,7 +1554,7 @@ public sealed class WorkspaceWindowSmokeTests
             finally { cancelQueued.Dispose(); }
 
             firstWindow.Close();
-            viewModel.ActivateOperations();
+            ActivateWindowOperations(viewModelWorkspace);
             sessionFactory.SearchIndex = store => new DelegateSearchIndex(store, (_, _, _, _) => Task.FromResult<IReadOnlyList<MaiksB.Studio.Core.Search.SearchHit>>(new[] { newHit }));
             newSearch = ExecuteBoundCommand(FindSearchButton(secondWindow).Command!);
         });
@@ -1497,7 +1565,7 @@ public sealed class WorkspaceWindowSmokeTests
         await oldSearch.WaitAsync(TimeSpan.FromSeconds(3));
         Assert.Same(newHit, Assert.Single(viewModelSearch.Results));
         Assert.False(viewModel.Operations.IsBusy);
-        viewModel.DeactivateOperations();
+        DeactivateWindowOperations(viewModelWorkspace);
         await viewModelSources.DisposeWatchersAsync();
     }
 
@@ -1533,15 +1601,15 @@ public sealed class WorkspaceWindowSmokeTests
         });
         var oldSearch = ExecuteBoundCommand(FindSearchButton(window).Command!);
         await queued.Entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
-        viewModel.DeactivateOperations();
-        viewModel.ActivateOperations();
+        DeactivateWindowOperations(viewModelWorkspace);
+        ActivateWindowOperations(viewModelWorkspace);
         viewModelSearch.Results.Clear();
         viewModelSearch.Results.Add(currentHit);
         queued.Release.TrySetResult();
 
         await oldSearch.WaitAsync(TimeSpan.FromSeconds(3));
         Assert.Same(currentHit, Assert.Single(viewModelSearch.Results));
-        viewModel.DeactivateOperations();
+        DeactivateWindowOperations(viewModelWorkspace);
         window.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
         await viewModelSources.DisposeWatchersAsync();
     }
@@ -1751,7 +1819,7 @@ public sealed class WorkspaceWindowSmokeTests
         var viewModelSources = viewModelModules.SourceManager;
         var viewModelWorkspace = viewModelModules.Workspace;
         using var activated = viewModel.Activator.Activate();
-        viewModel.ActivateOperations();
+        ActivateWindowOperations(viewModelWorkspace);
 
         await viewModelSources.ImportSourceCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(3));
 
@@ -1773,7 +1841,7 @@ public sealed class WorkspaceWindowSmokeTests
         Assert.Null(viewModelSources.OperationError);
         Assert.Equal(ScanStatus.Complete, viewModel.Scan?.Status);
         await viewModelSources.DisposeWatchersAsync();
-        viewModel.DeactivateOperations();
+        DeactivateWindowOperations(viewModelWorkspace);
     }
 
     private sealed class InlineTestUiDispatcher : IUiDispatcher

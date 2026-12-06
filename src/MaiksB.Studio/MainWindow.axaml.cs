@@ -50,8 +50,10 @@ public sealed partial class MainWindow : ReactiveWindow<DesktopShellViewModel>
         _folderPicker = folderPickerFactory(this);
         this.WhenActivated(disposables =>
         {
-            document.ActivateOperations();
-            Disposable.Create(document.DeactivateOperations).DisposeWith(disposables);
+            ViewModel.Operations.Deactivate();
+            ViewModel.Operations.Activate();
+            ViewModel.Presentation.CaptureOwner().Resources?.Activate();
+            Disposable.Create(ViewModel.Operations.Deactivate).DisposeWith(disposables);
             workspace.PickFolder.RegisterHandler(context =>
             {
                 var pending = _folderPicker.PickFolderAsync(workspace.OpenWorkspaceLabel, context.Input.CancellationToken);
@@ -64,7 +66,7 @@ public sealed partial class MainWindow : ReactiveWindow<DesktopShellViewModel>
                 context.SetOutput(pending);
             }).DisposeWith(disposables);
         });
-        Closing += (_, _) => document.DeactivateOperations();
+        Closing += (_, _) => ViewModel.Operations.Deactivate();
         Closed += (_, _) => _ = sourceManager.DisposeWatchersAsync();
     }
 }
