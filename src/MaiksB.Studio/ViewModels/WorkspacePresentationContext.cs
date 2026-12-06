@@ -56,6 +56,9 @@ internal sealed class WorkspacePresentationContext : ReactiveObject
             var previous = _resources;
             var nextEpoch = checked(_workspaceEpoch + 1);
             var adoption = new WorkspaceAdoption(previous);
+            // Retirement is a nonblocking owner operation: it closes the old derived-index
+            // admission before the new workspace identity can be observed.
+            previous?.Retire();
             _workspaceEpoch = nextEpoch;
             _resources = resources;
             _session = session;

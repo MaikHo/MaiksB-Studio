@@ -517,7 +517,7 @@ public sealed class WorkspaceExplorerTests
         }
     }
 
-    private sealed class ReauthorizingCleanupSession(WorkspaceStore inner, string sourceId, string sourceRoot) : IWorkspaceSession
+    private sealed class ReauthorizingCleanupSession(WorkspaceStore inner, string sourceId, string sourceRoot) : IWorkspaceSession, IWorkspaceIndexWriteRetirement
     {
         public bool ReauthorizedDuringCleanup { get; private set; }
         public string Id => inner.Id;
@@ -529,6 +529,7 @@ public sealed class WorkspaceExplorerTests
         public Task IndexCompleteSourceAsync(string workspaceId, string id, MarkdownScanResult scan, CancellationToken cancellationToken) => ((ISourceIndexer)inner).IndexCompleteSourceAsync(workspaceId, id, scan, cancellationToken);
         public Task<IReadOnlyCollection<string>> GetEnabledSourceIdsAsync(string workspaceId, CancellationToken cancellationToken) => inner.GetEnabledSourceIdsAsync(workspaceId, cancellationToken);
         public Task<IReadOnlyList<SearchHit>> SearchAsync(string workspaceId, string query, int limit, IReadOnlyCollection<string> sourceScope, CancellationToken cancellationToken) => inner.SearchAsync(workspaceId, query, limit, sourceScope, cancellationToken);
+        void IWorkspaceIndexWriteRetirement.RetireIndexWrites() => ((IWorkspaceIndexWriteRetirement)inner).RetireIndexWrites();
 
         private async Task<SourceIndexCleanupDisposition> ReauthorizeThenCleanAsync(string id, CancellationToken cancellationToken)
         {

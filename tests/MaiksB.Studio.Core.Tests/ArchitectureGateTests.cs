@@ -60,12 +60,12 @@ public sealed class ArchitectureGateTests
     }
 
     [Fact]
-    public void WorkspaceResourcesPort_ContainsOnlyAsynchronousWatcherStop()
+    public void WorkspaceResourcesPort_ContainsWatcherLifecycleAndNonblockingRetirement()
     {
         Assert.Equal(new[]
         {
             "Activate", "Dispose", "DisposeAsync", "get_IsDisposed", "get_Session", "get_UnavailableSourceIds",
-            "GetReconciler", "StopAndDrainSourceAsync", "StopWatchersAsync", "TryAddReconciler"
+            "GetReconciler", "Retire", "StopAndDrainSourceAsync", "StopWatchersAsync", "TryAddReconciler"
         }.Order(StringComparer.Ordinal), GetPortMemberNames(typeof(MaiksB.Studio.Core.Workspaces.IWorkspaceResources)));
     }
 

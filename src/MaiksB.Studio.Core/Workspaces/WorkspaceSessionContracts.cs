@@ -3,6 +3,13 @@ using MaiksB.Studio.Core.Sources;
 
 namespace MaiksB.Studio.Core.Workspaces;
 
+/// <summary>Signals that the host retired this workspace before derived-index transaction admission.</summary>
+public sealed class WorkspaceOwnerRetiredException : Exception
+{
+    /// <summary>Creates the safe owner-retirement result used by workspace-bound derived-index adapters.</summary>
+    public WorkspaceOwnerRetiredException() : base("The workspace owner no longer accepts derived-index writes.") { }
+}
+
 /// <summary>Workspace-bound reader for current source grants.</summary>
 public interface IWorkspaceSourceGrantReader
 {

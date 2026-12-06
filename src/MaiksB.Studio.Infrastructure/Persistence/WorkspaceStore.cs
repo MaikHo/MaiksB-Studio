@@ -6,13 +6,14 @@ using MaiksB.Studio.Core.Search;
 namespace MaiksB.Studio.Persistence;
 
 /// <summary>Small local store with separate authoritative workspace and rebuildable index files.</summary>
-internal sealed class WorkspaceStore : IWorkspaceSession
+internal sealed class WorkspaceStore : IWorkspaceSession, IWorkspaceIndexWriteRetirement
 {
     private const int MaxSourcesPerWorkspace = 512;
     private readonly WorkspaceDatabaseFiles _databases;
     private readonly WorkspaceId _workspaceId;
     private readonly WorkspaceValuesStore _values;
     private readonly DerivedIndexStore _derivedIndex;
+    private readonly WorkspaceIndexWriteAdmission _indexWriteAdmission = new();
 
     internal Func<CancellationToken, Task>? SearchQueryCompletedOverride { get; set; }
 
@@ -52,7 +53,8 @@ internal sealed class WorkspaceStore : IWorkspaceSession
     public Task<string?> GetIndexEntryAsync(string key, CancellationToken cancellationToken = default) => _derivedIndex.GetEntryAsync(key, cancellationToken);
 
     /// <summary>Clears only derived entries atomically; workspace data remains untouched.</summary>
-    public Task RebuildIndexAsync(CancellationToken cancellationToken = default) => _derivedIndex.RebuildAsync(cancellationToken);
+    public Task RebuildIndexAsync(CancellationToken cancellationToken = default) =>
+        _derivedIndex.RebuildAsync(cancellationToken, _indexWriteAdmission.AdmitTransaction);
 
     /// <summary>Explicitly grants one source root in authoritative workspace storage.</summary>
     public Task GrantSourceAsync(string sourceId, string root, CancellationToken cancellationToken = default) => Task.Run(() =>
@@ -103,7 +105,7 @@ internal sealed class WorkspaceStore : IWorkspaceSession
         if (scan.Status != ScanStatus.Complete || scan.SourcePath is null) throw new InvalidOperationException("Nur ein vollständiger Scan darf abgeglichen werden.");
         var root = _values.GetEnabledRoot(sourceId);
         if (!SourcePathRules.SamePath(root, scan.SourcePath)) throw new InvalidOperationException("Scan und Freigabequelle stimmen nicht überein.");
-        _derivedIndex.IndexCompleteSource(sourceId, scan, cancellationToken);
+        _derivedIndex.IndexCompleteSource(sourceId, scan, cancellationToken, _indexWriteAdmission.AdmitTransaction);
     }, cancellationToken);
 
     Task<IReadOnlyList<SourceGrant>> ISourceGrantStore.GetSourceGrantsAsync(string workspaceId,
@@ -175,6 +177,8 @@ internal sealed class WorkspaceStore : IWorkspaceSession
 
     private IReadOnlyList<string> GetEnabledSourceIds(CancellationToken cancellationToken) =>
         _values.GetEnabledSourceIds(MaxSourcesPerWorkspace, cancellationToken);
+
+    void IWorkspaceIndexWriteRetirement.RetireIndexWrites() => _indexWriteAdmission.Retire();
     private static string SearchExpression(string query) =>
         string.Join(" AND ", SearchQueryRules.ValidateQuery(query).Select(term => "\"" + term + "\""));
 

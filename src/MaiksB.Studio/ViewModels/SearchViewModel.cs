@@ -11,6 +11,9 @@ namespace MaiksB.Studio.ViewModels;
 /// <summary>Owns the local search query, revision-bound results, selection, and their UI-thread handoff.</summary>
 public sealed class SearchViewModel : ReactiveObject, IActivatableViewModel
 {
+    private enum SearchStatusKind { Empty, WorkspaceClosed, Results, ExpectedFailure, UnexpectedFailure }
+    private readonly record struct SearchStatusValue(SearchStatusKind Kind, int ResultCount = 0);
+
     /// <summary>Safe failure category for the most recent admitted search operation.</summary>
     public enum SearchOperationError
     {
@@ -26,7 +29,7 @@ public sealed class SearchViewModel : ReactiveObject, IActivatableViewModel
     private readonly IUiDispatcher _dispatcher;
     private string _searchQuery = string.Empty;
     private SearchHit? _selectedHit;
-    private string _status = string.Empty;
+    private SearchStatusValue _status;
     private SearchOperationError? _operationError;
 
     internal SearchViewModel(SearchDocuments searchDocuments, WorkspacePresentationContext workspace,
@@ -62,7 +65,7 @@ public sealed class SearchViewModel : ReactiveObject, IActivatableViewModel
     public SearchHit? SelectedHit { get => _selectedHit; set => this.RaiseAndSetIfChanged(ref _selectedHit, value); }
 
     /// <summary>Localized search result count or safe search status.</summary>
-    public string Status { get => _status; private set => this.RaiseAndSetIfChanged(ref _status, value); }
+    public string Status => FormatStatus(_workspace.Copy, _status);
 
     /// <summary>Failure category kept with the search presentation, without exposing exception data.</summary>
     public SearchOperationError? OperationError
@@ -86,10 +89,10 @@ public sealed class SearchViewModel : ReactiveObject, IActivatableViewModel
     internal void ClearForWorkspaceChange()
     {
         var selectedChanged = _selectedHit is not null;
-        var statusChanged = _status.Length > 0;
+        var statusChanged = _status.Kind != SearchStatusKind.Empty;
         var errorChanged = _operationError is not null;
         _selectedHit = null;
-        _status = string.Empty;
+        _status = default;
         _operationError = null;
         List<Exception>? failures = null;
         void Publish(Action notification)
@@ -132,7 +135,7 @@ public sealed class SearchViewModel : ReactiveObject, IActivatableViewModel
         var capture = await _dispatcher.InvokeAsync(_workspace.CaptureSearchScope);
         if (capture is null)
         {
-            await ApplyStatusAsync(_workspace.Copy.WorkspaceClosed, null, operationSession, cancellationToken);
+            await ApplyStatusAsync(SearchStatusKind.WorkspaceClosed, null, operationSession, cancellationToken);
             return;
         }
 
@@ -146,7 +149,7 @@ public sealed class SearchViewModel : ReactiveObject, IActivatableViewModel
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { return; }
         catch
         {
-            await ApplyStatusAsync(_workspace.Copy.ScanFailed, SearchOperationError.Unexpected,
+            await ApplyStatusAsync(SearchStatusKind.UnexpectedFailure, SearchOperationError.Unexpected,
                 operationSession, cancellationToken, capture);
             return;
         }
@@ -157,13 +160,13 @@ public sealed class SearchViewModel : ReactiveObject, IActivatableViewModel
             case SearchCancelled:
                 return;
             case SearchFailed:
-                await ApplyStatusAsync(_workspace.Copy.ScanFailed, SearchOperationError.Expected,
+                await ApplyStatusAsync(SearchStatusKind.ExpectedFailure, SearchOperationError.Expected,
                     operationSession, cancellationToken, capture);
                 return;
             case SearchSucceeded:
                 break;
             default:
-                await ApplyStatusAsync(_workspace.Copy.ScanFailed, SearchOperationError.Unexpected,
+                await ApplyStatusAsync(SearchStatusKind.UnexpectedFailure, SearchOperationError.Unexpected,
                     operationSession, cancellationToken, capture);
                 return;
         }
@@ -177,11 +180,11 @@ public sealed class SearchViewModel : ReactiveObject, IActivatableViewModel
             Results.Clear();
             foreach (var hit in safeHits.Take(20)) Results.Add(hit);
             if (SelectedHit is not null && !Results.Contains(SelectedHit)) SelectedHit = null;
-            Status = string.Format(_workspace.Copy.SearchResults, Results.Count);
+            SetStatus(new SearchStatusValue(SearchStatusKind.Results, Results.Count));
         });
     }
 
-    private async Task ApplyStatusAsync(string message, SearchOperationError? error,
+    private async Task ApplyStatusAsync(SearchStatusKind status, SearchOperationError? error,
         WorkspaceOperationSession operationSession,
         CancellationToken cancellationToken, SearchScopeCapture? capture = null)
     {
@@ -190,7 +193,7 @@ public sealed class SearchViewModel : ReactiveObject, IActivatableViewModel
             if (!_operations.CanApply(operationSession, cancellationToken)) return;
             if (capture is not null && !_workspace.TryFilterCurrentHits(capture, Array.Empty<SearchHit>(), out _)) return;
             OperationError = error;
-            Status = message;
+            SetStatus(new SearchStatusValue(status));
         });
     }
 
@@ -200,20 +203,36 @@ public sealed class SearchViewModel : ReactiveObject, IActivatableViewModel
         {
             if (!_operations.CanApply(session, token)) return;
             OperationError = SearchOperationError.Unexpected;
-            Status = _workspace.Copy.ScanFailed;
+            SetStatus(new SearchStatusValue(SearchStatusKind.UnexpectedFailure));
         });
     }
 
     private void ClearStatus()
     {
         OperationError = null;
-        Status = string.Empty;
+        SetStatus(default);
     }
+
+    private void SetStatus(SearchStatusValue value)
+    {
+        if (_status == value) return;
+        _status = value;
+        this.RaisePropertyChanged(nameof(Status));
+    }
+
+    private static string FormatStatus(WorkspaceCopy copy, SearchStatusValue status) => status.Kind switch
+    {
+        SearchStatusKind.WorkspaceClosed => copy.WorkspaceClosed,
+        SearchStatusKind.Results => string.Format(copy.SearchResults, status.ResultCount),
+        SearchStatusKind.ExpectedFailure or SearchStatusKind.UnexpectedFailure => copy.ScanFailed,
+        _ => string.Empty
+    };
 
     private void RaiseSearchLabels()
     {
         this.RaisePropertyChanged(nameof(SearchLabel));
         this.RaisePropertyChanged(nameof(SearchPlaceholder));
         this.RaisePropertyChanged(nameof(ResultsLabel));
+        this.RaisePropertyChanged(nameof(Status));
     }
 }

@@ -58,10 +58,15 @@ internal sealed class TestWorkspaceSessionFactory(IWorkspaceSessionFactory inner
     public Func<IWorkspaceSession, ISearchIndex>? SearchIndex { get; set; }
     public Func<IWorkspaceSession, ISourceIndexer>? SourceIndexer { get; set; }
 
-    public async Task<IWorkspaceSession> OpenAsync(string root, WorkspaceId id, CancellationToken cancellationToken) =>
-        new TestWorkspaceSession(await inner.OpenAsync(root, id, cancellationToken).ConfigureAwait(false), this);
+    public async Task<IWorkspaceSession> OpenAsync(string root, WorkspaceId id, CancellationToken cancellationToken)
+    {
+        var opened = await inner.OpenAsync(root, id, cancellationToken).ConfigureAwait(false);
+        if (opened is not IWorkspaceIndexWriteRetirement)
+            throw new InvalidOperationException("The wrapped workspace session does not support index-write retirement.");
+        return new TestWorkspaceSession(opened, this);
+    }
 
-    private sealed class TestWorkspaceSession(IWorkspaceSession inner, TestWorkspaceSessionFactory behavior) : IWorkspaceSession
+    private sealed class TestWorkspaceSession(IWorkspaceSession inner, TestWorkspaceSessionFactory behavior) : IWorkspaceSession, IWorkspaceIndexWriteRetirement
     {
         public string Id => inner.Id;
         public Task GrantSourceAsync(string workspaceId, string sourceId, string root, CancellationToken cancellationToken) =>
@@ -82,5 +87,11 @@ internal sealed class TestWorkspaceSessionFactory(IWorkspaceSessionFactory inner
         public Task<IReadOnlyList<SearchHit>> SearchAsync(string workspaceId, string query, int limit,
             IReadOnlyCollection<string> sourceScope, CancellationToken cancellationToken) =>
             (behavior.SearchIndex?.Invoke(inner) ?? inner).SearchAsync(workspaceId, query, limit, sourceScope, cancellationToken);
+        void IWorkspaceIndexWriteRetirement.RetireIndexWrites()
+        {
+            (inner as IWorkspaceIndexWriteRetirement
+                ?? throw new InvalidOperationException("The wrapped workspace session lost index-write retirement."))
+                .RetireIndexWrites();
+        }
     }
 }

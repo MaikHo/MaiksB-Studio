@@ -12,6 +12,7 @@ namespace MaiksB.Studio.Tests;
 internal sealed class TestAvaloniaUiDispatcher : IUiDispatcher
 {
     private Barrier? _nextBarrier;
+    private Barrier? _nextCompletionBarrier;
     private Exception? _nextFailure;
 
     public bool CheckAccess() => Dispatcher.UIThread.CheckAccess();
@@ -22,6 +23,14 @@ internal sealed class TestAvaloniaUiDispatcher : IUiDispatcher
         var barrier = new Barrier();
         if (Interlocked.CompareExchange(ref _nextBarrier, barrier, null) is not null)
             throw new InvalidOperationException("A dispatcher barrier is already armed.");
+        return barrier;
+    }
+
+    public Barrier PauseNextInvokeCompletion()
+    {
+        var barrier = new Barrier();
+        if (Interlocked.CompareExchange(ref _nextCompletionBarrier, barrier, null) is not null)
+            throw new InvalidOperationException("A dispatcher completion barrier is already armed.");
         return barrier;
     }
 
@@ -37,7 +46,7 @@ internal sealed class TestAvaloniaUiDispatcher : IUiDispatcher
         if (CheckAccess())
         {
             action();
-            return Task.CompletedTask;
+            return WaitAtCompletionBoundaryAsync();
         }
         return InvokeOnUiAsync(action);
     }
@@ -50,6 +59,7 @@ internal sealed class TestAvaloniaUiDispatcher : IUiDispatcher
     {
         await WaitAtBoundaryAsync().ConfigureAwait(false);
         await Dispatcher.UIThread.InvokeAsync(action).GetTask().ConfigureAwait(false);
+        await WaitAtCompletionBoundaryAsync().ConfigureAwait(false);
     }
 
     private async Task<T> InvokeOnUiAsync<T>(Func<T> action)
@@ -63,6 +73,14 @@ internal sealed class TestAvaloniaUiDispatcher : IUiDispatcher
         var failure = Interlocked.Exchange(ref _nextFailure, null);
         if (failure is not null) throw failure;
         var barrier = Interlocked.Exchange(ref _nextBarrier, null);
+        if (barrier is null) return;
+        barrier.Entered.TrySetResult();
+        await barrier.Release.Task.ConfigureAwait(false);
+    }
+
+    private async Task WaitAtCompletionBoundaryAsync()
+    {
+        var barrier = Interlocked.Exchange(ref _nextCompletionBarrier, null);
         if (barrier is null) return;
         barrier.Entered.TrySetResult();
         await barrier.Release.Task.ConfigureAwait(false);

@@ -21,7 +21,9 @@ public enum SourceReconciliationDisposition
     /// <summary>The derived index was unavailable after a complete authorized scan.</summary>
     IndexUnavailable,
     /// <summary>An unexpected index failure occurred after a complete authorized scan.</summary>
-    IndexFailed
+    IndexFailed,
+    /// <summary>The workspace resource owner was retired before this result entered the index transaction.</summary>
+    OwnerRetired
 }
 
 /// <summary>Safe result of a single-source reconciliation attempt.</summary>
@@ -109,6 +111,8 @@ public sealed class ReconcileSource
         { return new(SourceReconciliationDisposition.Cancelled); }
         catch (Exception error) when (error is SourceIndexUnavailableException or IOException or UnauthorizedAccessException)
         { return new(SourceReconciliationDisposition.IndexUnavailable); }
+        catch (WorkspaceOwnerRetiredException)
+        { return new(SourceReconciliationDisposition.OwnerRetired); }
         catch
         { return new(SourceReconciliationDisposition.IndexFailed); }
 
