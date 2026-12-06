@@ -14,6 +14,8 @@ Der vorhandene Parser Markdig 1.6.0 (BSD-2-Clause laut [DEPENDENCIES.md](../../D
 
 Absätze und Überschriften unterstützen Bold, Italic, Inline-Code und explizite Zeilenumbrüche. Fenced/indented Code wird als wörtlicher, nicht umbrochener Monospace-Text angezeigt. Verschachtelte Listen erhalten Marker und Startnummern. Pipe-Tabellen werden als echte Grids mit pro-Spalte ausgerichtetem Zelltext dargestellt. Links bleiben Labeltext, Bilder erhalten einen lokalen Platzhalter; HTML bleibt deaktiviert/literal und Mermaid bleibt Code. Es gibt keine Hyperlink-, Image-, Button-, Process- oder URI-Öffnung im Markdown-Baum.
 
+Codeflächen und Tabellenkopf setzen keine festen Farben. Sie erben die Vordergrund-/Flächenfarben des aktuell aufgelösten Fluent-Themes; Tabellenköpfe sind zusätzlich semibold. Dadurch bleibt die normale Textfarbe auf der jeweiligen Theme-Fläche kontrastreich, auch im Dark-Theme. Ein Avalonia-Fluent-Headless-Test zeigt das tatsächliche Control-Tree in Light und Dark und misst die effektiven Text-/Flächenfarben für Inline-Code, Codeblock und Tabellenkopf gegen 4,5:1. Das ist ein Regression-Richtwert für normale Schrift, keine WCAG-Konformitätsaussage und kein nativer Desktopnachweis.
+
 Die Ausgabe hat ein gemeinsames Budget von 512 Markdig-AST-Knoten pro Dokument. Gezählt werden Blöcke, Listeneinträge und deren direkte Kinder, Tabellenzeilen und -zellen sowie Inline-Knoten; die Kosten verschachtelter Inhalte laufen gegen dasselbe Budget. Eine einzelne Tabelle darf zusätzlich höchstens 128 Zellen enthalten. Die Traversierung ist auf 8 Verschachtelungsebenen begrenzt. Wird eine Grenze erreicht, erscheint ein lokalisierter Hinweis und die weitere Darstellung stoppt; eine zu große Tabelle erhält einen sichtbaren Fallback mit höchstens 240 Zeichen Quellfragment. So kann weder ein großes Listenelement noch eine Folge kleiner Tabellen die Layout-Erzeugung durch Umgehen eines Teilbudgets unbegrenzt fortsetzen. Diese Grenzen schützen die Control-Erzeugung; sie sind keine Renderer-Vollständigkeitszusage. Der Markdig-Parse verarbeitet weiterhin das bereits durch den Scanner begrenzte Dokument (maximal 1 MB); ein Parser- oder Dateisystem-Sandboxversprechen wird nicht behauptet.
 
 ## Alternativen
@@ -24,7 +26,7 @@ Die Ausgabe hat ein gemeinsames Budget von 512 Markdig-AST-Knoten pro Dokument. 
 
 ## Folgen und Grenzen
 
-Es gibt keine Paket-, Schema- oder Frameworkänderung. Der Renderer lädt keine externen Links oder Bilder und führt weder HTML noch Skripte oder Mermaid aus. Die Tests prüfen synthetische AST-/Textfixtures, native Controltypen, sichtbare Inhalte, Begrenzungen und das echte DocumentView-Headless-Binding. Ein Headless-Test beweist keine native GUI-Darstellung auf jedem Betriebssystem. Interne Navigation über einen expliziten Klick bleibt ein gesondertes Arbeitspaket und ist hier nicht implementiert; dieser PR schließt Issue #24 daher nicht vollständig.
+Es gibt keine Paket-, Schema- oder Frameworkänderung. Der Renderer lädt keine externen Links oder Bilder und führt weder HTML noch Skripte oder Mermaid aus. Die Tests prüfen synthetische AST-/Textfixtures, native Controltypen, sichtbare Inhalte, Begrenzungen, Light-/Dark-Theme-Kontrast und das echte DocumentView-Headless-Binding. Ein Headless-Test beweist keine native GUI-Darstellung auf jedem Betriebssystem. Interne Navigation über einen expliziten Klick bleibt ein gesondertes Arbeitspaket und ist hier nicht implementiert; dieser PR schließt Issue #24 daher nicht vollständig.
 
 ## IDE-Previewer und manuelle Prüfung
 

@@ -1,6 +1,10 @@
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Media;
+using Avalonia.Styling;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using Avalonia.Headless.XUnit;
 using MaiksB.Studio.Core.Sources;
 using MaiksB.Studio.Sources;
 using MaiksB.Studio.Views;
@@ -182,5 +186,109 @@ public sealed class MarkdownPresentationTests
         Assert.Contains("selected", VisibleText(Assert.IsType<StackPanel>(presenter.Content)));
         presenter.Document = null;
         Assert.Null(presenter.Content);
+    }
+
+}
+
+[Collection("Avalonia headless")]
+public sealed class MarkdownThemeContrastHeadlessTests
+{
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public void CodeAndTableTextKeepReadableContrastInLightAndDarkThemes()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var failures = new List<string>();
+        foreach (var theme in new[] { ThemeVariant.Light, ThemeVariant.Dark })
+        {
+            var presenter = new MarkdownDocumentPresenter
+            {
+                UnsupportedContent = "Unsupported content",
+                RenderLimitReached = "Display limit reached",
+                ImageNotLoaded = "Image not loaded",
+                Document = new MarkdownDocument("contrast.md",
+                    "Inline `inline-code-marker`\n\n```text\ncode-block-marker\n```\n\n| header-marker | value |\n| --- | --- |\n| body | cell |")
+            };
+            var window = new Window { RequestedThemeVariant = theme, Content = presenter };
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(theme, window.ActualThemeVariant);
+
+            foreach (var marker in new[] { "inline-code-marker", "code-block-marker", "header-marker" })
+            {
+                var text = Assert.Single(Descendants(window).OfType<TextBlock>(), block =>
+                    block.Text?.Contains(marker, StringComparison.Ordinal) == true ||
+                    string.Concat(block.Inlines?.Select(FlattenInline) ?? Enumerable.Empty<string>()).Contains(marker, StringComparison.Ordinal));
+                failures.AddRange(ContrastFailures(text, marker, window));
+            }
+
+            window.Close();
+        }
+        Assert.True(failures.Count == 0, string.Join(Environment.NewLine, failures));
+    }
+
+    private static IEnumerable<Control> Descendants(Control root)
+    {
+        yield return root;
+        if (root is ContentControl { Content: Control content })
+            foreach (var child in Descendants(content)) yield return child;
+        if (root is Panel panel)
+            foreach (var child in panel.Children.OfType<Control>())
+                foreach (var nested in Descendants(child)) yield return nested;
+        if (root is Decorator { Child: { } decoratorChild })
+            foreach (var child in Descendants(decoratorChild)) yield return child;
+        if (root is ItemsControl items)
+            foreach (var child in items.Items.OfType<Control>())
+                foreach (var nested in Descendants(child)) yield return nested;
+    }
+
+    private static string FlattenInline(Inline inline) => inline switch
+    {
+        Run run => run.Text ?? string.Empty,
+        Span span => string.Concat(span.Inlines?.Select(FlattenInline) ?? Enumerable.Empty<string>()),
+        LineBreak => "\n",
+        _ => inline.ToString() ?? string.Empty
+    };
+
+    private static IEnumerable<string> ContrastFailures(TextBlock text, string marker, Window window)
+    {
+        var foreground = Assert.IsAssignableFrom<ISolidColorBrush>(text.Foreground).Color;
+        var background = EffectiveBackground(text, window);
+        if (ContrastRatio(foreground, background) < 4.5)
+            yield return $"{marker} in {window.ActualThemeVariant}: foreground {foreground}, background {background}, contrast {ContrastRatio(foreground, background):F2}:1.";
+
+        foreach (var run in text.Inlines?.OfType<Run>() ?? Enumerable.Empty<Run>())
+        {
+            if (run.Background is not ISolidColorBrush runBackground || runBackground.Color.A == 0) continue;
+            if (ContrastRatio(foreground, runBackground.Color) < 4.5)
+                yield return $"Inline run containing {marker} in {window.ActualThemeVariant}: foreground {foreground}, background {runBackground.Color}, contrast {ContrastRatio(foreground, runBackground.Color):F2}:1.";
+        }
+    }
+
+    private static Color EffectiveBackground(Control control, Window window)
+    {
+        foreach (var ancestor in control.GetVisualAncestors().OfType<Control>())
+        {
+            if (ancestor is Border { Background: ISolidColorBrush brush } && brush.Color.A == 255) return brush.Color;
+        }
+        return Assert.IsAssignableFrom<ISolidColorBrush>(window.Background).Color;
+    }
+
+    private static double ContrastRatio(Color first, Color second)
+    {
+        var lighter = Math.Max(Luminance(first), Luminance(second));
+        var darker = Math.Min(Luminance(first), Luminance(second));
+        return (lighter + 0.05) / (darker + 0.05);
+    }
+
+    private static double Luminance(Color color)
+    {
+        static double Linear(byte channel)
+        {
+            var value = channel / 255d;
+            return value <= 0.04045 ? value / 12.92 : Math.Pow((value + 0.055) / 1.055, 2.4);
+        }
+
+        return 0.2126 * Linear(color.R) + 0.7152 * Linear(color.G) + 0.0722 * Linear(color.B);
     }
 }

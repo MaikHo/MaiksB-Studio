@@ -91,7 +91,7 @@ public sealed class WorkspaceWindowSmokeTests
         else Dispatcher.UIThread.InvokeAsync(Execute).GetAwaiter().GetResult();
     }
 
-    private static void SetupHeadless()
+    internal static void SetupHeadless()
     {
         lock (AvaloniaSetupLock)
         {

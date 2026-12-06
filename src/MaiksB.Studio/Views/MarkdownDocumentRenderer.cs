@@ -193,7 +193,7 @@ internal sealed class MarkdownDocumentRenderer
                 foreach (var paragraph in cell.OfType<ParagraphBlock>())
                 {
                     if (!TakeRenderNode(cellPanel)) break;
-                    cellPanel.Children.Add(RenderParagraph(paragraph.Inline, alignment: alignment));
+                    cellPanel.Children.Add(RenderParagraph(paragraph.Inline, bold: rows[rowIndex].IsHeader, alignment: alignment));
                     if (_limitReached) break;
                 }
                 var border = new Border
@@ -203,7 +203,6 @@ internal sealed class MarkdownDocumentRenderer
                     Padding = new Thickness(6),
                     Child = cellPanel
                 };
-                if (rows[rowIndex].IsHeader) border.Background = Brushes.LightGray;
                 Grid.SetRow(border, rowIndex);
                 Grid.SetColumn(border, columnIndex++);
                 grid.Children.Add(border);
@@ -238,7 +237,7 @@ internal sealed class MarkdownDocumentRenderer
             switch (node)
             {
                 case LiteralInline literal: output.Add(new Run(literal.Content.ToString())); break;
-                case CodeInline code: output.Add(new Run(code.Content) { FontFamily = new FontFamily("monospace"), Background = Brushes.LightGray }); break;
+                case CodeInline code: output.Add(new Run(code.Content) { FontFamily = new FontFamily("monospace") }); break;
                 case LineBreakInline lineBreak when lineBreak.IsHard: output.Add(new LineBreak()); break;
                 case LineBreakInline: output.Add(new Run(" ")); break;
                 case LinkInline link when link.IsImage: output.Add(new Run($"[{_image}: {InlinePlainText(link, output)}]")); break;
@@ -287,7 +286,6 @@ internal sealed class MarkdownDocumentRenderer
 
     private void AddCode(Panel target, string content) => target.Children.Add(new Border
     {
-        Background = Brushes.LightGray,
         Padding = new Thickness(8),
         Child = new ScrollViewer
         {
