@@ -1,0 +1,24 @@
+<rxui:ReactiveUserControl xmlns="https://github.com/avaloniaui"
+                         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                         xmlns:rxui="using:Avalonia.ReactiveUI"
+                         xmlns:vm="using:MaiksB.Studio.ViewModels"
+                         x:Class="MaiksB.Studio.Views.SourceManagerView"
+                         x:DataType="vm:SourceManagerViewModel">
+  <StackPanel Spacing="8">
+    <TextBlock x:Name="SourcesHeading" Text="{Binding SourcesLabel}" FontWeight="SemiBold" />
+    <ListBox x:Name="SourceListBox" x:CompileBindings="False" ItemsSource="{Binding Sources}" SelectedItem="{Binding SelectedSource, Mode=TwoWay}">
+      <ListBox.ItemTemplate>
+        <DataTemplate><TextBlock Text="{Binding Root}" TextWrapping="Wrap" MaxHeight="48" /></DataTemplate>
+      </ListBox.ItemTemplate>
+    </ListBox>
+    <Button x:Name="ImportButton" Command="{Binding ImportSourceCommand}"><TextBlock Text="{Binding ImportLabel}" /></Button>
+    <Button x:Name="CancelImportButton" Command="{Binding Operations.CancelOperationCommand}"><TextBlock Text="{Binding CancelLabel}" /></Button>
+    <Button x:Name="ReindexButton" Command="{Binding ReindexCommand}"><TextBlock Text="{Binding ReindexLabel}" /></Button>
+    <Button x:Name="RevokeButton" Command="{Binding RevokeCommand}"><TextBlock Text="{Binding RevokeLabel}" /></Button>
+    <Button x:Name="RetryRevocationCleanupButton" Command="{Binding RetryRevocationCleanupCommand}"
+            IsVisible="{Binding HasPendingRevocationCleanup}"><TextBlock Text="{Binding RetryCleanupLabel}" /></Button>
+    <TextBlock x:Name="SourceStatus" Text="{Binding Status}" TextWrapping="Wrap" />
+    <TextBlock x:Name="OperationErrorMessage" Text="{Binding OperationErrorMessage}" TextWrapping="Wrap"
+               IsVisible="{Binding HasOperationError}" />
+  </StackPanel>
+</rxui:ReactiveUserControl>

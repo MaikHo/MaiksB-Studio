@@ -6,6 +6,7 @@ using MaiksB.Studio.Persistence;
 using MaiksB.Studio.Core.Workspaces;
 using MaiksB.Studio.Core.Sources;
 using MaiksB.Studio.Views;
+using System.Runtime.ExceptionServices;
 
 namespace MaiksB.Studio;
 
@@ -35,17 +36,36 @@ public static class DesktopServices
             var presentation = new WorkspacePresentationContext();
             var operations = new WorkspaceOperationLifecycle(dispatcher);
             var search = new SearchViewModel(provider.GetRequiredService<SearchDocuments>(), presentation, operations, dispatcher);
+            SourceManagerViewModel? sourceManager = null;
             var explorer = new WorkspaceExplorerViewModel(search, presentation, operations,
-                provider.GetRequiredService<ImportMarkdownSource>(),
-                provider.GetRequiredService<RevokeSource>(), provider.GetRequiredService<OpenSearchHit>(), dispatcher);
+                provider.GetRequiredService<OpenSearchHit>(), dispatcher,
+                indexed => sourceManager?.ConfirmIndexed(indexed));
+            sourceManager = new SourceManagerViewModel(provider.GetRequiredService<ImportMarkdownSource>(),
+                provider.GetRequiredService<RevokeSource>(), presentation, operations, dispatcher,
+                explorer.ApplySourceScan, explorer.OnSourceRevoked);
             var workspace = new WorkspaceViewModel(provider.GetRequiredService<OpenWorkspace>(), presentation,
-                operations, dispatcher, explorer.ApplyWorkspaceAdoption);
-            return new MainWindow(workspace, explorer);
+                operations, dispatcher, opened => ApplyWorkspaceAdoption(opened, explorer, sourceManager));
+            return new MainWindow(workspace, explorer, sourceManager);
         });
         return services.BuildServiceProvider(new ServiceProviderOptions
         {
             ValidateScopes = true,
             ValidateOnBuild = true
         });
+    }
+
+    /// <summary>Resets each workspace-scoped presentation even if one module's synchronous observer throws.</summary>
+    internal static void ApplyWorkspaceAdoption(WorkspaceOpenPresentation opened,
+        WorkspaceExplorerViewModel explorer, SourceManagerViewModel sourceManager)
+    {
+        List<Exception>? failures = null;
+        try { explorer.ApplyWorkspaceAdoption(opened); }
+        catch (Exception error) { (failures ??= []).Add(error); }
+        try { sourceManager.ApplyWorkspaceAdoption(opened); }
+        catch (Exception error) { (failures ??= []).Add(error); }
+
+        if (failures is null) return;
+        if (failures.Count == 1) ExceptionDispatchInfo.Capture(failures[0]).Throw();
+        throw new AggregateException("Multiple workspace presentation observers failed.", failures);
     }
 }
