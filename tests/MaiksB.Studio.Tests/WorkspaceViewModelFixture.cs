@@ -1,18 +1,19 @@
-using MaiksB.Studio.Core;
+using MaiksB.Studio.Infrastructure.Sources;
+using MaiksB.Studio.Infrastructure.Workspaces;
+using MaiksB.Studio.Core.Workspaces;
 using MaiksB.Studio.Core.Search;
 using MaiksB.Studio.Core.Sources;
-using MaiksB.Studio.Core.Workspaces;
 using MaiksB.Studio.Persistence;
-using MaiksB.Studio.Sources;
 using MaiksB.Studio.ViewModels;
 using MaiksB.Studio.Views;
+using ReactiveUI;
 
 namespace MaiksB.Studio.Tests;
 
 /// <summary>Builds explicit test-only dependency graphs for isolated view model tests.</summary>
 internal static class WorkspaceViewModelFixture
 {
-    public static WorkspaceViewModel Create(IProgress<string>? scanProgress = null,
+    public static (DocumentViewModel Document, SearchViewModel Search, SourceManagerViewModel SourceManager, WorkspaceViewModel Workspace) Create(IProgress<string>? scanProgress = null,
         IMarkdownSourceScanner? scanner = null, ImportMarkdownSource? importMarkdownSource = null,
         IWorkspaceResourcesFactory? resourcesFactory = null, IMarkdownSourceScanner? openHitScanner = null,
         IWorkspaceSessionFactory? sessionFactory = null, IUiDispatcher? uiDispatcher = null)
@@ -20,14 +21,32 @@ internal static class WorkspaceViewModelFixture
         var actualScanner = scanner ?? new MarkdownSourceScanner();
         var openWorkspace = new OpenWorkspace(new WorkspaceIdentityResolver(), sessionFactory ?? new WorkspaceStoreFactory(),
             resourcesFactory ?? new WorkspaceResourcesFactory(actualScanner));
-        var viewModel = new WorkspaceViewModel(
-            new SearchDocuments(), importMarkdownSource ?? new ImportMarkdownSource(actualScanner),
-            openWorkspace, new MaiksB.Studio.Core.Sources.RevokeSource(),
-            new OpenSearchHit(openHitScanner ?? actualScanner), uiDispatcher ?? new AvaloniaUiDispatcher(), scanProgress)
+        var dispatcher = uiDispatcher ?? new AvaloniaUiDispatcher();
+        var presentation = new WorkspacePresentationContext();
+        var operations = new WorkspaceOperationLifecycle(dispatcher);
+        var search = new SearchViewModel(new SearchDocuments(), presentation, operations, dispatcher)
         {
             SearchQuery = "synthetic query"
         };
-        return viewModel;
+        SourceManagerViewModel? sourceManager = null;
+        var explorer = new DocumentViewModel(search.WhenAnyValue(owner => owner.SelectedHit), search.IsSelected, presentation, operations,
+            new OpenSearchHit(openHitScanner ?? actualScanner), dispatcher,
+            indexed => sourceManager?.ConfirmIndexed(indexed));
+        sourceManager = new SourceManagerViewModel(importMarkdownSource ?? new ImportMarkdownSource(actualScanner),
+            new MaiksB.Studio.Core.Sources.RevokeSource(), presentation, operations, dispatcher,
+            explorer.ApplySourceScan, sourceId => ApplySourceRevocation(sourceId, search, explorer), scanProgress);
+        var workspace = new WorkspaceViewModel(openWorkspace, presentation, operations, dispatcher,
+            opened => DesktopServices.ApplyWorkspaceAdoption(opened, explorer, search, sourceManager));
+        return (explorer, search, sourceManager, workspace);
+    }
+
+    private static void ApplySourceRevocation(string sourceId, SearchViewModel search, DocumentViewModel document)
+    {
+        List<Exception>? failures = null;
+        try { search.RemoveSource(sourceId); } catch (Exception error) { (failures ??= []).Add(error); }
+        try { document.OnSourceRevoked(sourceId); } catch (Exception error) { (failures ??= []).Add(error); }
+        if (failures is { Count: 1 }) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failures[0]).Throw();
+        if (failures is not null) throw new AggregateException(failures);
     }
 
     public static TestWorkspaceSessionFactory CreateSessionFactory() => new(new WorkspaceStoreFactory());
@@ -52,8 +71,6 @@ internal sealed class TestWorkspaceSessionFactory(IWorkspaceSessionFactory inner
         public Task IndexCompleteSourceAsync(string workspaceId, string sourceId, MarkdownScanResult scan,
             CancellationToken cancellationToken) => (behavior.SourceIndexer?.Invoke(inner) ?? inner)
             .IndexCompleteSourceAsync(workspaceId, sourceId, scan, cancellationToken);
-        public Task<IReadOnlyList<SourceGrant>> GetEnabledSourcesAsync(CancellationToken cancellationToken = default) =>
-            inner.GetEnabledSourcesAsync(cancellationToken);
         public Task<IReadOnlyCollection<string>> GetIndexedSourceIdsAsync(string workspaceId,
             CancellationToken cancellationToken = default) => inner.GetIndexedSourceIdsAsync(workspaceId, cancellationToken);
         public Task DisableSourceAsync(string sourceId, CancellationToken cancellationToken = default) =>

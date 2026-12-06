@@ -1,9 +1,9 @@
 using System.Text;
-using MaiksB.Studio.Core;
 using MaiksB.Studio.Core.Workspaces;
-using MaiksB.Studio.Sources;
+using MaiksB.Studio.Core.Sources;
+using MaiksB.Studio.Infrastructure.Sources;
 
-namespace MaiksB.Studio.Persistence;
+namespace MaiksB.Studio.Infrastructure.Workspaces;
 
 /// <summary>Resolves existing workspace markers or safely publishes a new marker for an explicit directory.</summary>
 public sealed class WorkspaceIdentityResolver : IWorkspaceIdentityResolver
@@ -36,7 +36,19 @@ public sealed class WorkspaceIdentityResolver : IWorkspaceIdentityResolver
                 return new WorkspaceIdentityResolution(root, await ReadIdentityAsync(marker, cancellationToken).ConfigureAwait(false));
 
             cancellationToken.ThrowIfCancellationRequested();
-            if (ContainsUnmarkedWorkspaceDatabase(root)) throw new WorkspaceOpenRejectedException();
+            if (ContainsUnmarkedWorkspaceDatabase(root))
+            {
+                // A concurrent legitimate opener publishes the marker before initializing its stores.
+                // If its store appears during this preflight, wait for the same publication lock and
+                // revalidate the marker before deciding that the root is an unmarked legacy workspace.
+                var lockPath = Path.Combine(root, MarkerLockName);
+                if (!File.Exists(lockPath)) throw new WorkspaceOpenRejectedException();
+                await using var preflightLock = await AcquireMarkerLockAsync(root, cancellationToken).ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
+                if (MarkerEntryExists(root, marker))
+                    return new WorkspaceIdentityResolution(root, await ReadIdentityAsync(marker, cancellationToken).ConfigureAwait(false));
+                throw new WorkspaceOpenRejectedException();
+            }
 
             // Serialize first initialization across processes as well as callers in this process.
             // The lock file is a non-authoritative sidecar; the marker remains the only identity source.
@@ -121,13 +133,14 @@ public sealed class WorkspaceIdentityResolver : IWorkspaceIdentityResolver
             throw new WorkspaceOpenRejectedException();
         }
 
-        // File.GetAttributes may treat a dangling link as a missing target; directory enumeration
-        // still sees the entry, so it is rejected as an invalid existing marker position.
+        // File.GetAttributes may miss a dangling link or race an atomic marker publication.
+        // Returning true sends either entry through ReadIdentityAsync, which applies the same
+        // no-follow, regular-file, 64-byte, UTF-8, and identity checks as the fast path.
         try
         {
             if (Directory.EnumerateFileSystemEntries(root, "*", SearchOption.TopDirectoryOnly)
                 .Any(path => string.Equals(Path.GetFileName(path), MarkerName, StringComparison.Ordinal)))
-                throw new WorkspaceOpenRejectedException();
+                return true;
         }
         catch (WorkspaceOpenRejectedException) { throw; }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)

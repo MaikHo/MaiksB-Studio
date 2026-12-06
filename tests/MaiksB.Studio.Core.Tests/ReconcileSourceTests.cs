@@ -1,7 +1,5 @@
-using MaiksB.Studio.Core.Search;
 using MaiksB.Studio.Core.Sources;
 using MaiksB.Studio.Core.Workspaces;
-using MaiksB.Studio.Sources;
 
 namespace MaiksB.Studio.Core.Tests;
 
@@ -18,7 +16,7 @@ public sealed class ReconcileSourceTests
                  })
         {
             var scanner = new FakeScanner(Complete("/source"));
-            var session = new FakeSession("workspace", current is null ? [] : [current]);
+            var session = new FakeReconciliationSession("workspace", current is null ? [] : [current]);
             var result = await new ReconcileSource(scanner).ExecuteAsync(session, "workspace",
                 new SourceGrant("source", "/source", IsEnabled: true));
             Assert.Equal(SourceReconciliationDisposition.NotAuthorized, result.Disposition);
@@ -27,7 +25,7 @@ public sealed class ReconcileSourceTests
         }
 
         var selectedDisabledScanner = new FakeScanner(Complete("/source"));
-        var selectedDisabledSession = new FakeSession("workspace", [new("source", "/source", true)]);
+        var selectedDisabledSession = new FakeReconciliationSession("workspace", [new("source", "/source", true)]);
         var selectedDisabled = await new ReconcileSource(selectedDisabledScanner).ExecuteAsync(selectedDisabledSession,
             "workspace", new SourceGrant("source", "/source", IsEnabled: false));
         Assert.Equal(SourceReconciliationDisposition.InvalidBinding, selectedDisabled.Disposition);
@@ -39,7 +37,7 @@ public sealed class ReconcileSourceTests
     public async Task WrongWorkspaceBindingDoesNotReadOrScan()
     {
         var scanner = new FakeScanner(Complete("/source"));
-        var session = new FakeSession("workspace", [new("source", "/source", true)]);
+        var session = new FakeReconciliationSession("workspace", [new("source", "/source", true)]);
         var result = await new ReconcileSource(scanner).ExecuteAsync(session, "other-workspace",
             new SourceGrant("source", "/source", true));
         Assert.Equal(SourceReconciliationDisposition.InvalidBinding, result.Disposition);
@@ -51,7 +49,7 @@ public sealed class ReconcileSourceTests
     public async Task ExpectedGrantReadFailurePreventsScan()
     {
         var scanner = new FakeScanner(Complete("/source"));
-        var session = new FakeSession("workspace", [new("source", "/source", true)])
+        var session = new FakeReconciliationSession("workspace", [new("source", "/source", true)])
         {
             GrantReadFailure = new WorkspacePersistenceException()
         };
@@ -69,7 +67,7 @@ public sealed class ReconcileSourceTests
     public async Task NonCompleteScansDoNotIndex(ScanStatus status)
     {
         var scanner = new FakeScanner(new MarkdownScanResult(status, [new("note.md", "partial")], SourcePath: "/source"));
-        var session = new FakeSession("workspace", [new("source", "/source", true)]);
+        var session = new FakeReconciliationSession("workspace", [new("source", "/source", true)]);
         var result = await new ReconcileSource(scanner).ExecuteAsync(session, "workspace",
             new SourceGrant("source", "/source", true));
         Assert.Equal(SourceReconciliationDisposition.ScanRejected, result.Disposition);
@@ -81,7 +79,7 @@ public sealed class ReconcileSourceTests
     public async Task ForeignRootScanAndCancellationDoNotIndex()
     {
         var foreignScanner = new FakeScanner(Complete("/elsewhere"));
-        var foreignSession = new FakeSession("workspace", [new("source", "/source", true)]);
+        var foreignSession = new FakeReconciliationSession("workspace", [new("source", "/source", true)]);
         var foreign = await new ReconcileSource(foreignScanner).ExecuteAsync(foreignSession, "workspace",
             new SourceGrant("source", "/source", true));
         Assert.Equal(SourceReconciliationDisposition.ScanRejected, foreign.Disposition);
@@ -90,7 +88,7 @@ public sealed class ReconcileSourceTests
 
         using var cancellation = new CancellationTokenSource();
         var cancellationScanner = new FakeScanner(Complete("/source"), () => cancellation.Cancel());
-        var cancellationSession = new FakeSession("workspace", [new("source", "/source", true)]);
+        var cancellationSession = new FakeReconciliationSession("workspace", [new("source", "/source", true)]);
         var cancelled = await new ReconcileSource(cancellationScanner).ExecuteAsync(cancellationSession, "workspace",
             new SourceGrant("source", "/source", true), cancellation.Token);
         Assert.Equal(SourceReconciliationDisposition.Cancelled, cancelled.Disposition);
@@ -107,7 +105,7 @@ public sealed class ReconcileSourceTests
                  })
         {
             var scanner = new FakeScanner(Complete("/source"));
-            var session = new FakeSession("workspace", [new("source", "/source", true)]);
+            var session = new FakeReconciliationSession("workspace", [new("source", "/source", true)]);
             scanner.AfterScan = () => session.SetGrants([changed]);
             await AssertNoIndexAfterScanChange(session, scanner);
         }
@@ -117,7 +115,7 @@ public sealed class ReconcileSourceTests
     public async Task ValidCompleteScanIsIndexedExactlyOnce()
     {
         var scanner = new FakeScanner(Complete("/source"));
-        var session = new FakeSession("workspace", [new("source", "/source", true)]);
+        var session = new FakeReconciliationSession("workspace", [new("source", "/source", true)]);
         var result = await new ReconcileSource(scanner).ExecuteAsync(session, "workspace",
             new SourceGrant("source", "/source", true));
         Assert.Equal(SourceReconciliationDisposition.Indexed, result.Disposition);
@@ -133,7 +131,7 @@ public sealed class ReconcileSourceTests
     public async Task GrantRevokedOrMovedDuringIndexIsNotReportedAsIndexed(bool enabled, string root)
     {
         var scanner = new FakeScanner(Complete("/source"));
-        var session = new FakeSession("workspace", [new("source", "/source", true)]);
+        var session = new FakeReconciliationSession("workspace", [new("source", "/source", true)]);
         session.AfterIndex = () => session.SetGrants([new("source", root, enabled)]);
 
         var result = await new ReconcileSource(scanner).ExecuteAsync(session, "workspace",
@@ -149,7 +147,7 @@ public sealed class ReconcileSourceTests
     public async Task GrantReadFailureAfterIndexDoesNotConfirmIndex()
     {
         var scanner = new FakeScanner(Complete("/source"));
-        var session = new FakeSession("workspace", [new("source", "/source", true)]);
+        var session = new FakeReconciliationSession("workspace", [new("source", "/source", true)]);
         session.AfterIndex = () => session.GrantReadFailure = new WorkspacePersistenceException();
 
         var result = await new ReconcileSource(scanner).ExecuteAsync(session, "workspace",
@@ -166,7 +164,7 @@ public sealed class ReconcileSourceTests
     {
         using var cancellation = new CancellationTokenSource();
         var scanner = new FakeScanner(Complete("/source"));
-        var session = new FakeSession("workspace", [new("source", "/source", true)])
+        var session = new FakeReconciliationSession("workspace", [new("source", "/source", true)])
         {
             AfterIndex = cancellation.Cancel
         };
@@ -190,7 +188,7 @@ public sealed class ReconcileSourceTests
                  })
         {
             var scanner = new FakeScanner(Complete("/source"));
-            var session = new FakeSession("workspace", [new("source", "/source", true)]) { IndexFailure = error };
+            var session = new FakeReconciliationSession("workspace", [new("source", "/source", true)]) { IndexFailure = error };
             var result = await new ReconcileSource(scanner).ExecuteAsync(session, "workspace",
                 new SourceGrant("source", "/source", true));
             Assert.Equal(expected, result.Disposition);
@@ -200,7 +198,7 @@ public sealed class ReconcileSourceTests
         }
     }
 
-    private static async Task AssertNoIndexAfterScanChange(FakeSession session, FakeScanner scanner)
+    private static async Task AssertNoIndexAfterScanChange(FakeReconciliationSession session, FakeScanner scanner)
     {
         var result = await new ReconcileSource(scanner).ExecuteAsync(session, "workspace",
             new SourceGrant("source", "/source", true));
@@ -225,24 +223,23 @@ public sealed class ReconcileSourceTests
         }
     }
 
-    private sealed class FakeSession(string id, IReadOnlyList<SourceGrant> grants) : IWorkspaceSession
+    private sealed class FakeReconciliationSession(string id, IReadOnlyList<SourceGrant> grants) : IWorkspaceReconciliationSession
     {
         private IReadOnlyList<SourceGrant> _grants = grants;
-        public string Id { get; } = id;
+        public string WorkspaceId { get; } = id;
         public int GrantReads { get; private set; }
         public int IndexCalls { get; private set; }
         public Exception? GrantReadFailure { get; set; }
         public Exception? IndexFailure { get; init; }
         public Action? AfterIndex { get; set; }
         public void SetGrants(IReadOnlyList<SourceGrant> value) => _grants = value;
-        public Task<IReadOnlyList<SourceGrant>> GetSourceGrantsAsync(string workspaceId, CancellationToken cancellationToken)
+        public Task<IReadOnlyList<SourceGrant>> ReadSourceGrantsAsync(string workspaceId, CancellationToken cancellationToken)
         {
             GrantReads++;
-            if (workspaceId != Id) throw new WorkspacePersistenceException();
+            if (workspaceId != WorkspaceId) throw new WorkspacePersistenceException();
             if (GrantReadFailure is not null) throw GrantReadFailure;
             return Task.FromResult(_grants);
         }
-        public Task GrantSourceAsync(string workspaceId, string sourceId, string root, CancellationToken cancellationToken) => Task.CompletedTask;
         public Task IndexCompleteSourceAsync(string workspaceId, string sourceId, MarkdownScanResult scan, CancellationToken cancellationToken)
         {
             IndexCalls++;
@@ -250,16 +247,5 @@ public sealed class ReconcileSourceTests
             AfterIndex?.Invoke();
             return Task.CompletedTask;
         }
-        public Task<IReadOnlyList<SourceGrant>> GetEnabledSourcesAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<SourceGrant>>(_grants.Where(grant => grant.IsEnabled).ToArray());
-        public Task<IReadOnlyCollection<string>> GetIndexedSourceIdsAsync(string workspaceId, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyCollection<string>>([]);
-        public Task DisableSourceAsync(string sourceId, CancellationToken cancellationToken = default) => Task.CompletedTask;
-        public Task<SourceIndexCleanupDisposition> CleanupRevokedSourceAsync(string sourceId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(SourceIndexCleanupDisposition.Completed);
-        public Task<IReadOnlyCollection<string>> GetEnabledSourceIdsAsync(string workspaceId, CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyCollection<string>>(_grants.Where(grant => grant.IsEnabled).Select(grant => grant.SourceId).ToArray());
-        public Task<IReadOnlyList<SearchHit>> SearchAsync(string workspaceId, string query, int limit,
-            IReadOnlyCollection<string> sourceScope, CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<SearchHit>>([]);
     }
 }

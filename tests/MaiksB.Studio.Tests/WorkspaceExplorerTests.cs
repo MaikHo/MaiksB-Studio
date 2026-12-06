@@ -1,9 +1,9 @@
+using MaiksB.Studio.Infrastructure.Sources;
 using MaiksB.Studio.Persistence;
-using MaiksB.Studio.Core;
+using MaiksB.Studio.Core.Workspaces;
 using MaiksB.Studio.Core.Search;
 using MaiksB.Studio.Core.Sources;
 using MaiksB.Studio.Sources;
-using MaiksB.Studio.Core.Workspaces;
 using Microsoft.Data.Sqlite;
 
 namespace MaiksB.Studio.Tests;
@@ -25,7 +25,7 @@ public sealed class WorkspaceExplorerTests
             var first = await importer.ExecuteAsync(workspaceId.Value, data, sourceRoot, store, new FailingIndexer());
 
             Assert.Equal(SourceImportDisposition.GrantCommittedIndexPending, first.Disposition);
-            var committed = Assert.Single(await store.GetEnabledSourcesAsync());
+            var committed = Assert.Single(await WorkspaceTestGrantReader.ReadEnabledAsync(store));
             Assert.Equal(sourceRoot, committed.Root);
             Assert.Empty(await SearchScopeAsync(store, "separate boundary"));
 
@@ -187,8 +187,8 @@ public sealed class WorkspaceExplorerTests
             await store.GrantSourceAsync(sourceIdA, sourceA); await store.GrantSourceAsync(sourceIdB, sourceB);
             await store.IndexCompleteSourceAsync(sourceIdA, await CompleteScan(sourceA));
             await store.IndexCompleteSourceAsync(sourceIdB, await CompleteScan(sourceB));
-            var grantA = Assert.Single(await store.GetEnabledSourcesAsync(), grant => grant.SourceId == sourceIdA);
-            var grantB = Assert.Single(await store.GetEnabledSourcesAsync(), grant => grant.SourceId == sourceIdB);
+            var grantA = Assert.Single(await WorkspaceTestGrantReader.ReadEnabledAsync(store), grant => grant.SourceId == sourceIdA);
+            var grantB = Assert.Single(await WorkspaceTestGrantReader.ReadEnabledAsync(store), grant => grant.SourceId == sourceIdB);
             var drains = new Dictionary<string, AsyncDrainFailureReconciler>(StringComparer.Ordinal);
             var owner = new WorkspaceResourcesFactory(new MarkdownSourceScanner(), (_, grant, _) =>
             {
@@ -231,7 +231,7 @@ public sealed class WorkspaceExplorerTests
             var store = await WorkspaceStore.OpenAsync(data, WorkspaceId.Create());
             var sourceId = Guid.NewGuid().ToString("N");
             await store.GrantSourceAsync(sourceId, source);
-            var grant = Assert.Single(await store.GetEnabledSourcesAsync());
+            var grant = Assert.Single(await WorkspaceTestGrantReader.ReadEnabledAsync(store));
             await store.IndexCompleteSourceAsync(sourceId, await CompleteScan(source));
             var racingSession = new ReauthorizingCleanupSession(store, sourceId, source);
             var owner = new WorkspaceResourcesFactory(new MarkdownSourceScanner()).Create(racingSession, [grant], CancellationToken.None);
@@ -268,7 +268,7 @@ public sealed class WorkspaceExplorerTests
             await store.RebuildIndexAsync();
             Assert.Empty(await SearchScopeAsync(store, "persistent"));
             Assert.Equal("must-survive-index-rebuild", await store.GetAsync("user-note"));
-            Assert.NotNull(await store.GetEnabledSourcesAsync());
+            Assert.NotNull(await WorkspaceTestGrantReader.ReadEnabledAsync(store));
         }
         finally { Directory.Delete(data, true); Directory.Delete(source, true); }
     }
@@ -330,7 +330,7 @@ public sealed class WorkspaceExplorerTests
 
             await revalidated.Task.WaitAsync(TimeSpan.FromSeconds(3));
             Assert.Empty(hits);
-            Assert.Empty(await store.GetEnabledSourcesAsync());
+            Assert.Empty(await WorkspaceTestGrantReader.ReadEnabledAsync(store));
         }
         finally { Directory.Delete(data, true); Directory.Delete(source, true); }
     }
@@ -346,7 +346,7 @@ public sealed class WorkspaceExplorerTests
             await File.WriteAllTextAsync(Path.Combine(source, "note.md"), "initial content");
             var store = await WorkspaceStore.OpenAsync(data, WorkspaceId.Create()); var sourceId = Guid.NewGuid().ToString("N");
             await store.GrantSourceAsync(sourceId, source);
-            var grant = Assert.Single(await store.GetEnabledSourcesAsync());
+            var grant = Assert.Single(await WorkspaceTestGrantReader.ReadEnabledAsync(store));
             var reconciliation = new ReconcileSource(new MarkdownSourceScanner());
             reconciler = new MarkdownSourceReconciler(store, grant, reconciliation);
             var initial = await reconciler.ReconcileAsync(grant);
@@ -395,7 +395,7 @@ public sealed class WorkspaceExplorerTests
             var store = await WorkspaceStore.OpenAsync(data, WorkspaceId.Create());
             var sourceId = Guid.NewGuid().ToString("N");
             await store.GrantSourceAsync(sourceId, source);
-            var grant = Assert.Single(await store.GetEnabledSourcesAsync());
+            var grant = Assert.Single(await WorkspaceTestGrantReader.ReadEnabledAsync(store));
             await store.IndexCompleteSourceAsync(sourceId, await new MarkdownSourceScanner().ScanAsync(source));
             var rowsBefore = await CountIndexedRowsAsync(data, store.Id, sourceId);
             await File.WriteAllTextAsync(Path.Combine(source, "note.md"), "replacement phrase");
@@ -407,7 +407,7 @@ public sealed class WorkspaceExplorerTests
             Assert.Equal(SourceReconciliationDisposition.NotAuthorized, result.Disposition);
             Assert.Empty(result.Documents);
             Assert.Equal(rowsBefore, await CountIndexedRowsAsync(data, store.Id, sourceId));
-            Assert.Empty(await store.GetEnabledSourcesAsync());
+            Assert.Empty(await WorkspaceTestGrantReader.ReadEnabledAsync(store));
         }
         finally
         {
@@ -419,7 +419,7 @@ public sealed class WorkspaceExplorerTests
 
     private static async Task<IReadOnlyList<MaiksB.Studio.Core.Search.SearchHit>> SearchScopeAsync(WorkspaceStore store, string query, int limit = 20)
     {
-        var scope = (await store.GetEnabledSourcesAsync()).Select(source => source.SourceId).ToArray();
+        var scope = (await WorkspaceTestGrantReader.ReadEnabledAsync(store)).Select(source => source.SourceId).ToArray();
         return await store.SearchAsync(store.Id, query, limit, scope, CancellationToken.None);
     }
 
@@ -508,7 +508,6 @@ public sealed class WorkspaceExplorerTests
         public Task<SourceReconciliationResult> ReconcileAsync(SourceGrant expectedGrant, CancellationToken cancellationToken = default) =>
             Task.FromResult(new SourceReconciliationResult(SourceReconciliationDisposition.Indexed,
                 new MarkdownScanResult(ScanStatus.Complete, Array.Empty<MarkdownDocument>(), SourcePath: expectedGrant.Root)));
-        public void SignalForReconciliation() { }
         public void Dispose() { }
         public async ValueTask DisposeAsync()
         {
@@ -522,7 +521,6 @@ public sealed class WorkspaceExplorerTests
     {
         public bool ReauthorizedDuringCleanup { get; private set; }
         public string Id => inner.Id;
-        public Task<IReadOnlyList<SourceGrant>> GetEnabledSourcesAsync(CancellationToken cancellationToken = default) => inner.GetEnabledSourcesAsync(cancellationToken);
         public Task<IReadOnlyCollection<string>> GetIndexedSourceIdsAsync(string workspaceId, CancellationToken cancellationToken = default) => inner.GetIndexedSourceIdsAsync(workspaceId, cancellationToken);
         public Task DisableSourceAsync(string id, CancellationToken cancellationToken = default) => inner.DisableSourceAsync(id, cancellationToken);
         public Task<SourceIndexCleanupDisposition> CleanupRevokedSourceAsync(string id, CancellationToken cancellationToken = default) => ReauthorizeThenCleanAsync(id, cancellationToken);

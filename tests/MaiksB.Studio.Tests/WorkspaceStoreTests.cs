@@ -1,9 +1,8 @@
+using MaiksB.Studio.Infrastructure.Sources;
 using MaiksB.Studio.Persistence;
-using MaiksB.Studio.Core;
+using MaiksB.Studio.Core.Workspaces;
 using MaiksB.Studio.Core.Search;
 using MaiksB.Studio.Core.Sources;
-using MaiksB.Studio.Core.Workspaces;
-using MaiksB.Studio.Sources;
 using Microsoft.Data.Sqlite;
 using System.Diagnostics;
 
@@ -104,7 +103,7 @@ public sealed class WorkspaceStoreTests
             await store.DisableSourceAsync(disabledId);
             await store.GrantSourceAsync(activeId, Path.Combine(root, "active"));
 
-            var enabled = await store.GetEnabledSourcesAsync();
+            var enabled = await store.ReadEnabledGrantsForTestAsync();
             var allGrants = await ((ISourceGrantStore)store).GetSourceGrantsAsync(id.Value, CancellationToken.None);
 
             Assert.Equal(activeId, Assert.Single(enabled).SourceId);

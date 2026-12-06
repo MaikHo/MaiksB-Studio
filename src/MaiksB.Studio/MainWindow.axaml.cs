@@ -3,44 +3,121 @@ using Avalonia.Markup.Xaml;
 using Avalonia.Controls;
 using MaiksB.Studio.Sources;
 using MaiksB.Studio.ViewModels;
+using MaiksB.Studio.Views;
 using ReactiveUI;
 using System.Reactive.Disposables;
+using System.Diagnostics;
 
 namespace MaiksB.Studio;
 
-/// <summary>The local workspace explorer window.</summary>
-public sealed partial class MainWindow : ReactiveWindow<WorkspaceViewModel>
+/// <summary>The local desktop shell composing workspace, source, search, and document views.</summary>
+public sealed partial class MainWindow : ReactiveWindow<DesktopShellViewModel>
 {
     private readonly IMarkdownFolderPicker _folderPicker;
+    private bool _closeApproved;
 
-    /// <summary>Creates the production window with its DI-composed presentation model and window-bound picker.</summary>
-    public MainWindow(WorkspaceViewModel viewModel)
-        : this(viewModel, window => new AvaloniaMarkdownFolderPicker(window)) { }
+    internal event Action? CloseRequested;
 
-    /// <summary>Creates a window with an explicit picker fixture for headless interaction tests.</summary>
-    internal MainWindow(WorkspaceViewModel viewModel, IMarkdownFolderPicker folderPicker)
-        : this(viewModel, _ => folderPicker ?? throw new ArgumentNullException(nameof(folderPicker))) { }
+    /// <summary>Creates the production window from the specialized module instances.</summary>
+    public MainWindow(WorkspaceViewModel workspace, SearchViewModel search, DocumentViewModel document,
+        SourceManagerViewModel sourceManager)
+        : this(workspace, search, document, sourceManager, window => new AvaloniaMarkdownFolderPicker(window)) { }
 
-    private MainWindow(WorkspaceViewModel viewModel, Func<MainWindow, IMarkdownFolderPicker> folderPickerFactory)
+    internal MainWindow(WorkspaceViewModel workspace, SearchViewModel search, DocumentViewModel document,
+        SourceManagerViewModel sourceManager, IMarkdownFolderPicker folderPicker)
+        : this(workspace, search, document, sourceManager,
+            _ => folderPicker ?? throw new ArgumentNullException(nameof(folderPicker))) { }
+
+    private MainWindow(WorkspaceViewModel workspace, SearchViewModel search, DocumentViewModel document,
+        SourceManagerViewModel sourceManager, Func<MainWindow, IMarkdownFolderPicker> folderPickerFactory)
     {
-        ArgumentNullException.ThrowIfNull(viewModel);
+        ArgumentNullException.ThrowIfNull(workspace);
+        ArgumentNullException.ThrowIfNull(search);
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(sourceManager);
         AvaloniaXamlLoader.Load(this);
-        ViewModel = viewModel;
-        DataContext = viewModel;
+        ViewModel = new DesktopShellViewModel(workspace, search, sourceManager, document);
+        DataContext = ViewModel;
+        var workspaceView = this.FindControl<WorkspaceView>("WorkspaceSelectionView")!;
+        workspaceView.ViewModel = workspace;
+        workspaceView.DataContext = workspace;
+        var searchView = this.FindControl<SearchView>("SearchInputView")!;
+        searchView.ViewModel = search;
+        searchView.DataContext = search;
+        var sourceView = this.FindControl<SourceManagerView>("SourceManagerView")!;
+        sourceView.ViewModel = sourceManager;
+        sourceView.DataContext = sourceManager;
+        var documentView = this.FindControl<DocumentView>("DocumentView")!;
+        documentView.ViewModel = document;
+        documentView.DataContext = document;
+        documentView.Search = search;
         _folderPicker = folderPickerFactory(this);
         this.WhenActivated(disposables =>
         {
-            viewModel.ActivateOperations();
-            Disposable.Create(viewModel.DeactivateOperations).DisposeWith(disposables);
-            viewModel.PickFolder.RegisterHandler(context =>
+            ViewModel!.Operations.Deactivate();
+            ViewModel.Operations.Activate();
+            ViewModel.Presentation.CaptureOwner().Resources?.Activate();
+            Disposable.Create(ViewModel.Operations.Deactivate).DisposeWith(disposables);
+            workspace.PickFolder.RegisterHandler(context =>
             {
-                var initialPath = context.Input.OpenWorkspace ? viewModel.Copy.OpenWorkspace : viewModel.Copy.ImportFolder;
+                var pending = _folderPicker.PickFolderAsync(workspace.OpenWorkspaceLabel, context.Input.CancellationToken);
+                context.SetOutput(pending);
+            }).DisposeWith(disposables);
+            sourceManager.PickFolder.RegisterHandler(context =>
+            {
+                var initialPath = sourceManager.ImportLabel;
                 var pending = _folderPicker.PickFolderAsync(initialPath, context.Input.CancellationToken);
                 context.SetOutput(pending);
             }).DisposeWith(disposables);
         });
-        Closing += (_, _) => viewModel.DeactivateOperations();
-        Closed += (_, _) => _ = viewModel.DisposeSourceWatchersAsync();
+        Closing += OnClosing;
     }
 
+    private void OnClosing(object? sender, WindowClosingEventArgs args)
+    {
+        if (_closeApproved) return;
+        if (CloseRequested is null)
+        {
+            // Headless view fixtures have no application lifetime to coordinate. Production App wires this
+            // adapter before showing the window and owns the asynchronous shutdown sequence.
+            ViewModel!.Operations.Deactivate();
+            return;
+        }
+
+        args.Cancel = true;
+        try { CloseRequested.Invoke(); }
+        catch (Exception error)
+        {
+            Trace.TraceError("A window-close observer failed; the close remains cancelled ({0}).", error.GetType().Name);
+        }
+        finally { args.Cancel = true; }
+    }
+
+    internal void ApproveClose() => _closeApproved = true;
+
+    internal void ClearCloseApproval() => _closeApproved = false;
+
+    internal void SetShutdownStatus(string? message)
+    {
+        TextBlock? status;
+        try { status = this.FindControl<TextBlock>("ShutdownStatus"); }
+        catch (Exception error)
+        {
+            Trace.TraceError("The shutdown-status control could not be resolved ({0}).", error.GetType().Name);
+            return;
+        }
+        if (status is null) return;
+
+        try { status.Text = message; }
+        catch (Exception error)
+        {
+            Trace.TraceError("A shutdown-status observer failed while updating text ({0}).", error.GetType().Name);
+        }
+
+        try { status.IsVisible = !string.IsNullOrEmpty(message); }
+        catch (Exception error)
+        {
+            Trace.TraceError("A shutdown-status observer failed while updating visibility ({0}).", error.GetType().Name);
+        }
+    }
 }

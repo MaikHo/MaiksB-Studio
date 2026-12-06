@@ -1,4 +1,4 @@
-namespace MaiksB.Studio.Sources;
+namespace MaiksB.Studio.Core.Sources;
 
 /// <summary>Outcome of one bounded, read-only Markdown scan.</summary>
 public enum ScanStatus

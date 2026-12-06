@@ -45,4 +45,6 @@
   <data name="MarkdownUnsupported" xml:space="preserve"><value>Markdown-Inhalt wird nicht dargestellt:</value></data>
   <data name="MarkdownLimitReached" xml:space="preserve"><value>Weitere Inhalte wurden wegen der sicheren Darstellungsgrenze ausgelassen.</value></data>
   <data name="MarkdownImageNotLoaded" xml:space="preserve"><value>Bild nicht geladen</value></data>
+  <data name="ShutdownWaiting" xml:space="preserve"><value>Die Bereinigung läuft noch. Die Anwendung bleibt geöffnet; bitte später erneut schließen.</value></data>
+  <data name="ShutdownFailed" xml:space="preserve"><value>Die Bereinigung konnte nicht sicher bestätigt werden. Die Anwendung bleibt geöffnet.</value></data>
 </root>

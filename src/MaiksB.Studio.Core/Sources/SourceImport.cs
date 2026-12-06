@@ -1,4 +1,4 @@
-namespace MaiksB.Studio.Sources;
+namespace MaiksB.Studio.Core.Sources;
 
 /// <summary>Filesystem scan contract consumed by the source-import use case.</summary>
 public interface IMarkdownSourceScanner

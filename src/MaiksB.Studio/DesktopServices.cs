@@ -1,3 +1,5 @@
+using MaiksB.Studio.Infrastructure.Sources;
+using MaiksB.Studio.Infrastructure.Workspaces;
 using Microsoft.Extensions.DependencyInjection;
 using MaiksB.Studio.ViewModels;
 using MaiksB.Studio.Sources;
@@ -6,6 +8,8 @@ using MaiksB.Studio.Persistence;
 using MaiksB.Studio.Core.Workspaces;
 using MaiksB.Studio.Core.Sources;
 using MaiksB.Studio.Views;
+using System.Runtime.ExceptionServices;
+using ReactiveUI;
 
 namespace MaiksB.Studio;
 
@@ -29,12 +33,56 @@ public static class DesktopServices
         services.AddSingleton<IWorkspaceResourcesFactory, WorkspaceResourcesFactory>();
         services.AddSingleton<OpenWorkspace>();
         services.AddSingleton<RevokeSource>();
-        services.AddTransient<WorkspaceViewModel>();
-        services.AddTransient<MainWindow>();
+        services.AddTransient<MainWindow>(provider =>
+        {
+            var dispatcher = provider.GetRequiredService<IUiDispatcher>();
+            var presentation = new WorkspacePresentationContext();
+            var operations = new WorkspaceOperationLifecycle(dispatcher);
+            var search = new SearchViewModel(provider.GetRequiredService<SearchDocuments>(), presentation, operations, dispatcher);
+            SourceManagerViewModel? sourceManager = null;
+            var document = new DocumentViewModel(search.WhenAnyValue(owner => owner.SelectedHit), search.IsSelected,
+                presentation, operations, provider.GetRequiredService<OpenSearchHit>(), dispatcher,
+                indexed => sourceManager?.ConfirmIndexed(indexed));
+            sourceManager = new SourceManagerViewModel(provider.GetRequiredService<ImportMarkdownSource>(),
+                provider.GetRequiredService<RevokeSource>(), presentation, operations, dispatcher,
+                document.ApplySourceScan, sourceId => ApplySourceRevocation(sourceId, search, document));
+            var workspace = new WorkspaceViewModel(provider.GetRequiredService<OpenWorkspace>(), presentation,
+                operations, dispatcher, opened => ApplyWorkspaceAdoption(opened, document, search, sourceManager));
+            return new MainWindow(workspace, search, document, sourceManager);
+        });
         return services.BuildServiceProvider(new ServiceProviderOptions
         {
             ValidateScopes = true,
             ValidateOnBuild = true
         });
+    }
+
+    /// <summary>Resets each workspace-scoped presentation even if one module's synchronous observer throws.</summary>
+    internal static void ApplyWorkspaceAdoption(WorkspaceOpenPresentation opened,
+        DocumentViewModel document, SearchViewModel search, SourceManagerViewModel sourceManager)
+    {
+        List<Exception>? failures = null;
+        try { document.ApplyWorkspaceAdoption(opened); }
+        catch (Exception error) { (failures ??= []).Add(error); }
+        try { search.ClearForWorkspaceChange(); }
+        catch (Exception error) { (failures ??= []).Add(error); }
+        try { sourceManager.ApplyWorkspaceAdoption(opened); }
+        catch (Exception error) { (failures ??= []).Add(error); }
+
+        if (failures is null) return;
+        if (failures.Count == 1) ExceptionDispatchInfo.Capture(failures[0]).Throw();
+        throw new AggregateException("Multiple workspace presentation observers failed.", failures);
+    }
+
+    private static void ApplySourceRevocation(string sourceId, SearchViewModel search, DocumentViewModel document)
+    {
+        List<Exception>? failures = null;
+        try { search.RemoveSource(sourceId); }
+        catch (Exception error) { (failures ??= []).Add(error); }
+        try { document.OnSourceRevoked(sourceId); }
+        catch (Exception error) { (failures ??= []).Add(error); }
+        if (failures is null) return;
+        if (failures.Count == 1) ExceptionDispatchInfo.Capture(failures[0]).Throw();
+        throw new AggregateException("Multiple source revocation observers failed.", failures);
     }
 }

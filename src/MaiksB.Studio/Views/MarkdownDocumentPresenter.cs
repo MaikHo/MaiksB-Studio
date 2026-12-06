@@ -1,6 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
-using MaiksB.Studio.Sources;
+using MaiksB.Studio.Core.Sources;
 
 namespace MaiksB.Studio.Views;
 

@@ -1,29 +1,28 @@
-using Avalonia.Controls.Documents;
+using MaiksB.Studio.Localization;
+using MaiksB.Studio.Infrastructure.Workspaces;
+using MaiksB.Studio.Infrastructure.Sources;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Avalonia.ReactiveUI;
 using MaiksB.Studio.ViewModels;
-using MaiksB.Studio.Core;
+using MaiksB.Studio.Core.Workspaces;
 using MaiksB.Studio.Core.Sources;
 using MaiksB.Studio.Sources;
 using MaiksB.Studio.Views;
-using MaiksB.Studio.Core.Workspaces;
 using Microsoft.Extensions.DependencyInjection;
 using MaiksB.Studio.Persistence;
-using System.Collections.Specialized;
-using System.Collections.Concurrent;
-using System.Diagnostics;
-using System.Runtime.CompilerServices;
-using System.Security.Cryptography;
 using System.Reactive.Threading.Tasks;
 using System.Reactive;
 using ReactiveUI;
 using System.Reactive.Linq;
 using System.Reflection;
 using Microsoft.Data.Sqlite;
+using System.ComponentModel;
 
 namespace MaiksB.Studio.Tests;
 
@@ -39,12 +38,51 @@ public sealed class WorkspaceWindowSmokeTests
 
     private static bool CanExecute(System.Windows.Input.ICommand command) => command.CanExecute(Unit.Default);
 
-    private static Task WaitForCanExecute(System.Windows.Input.ICommand command, bool expected) =>
-        ((ReactiveCommand<Unit, Unit>)command).CanExecute.FirstAsync(value => value == expected).ToTask()
-            .WaitAsync(TimeSpan.FromSeconds(3));
+    private static Task WaitForCanExecute(System.Windows.Input.ICommand command, bool expected)
+    {
+        var canExecute = command switch
+        {
+            ReactiveCommand<Unit, Unit> unitCommand => unitCommand.CanExecute,
+            ReactiveCommand<SearchHit, Unit> hitCommand => hitCommand.CanExecute,
+            _ => throw new InvalidOperationException("Unexpected command type in headless fixture.")
+        };
+        return canExecute.FirstAsync(value => value == expected).ToTask().WaitAsync(TimeSpan.FromSeconds(3));
+    }
 
-    private static Task<Unit> ExecuteBoundCommand(System.Windows.Input.ICommand command) =>
-        ((ReactiveCommand<Unit, Unit>)command).Execute().ToTask();
+    private static Task<Unit> ExecuteBoundCommand(System.Windows.Input.ICommand command, SearchHit? hit = null) => command switch
+    {
+        ReactiveCommand<Unit, Unit> unitCommand => unitCommand.Execute().ToTask(),
+        ReactiveCommand<SearchHit, Unit> hitCommand when hit is not null => hitCommand.Execute(hit).ToTask(),
+        _ => throw new InvalidOperationException("A search hit is required by this headless command.")
+    };
+
+    private static T FindSourceControl<T>(MainWindow window, string name) where T : Control =>
+        window.FindControl<SourceManagerView>("SourceManagerView")!.FindControl<T>(name)!;
+
+
+    private static T FindDocumentControl<T>(MainWindow window, string name) where T : Control =>
+        window.FindControl<DocumentView>("DocumentView")!.FindControl<T>(name)!;
+    private static Button FindSearchButton(MainWindow window) =>
+        window.FindControl<SearchView>("SearchInputView")!.FindControl<Button>("SearchButton")!;
+
+    private static Button FindOpenWorkspaceButton(MainWindow window) =>
+        window.FindControl<WorkspaceView>("WorkspaceSelectionView")!.FindControl<Button>("OpenWorkspaceButton")!;
+
+    private static Task<Unit> ExecuteSearch(DocumentViewModel viewModel, SearchViewModel search)
+    {
+        if (!viewModel.Operations.IsActive)
+            throw new InvalidOperationException("The containing window must activate the shared operation lifecycle before a search command.");
+        return ExecuteBoundCommand(search.SearchCommand);
+    }
+
+    private static void ActivateWindowOperations(WorkspaceViewModel workspace)
+    {
+        workspace.Operations.Deactivate();
+        workspace.Operations.Activate();
+        workspace.Presentation.CaptureOwner().Resources?.Activate();
+    }
+
+    private static void DeactivateWindowOperations(WorkspaceViewModel workspace) => workspace.Operations.Deactivate();
 
     private static void ExecuteBoundCommandDetached(System.Windows.Input.ICommand command)
     {
@@ -74,20 +112,260 @@ public sealed class WorkspaceWindowSmokeTests
         using var source = new TemporaryDirectory();
         using var workspace = new TemporaryDirectory();
         var scanner = new BlockingMarkdownScanner();
-        var viewModel = WorkspaceViewModelFixture.Create(importMarkdownSource: new ImportMarkdownSource(scanner));
+        var viewModelModules = WorkspaceViewModelFixture.Create(importMarkdownSource: new ImportMarkdownSource(scanner));
+        var viewModel = viewModelModules.Document;
+        var viewModelSearch = viewModelModules.Search;
+        var viewModelSources = viewModelModules.SourceManager;
+        var viewModelWorkspace = viewModelModules.Workspace;
 
-        var importing = viewModel.ImportFolderAsync(source.Path);
+        var importing = viewModelSources.ImportFolderAsync(source.Path);
         await scanner.Entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
-        await viewModel.OpenWorkspaceAsync(workspace.Path);
+        await viewModelWorkspace.OpenWorkspaceAsync(workspace.Path);
         scanner.Release.TrySetResult(new MarkdownScanResult(ScanStatus.Complete,
             [new("note.md", "synthetic")], SourcePath: System.IO.Path.GetFullPath(source.Path)));
         await importing;
 
-        Assert.True(viewModel.IsWorkspaceOpen);
+        Assert.True(viewModelWorkspace.IsWorkspaceOpen);
         Assert.Null(viewModel.Scan);
         Assert.Null(viewModel.LastCompleteScan);
-        Assert.DoesNotContain(source.Path, viewModel.ExplorerStatus, StringComparison.Ordinal);
-        viewModel.DisposeSourceWatchers();
+        Assert.DoesNotContain(source.Path, viewModelSources.Status, StringComparison.Ordinal);
+        await viewModelSources.DisposeWatchersAsync();
+    }
+
+    /// <summary>A successful workspace handoff invalidates the previous explorer error in the visible shell.</summary>
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task SuccessfulWorkspaceSwitchClearsPreviousExplorerError()
+    {
+        SetupHeadless();
+        using var workspace = new TemporaryDirectory();
+        var picker = new ControlledFolderPicker(workspace.Path)
+        {
+            Failure = new IOException("/private/synthetic-picker-error")
+        };
+        var modules = WorkspaceViewModelFixture.Create();
+        var explorer = modules.Document;
+        var explorerSearch = modules.Search;
+        var explorerSources = modules.SourceManager;
+        var workspaceViewModel = modules.Workspace;
+        var window = new MainWindow(workspaceViewModel, explorerSearch, explorer, explorerSources, picker);
+        window.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+
+        await ExecuteBoundCommand(FindSourceControl<Button>(window, "ImportButton")!.Command!);
+        Assert.Equal(SourceManagerViewModel.SourceOperationError.Expected, explorerSources.OperationError);
+        var errorMessage = FindSourceControl<TextBlock>(window, "OperationErrorMessage");
+        Assert.True(errorMessage?.IsVisible);
+        Assert.Equal(explorerSources.OperationErrorMessage, errorMessage!.Text);
+
+        picker.Failure = null;
+        await workspaceViewModel.OpenWorkspaceAsync(workspace.Path);
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+
+        Assert.Null(explorerSources.OperationError);
+        Assert.False(explorerSources.HasOperationError);
+        Assert.Empty(explorerSources.OperationErrorMessage);
+        Assert.False(errorMessage.IsVisible);
+        window.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        await explorerSources.DisposeWatchersAsync();
+    }
+
+    /// <summary>Workspace errors stay safe and localized, then clear when a newer Explorer operation starts.</summary>
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task WorkspacePickerErrorTracksLanguageAndClearsOnNextExplorerOperation()
+    {
+        SetupHeadless();
+        using var workspace = new TemporaryDirectory();
+        using var source = new TemporaryDirectory();
+        await File.WriteAllTextAsync(Path.Combine(source.Path, "note.md"), "synthetic content");
+        var picker = new ControlledFolderPicker(workspace.Path)
+        {
+            Failure = new IOException("/private/synthetic-workspace-error")
+        };
+        var modules = WorkspaceViewModelFixture.Create();
+        var explorer = modules.Document;
+        var explorerSearch = modules.Search;
+        var explorerSources = modules.SourceManager;
+        var workspaceViewModel = modules.Workspace;
+        var window = new MainWindow(workspaceViewModel, explorerSearch, explorer, explorerSources, picker);
+        window.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+
+        await ExecuteBoundCommand(FindOpenWorkspaceButton(window).Command!);
+        var status = window.FindControl<WorkspaceView>("WorkspaceSelectionView")!.FindControl<TextBlock>("WorkspaceStatus")!;
+        Assert.Equal(WorkspaceViewModel.WorkspaceOperationError.Expected, workspaceViewModel.OperationError);
+        Assert.Equal("Scan fehlgeschlagen. Bestehende Einträge bleiben erhalten.", status.Text);
+        Assert.DoesNotContain("private", status.Text, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("synthetic", status.Text, StringComparison.OrdinalIgnoreCase);
+
+        ExecuteBoundCommandDetached(window.FindControl<Button>("LanguageButton")!.Command!);
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.Equal("Scan failed. Existing entries are kept.", status.Text);
+
+        picker.Failure = null;
+        picker.Folder = source.Path;
+        var throwOnStatusNotification = true;
+        workspaceViewModel.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(workspaceViewModel.Status) && throwOnStatusNotification)
+            {
+                throwOnStatusNotification = false;
+                throw new InvalidOperationException("Synthetic status observer failure.");
+            }
+        };
+        var busyOperationEntered = false;
+        var busyObserverFailureReported = false;
+        await explorer.Operations.RunAsync((_, _) =>
+        {
+            busyOperationEntered = true;
+            return Task.CompletedTask;
+        }, CancellationToken.None,
+            (error, _, _) => busyObserverFailureReported = error is InvalidOperationException);
+        Assert.True(busyObserverFailureReported);
+        Assert.False(busyOperationEntered);
+        Assert.False(explorer.Operations.IsBusy);
+        Assert.Equal(1, picker.CallCount);
+
+        await ExecuteBoundCommand(FindSourceControl<Button>(window, "ImportButton")!.Command!);
+
+        Assert.Null(workspaceViewModel.OperationError);
+        Assert.Empty(workspaceViewModel.Status);
+        Assert.Equal(ScanStatus.Complete, explorer.Scan?.Status);
+        Assert.Equal(2, picker.CallCount);
+        window.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        await explorerSources.DisposeWatchersAsync();
+    }
+
+    /// <summary>A throwing error-status observer cannot interrupt workspace-bound projection reset.</summary>
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task ThrowingErrorStatusObserverCannotRetainPreviousWorkspaceProjection()
+    {
+        SetupHeadless();
+        using var workspaceA = new TemporaryDirectory();
+        using var workspaceB = new TemporaryDirectory();
+        using var sourceA = new TemporaryDirectory();
+        using var sourceB = new TemporaryDirectory();
+        await File.WriteAllTextAsync(Path.Combine(sourceA.Path, "a.md"), "workspace A marker phrase");
+        await File.WriteAllTextAsync(Path.Combine(sourceB.Path, "b.md"), "workspace B marker phrase");
+
+        var workspaceBId = WorkspaceId.Create();
+        var sourceBId = WorkspaceId.Create().Value;
+        var workspaceBStore = await WorkspaceStore.OpenAsync(workspaceB.Path, workspaceBId);
+        await ((ISourceGrantStore)workspaceBStore).GrantSourceAsync(workspaceBId.Value, sourceBId, sourceB.Path, CancellationToken.None);
+        var scanB = await new MarkdownSourceScanner().ScanAsync(sourceB.Path);
+        Assert.Equal(ScanStatus.Complete, scanB.Status);
+        await ((ISourceIndexer)workspaceBStore).IndexCompleteSourceAsync(workspaceBId.Value, sourceBId, scanB, CancellationToken.None);
+        await File.WriteAllTextAsync(Path.Combine(workspaceB.Path, ".maiksb-workspace-id"), workspaceBId.Value);
+
+        var picker = new ControlledFolderPicker(sourceA.Path);
+        var modules = WorkspaceViewModelFixture.Create(openHitScanner: new FailingOpenHitScanner());
+        var explorer = modules.Document;
+        var explorerSearch = modules.Search;
+        var explorerSources = modules.SourceManager;
+        var workspaceViewModel = modules.Workspace;
+        var window = new MainWindow(workspaceViewModel, explorerSearch, explorer, explorerSources, picker);
+        window.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        var sourcesView = FindSourceControl<ListBox>(window, "SourceListBox");
+        await workspaceViewModel.OpenWorkspaceAsync(workspaceA.Path);
+        await explorerSources.ImportFolderAsync(sourceA.Path);
+        Assert.NotNull(explorer.SelectedDocument);
+        Assert.Equal(ScanStatus.Complete, explorer.Scan?.Status);
+        var grantA = Assert.Single(explorerSources.Sources);
+        explorerSources.SelectedSource = grantA;
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.Same(grantA, sourcesView.SelectedItem);
+
+        explorerSearch.SearchQuery = "workspace A marker phrase";
+        await ExecuteSearch(explorer, explorerSearch);
+        var hitA = Assert.Single(explorerSearch.Results);
+        explorerSearch.SelectedHit = hitA;
+
+        Assert.False(await explorer.OpenSelectedHitAsync(hitA));
+        Assert.Equal(DocumentViewModel.DocumentOperationError.Expected, explorer.OperationError);
+        Assert.NotNull(explorer.SelectedDocument);
+        Assert.Equal(ScanStatus.Complete, explorer.Scan?.Status);
+        Assert.Single(explorerSearch.Results);
+
+        var observedErrorNotification = false;
+        PropertyChangedEventHandler observer = (_, args) =>
+        {
+            if (args.PropertyName != nameof(explorer.OperationErrorMessage) || observedErrorNotification) return;
+            observedErrorNotification = true;
+            throw new InvalidOperationException("Synthetic status observer failure.");
+        };
+        explorer.PropertyChanged += observer;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => workspaceViewModel.OpenWorkspaceAsync(workspaceB.Path));
+        explorer.PropertyChanged -= observer;
+
+        Assert.True(observedErrorNotification);
+        Assert.Equal(Path.GetFullPath(workspaceB.Path), workspaceViewModel.WorkspacePath);
+        Assert.True(workspaceViewModel.IsWorkspaceOpen);
+        Assert.Equal(Path.GetFullPath(workspaceB.Path), workspaceViewModel.WorkspacePath);
+        Assert.Null(explorer.SelectedDocument);
+        Assert.Null(explorer.Scan);
+        Assert.Null(explorer.LastCompleteScan);
+        Assert.Null(explorerSources.SelectedSource);
+        Assert.Empty(explorerSearch.Results);
+        Assert.Null(explorerSearch.SelectedHit);
+        Assert.Equal(sourceBId, Assert.Single(explorerSources.Sources).SourceId);
+        Assert.Null(explorer.OperationError);
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.Equal(sourceBId, Assert.Single(sourcesView.Items.Cast<SourceGrant>()).SourceId);
+        Assert.Null(sourcesView.SelectedItem);
+
+        explorerSearch.SearchQuery = "workspace B marker phrase";
+        await ExecuteSearch(explorer, explorerSearch);
+        var hitB = Assert.Single(explorerSearch.Results);
+        Assert.Equal(sourceBId, hitB.SourceId);
+
+        explorer.SelectedDocument = new MarkdownDocument("synthetic-b.md", "workspace B preview");
+        explorerSearch.SelectedHit = hitB;
+        explorerSources.SelectedSource = Assert.Single(explorerSources.Sources);
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        var sourceStatusObserverFailed = false;
+        PropertyChangedEventHandler sourceStatusObserver = (_, args) =>
+        {
+            if (args.PropertyName != nameof(explorerSources.Status) || sourceStatusObserverFailed) return;
+            sourceStatusObserverFailed = true;
+            throw new InvalidOperationException("Synthetic source status observer failure.");
+        };
+        explorerSources.PropertyChanged += sourceStatusObserver;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => workspaceViewModel.OpenWorkspaceAsync(workspaceB.Path));
+        explorerSources.PropertyChanged -= sourceStatusObserver;
+
+        Assert.True(sourceStatusObserverFailed);
+        Assert.Null(explorer.SelectedDocument);
+        Assert.Null(explorer.Scan);
+        Assert.Null(explorer.LastCompleteScan);
+        Assert.Empty(explorerSearch.Results);
+        Assert.Null(explorerSearch.SelectedHit);
+        Assert.Null(explorerSources.SelectedSource);
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.Equal(sourceBId, Assert.Single(sourcesView.Items.Cast<SourceGrant>()).SourceId);
+        Assert.Null(sourcesView.SelectedItem);
+
+        explorerSearch.SearchQuery = "workspace B marker phrase";
+        await ExecuteSearch(explorer, explorerSearch);
+        Assert.Equal(sourceBId, Assert.Single(explorerSearch.Results).SourceId);
+
+        picker.Folder = workspaceB.Path;
+        picker.WaitForCancellation = true;
+        var cancelledPickerOpen = ExecuteBoundCommand(FindOpenWorkspaceButton(window).Command!);
+        await picker.Called.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        ExecuteBoundCommandDetached(FindSourceControl<Button>(window, "CancelImportButton")!.Command!);
+        await cancelledPickerOpen.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal(Path.GetFullPath(workspaceB.Path), workspaceViewModel.WorkspacePath);
+        Assert.Equal(sourceBId, Assert.Single(explorerSources.Sources).SourceId);
+        Assert.Equal(sourceBId, Assert.Single(explorerSearch.Results).SourceId);
+
+        picker.WaitForCancellation = false;
+        await ExecuteBoundCommand(FindOpenWorkspaceButton(window).Command!);
+        Assert.Equal(Path.GetFullPath(workspaceB.Path), workspaceViewModel.WorkspacePath);
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.Equal(sourceBId, Assert.Single(sourcesView.Items.Cast<SourceGrant>()).SourceId);
+        window.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        await explorerSources.DisposeWatchersAsync();
     }
 
     /// <summary>Checks the production provider graph, constructor boundaries, and bindings on its loaded XAML instance.</summary>
@@ -97,14 +375,13 @@ public sealed class WorkspaceWindowSmokeTests
     {
         SetupHeadless();
 
-        var viewModelConstructors = typeof(WorkspaceViewModel).GetConstructors();
+        var viewModelConstructors = typeof(WorkspaceViewModel).GetConstructors(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
         var viewModelConstructor = Assert.Single(viewModelConstructors);
-        Assert.Equal(new[] { typeof(MaiksB.Studio.Core.Search.SearchDocuments),
-            typeof(ImportMarkdownSource), typeof(OpenWorkspace), typeof(RevokeSource),
-            typeof(OpenSearchHit), typeof(IUiDispatcher), typeof(IProgress<string>) },
+        Assert.Equal(new[] { typeof(OpenWorkspace), typeof(WorkspacePresentationContext),
+            typeof(WorkspaceOperationLifecycle), typeof(IUiDispatcher), typeof(Action<WorkspaceOpenPresentation>) },
             viewModelConstructor.GetParameters().Select(parameter => parameter.ParameterType));
         var windowConstructor = Assert.Single(typeof(MainWindow).GetConstructors());
-        Assert.Equal(new[] { typeof(WorkspaceViewModel) },
+        Assert.Equal(new[] { typeof(WorkspaceViewModel), typeof(SearchViewModel), typeof(DocumentViewModel), typeof(SourceManagerViewModel) },
             windowConstructor.GetParameters().Select(parameter => parameter.ParameterType));
 
         using var services = DesktopServices.CreateProvider();
@@ -118,19 +395,109 @@ public sealed class WorkspaceWindowSmokeTests
         Assert.Same(storeFactory, services.GetRequiredService<IWorkspaceSessionFactory>());
 
         var window = services.GetRequiredService<MainWindow>();
-        var viewModel = Assert.IsType<WorkspaceViewModel>(window.ViewModel);
-        Assert.Same(viewModel, window.DataContext);
-        Assert.NotSame(viewModel, services.GetRequiredService<WorkspaceViewModel>());
-        Assert.NotSame(window, services.GetRequiredService<MainWindow>());
+        var shell = Assert.IsType<DesktopShellViewModel>(window.ViewModel);
+        var viewModel = shell.Document;
+        var viewModelSearch = shell.Search;
+        var workspaceViewModel = Assert.IsType<WorkspaceViewModel>(window.FindControl<WorkspaceView>("WorkspaceSelectionView")!.ViewModel);
+        Assert.Same(shell, window.DataContext);
+        var secondWindow = services.GetRequiredService<MainWindow>();
+        Assert.NotSame(window, secondWindow);
+        Assert.NotSame(workspaceViewModel, secondWindow.FindControl<WorkspaceView>("WorkspaceSelectionView")!.ViewModel);
 
         window.Show();
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        var closeRequests = 0;
+        var closeInProgress = 0;
+        var insideNativeClosing = false;
+        var finalPhases = 0;
+        window.CloseRequested += () =>
+        {
+            closeRequests++;
+            if (Interlocked.CompareExchange(ref closeInProgress, 1, 0) != 0) return;
+            App.QueueFinalShutdown(() =>
+            {
+                Assert.False(insideNativeClosing);
+                finalPhases++;
+                window.ApproveClose();
+                window.Close();
+            });
+        };
         Assert.Equal("Maik’s B-Studio", window.Title);
-        Assert.Same(viewModel.SearchCommand, window.FindControl<Button>("SearchButton")!.Command);
-        Assert.Equal("Noch kein Arbeitsbereich geöffnet", window.FindControl<TextBlock>("EmptyStateTitle")!.Text);
+        Assert.Same(viewModelSearch.SearchCommand, FindSearchButton(window).Command);
+        Assert.Equal("Noch kein Arbeitsbereich geöffnet", FindDocumentControl<TextBlock>(window, "EmptyStateTitle")!.Text);
+        insideNativeClosing = true;
         window.Close();
+        insideNativeClosing = false;
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        await viewModel.DisposeSourceWatchersAsync();
+        Assert.Equal(1, closeRequests);
+        Assert.True(window.IsVisible);
+        Assert.Equal(0, finalPhases);
+        insideNativeClosing = true;
+        window.Close();
+        insideNativeClosing = false;
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.Equal(2, closeRequests);
+        Assert.True(window.IsVisible);
+        Assert.Equal(0, finalPhases);
+        var status = window.FindControl<TextBlock>("ShutdownStatus")!;
+        window.SetShutdownStatus(shell.Workspace.Copy.ShutdownWaiting);
+        Assert.True(status.IsVisible);
+        Assert.Equal("Die Bereinigung läuft noch. Die Anwendung bleibt geöffnet; bitte später erneut schließen.", status.Text);
+        window.SetShutdownStatus(MaiksB.Studio.Localization.WorkspaceCopy.For(UiLanguage.English).ShutdownFailed);
+        Assert.True(status.IsVisible);
+        Assert.Equal("Cleanup could not be safely confirmed. The application remains open.", status.Text);
+        window.SetShutdownStatus(null);
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Background);
+        Assert.False(window.IsVisible);
+        Assert.Equal(1, finalPhases);
+        await window.ViewModel.Sources.DisposeWatchersAsync();
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task ThrowingShutdownStatusObserverCannotBypassCancelledWindowClose()
+    {
+        SetupHeadless();
+
+        using var services = DesktopServices.CreateProvider();
+        var window = services.GetRequiredService<MainWindow>();
+        window.Show();
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+
+        var status = window.FindControl<TextBlock>("ShutdownStatus")!;
+        window.SetShutdownStatus("synthetic previous timeout");
+        EventHandler<AvaloniaPropertyChangedEventArgs> observer = (_, args) =>
+        {
+            if (args.Property == TextBlock.TextProperty && status.Text is null)
+                throw new InvalidOperationException("synthetic status observer failure");
+        };
+        Action clearStatus = () => window.SetShutdownStatus(null);
+        Action throwingCloseObserver = () => throw new InvalidOperationException("synthetic close observer failure");
+        status.PropertyChanged += observer;
+        window.CloseRequested += clearStatus;
+
+        try
+        {
+            var error = Record.Exception(window.Close);
+            Assert.Null(error);
+            Assert.True(window.IsVisible);
+
+            window.CloseRequested -= clearStatus;
+            window.CloseRequested += throwingCloseObserver;
+            var observerError = Record.Exception(window.Close);
+            Assert.Null(observerError);
+            Assert.True(window.IsVisible);
+        }
+        finally
+        {
+            window.CloseRequested -= clearStatus;
+            window.CloseRequested -= throwingCloseObserver;
+            status.PropertyChanged -= observer;
+            window.ApproveClose();
+            window.Close();
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Background);
+            await window.ViewModel!.Sources.DisposeWatchersAsync();
+        }
     }
 
     /// <summary>Checks automatic activation, deactivation, and state refresh through real headless windows.</summary>
@@ -142,8 +509,12 @@ public sealed class WorkspaceWindowSmokeTests
 
         using var services = DesktopServices.CreateProvider();
         var window = services.GetRequiredService<MainWindow>();
-        var viewModel = window.ViewModel!;
-        var markdownPresenter = window.FindControl<MarkdownDocumentPresenter>("MarkdownPreview");
+        var shell = window.ViewModel!;
+        var viewModel = shell.Document;
+        var viewModelSearch = shell.Search;
+        var viewModelSources = shell.Sources;
+        var viewModelWorkspace = window.FindControl<WorkspaceView>("WorkspaceSelectionView")!.ViewModel!;
+        var markdownPresenter = FindDocumentControl<MarkdownDocumentPresenter>(window, "MarkdownPreview");
         Assert.NotNull(markdownPresenter);
         Assert.Null(markdownPresenter.Content);
         var activationCount = 0;
@@ -157,18 +528,36 @@ public sealed class WorkspaceWindowSmokeTests
         Assert.Equal(1, activationCount);
         Assert.Equal(0, deactivationCount);
         Assert.Equal("Maik’s B-Studio", window.Title);
-        Assert.Equal("Noch kein Arbeitsbereich geöffnet", window.FindControl<TextBlock>("EmptyStateTitle")?.Text);
+        Assert.Equal("Noch kein Arbeitsbereich geöffnet", FindDocumentControl<TextBlock>(window, "EmptyStateTitle")?.Text);
+        Assert.Equal("Arbeitsbereich öffnen", Assert.IsType<TextBlock>(FindOpenWorkspaceButton(window).Content).Text);
+
+        var searchView = window.FindControl<SearchView>("SearchInputView");
+        Assert.NotNull(searchView);
+        Assert.Same(viewModelSearch, searchView.DataContext);
+        var searchBox = searchView.FindControl<TextBox>("SearchBox");
+        Assert.NotNull(searchBox);
+        searchBox.Text = "typed from modular view";
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.Equal("typed from modular view", viewModelSearch.SearchQuery);
+        Assert.Same(viewModelSearch.SearchCommand, FindSearchButton(window).Command);
+        FindDocumentControl<TabControl>(window, "WorkspaceTabs")!.SelectedIndex = 1;
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        var embeddedSearchResults = FindDocumentControl<SearchResultsView>(window, "EmbeddedSearchResultsView");
+        Assert.NotNull(embeddedSearchResults);
+        Assert.Same(viewModelSearch, embeddedSearchResults.DataContext);
 
         window.FindControl<Button>("LanguageButton")!.Command!.Execute(null);
-        Assert.Equal("No workspace is open yet", window.FindControl<TextBlock>("EmptyStateTitle")?.Text);
-        Assert.Equal("Select Markdown folder", window.FindControl<Button>("ImportButton")?.Content is TextBlock pickerLabel ? pickerLabel.Text : null);
+        Assert.Equal("No workspace is open yet", FindDocumentControl<TextBlock>(window, "EmptyStateTitle")?.Text);
+        Assert.Equal("Open workspace", Assert.IsType<TextBlock>(FindOpenWorkspaceButton(window).Content).Text);
+        Assert.Equal("Search", FindSearchButton(window).Content is TextBlock searchLabel ? searchLabel.Text : null);
+        Assert.Equal("Select Markdown folder", FindSourceControl<Button>(window, "ImportButton")?.Content is TextBlock pickerLabel ? pickerLabel.Text : null);
         var source = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(source);
         try
         {
             await File.WriteAllTextAsync(Path.Combine(source, "note.md"), "synthetic");
-            await viewModel.ImportFolderAsync(source);
-            Assert.Equal("Scan complete: 1 Markdown files.", window.FindControl<TextBlock>("ScanSummary")?.Text);
+            await viewModelSources.ImportFolderAsync(source);
+            Assert.Equal("Scan complete: 1 Markdown files.", FindDocumentControl<TextBlock>(window, "ScanSummary")?.Text);
             Assert.NotNull(viewModel.SelectedDocument);
             Assert.IsType<StackPanel>(markdownPresenter.Content);
         }
@@ -179,20 +568,61 @@ public sealed class WorkspaceWindowSmokeTests
         Assert.Equal(1, activationCount);
         Assert.Equal(1, deactivationCount);
         var copyAtDeactivation = viewModel.Copy;
-        viewModel.Language = UiLanguage.Deutsch;
-        Assert.Same(copyAtDeactivation, viewModel.Copy);
+        viewModelWorkspace.Language = UiLanguage.Deutsch;
+        Assert.NotSame(copyAtDeactivation, viewModel.Copy);
+        Assert.Equal("Noch kein Arbeitsbereich geöffnet", viewModel.Copy.EmptyTitle);
 
-        var secondWindow = new MainWindow(viewModel);
+        var secondWindow = new MainWindow(viewModelWorkspace, viewModelSearch, viewModel, viewModelSources);
         secondWindow.Show();
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
 
         Assert.Equal(2, activationCount);
         Assert.Equal(1, deactivationCount);
-        Assert.Equal("Noch kein Arbeitsbereich geöffnet", secondWindow.FindControl<TextBlock>("EmptyStateTitle")?.Text);
+        Assert.Equal("Noch kein Arbeitsbereich geöffnet", FindDocumentControl<TextBlock>(secondWindow, "EmptyStateTitle")?.Text);
 
         secondWindow.Close();
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
         Assert.Equal(2, deactivationCount);
+
+        using var workspace = new TemporaryDirectory();
+        using var sourceRoot = new TemporaryDirectory();
+        await File.WriteAllTextAsync(Path.Combine(sourceRoot.Path, "note.md"), "source manager binding");
+        var sourceModules = WorkspaceViewModelFixture.Create();
+        var sourceWindow = new MainWindow(sourceModules.Workspace, sourceModules.Search, sourceModules.Document, sourceModules.SourceManager,
+            new SequenceFolderPicker(sourceRoot.Path));
+        sourceWindow.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        await sourceModules.Workspace.OpenWorkspaceAsync(workspace.Path);
+
+        var sourceView = sourceWindow.FindControl<SourceManagerView>("SourceManagerView")!;
+        Assert.Same(sourceModules.SourceManager, sourceView.ViewModel);
+        var import = FindSourceControl<Button>(sourceWindow, "ImportButton");
+        var reindex = FindSourceControl<Button>(sourceWindow, "ReindexButton");
+        var revoke = FindSourceControl<Button>(sourceWindow, "RevokeButton");
+        Assert.Same(sourceModules.SourceManager.ImportSourceCommand, import.Command);
+        Assert.Same(sourceModules.SourceManager.ReindexCommand, reindex.Command);
+        Assert.Same(sourceModules.SourceManager.RevokeCommand, revoke.Command);
+        Assert.False(CanExecute(reindex.Command!));
+        Assert.False(CanExecute(revoke.Command!));
+
+        await ExecuteBoundCommand(import.Command!);
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        var grant = Assert.Single(sourceModules.SourceManager.Sources);
+        var list = FindSourceControl<ListBox>(sourceWindow, "SourceListBox");
+        sourceModules.SourceManager.SelectedSource = grant;
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.Same(grant, list.SelectedItem);
+        Assert.True(CanExecute(reindex.Command!));
+        Assert.True(CanExecute(revoke.Command!));
+        Assert.Equal("Markdown-Ordner auswählen", Assert.IsType<TextBlock>(import.Content).Text);
+
+        ExecuteBoundCommandDetached(sourceWindow.FindControl<Button>("LanguageButton")!.Command!);
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.Equal("Select Markdown folder", Assert.IsType<TextBlock>(import.Content).Text);
+        Assert.Equal("Granted sources", FindSourceControl<TextBlock>(sourceWindow, "SourcesHeading").Text);
+        ExecuteBoundCommandDetached(sourceWindow.FindControl<Button>("LanguageButton")!.Command!);
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        sourceWindow.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        await sourceModules.SourceManager.DisposeWatchersAsync();
 
         using var pickerSource = new TemporaryDirectory();
         await File.WriteAllTextAsync(Path.Combine(pickerSource.Path, "selected.md"), "synthetic");
@@ -208,52 +638,60 @@ public sealed class WorkspaceWindowSmokeTests
             try { ExecuteBoundCommandDetached(cancelCommand!); }
             catch (Exception error) { cancelCallbackError = error; }
         });
-        var pickerViewModel = WorkspaceViewModelFixture.Create(progress, new MarkdownSourceScanner());
-        pickerWindow = new MainWindow(pickerViewModel, picker);
+        var pickerViewModelModules = WorkspaceViewModelFixture.Create(progress, new MarkdownSourceScanner());
+        var pickerViewModel = pickerViewModelModules.Document;
+        var pickerViewModelSearch = pickerViewModelModules.Search;
+        var pickerViewModelSources = pickerViewModelModules.SourceManager;
+        var pickerViewModelWorkspace = pickerViewModelModules.Workspace;
+        pickerWindow = new MainWindow(pickerViewModelWorkspace, pickerViewModelSearch, pickerViewModel, pickerViewModelSources, picker);
         pickerWindow.Show();
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        cancelCommand = pickerWindow.FindControl<Button>("CancelImportButton")!.Command;
-        await ExecuteBoundCommand(pickerWindow.FindControl<Button>("ImportButton")!.Command!);
+        cancelCommand = FindSourceControl<Button>(pickerWindow, "CancelImportButton")!.Command;
+        await ExecuteBoundCommand(FindSourceControl<Button>(pickerWindow, "ImportButton")!.Command!);
         Assert.Equal(ScanStatus.Complete, pickerViewModel.LastCompleteScan?.Status);
 
         picker.WaitForCancellation = true;
-        var activeImport = ExecuteBoundCommand(pickerWindow.FindControl<Button>("ImportButton")!.Command!);
+        var activeImport = ExecuteBoundCommand(FindSourceControl<Button>(pickerWindow, "ImportButton")!.Command!);
         await picker.CalledAgain.Task.WaitAsync(TimeSpan.FromSeconds(3));
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        Assert.False(CanExecute(pickerWindow.FindControl<Button>("ImportButton")!.Command!));
-        Assert.True(CanExecute(pickerWindow.FindControl<Button>("CancelImportButton")!.Command!));
-        await ExecuteBoundCommand(pickerWindow.FindControl<Button>("ImportButton")!.Command!);
+        Assert.False(CanExecute(FindSourceControl<Button>(pickerWindow, "ImportButton")!.Command!));
+        Assert.True(CanExecute(FindSourceControl<Button>(pickerWindow, "CancelImportButton")!.Command!));
+        await ExecuteBoundCommand(FindSourceControl<Button>(pickerWindow, "ImportButton")!.Command!);
         Assert.Equal(2, picker.CallCount);
-        ExecuteBoundCommandDetached(pickerWindow.FindControl<Button>("CancelImportButton")!.Command!);
+        ExecuteBoundCommandDetached(FindSourceControl<Button>(pickerWindow, "CancelImportButton")!.Command!);
         await activeImport;
-        await WaitForCanExecute(pickerWindow.FindControl<Button>("ImportButton")!.Command!, true);
+        await WaitForCanExecute(FindSourceControl<Button>(pickerWindow, "ImportButton")!.Command!, true);
         Assert.Equal(ScanStatus.Cancelled, pickerViewModel.Scan?.Status);
         Assert.Equal(ScanStatus.Complete, pickerViewModel.LastCompleteScan?.Status);
         Assert.Equal("Scan abgebrochen. Bestehende Einträge bleiben erhalten.", pickerViewModel.ScanSummary);
-        pickerViewModel.Language = UiLanguage.English;
+        pickerViewModelModules.Workspace.Language = UiLanguage.English;
         Assert.Equal("Scan cancelled. Existing entries are kept.", pickerViewModel.ScanSummary);
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        Assert.True(CanExecute(pickerWindow.FindControl<Button>("ImportButton")!.Command!));
-        Assert.False(pickerViewModel.IsBusy);
+        Assert.True(CanExecute(FindSourceControl<Button>(pickerWindow, "ImportButton")!.Command!));
+        Assert.False(pickerViewModel.Operations.IsBusy);
         picker.WaitForCancellation = false;
         cancelNextScannedEntry = true;
-        await ExecuteBoundCommand(pickerWindow.FindControl<Button>("ImportButton")!.Command!);
+        await ExecuteBoundCommand(FindSourceControl<Button>(pickerWindow, "ImportButton")!.Command!);
         Assert.Null(cancelCallbackError);
         Assert.Equal(ScanStatus.Cancelled, pickerViewModel.Scan?.Status);
         Assert.Equal(ScanStatus.Complete, pickerViewModel.LastCompleteScan?.Status);
         picker.Failure = new InvalidOperationException("synthetic picker failure");
-        await ExecuteBoundCommand(pickerWindow.FindControl<Button>("ImportButton")!.Command!);
+        await ExecuteBoundCommand(FindSourceControl<Button>(pickerWindow, "ImportButton")!.Command!);
         Assert.Equal(ScanStatus.Failed, pickerViewModel.Scan?.Status);
         Assert.Equal(ScanStatus.Complete, pickerViewModel.LastCompleteScan?.Status);
         pickerWindow.Close();
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
 
         var closePicker = new ControlledFolderPicker(null) { WaitForCancellation = true };
-        var closeViewModel = WorkspaceViewModelFixture.Create();
-        var closeWindow = new MainWindow(closeViewModel, closePicker);
+        var closeViewModelModules = WorkspaceViewModelFixture.Create();
+        var closeViewModel = closeViewModelModules.Document;
+        var closeViewModelSearch = closeViewModelModules.Search;
+        var closeViewModelSources = closeViewModelModules.SourceManager;
+        var closeViewModelWorkspace = closeViewModelModules.Workspace;
+        var closeWindow = new MainWindow(closeViewModelWorkspace, closeViewModelSearch, closeViewModel, closeViewModelSources, closePicker);
         closeWindow.Show();
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        var closingImport = ExecuteBoundCommand(closeWindow.FindControl<Button>("ImportButton")!.Command!);
+        var closingImport = ExecuteBoundCommand(FindSourceControl<Button>(closeWindow, "ImportButton")!.Command!);
         await closePicker.Called.Task.WaitAsync(TimeSpan.FromSeconds(3));
         closeWindow.Close();
         await closingImport;
@@ -263,43 +701,54 @@ public sealed class WorkspaceWindowSmokeTests
         using var sourceFolder = new TemporaryDirectory();
         var notePath = Path.Combine(sourceFolder.Path, "same-name.md");
         await File.WriteAllTextAsync(notePath, "offline crimson notebook");
-        var explorerViewModel = WorkspaceViewModelFixture.Create();
-        var explorerWindow = new MainWindow(explorerViewModel, new SequenceFolderPicker(workspaceFolder.Path, sourceFolder.Path));
+        var explorerViewModelModules = WorkspaceViewModelFixture.Create();
+        var explorerViewModel = explorerViewModelModules.Document;
+        var explorerViewModelSearch = explorerViewModelModules.Search;
+        var explorerViewModelSources = explorerViewModelModules.SourceManager;
+        var explorerViewModelWorkspace = explorerViewModelModules.Workspace;
+        var explorerWindow = new MainWindow(explorerViewModelWorkspace, explorerViewModelSearch, explorerViewModel, explorerViewModelSources, new SequenceFolderPicker(workspaceFolder.Path, sourceFolder.Path));
         explorerWindow.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        Assert.NotNull(explorerWindow.FindControl<Button>("OpenWorkspaceButton"));
-        Assert.NotNull(explorerWindow.FindControl<Button>("SearchButton"));
-        Assert.NotNull(explorerWindow.FindControl<Button>("RevokeButton"));
-        await ExecuteBoundCommand(explorerWindow.FindControl<Button>("OpenWorkspaceButton")!.Command!);
-        Assert.True(explorerViewModel.IsWorkspaceOpen);
-        await ExecuteBoundCommand(explorerWindow.FindControl<Button>("ImportButton")!.Command!);
-        Assert.Single(explorerViewModel.Sources);
-        explorerViewModel.SearchQuery = "crimson notebook";
-        await ExecuteBoundCommand(explorerWindow.FindControl<Button>("SearchButton")!.Command!);
-        var firstHit = Assert.Single(explorerViewModel.SearchHits);
-        explorerViewModel.SelectedHit = firstHit;
-        await WaitForCanExecute(explorerWindow.FindControl<Button>("OpenResultButton")!.Command!, true);
-        await ExecuteBoundCommand(explorerWindow.FindControl<Button>("OpenResultButton")!.Command!);
+        var sourceList = FindSourceControl<ListBox>(explorerWindow, "SourceListBox");
+        Assert.Same(explorerViewModelWorkspace.OpenWorkspaceCommand, FindOpenWorkspaceButton(explorerWindow).Command);
+        Assert.NotNull(FindOpenWorkspaceButton(explorerWindow));
+        Assert.NotNull(FindSearchButton(explorerWindow));
+        Assert.NotNull(FindSourceControl<Button>(explorerWindow, "RevokeButton"));
+        await ExecuteBoundCommand(FindOpenWorkspaceButton(explorerWindow).Command!);
+        Assert.True(explorerViewModelWorkspace.IsWorkspaceOpen);
+        Assert.Equal(Path.GetFullPath(workspaceFolder.Path), explorerViewModelWorkspace.WorkspacePath);
+        Assert.Equal(Path.GetFileName(Path.GetFullPath(workspaceFolder.Path)), explorerViewModelWorkspace.WorkspaceHeader);
+        await ExecuteBoundCommand(FindSourceControl<Button>(explorerWindow, "ImportButton")!.Command!);
+        var importedGrant = Assert.Single(explorerViewModelSources.Sources);
+        Assert.Equal(importedGrant.SourceId, Assert.Single(sourceList.Items.Cast<SourceGrant>()).SourceId);
+        explorerViewModelSearch.SearchQuery = "crimson notebook";
+        await ExecuteBoundCommand(FindSearchButton(explorerWindow).Command!);
+        var firstHit = Assert.Single(explorerViewModelSearch.Results);
+        explorerViewModelSearch.SelectedHit = firstHit;
+        await WaitForCanExecute(FindDocumentControl<Button>(explorerWindow, "OpenResultButton")!.Command!, true);
+        await ExecuteBoundCommand(FindDocumentControl<Button>(explorerWindow, "OpenResultButton")!.Command!, firstHit);
         Assert.NotNull(explorerViewModel.SelectedDocument);
-        var explorerMarkdownPresenter = explorerWindow.FindControl<MarkdownDocumentPresenter>("MarkdownPreview")!;
-        var previewText = Assert.Single(Assert.IsType<StackPanel>(explorerMarkdownPresenter.Content).Children.OfType<TextBlock>());
-        Assert.Contains("offline crimson notebook", string.Concat(previewText.Inlines!.OfType<Run>().Select(run => run.Text)));
+        var explorerMarkdownPresenter = FindDocumentControl<MarkdownDocumentPresenter>(explorerWindow, "MarkdownPreview")!;
+        var renderedPreview = Assert.IsType<StackPanel>(explorerMarkdownPresenter.Content);
+        var renderedParagraph = Assert.Single(renderedPreview.Children.OfType<TextBlock>());
+        Assert.Contains("offline crimson notebook", string.Concat(renderedParagraph.Inlines!.OfType<Run>().Select(run => run.Text)));
         await File.WriteAllTextAsync(notePath, "offline amber notebook");
-        await ExecuteBoundCommand(explorerWindow.FindControl<Button>("OpenResultButton")!.Command!);
-        Assert.Equal(explorerViewModel.Copy.IndexRefreshed, explorerViewModel.ExplorerStatus);
-        explorerViewModel.SearchQuery = "amber notebook";
-        await ExecuteBoundCommand(explorerWindow.FindControl<Button>("SearchButton")!.Command!);
-        Assert.Single(explorerViewModel.SearchHits);
-        explorerViewModel.SelectedSource = Assert.Single(explorerViewModel.Sources);
-        await WaitForCanExecute(explorerWindow.FindControl<Button>("ReindexButton")!.Command!, true);
-        await ExecuteBoundCommand(explorerWindow.FindControl<Button>("ReindexButton")!.Command!);
-        await WaitForCanExecute(explorerWindow.FindControl<Button>("RevokeButton")!.Command!, true);
-        await ExecuteBoundCommand(explorerWindow.FindControl<Button>("RevokeButton")!.Command!);
-        Assert.Empty(explorerViewModel.Sources);
-        Assert.Empty(explorerViewModel.SearchHits);
+        await ExecuteBoundCommand(FindDocumentControl<Button>(explorerWindow, "OpenResultButton")!.Command!, firstHit);
+        Assert.Equal(explorerViewModel.Copy.IndexRefreshed, explorerViewModel.DocumentStatus);
+        explorerViewModelSearch.SearchQuery = "amber notebook";
+        await ExecuteBoundCommand(FindSearchButton(explorerWindow).Command!);
+        Assert.Single(explorerViewModelSearch.Results);
+        explorerViewModelSources.SelectedSource = Assert.Single(explorerViewModelSources.Sources);
+        await WaitForCanExecute(FindSourceControl<Button>(explorerWindow, "ReindexButton")!.Command!, true);
+        await ExecuteBoundCommand(FindSourceControl<Button>(explorerWindow, "ReindexButton")!.Command!);
+        await WaitForCanExecute(FindSourceControl<Button>(explorerWindow, "RevokeButton")!.Command!, true);
+        await ExecuteBoundCommand(FindSourceControl<Button>(explorerWindow, "RevokeButton")!.Command!);
+        Assert.Empty(explorerViewModelSources.Sources);
+        Assert.Empty(sourceList.Items);
+        Assert.Empty(explorerViewModelSearch.Results);
         Assert.Null(explorerViewModel.SelectedDocument);
         Assert.Null(explorerMarkdownPresenter.Content);
         explorerWindow.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        await explorerViewModel.DisposeSourceWatchersAsync();
+        await explorerViewModelSources.DisposeWatchersAsync();
     }
 
     [AvaloniaFact]
@@ -318,23 +767,26 @@ public sealed class WorkspaceWindowSmokeTests
         var delayedOpenScanner = new DelayedOpenHitScanner(new MarkdownSourceScanner());
         var resourcesFactory = new DrainBarrierWorkspaceResourcesFactory(new WorkspaceResourcesFactory(revocationScanner));
         var sessionFactory = WorkspaceViewModelFixture.CreateSessionFactory();
-        var viewModel = WorkspaceViewModelFixture.Create(scanner: revocationScanner, resourcesFactory: resourcesFactory,
+        var viewModelModules = WorkspaceViewModelFixture.Create(scanner: revocationScanner, resourcesFactory: resourcesFactory,
             openHitScanner: delayedOpenScanner, sessionFactory: sessionFactory);
-        var window = new MainWindow(viewModel);
+        var viewModel = viewModelModules.Document;
+        var viewModelSearch = viewModelModules.Search;
+        var viewModelSources = viewModelModules.SourceManager;
+        var viewModelWorkspace = viewModelModules.Workspace;
+        var window = new MainWindow(viewModelWorkspace, viewModelSearch, viewModel, viewModelSources);
         window.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
         var wrongThreadMutation = false;
         viewModel.PropertyChanged += (_, _) => wrongThreadMutation |= !Dispatcher.UIThread.CheckAccess();
-        viewModel.SearchHits.CollectionChanged += (_, _) => wrongThreadMutation |= !Dispatcher.UIThread.CheckAccess();
-        viewModel.Sources.CollectionChanged += (_, _) => wrongThreadMutation |= !Dispatcher.UIThread.CheckAccess();
+        viewModelSearch.Results.CollectionChanged += (_, _) => wrongThreadMutation |= !Dispatcher.UIThread.CheckAccess();
 
-        await viewModel.OpenWorkspaceAsync(workspace.Path);
-        await viewModel.ImportFolderAsync(source.Path);
-        viewModel.SearchQuery = "private phrase";
-        await viewModel.SearchAsync();
-        var revokedHit = Assert.Single(viewModel.SearchHits);
-        viewModel.SelectedHit = revokedHit;
-        Assert.True(await viewModel.OpenSelectedHitAsync());
-        viewModel.SelectedSource = Assert.Single(viewModel.Sources);
+        await viewModelWorkspace.OpenWorkspaceAsync(workspace.Path);
+        await viewModelSources.ImportFolderAsync(source.Path);
+        viewModelSearch.SearchQuery = "private phrase";
+        await ExecuteSearch(viewModel, viewModelSearch);
+        var revokedHit = Assert.Single(viewModelSearch.Results);
+        viewModelSearch.SelectedHit = revokedHit;
+        Assert.True(await viewModel.OpenSelectedHitAsync(viewModelSearch.SelectedHit!));
+        viewModelSources.SelectedSource = Assert.Single(viewModelSources.Sources);
 
         var oldSearchEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseOldSearch = new TaskCompletionSource<IReadOnlyList<SearchHit>>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -349,21 +801,21 @@ public sealed class WorkspaceWindowSmokeTests
             return Array.Empty<SearchHit>();
         });
         delayedOpenScanner.BlockNextScan();
-        var oldSearch = viewModel.SearchAsync();
-        var oldOpen = viewModel.OpenSelectedHitAsync();
+        var oldSearch = ExecuteSearch(viewModel, viewModelSearch);
+        var oldOpen = viewModel.OpenSelectedHitAsync(viewModelSearch.SelectedHit!);
         await Task.WhenAll(oldSearchEntered.Task, delayedOpenScanner.ScanEntered.Task).WaitAsync(TimeSpan.FromSeconds(3));
         revocationScanner.BlockNextScan();
-        var inFlightReindex = viewModel.ReindexAsync();
+        var inFlightReindex = viewModelSources.ReindexAsync();
         await revocationScanner.ScanStarted.Task.WaitAsync(TimeSpan.FromSeconds(3));
-        var revoke = viewModel.RevokeSelectedSourceAsync();
+        var revoke = viewModelSources.RevokeSelectedSourceAsync();
         await resourcesFactory.DrainStarted.Task.WaitAsync(TimeSpan.FromSeconds(3));
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
-            Assert.Empty(viewModel.SearchHits);
-            Assert.Null(viewModel.SelectedHit);
+            Assert.Empty(viewModelSearch.Results);
+            Assert.Null(viewModelSearch.SelectedHit);
             Assert.Null(viewModel.SelectedDocument);
-            Assert.Null(window.FindControl<MarkdownDocumentPresenter>("MarkdownPreview")!.Content);
-            Assert.Empty(viewModel.Sources);
+            Assert.Null(FindDocumentControl<MarkdownDocumentPresenter>(window, "MarkdownPreview")!.Content);
+            Assert.Empty(viewModelSources.Sources);
         });
         var workspaceId = WorkspaceId.Parse((await File.ReadAllTextAsync(Path.Combine(workspace.Path, ".maiksb-workspace-id"))).Trim());
         var indexPath = Path.Combine(workspace.Path, workspaceId.Value, "index.sqlite");
@@ -379,18 +831,18 @@ public sealed class WorkspaceWindowSmokeTests
         delayedOpenScanner.ReleaseScan.TrySetResult();
         await oldSearch.WaitAsync(TimeSpan.FromSeconds(3));
         Assert.False(await oldOpen.WaitAsync(TimeSpan.FromSeconds(3)));
-        Assert.Empty(viewModel.SearchHits);
+        Assert.Empty(viewModelSearch.Results);
         Assert.Null(viewModel.SelectedDocument);
         Assert.Equal(0, await CountSourceIndexRowsAsync(indexPath, revokedHit.SourceId));
-        viewModel.SearchQuery = "private phrase";
-        await viewModel.SearchAsync();
-        Assert.Empty(viewModel.SearchHits);
+        viewModelSearch.SearchQuery = "private phrase";
+        await ExecuteSearch(viewModel, viewModelSearch);
+        Assert.Empty(viewModelSearch.Results);
         sessionFactory.SearchIndex = null;
 
-        await viewModel.ImportFolderAsync(liveSource.Path);
-        viewModel.SearchQuery = "delayed phrase";
-        await viewModel.SearchAsync();
-        var delayedHit = Assert.Single(viewModel.SearchHits);
+        await viewModelSources.ImportFolderAsync(liveSource.Path);
+        viewModelSearch.SearchQuery = "delayed phrase";
+        await ExecuteSearch(viewModel, viewModelSearch);
+        var delayedHit = Assert.Single(viewModelSearch.Results);
         var searchEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseSearch = new TaskCompletionSource<IReadOnlyList<SearchHit>>(TaskCreationOptions.RunContinuationsAsynchronously);
         sessionFactory.SearchIndex = store => new DelegateSearchIndex(store, async (_, _, _, _) =>
@@ -398,17 +850,270 @@ public sealed class WorkspaceWindowSmokeTests
             searchEntered.TrySetResult();
             return await releaseSearch.Task;
         });
-        var staleWorkspaceSearch = viewModel.SearchAsync();
+        var staleWorkspaceSearch = ExecuteSearch(viewModel, viewModelSearch);
         await searchEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
-        await viewModel.OpenWorkspaceAsync(nextWorkspace.Path);
+        await viewModelWorkspace.OpenWorkspaceAsync(nextWorkspace.Path);
         releaseSearch.TrySetResult(new[] { delayedHit });
         await staleWorkspaceSearch.WaitAsync(TimeSpan.FromSeconds(3));
-        Assert.Equal(nextWorkspace.Path, viewModel.WorkspacePath);
-        Assert.Empty(viewModel.SearchHits);
+        Assert.Equal(nextWorkspace.Path, viewModelWorkspace.WorkspacePath);
+        Assert.Empty(viewModelSearch.Results);
         Assert.False(wrongThreadMutation);
 
         window.Close();
-        await viewModel.DisposeSourceWatchersAsync();
+        await viewModelSources.DisposeWatchersAsync();
+    }
+
+    /// <summary>A source-status observer cannot leave revoked content visible before the captured owner drains.</summary>
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task ThrowingSourceStatusObserverCannotRetainRevokedDocumentOrSearchResults()
+    {
+        SetupHeadless();
+        using var workspace = new TemporaryDirectory();
+        using var source = new TemporaryDirectory();
+        await File.WriteAllTextAsync(Path.Combine(source.Path, "revoked.md"), "revocation status observer phrase");
+
+        var resourcesFactory = new DrainBarrierWorkspaceResourcesFactory(
+            new WorkspaceResourcesFactory(new MarkdownSourceScanner()));
+        var modules = WorkspaceViewModelFixture.Create(resourcesFactory: resourcesFactory);
+        var explorer = modules.Document;
+        var explorerSearch = modules.Search;
+        var sourceManager = modules.SourceManager;
+        var window = new MainWindow(modules.Workspace, modules.Search, explorer, sourceManager);
+        window.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        var sourceList = FindSourceControl<ListBox>(window, "SourceListBox");
+
+        await modules.Workspace.OpenWorkspaceAsync(workspace.Path);
+        await sourceManager.ImportFolderAsync(source.Path);
+        explorerSearch.SearchQuery = "revocation status observer phrase";
+        await ExecuteSearch(explorer, explorerSearch);
+        var hit = Assert.Single(explorerSearch.Results);
+        explorerSearch.SelectedHit = hit;
+        Assert.True(await explorer.OpenSelectedHitAsync(hit));
+        var grant = Assert.Single(sourceManager.Sources);
+        sourceManager.SelectedSource = grant;
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.NotNull(explorer.SelectedDocument);
+        Assert.Single(sourceList.Items);
+        Assert.Same(grant, sourceList.SelectedItem);
+
+        var observerFailed = false;
+        PropertyChangedEventHandler observer = (_, args) =>
+        {
+            if (args.PropertyName != nameof(sourceManager.Status) || observerFailed) return;
+            observerFailed = true;
+            throw new InvalidOperationException("Synthetic source status observer failure.");
+        };
+        sourceManager.PropertyChanged += observer;
+        var revoke = sourceManager.RevokeSelectedSourceAsync();
+        await resourcesFactory.DrainStarted.Task.WaitAsync(TimeSpan.FromSeconds(3));
+
+        Assert.True(observerFailed);
+        Assert.Empty(sourceManager.Sources);
+        Assert.Empty(sourceList.Items);
+        Assert.Empty(explorerSearch.Results);
+        Assert.Null(explorerSearch.SelectedHit);
+        Assert.Null(explorer.SelectedDocument);
+        Assert.Null(explorer.Scan);
+        Assert.Null(explorer.LastCompleteScan);
+
+        resourcesFactory.ReleaseDrain.TrySetResult();
+        await revoke.WaitAsync(TimeSpan.FromSeconds(3));
+        sourceManager.PropertyChanged -= observer;
+        Assert.Empty(explorerSearch.Results);
+        Assert.Null(explorer.SelectedDocument);
+        window.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        await sourceManager.DisposeWatchersAsync();
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task SearchStatusStaysVisibleAndCategorizedWhileMarkdownTabRemainsSelected()
+    {
+        SetupHeadless();
+        using var workspace = new TemporaryDirectory();
+        using var source = new TemporaryDirectory();
+        await File.WriteAllTextAsync(Path.Combine(source.Path, "note.md"), "synthetic query result");
+        var sessionFactory = WorkspaceViewModelFixture.CreateSessionFactory();
+        var viewModelModules = WorkspaceViewModelFixture.Create(sessionFactory: sessionFactory);
+        var viewModel = viewModelModules.Document;
+        var viewModelSearch = viewModelModules.Search;
+        var viewModelSources = viewModelModules.SourceManager;
+        var viewModelWorkspace = viewModelModules.Workspace;
+        var window = new MainWindow(viewModelWorkspace, viewModelSearch, viewModel, viewModelSources);
+        window.Show();
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        var tabs = FindDocumentControl<TabControl>(window, "WorkspaceTabs")!;
+        var status = window.FindControl<SearchView>("SearchInputView")!.FindControl<TextBlock>("SearchStatus")!;
+        tabs.SelectedIndex = 0;
+        await ExecuteSearch(viewModel, viewModelSearch);
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.Equal(0, tabs.SelectedIndex);
+        Assert.Equal(viewModel.Copy.WorkspaceClosed, status.Text);
+
+        await viewModelWorkspace.OpenWorkspaceAsync(workspace.Path);
+        await viewModelSources.ImportFolderAsync(source.Path);
+        await ExecuteSearch(viewModel, viewModelSearch);
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        var success = string.Format(viewModel.Copy.SearchResults, 1);
+        Assert.Equal(0, tabs.SelectedIndex);
+        Assert.Equal(success, viewModelSearch.Status);
+        Assert.Equal(success, status.Text);
+        Assert.Null(viewModelSearch.OperationError);
+
+        sessionFactory.SearchIndex = store => new DelegateSearchIndex(store,
+            (_, _, _, _) => throw new MaiksB.Studio.Core.Search.SearchWorkspaceMismatchException());
+        await ExecuteSearch(viewModel, viewModelSearch);
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.Equal(0, tabs.SelectedIndex);
+        Assert.Equal(viewModel.Copy.ScanFailed, viewModelSearch.Status);
+        Assert.Equal(viewModelSearch.Status, status.Text);
+        Assert.Equal(SearchViewModel.SearchOperationError.Expected, viewModelSearch.OperationError);
+
+        sessionFactory.SearchIndex = null;
+        await ExecuteSearch(viewModel, viewModelSearch);
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.Equal(success, status.Text);
+        Assert.Null(viewModelSearch.OperationError);
+
+        sessionFactory.SearchIndex = store => new DelegateSearchIndex(store,
+            (_, _, _, _) => throw new IOException("synthetic search adapter failure"));
+        await ExecuteSearch(viewModel, viewModelSearch);
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.Equal(0, tabs.SelectedIndex);
+        Assert.Equal(viewModel.Copy.ScanFailed, status.Text);
+        Assert.Equal(SearchViewModel.SearchOperationError.Unexpected, viewModelSearch.OperationError);
+        window.Close();
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        await viewModelSources.DisposeWatchersAsync();
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public void SearchResultsViewBindsItemsAndSelectionToSearchViewModel()
+    {
+        SetupHeadless();
+        var viewModelModules = WorkspaceViewModelFixture.Create(uiDispatcher: new InlineTestUiDispatcher());
+        var viewModel = viewModelModules.Document;
+        var viewModelSearch = viewModelModules.Search;
+        var viewModelSources = viewModelModules.SourceManager;
+        var viewModelWorkspace = viewModelModules.Workspace;
+        var view = new SearchResultsView { DataContext = viewModelSearch };
+        var window = new Window { Content = view };
+        window.Show();
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+
+        var hit = new SearchHit("synthetic-workspace", "synthetic-source", "note.md", "revision", "synthetic preview");
+        viewModelSearch.Results.Add(hit);
+        var resultsList = view.FindControl<ListBox>("SearchResultList");
+        Assert.NotNull(resultsList);
+        Assert.Same(viewModelSearch.Results, resultsList.ItemsSource);
+        resultsList.SelectedItem = hit;
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.Same(hit, viewModelSearch.SelectedHit);
+
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task DocumentViewBindsSelectionPreviewAndRevisionCheckedHitCommand()
+    {
+        SetupHeadless();
+        using var workspaceRoot = new TemporaryDirectory();
+        using var sourceRoot = new TemporaryDirectory();
+        await File.WriteAllTextAsync(Path.Combine(sourceRoot.Path, "a-first.md"), "first local preview");
+        await File.WriteAllTextAsync(Path.Combine(sourceRoot.Path, "z-hit.md"), "revision bound needle");
+        var modules = WorkspaceViewModelFixture.Create();
+        var window = new MainWindow(modules.Workspace, modules.Search, modules.Document, modules.SourceManager);
+        window.Show();
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        var shell = Assert.IsType<DesktopShellViewModel>(window.ViewModel);
+        Assert.Same(modules.SourceManager.Operations, shell.Operations);
+
+        await modules.Workspace.OpenWorkspaceAsync(workspaceRoot.Path);
+        var documentView = window.FindControl<DocumentView>("DocumentView")!;
+        documentView.IsVisible = false;
+        await modules.SourceManager.ImportFolderAsync(sourceRoot.Path);
+        Assert.Equal(ScanStatus.Complete, modules.Document.Scan?.Status);
+        modules.Search.SearchQuery = "revision bound needle";
+        await ExecuteSearch(modules.Document, modules.Search);
+        Assert.Single(modules.Search.Results);
+        documentView.IsVisible = true;
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        var tabs = FindDocumentControl<TabControl>(window, "WorkspaceTabs");
+        var searchTab = FindDocumentControl<TabItem>(window, "SearchResultsTab");
+        var openButton = FindDocumentControl<Button>(window, "OpenResultButton");
+        Assert.Same(modules.Document.OpenResultCommand, openButton.Command);
+        Assert.False(openButton.Command!.CanExecute(null));
+        Assert.False(openButton.IsEffectivelyEnabled);
+        Assert.Null(openButton.CommandParameter);
+
+        var documentsList = FindDocumentControl<ListBox>(window, "DocumentList");
+        Assert.Same(modules.Document.Scan!.Documents, documentsList.ItemsSource);
+        var selected = modules.Document.Scan.Documents.Single(document => document.RelativePath == "z-hit.md");
+        documentsList.SelectedItem = selected;
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.Same(selected, modules.Document.SelectedDocument);
+        var presenter = FindDocumentControl<MarkdownDocumentPresenter>(window, "MarkdownPreview");
+        Assert.Contains(string.Join(" ", Assert.IsType<StackPanel>(presenter.Content).Children.OfType<TextBlock>().Select(block => block.Text)), "revision bound needle", StringComparison.OrdinalIgnoreCase);
+
+        await ExecuteSearch(modules.Document, modules.Search);
+        var hit = Assert.Single(modules.Search.Results);
+        tabs.SelectedIndex = 1;
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        var resultsView = FindDocumentControl<SearchResultsView>(window, "EmbeddedSearchResultsView")!;
+        Assert.Same(modules.Search, resultsView.DataContext);
+        var resultsList = resultsView.FindControl<ListBox>("SearchResultList")!;
+        Assert.Same(modules.Search.Results, resultsList.ItemsSource);
+        resultsList.SelectedItem = hit;
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.Same(hit, modules.Search.SelectedHit);
+        Assert.Same(modules.Document.OpenResultCommand, openButton.Command);
+        Assert.Same(hit, openButton.CommandParameter);
+        Assert.True(openButton.IsEffectivelyEnabled);
+        Assert.True(openButton.Command!.CanExecute(openButton.CommandParameter));
+        Assert.Equal(modules.Search.ResultsLabel, searchTab.Header);
+        resultsList.SelectedItem = null;
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.Null(modules.Search.SelectedHit);
+        Assert.Null(openButton.CommandParameter);
+        Assert.False(openButton.IsEffectivelyEnabled);
+        Assert.False(openButton.Command!.CanExecute(null));
+        resultsList.SelectedItem = hit;
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+
+        modules.Workspace.Language = UiLanguage.English;
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.Equal(modules.Search.ResultsLabel, searchTab.Header);
+        Assert.Equal("Search results", searchTab.Header);
+        modules.Workspace.Language = UiLanguage.Deutsch;
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.Equal("Suchtreffer", searchTab.Header);
+
+        // Hide and show the embedded result region; native bindings remain singular and current.
+        tabs.SelectedIndex = 0;
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        var nextHit = hit with { RelativePath = "another.md", Revision = "next-revision" };
+        modules.Search.Results.Add(nextHit);
+        tabs.SelectedIndex = 1;
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        resultsList.SelectedItem = nextHit;
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.Same(nextHit, modules.Search.SelectedHit);
+        Assert.Same(nextHit, openButton.CommandParameter);
+        Assert.True(openButton.Command!.CanExecute(nextHit));
+        resultsList.SelectedItem = hit;
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+
+        await ExecuteBoundCommand(openButton.Command!, Assert.IsType<SearchHit>(openButton.CommandParameter));
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.Equal("z-hit.md", modules.Document.SelectedDocument?.RelativePath);
+        Assert.Contains(string.Join(" ", Assert.IsType<StackPanel>(presenter.Content).Children.OfType<TextBlock>().Select(block => block.Text)), "revision bound needle", StringComparison.OrdinalIgnoreCase);
+
+        window.Close();
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        await modules.SourceManager.DisposeWatchersAsync();
     }
 
     [AvaloniaFact]
@@ -424,16 +1129,20 @@ public sealed class WorkspaceWindowSmokeTests
         var openScanner = new OrderedSearchHitScanner(source.Path,
             new MarkdownDocument("a-first.md", "first synthetic document"),
             new MarkdownDocument("z-target.md", "target synthetic needle"));
-        var viewModel = WorkspaceViewModelFixture.Create(openHitScanner: openScanner);
-        var window = new MainWindow(viewModel);
+        var viewModelModules = WorkspaceViewModelFixture.Create(openHitScanner: openScanner);
+        var viewModel = viewModelModules.Document;
+        var viewModelSearch = viewModelModules.Search;
+        var viewModelSources = viewModelModules.SourceManager;
+        var viewModelWorkspace = viewModelModules.Workspace;
+        var window = new MainWindow(viewModelWorkspace, viewModelSearch, viewModel, viewModelSources);
         window.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        await viewModel.OpenWorkspaceAsync(workspace.Path);
-        await viewModel.ImportFolderAsync(source.Path);
-        viewModel.SearchQuery = "target synthetic needle";
-        await viewModel.SearchAsync();
-        var hit = Assert.Single(viewModel.SearchHits);
+        await viewModelWorkspace.OpenWorkspaceAsync(workspace.Path);
+        await viewModelSources.ImportFolderAsync(source.Path);
+        viewModelSearch.SearchQuery = "target synthetic needle";
+        await ExecuteSearch(viewModel, viewModelSearch);
+        var hit = Assert.Single(viewModelSearch.Results);
         Assert.Equal("z-target.md", hit.RelativePath);
-        viewModel.SelectedHit = hit;
+        viewModelSearch.SelectedHit = hit;
         viewModel.SelectedDocument = null;
 
         var selectedDocumentNotifications = new List<MarkdownDocument?>();
@@ -443,14 +1152,14 @@ public sealed class WorkspaceWindowSmokeTests
                 selectedDocumentNotifications.Add(viewModel.SelectedDocument);
         };
 
-        Assert.True(await viewModel.OpenSelectedHitAsync());
+        Assert.True(await viewModel.OpenSelectedHitAsync(viewModelSearch.SelectedHit!));
 
         Assert.Equal(new MarkdownDocument("z-target.md", "target synthetic needle"), Assert.Single(selectedDocumentNotifications));
         Assert.Equal("z-target.md", viewModel.SelectedDocument?.RelativePath);
         Assert.Equal(ScanStatus.Complete, viewModel.Scan?.Status);
         Assert.Same(viewModel.Scan, viewModel.LastCompleteScan);
         window.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        await viewModel.DisposeSourceWatchersAsync();
+        await viewModelSources.DisposeWatchersAsync();
     }
 
     [AvaloniaFact]
@@ -463,21 +1172,25 @@ public sealed class WorkspaceWindowSmokeTests
         using var source = new TemporaryDirectory();
         await File.WriteAllTextAsync(Path.Combine(source.Path, "note.md"), "existing sqlite revision remains searchable");
         var sessionFactory = WorkspaceViewModelFixture.CreateSessionFactory();
-        var viewModel = WorkspaceViewModelFixture.Create(sessionFactory: sessionFactory);
-        var window = new MainWindow(viewModel);
+        var viewModelModules = WorkspaceViewModelFixture.Create(sessionFactory: sessionFactory);
+        var viewModel = viewModelModules.Document;
+        var viewModelSearch = viewModelModules.Search;
+        var viewModelSources = viewModelModules.SourceManager;
+        var viewModelWorkspace = viewModelModules.Workspace;
+        var window = new MainWindow(viewModelWorkspace, viewModelSearch, viewModel, viewModelSources);
         window.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        await viewModel.OpenWorkspaceAsync(workspace.Path);
-        await viewModel.ImportFolderAsync(source.Path);
-        var grant = Assert.Single(viewModel.Sources);
-        viewModel.SearchQuery = "existing sqlite revision";
-        await viewModel.SearchAsync();
-        var hit = Assert.Single(viewModel.SearchHits);
-        viewModel.SelectedHit = hit;
+        await viewModelWorkspace.OpenWorkspaceAsync(workspace.Path);
+        await viewModelSources.ImportFolderAsync(source.Path);
+        var grant = Assert.Single(viewModelSources.Sources);
+        viewModelSearch.SearchQuery = "existing sqlite revision";
+        await ExecuteSearch(viewModel, viewModelSearch);
+        var hit = Assert.Single(viewModelSearch.Results);
+        viewModelSearch.SelectedHit = hit;
 
         sessionFactory.SourceIndexer = _ => new ExpectedFailingSourceIndexer();
-        await viewModel.ImportFolderAsync(source.Path);
-        Assert.Equal(grant.SourceId, Assert.Single(viewModel.Sources).SourceId);
-        Assert.Equal(viewModel.Copy.IndexPending, viewModel.ScanSummary);
+        await viewModelSources.ImportFolderAsync(source.Path);
+        Assert.Equal(grant.SourceId, Assert.Single(viewModelSources.Sources).SourceId);
+        Assert.Equal(viewModel.Copy.IndexPending, viewModelSources.Status);
         var workspaceId = WorkspaceId.Parse((await File.ReadAllTextAsync(Path.Combine(workspace.Path, ".maiksb-workspace-id"))).Trim());
         var store = await WorkspaceStore.OpenAsync(workspace.Path, workspaceId);
         Assert.Single(await store.SearchAsync(workspaceId.Value, "existing sqlite revision", 10,
@@ -485,22 +1198,22 @@ public sealed class WorkspaceWindowSmokeTests
 
         // The failed importer is a one-scenario fake; let reconciliation use the real indexer.
         sessionFactory.SourceIndexer = null;
-        Assert.True(await viewModel.OpenSelectedHitAsync());
+        Assert.True(await viewModel.OpenSelectedHitAsync(viewModelSearch.SelectedHit!));
 
-        Assert.Equal(viewModel.Copy.IndexPending, viewModel.ScanSummary);
+        Assert.Equal(viewModel.Copy.IndexPending, viewModelSources.Status);
         Assert.Equal("note.md", viewModel.SelectedDocument?.RelativePath);
         Assert.Single(await store.SearchAsync(workspaceId.Value, "existing sqlite revision", 10,
             [grant.SourceId], CancellationToken.None));
 
         await File.WriteAllTextAsync(Path.Combine(source.Path, "note.md"), "confirmed reconciliation revision");
-        Assert.False(await viewModel.OpenSelectedHitAsync());
+        Assert.False(await viewModel.OpenSelectedHitAsync(viewModelSearch.SelectedHit!));
 
-        Assert.Equal(viewModel.Copy.IndexRefreshed, viewModel.ExplorerStatus);
+        Assert.Equal(viewModel.Copy.IndexRefreshed, viewModelSources.Status);
         Assert.NotEqual(viewModel.Copy.IndexPending, viewModel.ScanSummary);
         Assert.Single(await store.SearchAsync(workspaceId.Value, "confirmed reconciliation revision", 10,
             [grant.SourceId], CancellationToken.None));
         window.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        await viewModel.DisposeSourceWatchersAsync();
+        await viewModelSources.DisposeWatchersAsync();
     }
 
     [AvaloniaFact]
@@ -514,35 +1227,39 @@ public sealed class WorkspaceWindowSmokeTests
         using var source = new TemporaryDirectory();
         await File.WriteAllTextAsync(Path.Combine(source.Path, "note.md"), "workspace A open hit marker");
         var delayedScanner = new DelayedOpenHitScanner(new MarkdownSourceScanner());
-        var viewModel = WorkspaceViewModelFixture.Create(openHitScanner: delayedScanner);
-        var window = new MainWindow(viewModel);
+        var viewModelModules = WorkspaceViewModelFixture.Create(openHitScanner: delayedScanner);
+        var viewModel = viewModelModules.Document;
+        var viewModelSearch = viewModelModules.Search;
+        var viewModelSources = viewModelModules.SourceManager;
+        var viewModelWorkspace = viewModelModules.Workspace;
+        var window = new MainWindow(viewModelWorkspace, viewModelSearch, viewModel, viewModelSources);
         window.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        await viewModel.OpenWorkspaceAsync(workspaceA.Path);
-        await viewModel.ImportFolderAsync(source.Path);
-        viewModel.SearchQuery = "workspace A open hit";
-        await viewModel.SearchAsync();
-        viewModel.SelectedHit = Assert.Single(viewModel.SearchHits);
+        await viewModelWorkspace.OpenWorkspaceAsync(workspaceA.Path);
+        await viewModelSources.ImportFolderAsync(source.Path);
+        viewModelSearch.SearchQuery = "workspace A open hit";
+        await ExecuteSearch(viewModel, viewModelSearch);
+        viewModelSearch.SelectedHit = Assert.Single(viewModelSearch.Results);
         delayedScanner.BlockNextScan();
 
-        var openingOldHit = viewModel.OpenSelectedHitAsync();
+        var openingOldHit = viewModel.OpenSelectedHitAsync(viewModelSearch.SelectedHit!);
         await delayedScanner.ScanEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
-        await viewModel.OpenWorkspaceAsync(workspaceB.Path);
-        Assert.Equal(Path.GetFullPath(workspaceB.Path), viewModel.WorkspacePath);
+        await viewModelWorkspace.OpenWorkspaceAsync(workspaceB.Path);
+        Assert.Equal(Path.GetFullPath(workspaceB.Path), viewModelWorkspace.WorkspacePath);
         Assert.Null(viewModel.SelectedDocument);
         Assert.Null(viewModel.Scan);
         Assert.Null(viewModel.LastCompleteScan);
         delayedScanner.ReleaseScan.TrySetResult();
 
         Assert.False(await openingOldHit.WaitAsync(TimeSpan.FromSeconds(3)));
-        Assert.Equal(Path.GetFullPath(workspaceB.Path), viewModel.WorkspacePath);
+        Assert.Equal(Path.GetFullPath(workspaceB.Path), viewModelWorkspace.WorkspacePath);
         Assert.Null(viewModel.SelectedDocument);
         Assert.Null(viewModel.Scan);
         Assert.Null(viewModel.LastCompleteScan);
-        Assert.Empty(viewModel.SearchHits);
-        Assert.DoesNotContain("workspace A open hit marker", viewModel.ExplorerStatus, StringComparison.Ordinal);
+        Assert.Empty(viewModelSearch.Results);
+        Assert.DoesNotContain("workspace A open hit marker", viewModel.DocumentStatus, StringComparison.Ordinal);
 
         window.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        await viewModel.DisposeSourceWatchersAsync();
+        await viewModelSources.DisposeWatchersAsync();
     }
 
     [AvaloniaFact]
@@ -561,29 +1278,33 @@ public sealed class WorkspaceWindowSmokeTests
         await store.IndexCompleteSourceAsync(sourceId, await new MarkdownSourceScanner().ScanAsync(source.Path));
         await store.DisableSourceAsync(sourceId);
 
-        var viewModel = WorkspaceViewModelFixture.Create();
-        var window = new MainWindow(viewModel);
+        var viewModelModules = WorkspaceViewModelFixture.Create();
+        var viewModel = viewModelModules.Document;
+        var viewModelSearch = viewModelModules.Search;
+        var viewModelSources = viewModelModules.SourceManager;
+        var viewModelWorkspace = viewModelModules.Workspace;
+        var window = new MainWindow(viewModelWorkspace, viewModelSearch, viewModel, viewModelSources);
         window.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        await viewModel.OpenWorkspaceAsync(workspace.Path);
+        await viewModelWorkspace.OpenWorkspaceAsync(workspace.Path);
 
-        Assert.True(viewModel.HasPendingRevocationCleanup);
-        Assert.Contains(viewModel.PendingRevocationCleanup, grant => grant.SourceId == sourceId && !grant.IsEnabled);
-        var retryButton = window.FindControl<Button>("RetryRevocationCleanupButton")!;
+        Assert.True(viewModelSources.HasPendingRevocationCleanup);
+        Assert.Contains(viewModelSources.PendingRevocationCleanup, grant => grant.SourceId == sourceId && !grant.IsEnabled);
+        var retryButton = FindSourceControl<Button>(window, "RetryRevocationCleanupButton")!;
         Assert.True(retryButton.IsVisible);
         await ExecuteBoundCommand(retryButton.Command!);
 
-        Assert.False(viewModel.HasPendingRevocationCleanup);
+        Assert.False(viewModelSources.HasPendingRevocationCleanup);
         Assert.False(retryButton.IsVisible);
-        Assert.Equal("Quelle widerrufen; Indexbereinigung abgeschlossen.", viewModel.ExplorerStatus);
+        Assert.Equal("Quelle widerrufen; Indexbereinigung abgeschlossen.", viewModelSources.Status);
         var indexPath = Path.Combine(workspace.Path, workspaceId.Value, "index.sqlite");
         Assert.Equal(0, await CountSourceIndexRowsAsync(indexPath, sourceId));
 
-        await viewModel.OpenWorkspaceAsync(workspace.Path);
-        Assert.False(viewModel.HasPendingRevocationCleanup);
-        Assert.Empty(viewModel.PendingRevocationCleanup);
+        await viewModelWorkspace.OpenWorkspaceAsync(workspace.Path);
+        Assert.False(viewModelSources.HasPendingRevocationCleanup);
+        Assert.Empty(viewModelSources.PendingRevocationCleanup);
 
         window.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        await viewModel.DisposeSourceWatchersAsync();
+        await viewModelSources.DisposeWatchersAsync();
     }
 
     [AvaloniaFact]
@@ -607,30 +1328,34 @@ public sealed class WorkspaceWindowSmokeTests
         await store.DisableSourceAsync(sourceIdA);
         await store.DisableSourceAsync(sourceIdB);
         var resourcesFactory = new FailOneDrainResourcesFactory(new WorkspaceResourcesFactory(new MarkdownSourceScanner()), sourceIdA);
-        var viewModel = WorkspaceViewModelFixture.Create(resourcesFactory: resourcesFactory);
-        var window = new MainWindow(viewModel);
+        var viewModelModules = WorkspaceViewModelFixture.Create(resourcesFactory: resourcesFactory);
+        var viewModel = viewModelModules.Document;
+        var viewModelSearch = viewModelModules.Search;
+        var viewModelSources = viewModelModules.SourceManager;
+        var viewModelWorkspace = viewModelModules.Workspace;
+        var window = new MainWindow(viewModelWorkspace, viewModelSearch, viewModel, viewModelSources);
         window.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
 
-        await viewModel.OpenWorkspaceAsync(workspace.Path);
-        Assert.Equal(2, viewModel.PendingRevocationCleanup.Count);
-        Assert.True(viewModel.HasPendingRevocationCleanup);
+        await viewModelWorkspace.OpenWorkspaceAsync(workspace.Path);
+        Assert.Equal(2, viewModelSources.PendingRevocationCleanup.Count);
+        Assert.True(viewModelSources.HasPendingRevocationCleanup);
         var indexPath = Path.Combine(workspace.Path, identity.Id.Value, "index.sqlite");
-        var retryButton = window.FindControl<Button>("RetryRevocationCleanupButton")!;
+        var retryButton = FindSourceControl<Button>(window, "RetryRevocationCleanupButton")!;
         await ExecuteBoundCommand(retryButton.Command!);
 
-        Assert.Equal(sourceIdA, Assert.Single(viewModel.PendingRevocationCleanup).SourceId);
+        Assert.Equal(sourceIdA, Assert.Single(viewModelSources.PendingRevocationCleanup).SourceId);
         Assert.True(await CountSourceIndexRowsAsync(indexPath, sourceIdA) > 0);
         Assert.Equal(0, await CountSourceIndexRowsAsync(indexPath, sourceIdB));
 
         await ExecuteBoundCommand(retryButton.Command!);
-        Assert.False(viewModel.HasPendingRevocationCleanup);
+        Assert.False(viewModelSources.HasPendingRevocationCleanup);
         Assert.Equal(0, await CountSourceIndexRowsAsync(indexPath, sourceIdA));
-        await viewModel.OpenWorkspaceAsync(workspace.Path);
-        Assert.Empty(viewModel.PendingRevocationCleanup);
-        Assert.False(viewModel.HasPendingRevocationCleanup);
+        await viewModelWorkspace.OpenWorkspaceAsync(workspace.Path);
+        Assert.Empty(viewModelSources.PendingRevocationCleanup);
+        Assert.False(viewModelSources.HasPendingRevocationCleanup);
 
         window.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        await viewModel.DisposeSourceWatchersAsync();
+        await viewModelSources.DisposeWatchersAsync();
     }
 
     /// <summary>Executes the command installed on the XAML button and checks shared operation state.</summary>
@@ -643,11 +1368,15 @@ public sealed class WorkspaceWindowSmokeTests
         using var source = new TemporaryDirectory();
         await File.WriteAllTextAsync(Path.Combine(source.Path, "note.md"), "synthetic search text");
         var sessionFactory = WorkspaceViewModelFixture.CreateSessionFactory();
-        var viewModel = WorkspaceViewModelFixture.Create(sessionFactory: sessionFactory);
-        var window = new MainWindow(viewModel);
+        var viewModelModules = WorkspaceViewModelFixture.Create(sessionFactory: sessionFactory);
+        var viewModel = viewModelModules.Document;
+        var viewModelSearch = viewModelModules.Search;
+        var viewModelSources = viewModelModules.SourceManager;
+        var viewModelWorkspace = viewModelModules.Workspace;
+        var window = new MainWindow(viewModelWorkspace, viewModelSearch, viewModel, viewModelSources);
         window.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        await viewModel.OpenWorkspaceAsync(workspace.Path);
-        await viewModel.ImportFolderAsync(source.Path);
+        await viewModelWorkspace.OpenWorkspaceAsync(workspace.Path);
+        await viewModelSources.ImportFolderAsync(source.Path);
 
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource<IReadOnlyList<SearchHit>>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -656,22 +1385,22 @@ public sealed class WorkspaceWindowSmokeTests
             entered.TrySetResult();
             return await release.Task.WaitAsync(cancellationToken);
         });
-        var searchButton = window.FindControl<Button>("SearchButton")!;
-        Assert.Same(viewModel.SearchCommand, searchButton.Command);
+        var searchButton = FindSearchButton(window);
+        Assert.Same(viewModelSearch.SearchCommand, searchButton.Command);
         var searching = ExecuteBoundCommand(searchButton.Command!);
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        Assert.True(viewModel.IsBusy);
+        Assert.True(viewModel.Operations.IsBusy);
         Assert.False(CanExecute(searchButton.Command!));
-        Assert.False(CanExecute(window.FindControl<Button>("ReindexButton")!.Command!));
-        Assert.True(CanExecute(window.FindControl<Button>("CancelImportButton")!.Command!));
-        await ExecuteBoundCommand(window.FindControl<Button>("ReindexButton")!.Command!);
-        Assert.True(viewModel.IsBusy);
+        Assert.False(CanExecute(FindSourceControl<Button>(window, "ReindexButton")!.Command!));
+        Assert.True(CanExecute(FindSourceControl<Button>(window, "CancelImportButton")!.Command!));
+        await ExecuteBoundCommand(FindSourceControl<Button>(window, "ReindexButton")!.Command!);
+        Assert.True(viewModel.Operations.IsBusy);
 
         release.TrySetResult(Array.Empty<SearchHit>());
         await searching.WaitAsync(TimeSpan.FromSeconds(3));
         await WaitForCanExecute(searchButton.Command!, true);
-        Assert.False(viewModel.IsBusy);
+        Assert.False(viewModel.Operations.IsBusy);
 
         var cancelEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var cancelRelease = new TaskCompletionSource<IReadOnlyList<SearchHit>>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -682,29 +1411,26 @@ public sealed class WorkspaceWindowSmokeTests
         });
         var cancellableSearch = ExecuteBoundCommand(searchButton.Command!);
         await cancelEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
-        Assert.True(viewModel.IsBusy);
-        ExecuteBoundCommandDetached(window.FindControl<Button>("CancelImportButton")!.Command!);
+        Assert.True(viewModel.Operations.IsBusy);
+        ExecuteBoundCommandDetached(FindSourceControl<Button>(window, "CancelImportButton")!.Command!);
         await cancellableSearch.WaitAsync(TimeSpan.FromSeconds(3));
-        Assert.False(viewModel.IsBusy);
+        Assert.False(viewModel.Operations.IsBusy);
         await WaitForCanExecute(searchButton.Command!, true);
 
         sessionFactory.SearchIndex = store => new DelegateSearchIndex(store,
             (_, _, _, _) => throw new MaiksB.Studio.Core.Search.SearchWorkspaceMismatchException());
         await ExecuteBoundCommand(searchButton.Command!);
-        Assert.Equal(WorkspaceViewModel.ExplorerOperationError.Expected, viewModel.OperationError);
-        Assert.Equal(viewModel.Copy.ScanFailed, viewModel.OperationErrorMessage);
+        Assert.Equal(viewModel.Copy.ScanFailed, viewModelSearch.Status);
 
         sessionFactory.SearchIndex = store => new DelegateSearchIndex(store, (_, _, _, _) => throw new InvalidOperationException("/private/path/secret.md"));
         await ExecuteBoundCommand(searchButton.Command!);
-        Assert.Equal(WorkspaceViewModel.ExplorerOperationError.Unexpected, viewModel.OperationError);
-        Assert.Equal(viewModel.Copy.ScanFailed, viewModel.OperationErrorMessage);
-        Assert.True(viewModel.HasOperationError);
-        Assert.DoesNotContain("secret.md", viewModel.ExplorerStatus, StringComparison.Ordinal);
-        Assert.False(viewModel.IsBusy);
+        Assert.Equal(viewModel.Copy.ScanFailed, viewModelSearch.Status);
+        Assert.DoesNotContain("secret.md", viewModelSearch.Status, StringComparison.Ordinal);
+        Assert.False(viewModel.Operations.IsBusy);
         sessionFactory.SearchIndex = store => new DelegateSearchIndex(store, (_, _, _, _) => Task.FromResult<IReadOnlyList<SearchHit>>(Array.Empty<SearchHit>()));
         await ExecuteBoundCommand(searchButton.Command!);
         Assert.Null(viewModel.OperationError);
-        Assert.False(viewModel.IsBusy);
+        Assert.False(viewModel.Operations.IsBusy);
         window.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
     }
 
@@ -718,11 +1444,15 @@ public sealed class WorkspaceWindowSmokeTests
         using var source = new TemporaryDirectory();
         await File.WriteAllTextAsync(Path.Combine(source.Path, "search.md"), "synthetic searchable text");
         var sessionFactory = WorkspaceViewModelFixture.CreateSessionFactory();
-        var viewModel = WorkspaceViewModelFixture.Create(sessionFactory: sessionFactory);
-        var window = new MainWindow(viewModel);
+        var viewModelModules = WorkspaceViewModelFixture.Create(sessionFactory: sessionFactory);
+        var viewModel = viewModelModules.Document;
+        var viewModelSearch = viewModelModules.Search;
+        var viewModelSources = viewModelModules.SourceManager;
+        var viewModelWorkspace = viewModelModules.Workspace;
+        var window = new MainWindow(viewModelWorkspace, viewModelSearch, viewModel, viewModelSources);
         window.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        await viewModel.OpenWorkspaceAsync(workspace.Path);
-        await viewModel.ImportFolderAsync(source.Path);
+        await viewModelWorkspace.OpenWorkspaceAsync(workspace.Path);
+        await viewModelSources.ImportFolderAsync(source.Path);
 
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         sessionFactory.SearchIndex = store => new DelegateSearchIndex(store, async (_, _, _, token) =>
@@ -732,14 +1462,14 @@ public sealed class WorkspaceWindowSmokeTests
             await Task.Delay(Timeout.Infinite, token);
             return Array.Empty<SearchHit>();
         });
-        var operation = ExecuteBoundCommand(window.FindControl<Button>("SearchButton")!.Command!);
+        var operation = ExecuteBoundCommand(FindSearchButton(window).Command!);
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
-        await ExecuteBoundCommand(window.FindControl<Button>("CancelImportButton")!.Command!);
+        await ExecuteBoundCommand(FindSourceControl<Button>(window, "CancelImportButton")!.Command!);
         await operation.WaitAsync(TimeSpan.FromSeconds(3));
-        Assert.Equal(WorkspaceViewModel.ExplorerOperationError.Unexpected, viewModel.OperationError);
-        Assert.Equal(viewModel.Copy.ScanFailed, viewModel.OperationErrorMessage);
-        Assert.DoesNotContain("callback-secret", viewModel.ExplorerStatus, StringComparison.Ordinal);
-        Assert.False(viewModel.IsBusy);
+        Assert.Equal(SourceManagerViewModel.SourceOperationError.Unexpected, viewModelSources.OperationError);
+        Assert.Equal(viewModelSources.OperationErrorMessage, FindSourceControl<TextBlock>(window, "OperationErrorMessage").Text);
+        Assert.DoesNotContain("callback-secret", viewModelSources.Status, StringComparison.Ordinal);
+        Assert.False(viewModel.Operations.IsBusy);
 
         var closeEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         sessionFactory.SearchIndex = store => new DelegateSearchIndex(store, async (_, _, _, token) =>
@@ -749,11 +1479,11 @@ public sealed class WorkspaceWindowSmokeTests
             await Task.Delay(Timeout.Infinite, token);
             return Array.Empty<SearchHit>();
         });
-        var closingOperation = ExecuteBoundCommand(window.FindControl<Button>("SearchButton")!.Command!);
+        var closingOperation = ExecuteBoundCommand(FindSearchButton(window).Command!);
         await closeEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
         Assert.Null(Record.Exception(window.Close));
         await closingOperation.WaitAsync(TimeSpan.FromSeconds(3));
-        Assert.False(viewModel.IsBusy);
+        Assert.False(viewModel.Operations.IsBusy);
     }
 
     /// <summary>Prevents a failed operation from the previous window activation replacing newer command state.</summary>
@@ -766,11 +1496,15 @@ public sealed class WorkspaceWindowSmokeTests
         using var source = new TemporaryDirectory();
         await File.WriteAllTextAsync(Path.Combine(source.Path, "search.md"), "synthetic searchable text");
         var sessionFactory = WorkspaceViewModelFixture.CreateSessionFactory();
-        var viewModel = WorkspaceViewModelFixture.Create(sessionFactory: sessionFactory);
-        var firstWindow = new MainWindow(viewModel);
+        var viewModelModules = WorkspaceViewModelFixture.Create(sessionFactory: sessionFactory);
+        var viewModel = viewModelModules.Document;
+        var viewModelSearch = viewModelModules.Search;
+        var viewModelSources = viewModelModules.SourceManager;
+        var viewModelWorkspace = viewModelModules.Workspace;
+        var firstWindow = new MainWindow(viewModelWorkspace, viewModelSearch, viewModel, viewModelSources);
         firstWindow.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        await viewModel.OpenWorkspaceAsync(workspace.Path);
-        await viewModel.ImportFolderAsync(source.Path);
+        await viewModelWorkspace.OpenWorkspaceAsync(workspace.Path);
+        await viewModelSources.ImportFolderAsync(source.Path);
 
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseWithError = new TaskCompletionSource<IReadOnlyList<MaiksB.Studio.Core.Search.SearchHit>>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -779,24 +1513,24 @@ public sealed class WorkspaceWindowSmokeTests
             entered.TrySetResult();
             return await releaseWithError.Task;
         });
-        var oldSearch = ExecuteBoundCommand(firstWindow.FindControl<Button>("SearchButton")!.Command!);
+        var oldSearch = ExecuteBoundCommand(FindSearchButton(firstWindow).Command!);
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
         firstWindow.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
 
-        var secondWindow = new MainWindow(viewModel);
+        var secondWindow = new MainWindow(viewModelWorkspace, viewModelSearch, viewModel, viewModelSources);
         secondWindow.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
         sessionFactory.SearchIndex = store => new DelegateSearchIndex(store, (_, _, _, _) => Task.FromResult<IReadOnlyList<MaiksB.Studio.Core.Search.SearchHit>>(Array.Empty<MaiksB.Studio.Core.Search.SearchHit>()));
-        await ExecuteBoundCommand(secondWindow.FindControl<Button>("SearchButton")!.Command!);
-        var currentStatus = viewModel.ExplorerStatus;
+        await ExecuteBoundCommand(FindSearchButton(secondWindow).Command!);
+        var currentStatus = viewModelSources.Status;
         Assert.Null(viewModel.OperationError);
-        Assert.False(viewModel.IsBusy);
+        Assert.False(viewModel.Operations.IsBusy);
 
         releaseWithError.TrySetException(new IOException("/private/path/old-secret.md"));
         await oldSearch.WaitAsync(TimeSpan.FromSeconds(3));
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
         Assert.Null(viewModel.OperationError);
-        Assert.Equal(currentStatus, viewModel.ExplorerStatus);
-        Assert.False(viewModel.IsBusy);
+        Assert.Equal(currentStatus, viewModelSources.Status);
+        Assert.False(viewModel.Operations.IsBusy);
         secondWindow.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
     }
 
@@ -810,12 +1544,16 @@ public sealed class WorkspaceWindowSmokeTests
         using var source = new TemporaryDirectory();
         await File.WriteAllTextAsync(Path.Combine(source.Path, "current.md"), "synthetic searchable text");
         var sessionFactory = WorkspaceViewModelFixture.CreateSessionFactory();
-        var viewModel = WorkspaceViewModelFixture.Create(sessionFactory: sessionFactory);
-        var firstWindow = new MainWindow(viewModel);
+        var viewModelModules = WorkspaceViewModelFixture.Create(sessionFactory: sessionFactory);
+        var viewModel = viewModelModules.Document;
+        var viewModelSearch = viewModelModules.Search;
+        var viewModelSources = viewModelModules.SourceManager;
+        var viewModelWorkspace = viewModelModules.Workspace;
+        var firstWindow = new MainWindow(viewModelWorkspace, viewModelSearch, viewModel, viewModelSources);
         firstWindow.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        await viewModel.OpenWorkspaceAsync(workspace.Path);
-        await viewModel.ImportFolderAsync(source.Path);
-        var grant = Assert.Single(viewModel.Sources);
+        await viewModelWorkspace.OpenWorkspaceAsync(workspace.Path);
+        await viewModelSources.ImportFolderAsync(source.Path);
+        var grant = Assert.Single(viewModelSources.Sources);
         var workspaceId = (await File.ReadAllTextAsync(Path.Combine(workspace.Path, ".maiksb-workspace-id"))).Trim();
         var currentHit = new MaiksB.Studio.Core.Search.SearchHit(workspaceId, grant.SourceId, "current.md", "revision-current", "new result");
 
@@ -826,25 +1564,25 @@ public sealed class WorkspaceWindowSmokeTests
             entered.TrySetResult();
             return await release.Task;
         });
-        var oldSearch = ExecuteBoundCommand(firstWindow.FindControl<Button>("SearchButton")!.Command!);
+        var oldSearch = ExecuteBoundCommand(FindSearchButton(firstWindow).Command!);
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
         firstWindow.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
 
-        var secondWindow = new MainWindow(viewModel);
+        var secondWindow = new MainWindow(viewModelWorkspace, viewModelSearch, viewModel, viewModelSources);
         secondWindow.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
         sessionFactory.SearchIndex = store => new DelegateSearchIndex(store, (_, _, _, _) => Task.FromResult<IReadOnlyList<MaiksB.Studio.Core.Search.SearchHit>>(new[] { currentHit }));
-        await ExecuteBoundCommand(secondWindow.FindControl<Button>("SearchButton")!.Command!);
-        Assert.Same(currentHit, Assert.Single(viewModel.SearchHits));
-        var currentStatus = viewModel.ExplorerStatus;
+        await ExecuteBoundCommand(FindSearchButton(secondWindow).Command!);
+        Assert.Same(currentHit, Assert.Single(viewModelSearch.Results));
+        var currentStatus = viewModelSources.Status;
 
         release.TrySetResult(Array.Empty<MaiksB.Studio.Core.Search.SearchHit>());
         await oldSearch.WaitAsync(TimeSpan.FromSeconds(3));
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        Assert.Same(currentHit, Assert.Single(viewModel.SearchHits));
-        Assert.Equal(currentStatus, viewModel.ExplorerStatus);
-        Assert.False(viewModel.IsBusy);
+        Assert.Same(currentHit, Assert.Single(viewModelSearch.Results));
+        Assert.Equal(currentStatus, viewModelSources.Status);
+        Assert.False(viewModel.Operations.IsBusy);
         secondWindow.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        await viewModel.DisposeSourceWatchersAsync();
+        await viewModelSources.DisposeWatchersAsync();
     }
 
     /// <summary>A queued cancellation callback remains attached to the operation active when it was requested.</summary>
@@ -857,12 +1595,16 @@ public sealed class WorkspaceWindowSmokeTests
         using var source = new TemporaryDirectory();
         await File.WriteAllTextAsync(Path.Combine(source.Path, "current.md"), "synthetic searchable text");
         var sessionFactory = WorkspaceViewModelFixture.CreateSessionFactory();
-        var viewModel = WorkspaceViewModelFixture.Create(sessionFactory: sessionFactory);
-        var firstWindow = new MainWindow(viewModel);
+        var viewModelModules = WorkspaceViewModelFixture.Create(sessionFactory: sessionFactory);
+        var viewModel = viewModelModules.Document;
+        var viewModelSearch = viewModelModules.Search;
+        var viewModelSources = viewModelModules.SourceManager;
+        var viewModelWorkspace = viewModelModules.Workspace;
+        var firstWindow = new MainWindow(viewModelWorkspace, viewModelSearch, viewModel, viewModelSources);
         firstWindow.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        await viewModel.OpenWorkspaceAsync(workspace.Path);
-        await viewModel.ImportFolderAsync(source.Path);
-        var grant = Assert.Single(viewModel.Sources);
+        await viewModelWorkspace.OpenWorkspaceAsync(workspace.Path);
+        await viewModelSources.ImportFolderAsync(source.Path);
+        var grant = Assert.Single(viewModelSources.Sources);
         var workspaceId = (await File.ReadAllTextAsync(Path.Combine(workspace.Path, ".maiksb-workspace-id"))).Trim();
         var newHit = new MaiksB.Studio.Core.Search.SearchHit(workspaceId, grant.SourceId, "current.md", "revision-current", "new result");
 
@@ -873,10 +1615,10 @@ public sealed class WorkspaceWindowSmokeTests
             oldEntered.TrySetResult();
             return await oldRelease.Task;
         });
-        var oldSearch = ExecuteBoundCommand(firstWindow.FindControl<Button>("SearchButton")!.Command!);
+        var oldSearch = ExecuteBoundCommand(FindSearchButton(firstWindow).Command!);
         await oldEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
 
-        var secondWindow = new MainWindow(viewModel);
+        var secondWindow = new MainWindow(viewModelWorkspace, viewModelSearch, viewModel, viewModelSources);
         Task<Unit>? newSearch = null;
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
@@ -885,8 +1627,8 @@ public sealed class WorkspaceWindowSmokeTests
             {
                 Task.Run(() =>
                 {
-                    typeof(WorkspaceViewModel).GetMethod("CancelOperation", BindingFlags.Instance | BindingFlags.NonPublic)!
-                        .Invoke(viewModel, null);
+                    typeof(WorkspaceOperationLifecycle).GetMethod("CancelOperation", BindingFlags.Instance | BindingFlags.NonPublic)!
+                        .Invoke(viewModel.Operations, null);
                     cancelQueued.Set();
                 }).Wait(TimeSpan.FromSeconds(3));
                 Assert.True(cancelQueued.IsSet);
@@ -894,19 +1636,19 @@ public sealed class WorkspaceWindowSmokeTests
             finally { cancelQueued.Dispose(); }
 
             firstWindow.Close();
-            viewModel.ActivateOperations();
+            ActivateWindowOperations(viewModelWorkspace);
             sessionFactory.SearchIndex = store => new DelegateSearchIndex(store, (_, _, _, _) => Task.FromResult<IReadOnlyList<MaiksB.Studio.Core.Search.SearchHit>>(new[] { newHit }));
-            newSearch = ExecuteBoundCommand(secondWindow.FindControl<Button>("SearchButton")!.Command!);
+            newSearch = ExecuteBoundCommand(FindSearchButton(secondWindow).Command!);
         });
 
         await newSearch!.WaitAsync(TimeSpan.FromSeconds(3));
-        Assert.Same(newHit, Assert.Single(viewModel.SearchHits));
+        Assert.Same(newHit, Assert.Single(viewModelSearch.Results));
         oldRelease.TrySetResult(Array.Empty<MaiksB.Studio.Core.Search.SearchHit>());
         await oldSearch.WaitAsync(TimeSpan.FromSeconds(3));
-        Assert.Same(newHit, Assert.Single(viewModel.SearchHits));
-        Assert.False(viewModel.IsBusy);
-        viewModel.DeactivateOperations();
-        await viewModel.DisposeSourceWatchersAsync();
+        Assert.Same(newHit, Assert.Single(viewModelSearch.Results));
+        Assert.False(viewModel.Operations.IsBusy);
+        DeactivateWindowOperations(viewModelWorkspace);
+        await viewModelSources.DisposeWatchersAsync();
     }
 
     /// <summary>A search result already queued for UI dispatch is rejected after its activation ends.</summary>
@@ -920,12 +1662,16 @@ public sealed class WorkspaceWindowSmokeTests
         await File.WriteAllTextAsync(Path.Combine(source.Path, "current.md"), "synthetic searchable text");
         var sessionFactory = WorkspaceViewModelFixture.CreateSessionFactory();
         var uiDispatcher = new TestAvaloniaUiDispatcher();
-        var viewModel = WorkspaceViewModelFixture.Create(sessionFactory: sessionFactory, uiDispatcher: uiDispatcher);
-        var window = new MainWindow(viewModel);
+        var viewModelModules = WorkspaceViewModelFixture.Create(sessionFactory: sessionFactory, uiDispatcher: uiDispatcher);
+        var viewModel = viewModelModules.Document;
+        var viewModelSearch = viewModelModules.Search;
+        var viewModelSources = viewModelModules.SourceManager;
+        var viewModelWorkspace = viewModelModules.Workspace;
+        var window = new MainWindow(viewModelWorkspace, viewModelSearch, viewModel, viewModelSources);
         window.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        await viewModel.OpenWorkspaceAsync(workspace.Path);
-        await viewModel.ImportFolderAsync(source.Path);
-        var grant = Assert.Single(viewModel.Sources);
+        await viewModelWorkspace.OpenWorkspaceAsync(workspace.Path);
+        await viewModelSources.ImportFolderAsync(source.Path);
+        var grant = Assert.Single(viewModelSources.Sources);
         var workspaceId = (await File.ReadAllTextAsync(Path.Combine(workspace.Path, ".maiksb-workspace-id"))).Trim();
         var oldHit = new MaiksB.Studio.Core.Search.SearchHit(workspaceId, grant.SourceId, "current.md", "old", "stale result");
         var currentHit = new MaiksB.Studio.Core.Search.SearchHit(workspaceId, grant.SourceId, "current.md", "current", "current result");
@@ -935,19 +1681,19 @@ public sealed class WorkspaceWindowSmokeTests
             await Task.Run(() => { });
             return new[] { oldHit };
         });
-        var oldSearch = ExecuteBoundCommand(window.FindControl<Button>("SearchButton")!.Command!);
+        var oldSearch = ExecuteBoundCommand(FindSearchButton(window).Command!);
         await queued.Entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
-        viewModel.DeactivateOperations();
-        viewModel.ActivateOperations();
-        viewModel.SearchHits.Clear();
-        viewModel.SearchHits.Add(currentHit);
+        DeactivateWindowOperations(viewModelWorkspace);
+        ActivateWindowOperations(viewModelWorkspace);
+        viewModelSearch.Results.Clear();
+        viewModelSearch.Results.Add(currentHit);
         queued.Release.TrySetResult();
 
         await oldSearch.WaitAsync(TimeSpan.FromSeconds(3));
-        Assert.Same(currentHit, Assert.Single(viewModel.SearchHits));
-        viewModel.DeactivateOperations();
+        Assert.Same(currentHit, Assert.Single(viewModelSearch.Results));
+        DeactivateWindowOperations(viewModelWorkspace);
         window.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        await viewModel.DisposeSourceWatchersAsync();
+        await viewModelSources.DisposeWatchersAsync();
     }
 
     /// <summary>Discards a picker result that arrives after window deactivation and permits a later activation.</summary>
@@ -961,31 +1707,38 @@ public sealed class WorkspaceWindowSmokeTests
         await File.WriteAllTextAsync(Path.Combine(lateSource.Path, "late.md"), "late selection must be ignored");
         await File.WriteAllTextAsync(Path.Combine(currentSource.Path, "current.md"), "current selection wins");
         var picker = new DelayedFolderPicker();
-        var viewModel = WorkspaceViewModelFixture.Create();
-        var window = new MainWindow(viewModel, picker);
+        var viewModelModules = WorkspaceViewModelFixture.Create();
+        var viewModel = viewModelModules.Document;
+        var viewModelSearch = viewModelModules.Search;
+        var viewModelSources = viewModelModules.SourceManager;
+        var viewModelWorkspace = viewModelModules.Workspace;
+        var window = new MainWindow(viewModelWorkspace, viewModelSearch, viewModel, viewModelSources, picker);
         window.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
 
-        var import = ExecuteBoundCommand(window.FindControl<Button>("ImportButton")!.Command!);
+        var import = ExecuteBoundCommand(FindSourceControl<Button>(window, "ImportButton")!.Command!);
         await picker.Called.Task.WaitAsync(TimeSpan.FromSeconds(3));
-        Assert.True(viewModel.IsBusy);
+        Assert.True(viewModel.Operations.IsBusy);
         window.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        Assert.False(viewModel.IsBusy);
+        Assert.False(viewModel.Operations.IsBusy);
         Assert.Null(viewModel.Scan);
-        Assert.Empty(viewModel.Sources);
+        Assert.Empty(viewModelSources.Sources);
 
-        var secondWindow = new MainWindow(viewModel, picker);
+        var secondWindow = new MainWindow(viewModelWorkspace, viewModelSearch, viewModel, viewModelSources, picker);
         secondWindow.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        var secondImport = ExecuteBoundCommand(secondWindow.FindControl<Button>("ImportButton")!.Command!);
-        await picker.CalledAgain.Task.WaitAsync(TimeSpan.FromSeconds(3));
-        picker.CompleteSecond(currentSource.Path);
-        await secondImport.WaitAsync(TimeSpan.FromSeconds(3));
-        Assert.Equal(ScanStatus.Complete, viewModel.Scan?.Status);
-        var currentScan = viewModel.Scan;
+        var secondOpen = ExecuteBoundCommand(FindOpenWorkspaceButton(secondWindow).Command!);
+        Assert.True(viewModel.Operations.IsBusy);
+        Assert.False(CanExecute(FindSourceControl<Button>(secondWindow, "ImportButton")!.Command!));
+        await picker.FirstCancelled.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.False(picker.CalledAgain.Task.IsCompleted);
         picker.CompleteFirst(lateSource.Path);
         await import.WaitAsync(TimeSpan.FromSeconds(3));
+        await picker.CalledAgain.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        picker.CompleteSecond(currentSource.Path);
+        await secondOpen.WaitAsync(TimeSpan.FromSeconds(3));
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        Assert.Same(currentScan, viewModel.Scan);
-        Assert.Equal("current.md", Assert.Single(viewModel.Scan!.Documents).RelativePath);
+        Assert.Equal(Path.GetFullPath(currentSource.Path), viewModelWorkspace.WorkspacePath);
+        Assert.Null(viewModel.Scan);
+        Assert.Empty(viewModelSources.Sources);
         secondWindow.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
     }
 
@@ -1002,154 +1755,49 @@ public sealed class WorkspaceWindowSmokeTests
         await File.WriteAllTextAsync(Path.Combine(retrySource.Path, "retry.md"), "retry selection is accepted");
 
         var picker = new DelayedFolderPicker();
-        var viewModel = WorkspaceViewModelFixture.Create();
-        var window = new MainWindow(viewModel, picker);
+        var viewModelModules = WorkspaceViewModelFixture.Create();
+        var viewModel = viewModelModules.Document;
+        var viewModelSearch = viewModelModules.Search;
+        var viewModelSources = viewModelModules.SourceManager;
+        var viewModelWorkspace = viewModelModules.Workspace;
+        var window = new MainWindow(viewModelWorkspace, viewModelSearch, viewModel, viewModelSources, picker);
         window.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        await viewModel.OpenWorkspaceAsync(workspace.Path);
+        await viewModelWorkspace.OpenWorkspaceAsync(workspace.Path);
 
-        var import = ExecuteBoundCommand(window.FindControl<Button>("ImportButton")!.Command!);
+        var import = ExecuteBoundCommand(FindSourceControl<Button>(window, "ImportButton")!.Command!);
         await picker.Called.Task.WaitAsync(TimeSpan.FromSeconds(3));
-        ExecuteBoundCommandDetached(window.FindControl<Button>("CancelImportButton")!.Command!);
+        ExecuteBoundCommandDetached(FindSourceControl<Button>(window, "CancelImportButton")!.Command!);
         await picker.FirstCancelled.Task.WaitAsync(TimeSpan.FromSeconds(3));
         var importCompleted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _ = import.ContinueWith(_ => importCompleted.TrySetResult(), TaskScheduler.Default);
         var completedBeforePicker = await Task.WhenAny(importCompleted.Task, Task.Delay(TimeSpan.FromMilliseconds(100))) == importCompleted.Task;
 
         Assert.False(completedBeforePicker);
-        Assert.True(viewModel.IsBusy);
-        Assert.False(CanExecute(window.FindControl<Button>("ImportButton")!.Command!));
-        Assert.False(CanExecute(window.FindControl<Button>("OpenWorkspaceButton")!.Command!));
-        await ExecuteBoundCommand(window.FindControl<Button>("ImportButton")!.Command!);
-        await ExecuteBoundCommand(window.FindControl<Button>("OpenWorkspaceButton")!.Command!);
+        Assert.True(viewModel.Operations.IsBusy);
+        Assert.False(CanExecute(FindSourceControl<Button>(window, "ImportButton")!.Command!));
+        Assert.False(CanExecute(FindOpenWorkspaceButton(window).Command!));
+        await ExecuteBoundCommand(FindSourceControl<Button>(window, "ImportButton")!.Command!);
+        await ExecuteBoundCommand(FindOpenWorkspaceButton(window).Command!);
         Assert.Equal(1, picker.CallCount);
         Assert.Null(viewModel.Scan);
-        Assert.Empty(viewModel.Sources);
+        Assert.Empty(viewModelSources.Sources);
 
         picker.CompleteFirst(lateSource.Path);
         await import.WaitAsync(TimeSpan.FromSeconds(3));
         Assert.Equal(ScanStatus.Cancelled, viewModel.Scan?.Status);
         Assert.Equal("Scan abgebrochen. Bestehende Einträge bleiben erhalten.", viewModel.ScanSummary);
-        Assert.Empty(viewModel.Sources);
-        Assert.False(viewModel.IsBusy);
+        Assert.Empty(viewModelSources.Sources);
+        Assert.False(viewModel.Operations.IsBusy);
 
-        var retry = ExecuteBoundCommand(window.FindControl<Button>("ImportButton")!.Command!);
+        var retry = ExecuteBoundCommand(FindSourceControl<Button>(window, "ImportButton")!.Command!);
         await picker.CalledAgain.Task.WaitAsync(TimeSpan.FromSeconds(3));
         Assert.Equal(2, picker.CallCount);
         picker.CompleteSecond(retrySource.Path);
         await retry.WaitAsync(TimeSpan.FromSeconds(3));
         Assert.Equal(ScanStatus.Complete, viewModel.Scan?.Status);
         Assert.Equal("retry.md", Assert.Single(viewModel.Scan!.Documents).RelativePath);
-        Assert.Equal(retrySource.Path, Assert.Single(viewModel.Sources).Root);
+        Assert.Equal(retrySource.Path, Assert.Single(viewModelSources.Sources).Root);
         window.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-    }
-
-    /// <summary>Observes a picker fault after cancellation and deactivation without touching the new activation state.</summary>
-    [Fact]
-    [Trait("Suite", "Unit")]
-    public async Task LatePickerFaultIsObservedByItsTaskLifecycleInAnIsolatedProcess()
-    {
-        if (Environment.GetEnvironmentVariable("MAIKSB_PICKER_FAULT_PROBE") == "1")
-        {
-            var expectedAssemblyHash = Environment.GetEnvironmentVariable("MAIKSB_PICKER_ASSEMBLY_SHA256");
-            var actualAssemblyHash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(typeof(WorkspaceWindowSmokeTests).Assembly.Location)));
-            Assert.Equal(expectedAssemblyHash, actualAssemblyHash);
-            await AssertLatePickerFaultIsObservedAsync();
-            return;
-        }
-
-        var startInfo = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
-        {
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true
-        };
-        var assemblyPath = typeof(WorkspaceWindowSmokeTests).Assembly.Location;
-        var testFilter = "FullyQualifiedName=MaiksB.Studio.Tests.WorkspaceWindowSmokeTests.LatePickerFaultIsObservedByItsTaskLifecycleInAnIsolatedProcess";
-        startInfo.ArgumentList.Add("vstest");
-        startInfo.ArgumentList.Add(assemblyPath);
-        startInfo.ArgumentList.Add($"--TestCaseFilter:{testFilter}");
-        startInfo.ArgumentList.Add("--logger:console;verbosity=normal");
-        startInfo.Environment["DOTNET_CLI_UI_LANGUAGE"] = "en-US";
-        startInfo.Environment["MAIKSB_PICKER_FAULT_PROBE"] = "1";
-        startInfo.Environment["MAIKSB_PICKER_ASSEMBLY_SHA256"] =
-            Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(assemblyPath)));
-
-        using var process = Process.Start(startInfo)!;
-        var outputTask = process.StandardOutput.ReadToEndAsync();
-        var errorTask = process.StandardError.ReadToEndAsync();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(90));
-        try
-        {
-            await process.WaitForExitAsync(timeout.Token);
-        }
-        catch
-        {
-            process.Kill(entireProcessTree: true);
-            throw;
-        }
-        var output = await outputTask;
-        var error = await errorTask;
-        Assert.True(process.ExitCode == 0,
-            $"Isolated picker-observation probe failed for the current test assembly '{assemblyPath}'.\n{output}\n{error}");
-        Assert.Contains(nameof(LatePickerFaultIsObservedByItsTaskLifecycleInAnIsolatedProcess), output, StringComparison.Ordinal);
-        Assert.Matches(@"Total tests:\s*1\s+Passed:\s*1", output);
-    }
-
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static async Task AssertLatePickerFaultIsObservedAsync()
-    {
-        var unobserved = new ConcurrentQueue<AggregateException>();
-        EventHandler<UnobservedTaskExceptionEventArgs> handler = (_, args) => unobserved.Enqueue(args.Exception);
-        // Only the isolated child observes the TPL finalizer event; the picker workflow never reads its late task.
-        TaskScheduler.UnobservedTaskException += handler;
-        try
-        {
-            var lateTask = await RunCancelledPickerLifecycleAsync().WaitAsync(TimeSpan.FromSeconds(30));
-            for (var attempt = 0; attempt < 12 && lateTask.IsAlive; attempt++)
-            {
-                GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: false);
-                GC.WaitForPendingFinalizers();
-                GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: false);
-            }
-            Assert.False(lateTask.IsAlive, "Der abgeschlossene Picker-Task blieb nach Ende des produktiven Lifecycles referenziert.");
-            Assert.Empty(unobserved);
-        }
-        finally
-        {
-            TaskScheduler.UnobservedTaskException -= handler;
-        }
-    }
-
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static async Task<WeakReference> RunCancelledPickerLifecycleAsync()
-    {
-        var pickerTask = new TaskCompletionSource<string?>();
-        var pickerEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var viewModel = WorkspaceViewModelFixture.Create(uiDispatcher: new InlineTestUiDispatcher());
-        using var pickerHandler = viewModel.PickFolder.RegisterHandler(context =>
-        {
-            context.SetOutput(pickerTask.Task);
-            pickerEntered.TrySetResult();
-        });
-        viewModel.ActivateOperations();
-        var import = viewModel.ImportSourceCommand.Execute().ToTask();
-        await pickerEntered.Task.WaitAsync(TimeSpan.FromSeconds(30));
-        viewModel.DeactivateOperations();
-        await import.WaitAsync(TimeSpan.FromSeconds(30));
-
-        // The task faults only after HandleFolderPicker has returned through its deactivation path.
-        var pending = pickerTask.Task;
-        var weakTask = new WeakReference(pending);
-        pickerTask.TrySetException(new IOException("isolated late picker lifecycle failure"));
-        return weakTask;
-    }
-
-    private sealed class InlineTestUiDispatcher : IUiDispatcher
-    {
-        public bool CheckAccess() => true;
-        public void Post(Action action) => action();
-        public Task InvokeAsync(Action action) { action(); return Task.CompletedTask; }
-        public Task<T> InvokeAsync<T>(Func<T> action) => Task.FromResult(action());
     }
 
     [AvaloniaFact]
@@ -1162,35 +1810,89 @@ public sealed class WorkspaceWindowSmokeTests
         await File.WriteAllTextAsync(Path.Combine(currentSource.Path, "current.md"), "new activation stays current");
 
         var picker = new DelayedFolderPicker();
-        var viewModel = WorkspaceViewModelFixture.Create();
-        var firstWindow = new MainWindow(viewModel, picker);
+        var viewModelModules = WorkspaceViewModelFixture.Create();
+        var viewModel = viewModelModules.Document;
+        var viewModelSearch = viewModelModules.Search;
+        var viewModelSources = viewModelModules.SourceManager;
+        var viewModelWorkspace = viewModelModules.Workspace;
+        var firstWindow = new MainWindow(viewModelWorkspace, viewModelSearch, viewModel, viewModelSources, picker);
         firstWindow.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        await viewModel.OpenWorkspaceAsync(workspace.Path);
+        await viewModelWorkspace.OpenWorkspaceAsync(workspace.Path);
 
-        var oldImport = ExecuteBoundCommand(firstWindow.FindControl<Button>("ImportButton")!.Command!);
+        var oldImport = ExecuteBoundCommand(FindSourceControl<Button>(firstWindow, "ImportButton")!.Command!);
         await picker.Called.Task.WaitAsync(TimeSpan.FromSeconds(3));
-        ExecuteBoundCommandDetached(firstWindow.FindControl<Button>("CancelImportButton")!.Command!);
+        ExecuteBoundCommandDetached(FindSourceControl<Button>(firstWindow, "CancelImportButton")!.Command!);
         await picker.FirstCancelled.Task.WaitAsync(TimeSpan.FromSeconds(3));
         firstWindow.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
         await oldImport.WaitAsync(TimeSpan.FromSeconds(3));
-        Assert.False(viewModel.IsBusy);
+        Assert.False(viewModel.Operations.IsBusy);
 
-        var secondWindow = new MainWindow(viewModel, picker);
+        var secondWindow = new MainWindow(viewModelWorkspace, viewModelSearch, viewModel, viewModelSources, picker);
         secondWindow.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        var newImport = ExecuteBoundCommand(secondWindow.FindControl<Button>("ImportButton")!.Command!);
+        var newImport = ExecuteBoundCommand(FindSourceControl<Button>(secondWindow, "ImportButton")!.Command!);
+        picker.FailFirst(new IOException("synthetic late picker failure"));
+        await picker.FirstOperation!.LateCompletionObserved.WaitAsync(TimeSpan.FromSeconds(3));
         await picker.CalledAgain.Task.WaitAsync(TimeSpan.FromSeconds(3));
         picker.CompleteSecond(currentSource.Path);
         await newImport.WaitAsync(TimeSpan.FromSeconds(3));
         Assert.Equal(ScanStatus.Complete, viewModel.Scan?.Status);
         var currentScan = viewModel.Scan;
-
-        picker.FailFirst(new IOException("synthetic late picker failure"));
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
         Assert.Same(currentScan, viewModel.Scan);
         Assert.Equal("current.md", Assert.Single(viewModel.Scan!.Documents).RelativePath);
-        Assert.Equal(currentSource.Path, Assert.Single(viewModel.Sources).Root);
-        Assert.Null(viewModel.OperationError);
+        Assert.Equal(currentSource.Path, Assert.Single(viewModelSources.Sources).Root);
+        Assert.Null(viewModelSources.OperationError);
         secondWindow.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+    }
+
+    /// <summary>A late workspace-picker fault is observed before a later source-module picker can start.</summary>
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task LateWorkspacePickerFaultIsObservedWithoutChangingNewActivation()
+    {
+        SetupHeadless();
+        using var workspaceA = new TemporaryDirectory();
+        using var currentSource = new TemporaryDirectory();
+        await File.WriteAllTextAsync(Path.Combine(currentSource.Path, "current.md"), "new activation stays current");
+        var picker = new DelayedFolderPicker();
+        var modules = WorkspaceViewModelFixture.Create();
+        var explorer = modules.Document;
+        var explorerSearch = modules.Search;
+        var explorerSources = modules.SourceManager;
+        var workspaceViewModel = modules.Workspace;
+        var firstWindow = new MainWindow(workspaceViewModel, explorerSearch, explorer, explorerSources, picker);
+        firstWindow.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        await workspaceViewModel.OpenWorkspaceAsync(workspaceA.Path);
+
+        var oldOpen = ExecuteBoundCommand(FindOpenWorkspaceButton(firstWindow).Command!);
+        await picker.Called.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        firstWindow.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        await oldOpen.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.False(explorer.Operations.IsBusy);
+
+        var secondWindow = new MainWindow(workspaceViewModel, explorerSearch, explorer, explorerSources, picker);
+        secondWindow.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        var newImport = ExecuteBoundCommand(FindSourceControl<Button>(secondWindow, "ImportButton")!.Command!);
+        Assert.True(explorer.Operations.IsBusy);
+        Assert.False(CanExecute(FindOpenWorkspaceButton(secondWindow).Command!));
+        Assert.False(picker.CalledAgain.Task.IsCompleted);
+        picker.FailFirst(new IOException("synthetic late workspace-picker failure"));
+        await picker.FirstOperation!.LateCompletionObserved.WaitAsync(TimeSpan.FromSeconds(3));
+        await picker.CalledAgain.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        picker.CompleteSecond(currentSource.Path);
+        await newImport.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal(Path.GetFullPath(workspaceA.Path), workspaceViewModel.WorkspacePath);
+        Assert.True(workspaceViewModel.IsWorkspaceOpen);
+        Assert.Equal("current.md", Assert.Single(explorer.Scan!.Documents).RelativePath);
+
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.Equal(Path.GetFullPath(workspaceA.Path), workspaceViewModel.WorkspacePath);
+        Assert.True(workspaceViewModel.IsWorkspaceOpen);
+        Assert.Null(workspaceViewModel.OperationError);
+        Assert.Null(explorerSources.OperationError);
+        Assert.False(explorer.Operations.IsBusy);
+        secondWindow.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        await explorerSources.DisposeWatchersAsync();
     }
 
     /// <summary>Picker interaction failures before adapter startup fail fast and allow a same-session retry.</summary>
@@ -1201,31 +1903,43 @@ public sealed class WorkspaceWindowSmokeTests
         SetupHeadless();
         using var source = new TemporaryDirectory();
         await File.WriteAllTextAsync(Path.Combine(source.Path, "retry.md"), "retry succeeds");
-        var viewModel = WorkspaceViewModelFixture.Create();
+        var viewModelModules = WorkspaceViewModelFixture.Create();
+        var viewModel = viewModelModules.Document;
+        var viewModelSearch = viewModelModules.Search;
+        var viewModelSources = viewModelModules.SourceManager;
+        var viewModelWorkspace = viewModelModules.Workspace;
         using var activated = viewModel.Activator.Activate();
-        viewModel.ActivateOperations();
+        ActivateWindowOperations(viewModelWorkspace);
 
-        await viewModel.ImportSourceCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(3));
+        await viewModelSources.ImportSourceCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(3));
 
-        Assert.False(viewModel.IsBusy);
-        Assert.Equal(WorkspaceViewModel.ExplorerOperationError.Unexpected, viewModel.OperationError);
-        Assert.Equal(viewModel.Copy.ScanFailed, viewModel.OperationErrorMessage);
+        Assert.False(viewModel.Operations.IsBusy);
+        Assert.Equal(SourceManagerViewModel.SourceOperationError.Unexpected, viewModelSources.OperationError);
+        Assert.Equal(viewModel.Copy.ScanFailed, viewModelSources.OperationErrorMessage);
         Assert.Equal(ScanStatus.Failed, viewModel.Scan?.Status);
 
         var pickerCalls = 0;
-        using var handler = viewModel.PickFolder.RegisterHandler(context =>
+        using var handler = viewModelSources.PickFolder.RegisterHandler(context =>
         {
             pickerCalls++;
-            context.SetOutput(Task.FromResult<string?>(source.Path));
+            context.SetOutput(new FolderPickerOperation(Task.FromResult<string?>(source.Path)));
         });
-        await viewModel.ImportSourceCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(3));
+        await viewModelSources.ImportSourceCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(3));
 
         Assert.Equal(1, pickerCalls);
-        Assert.False(viewModel.IsBusy);
-        Assert.Null(viewModel.OperationError);
+        Assert.False(viewModel.Operations.IsBusy);
+        Assert.Null(viewModelSources.OperationError);
         Assert.Equal(ScanStatus.Complete, viewModel.Scan?.Status);
-        await viewModel.DisposeSourceWatchersAsync();
-        viewModel.DeactivateOperations();
+        await viewModelSources.DisposeWatchersAsync();
+        DeactivateWindowOperations(viewModelWorkspace);
+    }
+
+    private sealed class InlineTestUiDispatcher : IUiDispatcher
+    {
+        public bool CheckAccess() => true;
+        public void Post(Action action) => action();
+        public Task InvokeAsync(Action action) { action(); return Task.CompletedTask; }
+        public Task<T> InvokeAsync<T>(Func<T> action) => Task.FromResult(action());
     }
 
     /// <summary>Cancellation during workspace preparation disposes only new adapters and retains the old workspace watchers.</summary>
@@ -1243,38 +1957,46 @@ public sealed class WorkspaceWindowSmokeTests
 
         var uiDispatcher = new TestAvaloniaUiDispatcher();
         var resourcesFactory = new RecordingWorkspaceResourcesFactory(new WorkspaceResourcesFactory(new MarkdownSourceScanner()));
-        var viewModel = WorkspaceViewModelFixture.Create(resourcesFactory: resourcesFactory, uiDispatcher: uiDispatcher);
-        var window = new MainWindow(viewModel);
+        var viewModelModules = WorkspaceViewModelFixture.Create(resourcesFactory: resourcesFactory, uiDispatcher: uiDispatcher);
+        var viewModel = viewModelModules.Document;
+        var viewModelSearch = viewModelModules.Search;
+        var viewModelSources = viewModelModules.SourceManager;
+        var viewModelWorkspace = viewModelModules.Workspace;
+        var window = new MainWindow(viewModelWorkspace, viewModelSearch, viewModel, viewModelSources);
         window.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        await viewModel.OpenWorkspaceAsync(currentWorkspace.Path);
-        await viewModel.ImportFolderAsync(currentSource.Path);
+        await viewModelWorkspace.OpenWorkspaceAsync(currentWorkspace.Path);
+        await viewModelSources.ImportFolderAsync(currentSource.Path);
 
-        var seed = WorkspaceViewModelFixture.Create();
-        await seed.OpenWorkspaceAsync(nextWorkspace.Path);
-        await seed.ImportFolderAsync(nextSource.Path);
-        await seed.DisposeSourceWatchersAsync();
+        var seedModules = WorkspaceViewModelFixture.Create();
+        var seed = seedModules.Document;
+        var seedSearch = seedModules.Search;
+        var seedSources = seedModules.SourceManager;
+        var seedWorkspace = seedModules.Workspace;
+        await seedWorkspace.OpenWorkspaceAsync(nextWorkspace.Path);
+        await seedSources.ImportFolderAsync(nextSource.Path);
+        await seedSources.DisposeWatchersAsync();
 
         var nextId = WorkspaceId.Parse((await File.ReadAllTextAsync(Path.Combine(nextWorkspace.Path, ".maiksb-workspace-id"))).Trim());
         var barrier = uiDispatcher.PauseNextInvoke();
         using var cancellation = new CancellationTokenSource();
-        var opening = viewModel.OpenWorkspaceAsync(nextWorkspace.Path, cancellation.Token);
+        var opening = viewModelWorkspace.OpenWorkspaceAsync(nextWorkspace.Path, cancellation.Token);
         await barrier.Entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
         var preparedOwner = Assert.Single(resourcesFactory.Created, owner => owner.Session.Id == nextId.Value);
-        Assert.NotEmpty(await preparedOwner.Session.GetEnabledSourcesAsync());
-        var preparedGrant = Assert.Single(await preparedOwner.Session.GetEnabledSourcesAsync());
+        Assert.NotEmpty(await WorkspaceTestGrantReader.ReadEnabledAsync(preparedOwner.Session));
+        var preparedGrant = Assert.Single(await WorkspaceTestGrantReader.ReadEnabledAsync(preparedOwner.Session));
         var preparedReconciler = Assert.IsAssignableFrom<ISourceReconciler>(preparedOwner.GetReconciler(preparedGrant.SourceId));
         cancellation.Cancel();
         barrier.Release.TrySetResult();
         await opening;
 
-        Assert.Equal(currentWorkspace.Path, viewModel.WorkspacePath);
-        Assert.Equal(currentSource.Path, Assert.Single(viewModel.Sources).Root);
-        await viewModel.ReindexAsync();
+        Assert.Equal(currentWorkspace.Path, viewModelWorkspace.WorkspacePath);
+        Assert.Equal(currentSource.Path, Assert.Single(viewModelSources.Sources).Root);
+        await viewModelSources.ReindexAsync();
         Assert.Equal(ScanStatus.Complete, viewModel.Scan?.Status);
         Assert.True(preparedOwner.IsDisposed);
         await Assert.ThrowsAsync<ObjectDisposedException>(() => preparedReconciler.ReconcileAsync(preparedGrant));
         window.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        await viewModel.DisposeSourceWatchersAsync();
+        await viewModelSources.DisposeWatchersAsync();
     }
 
     [AvaloniaFact]
@@ -1292,43 +2014,53 @@ public sealed class WorkspaceWindowSmokeTests
         await File.WriteAllTextAsync(Path.Combine(staleSource.Path, "stale.md"), "stale prepared root");
         await File.WriteAllTextAsync(Path.Combine(winnerSource.Path, "winner.md"), "winner prepared root");
 
-        var staleSeed = WorkspaceViewModelFixture.Create();
-        await staleSeed.OpenWorkspaceAsync(staleWorkspace.Path);
-        await staleSeed.ImportFolderAsync(staleSource.Path);
-        await staleSeed.DisposeSourceWatchersAsync();
-        var winnerSeed = WorkspaceViewModelFixture.Create();
-        await winnerSeed.OpenWorkspaceAsync(winnerWorkspace.Path);
-        await winnerSeed.ImportFolderAsync(winnerSource.Path);
-        await winnerSeed.DisposeSourceWatchersAsync();
+        var staleSeedModules = WorkspaceViewModelFixture.Create();
+        var staleSeed = staleSeedModules.Document;
+        var staleSeedSources = staleSeedModules.SourceManager;
+        var staleSeedWorkspace = staleSeedModules.Workspace;
+        await staleSeedWorkspace.OpenWorkspaceAsync(staleWorkspace.Path);
+        await staleSeedSources.ImportFolderAsync(staleSource.Path);
+        await staleSeedSources.DisposeWatchersAsync();
+        var winnerSeedModules = WorkspaceViewModelFixture.Create();
+        var winnerSeed = winnerSeedModules.Document;
+        var winnerSeedSources = winnerSeedModules.SourceManager;
+        var winnerSeedWorkspace = winnerSeedModules.Workspace;
+        await winnerSeedWorkspace.OpenWorkspaceAsync(winnerWorkspace.Path);
+        await winnerSeedSources.ImportFolderAsync(winnerSource.Path);
+        await winnerSeedSources.DisposeWatchersAsync();
 
         var uiDispatcher = new TestAvaloniaUiDispatcher();
         var resourcesFactory = new RecordingWorkspaceResourcesFactory(new WorkspaceResourcesFactory(new MarkdownSourceScanner()));
-        var viewModel = WorkspaceViewModelFixture.Create(resourcesFactory: resourcesFactory, uiDispatcher: uiDispatcher);
-        var window = new MainWindow(viewModel);
+        var viewModelModules = WorkspaceViewModelFixture.Create(resourcesFactory: resourcesFactory, uiDispatcher: uiDispatcher);
+        var viewModel = viewModelModules.Document;
+        var viewModelSearch = viewModelModules.Search;
+        var viewModelSources = viewModelModules.SourceManager;
+        var viewModelWorkspace = viewModelModules.Workspace;
+        var window = new MainWindow(viewModelWorkspace, viewModelSearch, viewModel, viewModelSources);
         window.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        await viewModel.OpenWorkspaceAsync(currentWorkspace.Path);
-        await viewModel.ImportFolderAsync(currentSource.Path);
-        viewModel.SelectedSource = Assert.Single(viewModel.Sources);
+        await viewModelWorkspace.OpenWorkspaceAsync(currentWorkspace.Path);
+        await viewModelSources.ImportFolderAsync(currentSource.Path);
+        viewModelSources.SelectedSource = Assert.Single(viewModelSources.Sources);
 
         var staleId = WorkspaceId.Parse((await File.ReadAllTextAsync(Path.Combine(staleWorkspace.Path, ".maiksb-workspace-id"))).Trim());
         var stalePrepared = uiDispatcher.PauseNextInvoke();
 
-        var olderOpen = viewModel.OpenWorkspaceAsync(staleWorkspace.Path);
+        var olderOpen = viewModelWorkspace.OpenWorkspaceAsync(staleWorkspace.Path);
         await stalePrepared.Entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
         var staleOwner = Assert.Single(resourcesFactory.Created, owner => owner.Session.Id == staleId.Value);
-        Assert.Equal(currentWorkspace.Path, viewModel.WorkspacePath);
-        await viewModel.ReindexAsync();
+        Assert.Equal(currentWorkspace.Path, viewModelWorkspace.WorkspacePath);
+        await viewModelSources.ReindexAsync();
         Assert.Equal(ScanStatus.Complete, viewModel.Scan?.Status);
 
-        await viewModel.OpenWorkspaceAsync(winnerWorkspace.Path);
+        await viewModelWorkspace.OpenWorkspaceAsync(winnerWorkspace.Path);
         stalePrepared.Release.TrySetResult();
         await olderOpen.WaitAsync(TimeSpan.FromSeconds(3));
 
-        Assert.Equal(winnerWorkspace.Path, viewModel.WorkspacePath);
-        Assert.Equal(winnerSource.Path, Assert.Single(viewModel.Sources).Root);
+        Assert.Equal(winnerWorkspace.Path, viewModelWorkspace.WorkspacePath);
+        Assert.Equal(winnerSource.Path, Assert.Single(viewModelSources.Sources).Root);
         Assert.True(staleOwner.IsDisposed);
         window.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        await viewModel.DisposeSourceWatchersAsync();
+        await viewModelSources.DisposeWatchersAsync();
     }
 
     [AvaloniaFact]
@@ -1343,32 +2075,40 @@ public sealed class WorkspaceWindowSmokeTests
         await File.WriteAllTextAsync(Path.Combine(currentSource.Path, "current.md"), "current owner survives fault");
         await File.WriteAllTextAsync(Path.Combine(rejectedSource.Path, "rejected.md"), "prepared owner is discarded");
 
-        var seed = WorkspaceViewModelFixture.Create();
-        await seed.OpenWorkspaceAsync(rejectedWorkspace.Path);
-        await seed.ImportFolderAsync(rejectedSource.Path);
-        await seed.DisposeSourceWatchersAsync();
+        var seedModules = WorkspaceViewModelFixture.Create();
+        var seed = seedModules.Document;
+        var seedSearch = seedModules.Search;
+        var seedSources = seedModules.SourceManager;
+        var seedWorkspace = seedModules.Workspace;
+        await seedWorkspace.OpenWorkspaceAsync(rejectedWorkspace.Path);
+        await seedSources.ImportFolderAsync(rejectedSource.Path);
+        await seedSources.DisposeWatchersAsync();
 
         var uiDispatcher = new TestAvaloniaUiDispatcher();
         var resourcesFactory = new RecordingWorkspaceResourcesFactory(new WorkspaceResourcesFactory(new MarkdownSourceScanner()));
-        var viewModel = WorkspaceViewModelFixture.Create(resourcesFactory: resourcesFactory, uiDispatcher: uiDispatcher);
-        var window = new MainWindow(viewModel);
+        var viewModelModules = WorkspaceViewModelFixture.Create(resourcesFactory: resourcesFactory, uiDispatcher: uiDispatcher);
+        var viewModel = viewModelModules.Document;
+        var viewModelSearch = viewModelModules.Search;
+        var viewModelSources = viewModelModules.SourceManager;
+        var viewModelWorkspace = viewModelModules.Workspace;
+        var window = new MainWindow(viewModelWorkspace, viewModelSearch, viewModel, viewModelSources);
         window.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        await viewModel.OpenWorkspaceAsync(currentWorkspace.Path);
-        await viewModel.ImportFolderAsync(currentSource.Path);
-        viewModel.SelectedSource = Assert.Single(viewModel.Sources);
+        await viewModelWorkspace.OpenWorkspaceAsync(currentWorkspace.Path);
+        await viewModelSources.ImportFolderAsync(currentSource.Path);
+        viewModelSources.SelectedSource = Assert.Single(viewModelSources.Sources);
 
         var rejectedId = WorkspaceId.Parse((await File.ReadAllTextAsync(Path.Combine(rejectedWorkspace.Path, ".maiksb-workspace-id"))).Trim());
         uiDispatcher.FailNextInvoke(new InvalidOperationException("synthetic dispatcher failure"));
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => viewModel.OpenWorkspaceAsync(rejectedWorkspace.Path));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => viewModelWorkspace.OpenWorkspaceAsync(rejectedWorkspace.Path));
 
-        Assert.Equal(currentWorkspace.Path, viewModel.WorkspacePath);
-        Assert.Equal(currentSource.Path, Assert.Single(viewModel.Sources).Root);
+        Assert.Equal(currentWorkspace.Path, viewModelWorkspace.WorkspacePath);
+        Assert.Equal(currentSource.Path, Assert.Single(viewModelSources.Sources).Root);
         Assert.True(Assert.Single(resourcesFactory.Created, owner => owner.Session.Id == rejectedId.Value).IsDisposed);
-        await viewModel.ReindexAsync();
+        await viewModelSources.ReindexAsync();
         Assert.Equal(ScanStatus.Complete, viewModel.Scan?.Status);
         window.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        await viewModel.DisposeSourceWatchersAsync();
+        await viewModelSources.DisposeWatchersAsync();
     }
 
     [AvaloniaFact]
@@ -1380,24 +2120,28 @@ public sealed class WorkspaceWindowSmokeTests
         using var workspaceB = new TemporaryDirectory();
         using var source = new TemporaryDirectory();
         var scanner = new NonCooperativeCompleteScanner();
-        var viewModel = WorkspaceViewModelFixture.Create(importMarkdownSource: new ImportMarkdownSource(scanner));
-        var window = new MainWindow(viewModel);
+        var viewModelModules = WorkspaceViewModelFixture.Create(importMarkdownSource: new ImportMarkdownSource(scanner));
+        var viewModel = viewModelModules.Document;
+        var viewModelSearch = viewModelModules.Search;
+        var viewModelSources = viewModelModules.SourceManager;
+        var viewModelWorkspace = viewModelModules.Workspace;
+        var window = new MainWindow(viewModelWorkspace, viewModelSearch, viewModel, viewModelSources);
         window.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        await viewModel.OpenWorkspaceAsync(workspaceA.Path);
-        var import = viewModel.ImportFolderAsync(source.Path);
+        await viewModelWorkspace.OpenWorkspaceAsync(workspaceA.Path);
+        var import = viewModelSources.ImportFolderAsync(source.Path);
         await scanner.Entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
 
-        await viewModel.OpenWorkspaceAsync(workspaceB.Path);
+        await viewModelWorkspace.OpenWorkspaceAsync(workspaceB.Path);
         scanner.Release.TrySetResult();
         await import.WaitAsync(TimeSpan.FromSeconds(3));
-        await viewModel.OpenWorkspaceAsync(workspaceA.Path);
+        await viewModelWorkspace.OpenWorkspaceAsync(workspaceA.Path);
 
         var idA = WorkspaceId.Parse((await File.ReadAllTextAsync(Path.Combine(workspaceA.Path, ".maiksb-workspace-id"))).Trim());
         var idB = WorkspaceId.Parse((await File.ReadAllTextAsync(Path.Combine(workspaceB.Path, ".maiksb-workspace-id"))).Trim());
         var storeA = await WorkspaceStore.OpenAsync(workspaceA.Path, idA);
         var storeB = await WorkspaceStore.OpenAsync(workspaceB.Path, idB);
-        Assert.Empty(await storeA.GetEnabledSourcesAsync());
-        Assert.Empty(await storeB.GetEnabledSourcesAsync());
+        Assert.Empty(await WorkspaceTestGrantReader.ReadEnabledAsync(storeA));
+        Assert.Empty(await WorkspaceTestGrantReader.ReadEnabledAsync(storeB));
         Assert.Empty(await storeA.SearchAsync(idA.Value, "synthetic sentinel", 10, Array.Empty<string>(), CancellationToken.None));
         Assert.Empty(await storeB.SearchAsync(idB.Value, "synthetic sentinel", 10, Array.Empty<string>(), CancellationToken.None));
         window.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
@@ -1416,31 +2160,35 @@ public sealed class WorkspaceWindowSmokeTests
         var indexEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var sessionFactory = WorkspaceViewModelFixture.CreateSessionFactory();
         var uiDispatcher = new TestAvaloniaUiDispatcher();
-        var viewModel = WorkspaceViewModelFixture.Create(sessionFactory: sessionFactory, uiDispatcher: uiDispatcher);
-        var window = new MainWindow(viewModel);
+        var viewModelModules = WorkspaceViewModelFixture.Create(sessionFactory: sessionFactory, uiDispatcher: uiDispatcher);
+        var viewModel = viewModelModules.Document;
+        var viewModelSearch = viewModelModules.Search;
+        var viewModelSources = viewModelModules.SourceManager;
+        var viewModelWorkspace = viewModelModules.Workspace;
+        var window = new MainWindow(viewModelWorkspace, viewModelSearch, viewModel, viewModelSources);
         window.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        await viewModel.OpenWorkspaceAsync(workspace.Path);
-        await viewModel.ImportFolderAsync(source.Path);
+        await viewModelWorkspace.OpenWorkspaceAsync(workspace.Path);
+        await viewModelSources.ImportFolderAsync(source.Path);
         var previousScan = viewModel.Scan;
         var previousComplete = viewModel.LastCompleteScan;
         Assert.Equal(ScanStatus.Complete, previousComplete?.Status);
         sessionFactory.SourceIndexer = _ => new BlockingIndexCancellationIndexer(indexEntered);
         using var cancellation = new CancellationTokenSource();
-        var import = viewModel.ImportFolderAsync(pendingSource.Path, cancellation.Token);
+        var import = viewModelSources.ImportFolderAsync(pendingSource.Path, cancellation.Token);
         await indexEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
         cancellation.Cancel();
         await import.WaitAsync(TimeSpan.FromSeconds(3));
 
         Assert.Same(previousScan, viewModel.Scan);
         Assert.Same(previousComplete, viewModel.LastCompleteScan);
-        Assert.Equal("Quelle ist freigegeben; der Suchindex muss noch erstellt werden. Erneut importieren oder neu abgleichen.", viewModel.ScanSummary);
-        Assert.DoesNotContain("private-synthetic.md", viewModel.ScanSummary, StringComparison.Ordinal);
-        var grant = Assert.Single(viewModel.Sources, item => item.Root == pendingSource.Path);
+        Assert.Equal(viewModel.Copy.IndexPending, viewModelSources.Status);
+        Assert.DoesNotContain("private-synthetic.md", viewModelSources.Status, StringComparison.Ordinal);
+        var grant = Assert.Single(viewModelSources.Sources, item => item.Root == pendingSource.Path);
         var workspaceId = WorkspaceId.Parse((await File.ReadAllTextAsync(Path.Combine(workspace.Path, ".maiksb-workspace-id"))).Trim());
         var store = await WorkspaceStore.OpenAsync(workspace.Path, workspaceId);
-        Assert.Contains((await store.GetEnabledSourcesAsync()), item => item.SourceId == grant.SourceId);
+        Assert.Contains((await WorkspaceTestGrantReader.ReadEnabledAsync(store)), item => item.SourceId == grant.SourceId);
         Assert.Empty(await store.SearchAsync(workspaceId.Value, "synthetic document", 10, [grant.SourceId], CancellationToken.None));
-        var previousGrant = Assert.Single(viewModel.Sources, item => item.Root == source.Path);
+        var previousGrant = Assert.Single(viewModelSources.Sources, item => item.Root == source.Path);
         Assert.Single(await store.SearchAsync(workspaceId.Value, "previous completed state", 10, [previousGrant.SourceId], CancellationToken.None));
         window.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
     }
@@ -1461,43 +2209,47 @@ public sealed class WorkspaceWindowSmokeTests
         var picker = new ControlledFolderPicker(committedSource.Path);
         var sessionFactory = WorkspaceViewModelFixture.CreateSessionFactory();
         var uiDispatcher = new TestAvaloniaUiDispatcher();
-        var viewModel = WorkspaceViewModelFixture.Create(sessionFactory: sessionFactory, uiDispatcher: uiDispatcher);
-        var window = new MainWindow(viewModel, picker);
+        var viewModelModules = WorkspaceViewModelFixture.Create(sessionFactory: sessionFactory, uiDispatcher: uiDispatcher);
+        var viewModel = viewModelModules.Document;
+        var viewModelSearch = viewModelModules.Search;
+        var viewModelSources = viewModelModules.SourceManager;
+        var viewModelWorkspace = viewModelModules.Workspace;
+        var window = new MainWindow(viewModelWorkspace, viewModelSearch, viewModel, viewModelSources, picker);
         window.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        await viewModel.OpenWorkspaceAsync(workspace.Path);
-        await viewModel.ImportFolderAsync(previousSource.Path);
+        await viewModelWorkspace.OpenWorkspaceAsync(workspace.Path);
+        await viewModelSources.ImportFolderAsync(previousSource.Path);
         var previousScan = viewModel.Scan;
         var previousComplete = viewModel.LastCompleteScan;
         Assert.Equal(ScanStatus.Complete, previousComplete?.Status);
 
         sessionFactory.SourceIndexer = store => new CommitThenDelayAcknowledgementIndexer(
             store, indexCommitted, releaseAcknowledgement);
-        var import = ExecuteBoundCommand(window.FindControl<Button>("ImportButton")!.Command!);
+        var import = ExecuteBoundCommand(FindSourceControl<Button>(window, "ImportButton")!.Command!);
         await indexCommitted.Task.WaitAsync(TimeSpan.FromSeconds(3));
         var workspaceId = WorkspaceId.Parse((await File.ReadAllTextAsync(Path.Combine(workspace.Path, ".maiksb-workspace-id"))).Trim());
         var store = await WorkspaceStore.OpenAsync(workspace.Path, workspaceId);
-        var committedGrant = Assert.Single(await store.GetEnabledSourcesAsync(), grant => grant.Root == committedSource.Path);
+        var committedGrant = Assert.Single(await WorkspaceTestGrantReader.ReadEnabledAsync(store), grant => grant.Root == committedSource.Path);
         Assert.Single(await store.SearchAsync(workspaceId.Value, "real sqlite commit marker", 10,
             [committedGrant.SourceId], CancellationToken.None));
 
         var commitBoundary = uiDispatcher.PauseNextInvoke();
         releaseAcknowledgement.TrySetResult();
         await commitBoundary.Entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
-        ExecuteBoundCommandDetached(window.FindControl<Button>("CancelImportButton")!.Command!);
+        ExecuteBoundCommandDetached(FindSourceControl<Button>(window, "CancelImportButton")!.Command!);
         commitBoundary.Release.TrySetResult();
         await import.WaitAsync(TimeSpan.FromSeconds(3));
 
         Assert.Same(previousScan, viewModel.Scan);
         Assert.Same(previousComplete, viewModel.LastCompleteScan);
-        Assert.Equal("Quelle wurde freigegeben und indexiert; wegen Abbruch wurde keine neue Dokumentvorschau übernommen.", viewModel.ExplorerStatus);
-        Assert.DoesNotContain(committedSource.Path, viewModel.ExplorerStatus, StringComparison.Ordinal);
-        Assert.DoesNotContain("committed.md", viewModel.ExplorerStatus, StringComparison.Ordinal);
-        Assert.DoesNotContain("real sqlite commit marker", viewModel.ExplorerStatus, StringComparison.Ordinal);
+        Assert.Equal(viewModel.Copy.ImportIndexedNoPreview, viewModelSources.Status);
+        Assert.DoesNotContain(committedSource.Path, viewModelSources.Status, StringComparison.Ordinal);
+        Assert.DoesNotContain("committed.md", viewModelSources.Status, StringComparison.Ordinal);
+        Assert.DoesNotContain("real sqlite commit marker", viewModelSources.Status, StringComparison.Ordinal);
         Assert.Single(await store.SearchAsync(workspaceId.Value, "real sqlite commit marker", 10,
             [committedGrant.SourceId], CancellationToken.None));
-        Assert.False(viewModel.IsBusy);
+        Assert.False(viewModel.Operations.IsBusy);
         window.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        await viewModel.DisposeSourceWatchersAsync();
+        await viewModelSources.DisposeWatchersAsync();
     }
 
     [AvaloniaFact]
@@ -1518,29 +2270,33 @@ public sealed class WorkspaceWindowSmokeTests
         using var source = new TemporaryDirectory();
         await File.WriteAllTextAsync(Path.Combine(source.Path, "note.md"), "baseline reconciliation phrase");
         var scanner = new ReindexScenarioScanner();
-        var viewModel = WorkspaceViewModelFixture.Create(scanner: scanner);
-        var window = new MainWindow(viewModel);
+        var viewModelModules = WorkspaceViewModelFixture.Create(scanner: scanner);
+        var viewModel = viewModelModules.Document;
+        var viewModelSearch = viewModelModules.Search;
+        var viewModelSources = viewModelModules.SourceManager;
+        var viewModelWorkspace = viewModelModules.Workspace;
+        var window = new MainWindow(viewModelWorkspace, viewModelSearch, viewModel, viewModelSources);
         window.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        await viewModel.OpenWorkspaceAsync(workspace.Path);
-        await viewModel.ImportFolderAsync(source.Path);
-        viewModel.SearchQuery = "baseline reconciliation";
-        await viewModel.SearchAsync();
-        var hit = Assert.Single(viewModel.SearchHits);
+        await viewModelWorkspace.OpenWorkspaceAsync(workspace.Path);
+        await viewModelSources.ImportFolderAsync(source.Path);
+        viewModelSearch.SearchQuery = "baseline reconciliation";
+        await ExecuteSearch(viewModel, viewModelSearch);
+        var hit = Assert.Single(viewModelSearch.Results);
         var completeScan = viewModel.Scan;
         var lastComplete = viewModel.LastCompleteScan;
         Assert.NotNull(completeScan);
         Assert.NotNull(lastComplete);
 
         scanner.NextResult = new MarkdownScanResult(status, [], SourcePath: source.Path);
-        viewModel.SelectedSource = Assert.Single(viewModel.Sources);
-        await viewModel.ReindexAsync();
+        viewModelSources.SelectedSource = Assert.Single(viewModelSources.Sources);
+        await viewModelSources.ReindexAsync();
 
         Assert.Same(completeScan, viewModel.Scan);
         Assert.Same(lastComplete, viewModel.LastCompleteScan);
-        Assert.Same(hit, Assert.Single(viewModel.SearchHits));
-        Assert.Equal(status == ScanStatus.Incomplete ? viewModel.Copy.ScanIncomplete : viewModel.Copy.ScanFailed, viewModel.ExplorerStatus);
+        Assert.Same(hit, Assert.Single(viewModelSearch.Results));
+        Assert.Equal(status == ScanStatus.Incomplete ? viewModel.Copy.ScanIncomplete : viewModel.Copy.ScanFailed, viewModelSources.Status);
         window.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        await viewModel.DisposeSourceWatchersAsync();
+        await viewModelSources.DisposeWatchersAsync();
     }
 
     [AvaloniaFact]
@@ -1553,15 +2309,19 @@ public sealed class WorkspaceWindowSmokeTests
         using var source = new TemporaryDirectory();
         await File.WriteAllTextAsync(Path.Combine(source.Path, "note.md"), "baseline stale hit phrase");
         var scanner = new ReindexScenarioScanner();
-        var viewModel = WorkspaceViewModelFixture.Create(scanner: scanner);
-        var window = new MainWindow(viewModel);
+        var viewModelModules = WorkspaceViewModelFixture.Create(scanner: scanner);
+        var viewModel = viewModelModules.Document;
+        var viewModelSearch = viewModelModules.Search;
+        var viewModelSources = viewModelModules.SourceManager;
+        var viewModelWorkspace = viewModelModules.Workspace;
+        var window = new MainWindow(viewModelWorkspace, viewModelSearch, viewModel, viewModelSources);
         window.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        await viewModel.OpenWorkspaceAsync(workspace.Path);
-        await viewModel.ImportFolderAsync(source.Path);
-        viewModel.SearchQuery = "baseline stale hit";
-        await viewModel.SearchAsync();
-        var hit = Assert.Single(viewModel.SearchHits);
-        viewModel.SelectedHit = hit;
+        await viewModelWorkspace.OpenWorkspaceAsync(workspace.Path);
+        await viewModelSources.ImportFolderAsync(source.Path);
+        viewModelSearch.SearchQuery = "baseline stale hit";
+        await ExecuteSearch(viewModel, viewModelSearch);
+        var hit = Assert.Single(viewModelSearch.Results);
+        viewModelSearch.SelectedHit = hit;
         var previousDocument = viewModel.SelectedDocument;
         var previousScan = viewModel.Scan;
         var previousComplete = viewModel.LastCompleteScan;
@@ -1572,19 +2332,19 @@ public sealed class WorkspaceWindowSmokeTests
         scanner.EnqueueResult(new MarkdownScanResult(ScanStatus.Complete,
             [new MarkdownDocument("note.md", "changed stale hit phrase")], SourcePath: source.Path));
         scanner.EnqueueResult(new MarkdownScanResult(ScanStatus.Incomplete, [], SourcePath: source.Path));
-        Assert.False(await viewModel.OpenSelectedHitAsync());
+        Assert.False(await viewModel.OpenSelectedHitAsync(viewModelSearch.SelectedHit!));
 
         Assert.Same(previousDocument, viewModel.SelectedDocument);
         Assert.Same(previousScan, viewModel.Scan);
         Assert.Same(previousComplete, viewModel.LastCompleteScan);
-        Assert.Equal(viewModel.Copy.ScanIncomplete, viewModel.ExplorerStatus);
+        Assert.Equal(viewModel.Copy.ScanIncomplete, viewModel.DocumentStatus);
         Assert.Equal(rowsBefore, await CountSourceIndexRowsAsync(indexPath, hit.SourceId));
         var store = await WorkspaceStore.OpenAsync(workspace.Path, workspaceId);
         Assert.Single(await store.SearchAsync(workspaceId.Value, "baseline stale hit", 10, [hit.SourceId], CancellationToken.None));
         Assert.Empty(await store.SearchAsync(workspaceId.Value, "changed stale hit", 10, [hit.SourceId], CancellationToken.None));
 
         window.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        await viewModel.DisposeSourceWatchersAsync();
+        await viewModelSources.DisposeWatchersAsync();
     }
 
     [AvaloniaFact]
@@ -1599,13 +2359,17 @@ public sealed class WorkspaceWindowSmokeTests
         var file = Path.Combine(source.Path, "note.md");
         await File.WriteAllTextAsync(file, "old revision marker");
         var scanner = new NonCooperativeReindexScanner();
-        var viewModel = WorkspaceViewModelFixture.Create(scanner: scanner);
-        var window = new MainWindow(viewModel);
+        var viewModelModules = WorkspaceViewModelFixture.Create(scanner: scanner);
+        var viewModel = viewModelModules.Document;
+        var viewModelSearch = viewModelModules.Search;
+        var viewModelSources = viewModelModules.SourceManager;
+        var viewModelWorkspace = viewModelModules.Workspace;
+        var window = new MainWindow(viewModelWorkspace, viewModelSearch, viewModel, viewModelSources);
         window.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        await viewModel.OpenWorkspaceAsync(workspaceA.Path);
-        await viewModel.ImportFolderAsync(source.Path);
-        var sourceGrant = Assert.Single(viewModel.Sources);
-        viewModel.SelectedSource = sourceGrant;
+        await viewModelWorkspace.OpenWorkspaceAsync(workspaceA.Path);
+        await viewModelSources.ImportFolderAsync(source.Path);
+        var sourceGrant = Assert.Single(viewModelSources.Sources);
+        viewModelSources.SelectedSource = sourceGrant;
         Assert.NotNull(viewModel.LastCompleteScan);
         var workspaceId = WorkspaceId.Parse((await File.ReadAllTextAsync(Path.Combine(workspaceA.Path, ".maiksb-workspace-id"))).Trim());
         var indexPath = Path.Combine(workspaceA.Path, workspaceId.Value, "index.sqlite");
@@ -1614,24 +2378,24 @@ public sealed class WorkspaceWindowSmokeTests
             [new MarkdownDocument("note.md", "new revision marker")], SourcePath: source.Path);
 
         scanner.BlockNextScan();
-        var reindex = viewModel.ReindexAsync();
+        var reindex = viewModelSources.ReindexAsync();
         await scanner.ScanEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
-        var openingB = viewModel.OpenWorkspaceAsync(workspaceB.Path);
-        for (var attempt = 0; attempt < 300 && viewModel.WorkspacePath != Path.GetFullPath(workspaceB.Path); attempt++)
+        var openingB = viewModelWorkspace.OpenWorkspaceAsync(workspaceB.Path);
+        for (var attempt = 0; attempt < 300 && viewModelWorkspace.WorkspacePath != Path.GetFullPath(workspaceB.Path); attempt++)
         {
             Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
             await Task.Delay(10);
         }
-        Assert.Equal(Path.GetFullPath(workspaceB.Path), viewModel.WorkspacePath);
-        Assert.Empty(viewModel.Sources);
-        Assert.Empty(viewModel.SearchHits);
+        Assert.Equal(Path.GetFullPath(workspaceB.Path), viewModelWorkspace.WorkspacePath);
+        Assert.Empty(viewModelSources.Sources);
+        Assert.Empty(viewModelSearch.Results);
         Assert.Null(viewModel.Scan);
         Assert.Null(viewModel.LastCompleteScan);
 
         scanner.ReleaseScan.TrySetResult();
         await Task.WhenAll(reindex, openingB).WaitAsync(TimeSpan.FromSeconds(3));
-        Assert.Empty(viewModel.Sources);
-        Assert.Empty(viewModel.SearchHits);
+        Assert.Empty(viewModelSources.Sources);
+        Assert.Empty(viewModelSearch.Results);
         Assert.Null(viewModel.Scan);
         Assert.Null(viewModel.LastCompleteScan);
         Assert.Equal(rowsBefore, await CountSourceIndexRowsAsync(indexPath, sourceGrant.SourceId));
@@ -1642,7 +2406,7 @@ public sealed class WorkspaceWindowSmokeTests
             [sourceGrant.SourceId], CancellationToken.None));
 
         window.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        await viewModel.DisposeSourceWatchersAsync();
+        await viewModelSources.DisposeWatchersAsync();
     }
 
     [AvaloniaFact]
@@ -1660,14 +2424,18 @@ public sealed class WorkspaceWindowSmokeTests
         await File.WriteAllTextAsync(Path.Combine(allowed.Path, "allowed.md"), "accessible source token missingtoken");
         var uiDispatcher = new TestAvaloniaUiDispatcher();
         var resourcesFactory = new RecordingWorkspaceResourcesFactory(new WorkspaceResourcesFactory(new MarkdownSourceScanner()));
-        var viewModel = WorkspaceViewModelFixture.Create(resourcesFactory: resourcesFactory, uiDispatcher: uiDispatcher);
-        var window = new MainWindow(viewModel);
+        var viewModelModules = WorkspaceViewModelFixture.Create(resourcesFactory: resourcesFactory, uiDispatcher: uiDispatcher);
+        var viewModel = viewModelModules.Document;
+        var viewModelSearch = viewModelModules.Search;
+        var viewModelSources = viewModelModules.SourceManager;
+        var viewModelWorkspace = viewModelModules.Workspace;
+        var window = new MainWindow(viewModelWorkspace, viewModelSearch, viewModel, viewModelSources);
         window.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        await viewModel.OpenWorkspaceAsync(workspace.Path);
+        await viewModelWorkspace.OpenWorkspaceAsync(workspace.Path);
 
-        await viewModel.ImportFolderAsync(workspace.Path);
+        await viewModelSources.ImportFolderAsync(workspace.Path);
         Assert.Equal(ScanStatus.Excluded, viewModel.Scan?.Status);
-        Assert.Empty(viewModel.Sources);
+        Assert.Empty(viewModelSources.Sources);
 
         var id = WorkspaceId.Parse((await File.ReadAllTextAsync(Path.Combine(workspace.Path, ".maiksb-workspace-id"))).Trim());
         var store = await WorkspaceStore.OpenAsync(workspace.Path, id);
@@ -1684,66 +2452,71 @@ public sealed class WorkspaceWindowSmokeTests
         await store.IndexCompleteSourceAsync(overlappingId, await new MarkdownSourceScanner().ScanAsync(workspace.Path));
 
         var activationBoundary = uiDispatcher.PauseNextInvoke();
-        var reopening = viewModel.OpenWorkspaceAsync(workspace.Path);
+        var reopening = viewModelWorkspace.OpenWorkspaceAsync(workspace.Path);
         await activationBoundary.Entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
         var preparedOwner = resourcesFactory.Created.Last(owner => owner.Session.Id == id.Value);
         Assert.DoesNotContain(missingId, preparedOwner.UnavailableSourceIds);
         Directory.Delete(missing, recursive: true);
         activationBoundary.Release.TrySetResult();
         await reopening;
-        Assert.True(viewModel.IsWorkspaceOpen);
+        Assert.True(viewModelWorkspace.IsWorkspaceOpen);
         if (!OperatingSystem.IsWindows())
         {
             var workspaceAlias = Path.Combine(missingParent.Path, "workspace-link");
             Directory.CreateSymbolicLink(workspaceAlias, workspace.Path);
-            await Assert.ThrowsAsync<WorkspaceOpenRejectedException>(() => viewModel.OpenWorkspaceAsync(workspaceAlias));
-            Assert.Equal(workspace.Path, viewModel.WorkspacePath);
+            await Assert.ThrowsAsync<WorkspaceOpenRejectedException>(() => viewModelWorkspace.OpenWorkspaceAsync(workspaceAlias));
+            Assert.Equal(workspace.Path, viewModelWorkspace.WorkspacePath);
         }
-        Assert.Equal(2, viewModel.Sources.Count);
-        Assert.DoesNotContain(viewModel.Sources, grant => string.Equals(grant.Root, workspace.Path, StringComparison.Ordinal));
-        Assert.DoesNotContain((await store.GetEnabledSourcesAsync()).Select(grant => grant.SourceId), sourceId => sourceId == overlappingId);
-        viewModel.SearchQuery = "accessible token";
-        await viewModel.SearchAsync();
-        Assert.Equal(allowedId, Assert.Single(viewModel.SearchHits).SourceId);
-        viewModel.SearchQuery = "missingtoken";
-        await viewModel.SearchAsync();
-        Assert.Equal(allowedId, Assert.Single(viewModel.SearchHits).SourceId);
-        viewModel.SelectedSource = viewModel.Sources.Single(grant => grant.SourceId == missingId);
+        Assert.Equal(2, viewModelSources.Sources.Count);
+        Assert.DoesNotContain(viewModelSources.Sources, grant => string.Equals(grant.Root, workspace.Path, StringComparison.Ordinal));
+        Assert.DoesNotContain((await WorkspaceTestGrantReader.ReadEnabledAsync(store)).Select(grant => grant.SourceId), sourceId => sourceId == overlappingId);
+        viewModelSearch.SearchQuery = "accessible token";
+        await ExecuteSearch(viewModel, viewModelSearch);
+        Assert.Equal(allowedId, Assert.Single(viewModelSearch.Results).SourceId);
+        viewModelSearch.SearchQuery = "missingtoken";
+        await ExecuteSearch(viewModel, viewModelSearch);
+        Assert.Equal(allowedId, Assert.Single(viewModelSearch.Results).SourceId);
+        viewModelSources.SelectedSource = viewModelSources.Sources.Single(grant => grant.SourceId == missingId);
         var scanBeforeUnavailableReindex = viewModel.Scan;
-        await viewModel.ReindexAsync();
+        await viewModelSources.ReindexAsync();
         Assert.Equal(scanBeforeUnavailableReindex, viewModel.Scan);
-        Assert.Equal(viewModel.Copy.ScanUnreachable, viewModel.ExplorerStatus);
-        viewModel.SearchQuery = "workspace storage token";
-        await viewModel.SearchAsync();
-        Assert.Empty(viewModel.SearchHits);
+        Assert.Equal(viewModel.Copy.ScanUnreachable, viewModelSources.Status);
+        viewModelSearch.SearchQuery = "workspace storage token";
+        await ExecuteSearch(viewModel, viewModelSearch);
+        Assert.Empty(viewModelSearch.Results);
 
         window.Close();
-        await viewModel.DisposeSourceWatchersAsync();
+        await viewModelSources.DisposeWatchersAsync();
     }
 
     private sealed class ControlledFolderPicker(string? folder) : IMarkdownFolderPicker
     {
+        public string? Folder { get; set; } = folder;
         public int CallCount { get; private set; }
         public bool WaitForCancellation { get; set; }
         public Exception? Failure { get; set; }
         public TaskCompletionSource Called { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource CalledAgain { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public async Task<string?> PickFolderAsync(string title, CancellationToken cancellationToken)
+        public FolderPickerOperation PickFolderAsync(string title, CancellationToken cancellationToken) =>
+            new(PickFolderCoreAsync(title, cancellationToken));
+
+        private async Task<string?> PickFolderCoreAsync(string title, CancellationToken cancellationToken)
         {
             CallCount++;
             Called.TrySetResult();
             if (CallCount > 1) CalledAgain.TrySetResult();
             if (Failure is not null) throw Failure;
             if (WaitForCancellation) await Task.Delay(Timeout.Infinite, cancellationToken);
-            return folder;
+            return Folder;
         }
     }
 
     private sealed class SequenceFolderPicker(params string[] folders) : IMarkdownFolderPicker
     {
         private int _next;
-        public Task<string?> PickFolderAsync(string title, CancellationToken cancellationToken) => Task.FromResult<string?>(folders[_next++]);
+        public FolderPickerOperation PickFolderAsync(string title, CancellationToken cancellationToken) =>
+            new(Task.FromResult<string?>(folders[_next++]));
     }
 
     private sealed class DelayedFolderPicker : IMarkdownFolderPicker
@@ -1754,20 +2527,24 @@ public sealed class WorkspaceWindowSmokeTests
         public TaskCompletionSource Called { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource CalledAgain { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource FirstCancelled { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public FolderPickerOperation? FirstOperation { get; private set; }
         public int CallCount => Volatile.Read(ref _calls);
         public void CompleteFirst(string folder) => _firstSelection.TrySetResult(folder);
         public void CompleteSecond(string folder) => _secondSelection.TrySetResult(folder);
         public void FailFirst(Exception error) => _firstSelection.TrySetException(error);
-        public Task<string?> PickFolderAsync(string title, CancellationToken cancellationToken)
+        public FolderPickerOperation PickFolderAsync(string title, CancellationToken cancellationToken)
         {
             var call = Interlocked.Increment(ref _calls);
             if (call == 1)
                 cancellationToken.Register(() => FirstCancelled.TrySetResult());
-            return call switch
+            var selection = call switch
             {
                 1 => SetCalled(Called, _firstSelection.Task),
                 _ => SetCalled(CalledAgain, _secondSelection.Task)
             };
+            var operation = new FolderPickerOperation(selection);
+            if (call == 1) FirstOperation = operation;
+            return operation;
         }
 
         private static Task<string?> SetCalled(TaskCompletionSource signal, Task<string?> selection)
@@ -1885,6 +2662,13 @@ public sealed class WorkspaceWindowSmokeTests
         }
     }
 
+    private sealed class FailingOpenHitScanner : IMarkdownSourceScanner
+    {
+        public Task<MarkdownScanResult> ScanAsync(string root, CancellationToken cancellationToken = default,
+            IProgress<string>? inspectedEntries = null) =>
+            Task.FromException<MarkdownScanResult>(new IOException("Synthetic open-hit failure."));
+    }
+
     private sealed class OrderedSearchHitScanner(string sourceRoot, params MarkdownDocument[] documents) : IMarkdownSourceScanner
     {
         public Task<MarkdownScanResult> ScanAsync(string root, CancellationToken cancellationToken = default,
@@ -1935,7 +2719,6 @@ public sealed class WorkspaceWindowSmokeTests
                 return ValueTask.FromException(new IOException("synthetic drain failure"));
             return inner.StopAndDrainSourceAsync(sourceId);
         }
-        public void StopWatchers() => inner.StopWatchers();
         public ValueTask StopWatchersAsync() => inner.StopWatchersAsync();
         public void Activate() => inner.Activate();
         public void Dispose() => inner.Dispose();
@@ -1965,7 +2748,6 @@ public sealed class WorkspaceWindowSmokeTests
         public ISourceReconciler? GetReconciler(string sourceId) => inner.GetReconciler(sourceId);
         public bool TryAddReconciler(SourceGrant grant) => inner.TryAddReconciler(grant);
         public ValueTask StopAndDrainSourceAsync(string sourceId) => new(StopAndDrainAsync(sourceId));
-        public void StopWatchers() => inner.StopWatchers();
         public ValueTask StopWatchersAsync() => inner.StopWatchersAsync();
         public void Activate() => inner.Activate();
         public void Dispose() => inner.Dispose();

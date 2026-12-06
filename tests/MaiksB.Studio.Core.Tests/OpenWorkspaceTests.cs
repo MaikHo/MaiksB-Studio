@@ -1,8 +1,6 @@
-using MaiksB.Studio.Core;
+using MaiksB.Studio.Core.Workspaces;
 using MaiksB.Studio.Core.Search;
 using MaiksB.Studio.Core.Sources;
-using MaiksB.Studio.Sources;
-using MaiksB.Studio.Core.Workspaces;
 
 namespace MaiksB.Studio.Core.Tests;
 
@@ -228,13 +226,6 @@ public sealed class OpenWorkspaceTests
         public IReadOnlyCollection<string>? IndexedSourceIds { get; init; }
         public Exception? IndexedSourceReadFailure { get; set; }
         public IReadOnlyList<SourceGrant> Enabled => _grants;
-        public Task<IReadOnlyList<SourceGrant>> GetEnabledSourcesAsync(CancellationToken cancellationToken = default)
-        {
-            events.Add("grants");
-            var snapshot = _grants.ToArray();
-            AfterGrantRead?.Invoke();
-            return Task.FromResult<IReadOnlyList<SourceGrant>>(snapshot);
-        }
         public Task DisableSourceAsync(string sourceId, CancellationToken cancellationToken = default)
         {
             events.Add("disable:" + sourceId);
@@ -277,7 +268,6 @@ public sealed class OpenWorkspaceTests
         public ISourceReconciler? GetReconciler(string sourceId) => null;
         public bool TryAddReconciler(SourceGrant grant) => !IsDisposed;
         public ValueTask StopAndDrainSourceAsync(string sourceId) => ValueTask.CompletedTask;
-        public void StopWatchers() { }
         public ValueTask StopWatchersAsync() => ValueTask.CompletedTask;
         public void Activate() { }
         public void Dispose() { Interlocked.Increment(ref _disposeCount); Interlocked.Exchange(ref _disposed, 1); }

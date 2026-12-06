@@ -1,5 +1,5 @@
 using MaiksB.Studio.Core.Workspaces;
-using MaiksB.Studio.Sources;
+using MaiksB.Studio.Core.Sources;
 
 namespace MaiksB.Studio.Core.Sources;
 
@@ -52,7 +52,7 @@ public sealed class ReconcileSource
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(selectedGrant);
-        if (string.IsNullOrWhiteSpace(workspaceId) || !string.Equals(session.Id, workspaceId, StringComparison.Ordinal) ||
+        if (string.IsNullOrWhiteSpace(workspaceId) || !string.Equals(session.WorkspaceId, workspaceId, StringComparison.Ordinal) ||
             string.IsNullOrWhiteSpace(selectedGrant.SourceId) || string.IsNullOrWhiteSpace(selectedGrant.Root) || !selectedGrant.IsEnabled)
             return new(SourceReconciliationDisposition.InvalidBinding);
 
@@ -60,7 +60,7 @@ public sealed class ReconcileSource
             return new(SourceReconciliationDisposition.Cancelled);
 
         IReadOnlyList<SourceGrant> currentGrants;
-        try { currentGrants = await session.GetSourceGrantsAsync(workspaceId, cancellationToken).ConfigureAwait(false); }
+        try { currentGrants = await session.ReadSourceGrantsAsync(workspaceId, cancellationToken).ConfigureAwait(false); }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         { return new(SourceReconciliationDisposition.Cancelled); }
         catch (WorkspacePersistenceException)
@@ -89,7 +89,7 @@ public sealed class ReconcileSource
             SourcePath = root
         };
 
-        try { currentGrants = await session.GetSourceGrantsAsync(workspaceId, cancellationToken).ConfigureAwait(false); }
+        try { currentGrants = await session.ReadSourceGrantsAsync(workspaceId, cancellationToken).ConfigureAwait(false); }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         { return new(SourceReconciliationDisposition.Cancelled); }
         catch (WorkspacePersistenceException)
@@ -114,7 +114,7 @@ public sealed class ReconcileSource
 
         if (cancellationToken.IsCancellationRequested)
             return new(SourceReconciliationDisposition.Cancelled);
-        try { currentGrants = await session.GetSourceGrantsAsync(workspaceId, cancellationToken).ConfigureAwait(false); }
+        try { currentGrants = await session.ReadSourceGrantsAsync(workspaceId, cancellationToken).ConfigureAwait(false); }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         { return new(SourceReconciliationDisposition.Cancelled); }
         catch (WorkspacePersistenceException)

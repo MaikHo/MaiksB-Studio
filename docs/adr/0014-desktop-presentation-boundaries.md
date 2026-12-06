@@ -10,7 +10,7 @@
 
 ## Entscheidung
 
-Das ViewModel exponiert ausschließlich `SelectedDocument`. Ein kleiner Avalonia-`ContentControl`-Adapter bindet diesen Wert und übergibt den Text an den View-Renderer; dessen konkrete native AST-Darstellung ist in [ADR 0015](0015-native-markdown-presentation.md) festgelegt. Das ViewModel parst kein Markdown und erzeugt keine Controls. Rendererumfang, Format und Navigation bleiben außerhalb dieses Schnitts.
+Das ViewModel exponiert ausschließlich `SelectedDocument`. Ein kleiner Avalonia-`ContentControl`-Adapter bindet diesen Wert und übergibt den Text an den View-Renderer; dessen konkrete native AST-Darstellung ist in [ADR 0015](0022-native-markdown-presentation.md) festgelegt. Das ViewModel parst kein Markdown und erzeugt keine Controls. Rendererumfang, Format und Navigation bleiben außerhalb dieses Schnitts.
 
 Die UI-Übergabe wird über `IUiDispatcher` beschrieben und in Produktion durch Avalonias nativen `Dispatcher.UIThread` implementiert. Diese Grenze ist auf tatsächliche Dispatcherübergaben beschränkt; Microsoft DI, Avalonia-Dispatcher und ReactiveUI bleiben die Produktionsmechanismen für Komposition, UI-Thread und Commands/Lifecycle. Tests steuern Session-/Ressourcen-Factory, vorhandene Such-/Indexerports, Scanner, Picker und den echten Dispatcher-Handoff. Es gibt keine parallelen benannten Produkt-Hooks, keinen Locator und keinen eigenen Scheduler.
 

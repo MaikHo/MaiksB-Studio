@@ -1,0 +1,25 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Markup.Xaml;
+using MaiksB.Studio.ViewModels;
+using Avalonia.ReactiveUI;
+
+namespace MaiksB.Studio.Views;
+
+/// <summary>Native document selection, inert preview, and revision-checked result presentation.</summary>
+public sealed partial class DocumentView : ReactiveUserControl<DocumentViewModel>
+{
+    /// <summary>Search module projected into the document tab through native Avalonia bindings.</summary>
+    public static readonly StyledProperty<SearchViewModel?> SearchProperty =
+        AvaloniaProperty.Register<DocumentView, SearchViewModel?>(nameof(Search));
+
+    /// <summary>Loads native bindings for the document module.</summary>
+    public DocumentView() => AvaloniaXamlLoader.Load(this);
+
+    /// <summary>The separately owned search module supplied once by the window composition.</summary>
+    public SearchViewModel? Search
+    {
+        get => GetValue(SearchProperty);
+        set => SetValue(SearchProperty, value);
+    }
+}
