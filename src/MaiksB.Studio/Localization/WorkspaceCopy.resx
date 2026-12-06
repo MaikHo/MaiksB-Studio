@@ -42,4 +42,7 @@
   <data name="IndexRefreshed" xml:space="preserve"><value>Dokument geändert; Index wurde aktualisiert.</value></data>
   <data name="MarkdownTab" xml:space="preserve"><value>Markdown</value></data>
   <data name="SearchResultsTab" xml:space="preserve"><value>Suchtreffer</value></data>
+  <data name="MarkdownUnsupported" xml:space="preserve"><value>Markdown-Inhalt wird nicht dargestellt:</value></data>
+  <data name="MarkdownLimitReached" xml:space="preserve"><value>Weitere Inhalte wurden wegen der sicheren Darstellungsgrenze ausgelassen.</value></data>
+  <data name="MarkdownImageNotLoaded" xml:space="preserve"><value>Bild nicht geladen</value></data>
 </root>

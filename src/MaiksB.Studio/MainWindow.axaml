@@ -70,7 +70,7 @@
           <Button x:Name="OpenResultButton" Command="{Binding OpenResultCommand}"><TextBlock Text="{Binding Copy.OpenResult}" /></Button>
         </StackPanel>
         <ScrollViewer Grid.Row="1" Grid.Column="2" VerticalScrollBarVisibility="Auto">
-          <views:MarkdownDocumentPresenter x:Name="MarkdownPreview" Document="{Binding SelectedDocument}" />
+          <views:MarkdownDocumentPresenter x:Name="MarkdownPreview" Document="{Binding SelectedDocument}" UnsupportedContent="{Binding Copy.MarkdownUnsupported}" RenderLimitReached="{Binding Copy.MarkdownLimitReached}" ImageNotLoaded="{Binding Copy.MarkdownImageNotLoaded}" />
         </ScrollViewer>
       </Grid>
     </Border>
