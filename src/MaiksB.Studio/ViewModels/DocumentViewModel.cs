@@ -56,7 +56,7 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
                 .CombineLatest(selectedHit.Select(hit => hit is not null), (idle, selected) => idle && selected));
         this.WhenActivated(disposables =>
         {
-            _presentation.WhenAnyValue(owner => owner.Language).Skip(1).Subscribe(_ => { this.RaisePropertyChanged(nameof(Copy)); this.RaisePropertyChanged(nameof(ScanSummary)); this.RaisePropertyChanged(nameof(OperationErrorMessage)); this.RaisePropertyChanged(nameof(DocumentStatus)); }).DisposeWith(disposables);
+            _presentation.WhenAnyValue(owner => owner.Language).Subscribe(_ => { this.RaisePropertyChanged(nameof(Copy)); this.RaisePropertyChanged(nameof(ScanSummary)); this.RaisePropertyChanged(nameof(OperationErrorMessage)); this.RaisePropertyChanged(nameof(DocumentStatus)); }).DisposeWith(disposables);
         });
     }
 
