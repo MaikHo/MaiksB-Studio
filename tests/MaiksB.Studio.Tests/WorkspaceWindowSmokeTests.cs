@@ -1643,17 +1643,20 @@ public sealed class WorkspaceWindowSmokeTests
 
         var secondWindow = new MainWindow(viewModelWorkspace, viewModelSearch, viewModel, viewModelSources, picker);
         secondWindow.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        var secondImport = ExecuteBoundCommand(FindSourceControl<Button>(secondWindow, "ImportButton")!.Command!);
-        await picker.CalledAgain.Task.WaitAsync(TimeSpan.FromSeconds(3));
-        picker.CompleteSecond(currentSource.Path);
-        await secondImport.WaitAsync(TimeSpan.FromSeconds(3));
-        Assert.Equal(ScanStatus.Complete, viewModel.Scan?.Status);
-        var currentScan = viewModel.Scan;
+        var secondOpen = ExecuteBoundCommand(FindOpenWorkspaceButton(secondWindow).Command!);
+        Assert.True(viewModel.Operations.IsBusy);
+        Assert.False(CanExecute(FindSourceControl<Button>(secondWindow, "ImportButton")!.Command!));
+        await picker.FirstCancelled.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.False(picker.CalledAgain.Task.IsCompleted);
         picker.CompleteFirst(lateSource.Path);
         await import.WaitAsync(TimeSpan.FromSeconds(3));
+        await picker.CalledAgain.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        picker.CompleteSecond(currentSource.Path);
+        await secondOpen.WaitAsync(TimeSpan.FromSeconds(3));
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        Assert.Same(currentScan, viewModel.Scan);
-        Assert.Equal("current.md", Assert.Single(viewModel.Scan!.Documents).RelativePath);
+        Assert.Equal(Path.GetFullPath(currentSource.Path), viewModelWorkspace.WorkspacePath);
+        Assert.Null(viewModel.Scan);
+        Assert.Empty(viewModelSources.Sources);
         secondWindow.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
     }
 
@@ -1745,14 +1748,13 @@ public sealed class WorkspaceWindowSmokeTests
         var secondWindow = new MainWindow(viewModelWorkspace, viewModelSearch, viewModel, viewModelSources, picker);
         secondWindow.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
         var newImport = ExecuteBoundCommand(FindSourceControl<Button>(secondWindow, "ImportButton")!.Command!);
+        picker.FailFirst(new IOException("synthetic late picker failure"));
+        await picker.FirstOperation!.LateCompletionObserved.WaitAsync(TimeSpan.FromSeconds(3));
         await picker.CalledAgain.Task.WaitAsync(TimeSpan.FromSeconds(3));
         picker.CompleteSecond(currentSource.Path);
         await newImport.WaitAsync(TimeSpan.FromSeconds(3));
         Assert.Equal(ScanStatus.Complete, viewModel.Scan?.Status);
         var currentScan = viewModel.Scan;
-
-        picker.FailFirst(new IOException("synthetic late picker failure"));
-        await picker.FirstOperation!.LateCompletionObserved.WaitAsync(TimeSpan.FromSeconds(3));
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
         Assert.Same(currentScan, viewModel.Scan);
         Assert.Equal("current.md", Assert.Single(viewModel.Scan!.Documents).RelativePath);
@@ -1761,14 +1763,15 @@ public sealed class WorkspaceWindowSmokeTests
         secondWindow.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
     }
 
-    /// <summary>A late workspace-picker fault is observed after a later activation opened its selected workspace.</summary>
+    /// <summary>A late workspace-picker fault is observed before a later source-module picker can start.</summary>
     [AvaloniaFact]
     [Trait("Suite", "Headless")]
     public async Task LateWorkspacePickerFaultIsObservedWithoutChangingNewActivation()
     {
         SetupHeadless();
         using var workspaceA = new TemporaryDirectory();
-        using var workspaceB = new TemporaryDirectory();
+        using var currentSource = new TemporaryDirectory();
+        await File.WriteAllTextAsync(Path.Combine(currentSource.Path, "current.md"), "new activation stays current");
         var picker = new DelayedFolderPicker();
         var modules = WorkspaceViewModelFixture.Create();
         var explorer = modules.Document;
@@ -1787,19 +1790,24 @@ public sealed class WorkspaceWindowSmokeTests
 
         var secondWindow = new MainWindow(workspaceViewModel, explorerSearch, explorer, explorerSources, picker);
         secondWindow.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        var newOpen = ExecuteBoundCommand(FindOpenWorkspaceButton(secondWindow).Command!);
-        await picker.CalledAgain.Task.WaitAsync(TimeSpan.FromSeconds(3));
-        picker.CompleteSecond(workspaceB.Path);
-        await newOpen.WaitAsync(TimeSpan.FromSeconds(3));
-        Assert.Equal(Path.GetFullPath(workspaceB.Path), workspaceViewModel.WorkspacePath);
-        Assert.True(workspaceViewModel.IsWorkspaceOpen);
-
+        var newImport = ExecuteBoundCommand(FindSourceControl<Button>(secondWindow, "ImportButton")!.Command!);
+        Assert.True(explorer.Operations.IsBusy);
+        Assert.False(CanExecute(FindOpenWorkspaceButton(secondWindow).Command!));
+        Assert.False(picker.CalledAgain.Task.IsCompleted);
         picker.FailFirst(new IOException("synthetic late workspace-picker failure"));
         await picker.FirstOperation!.LateCompletionObserved.WaitAsync(TimeSpan.FromSeconds(3));
+        await picker.CalledAgain.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        picker.CompleteSecond(currentSource.Path);
+        await newImport.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal(Path.GetFullPath(workspaceA.Path), workspaceViewModel.WorkspacePath);
+        Assert.True(workspaceViewModel.IsWorkspaceOpen);
+        Assert.Equal("current.md", Assert.Single(explorer.Scan!.Documents).RelativePath);
+
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        Assert.Equal(Path.GetFullPath(workspaceB.Path), workspaceViewModel.WorkspacePath);
+        Assert.Equal(Path.GetFullPath(workspaceA.Path), workspaceViewModel.WorkspacePath);
         Assert.True(workspaceViewModel.IsWorkspaceOpen);
         Assert.Null(workspaceViewModel.OperationError);
+        Assert.Null(explorerSources.OperationError);
         Assert.False(explorer.Operations.IsBusy);
         secondWindow.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
         await explorerSources.DisposeWatchersAsync();

@@ -1,6 +1,7 @@
 using System.Reactive;
 using System.Reactive.Linq;
 using ReactiveUI;
+using MaiksB.Studio.Sources;
 
 namespace MaiksB.Studio.ViewModels;
 
@@ -10,6 +11,7 @@ public sealed class WorkspaceOperationLifecycle : ReactiveObject
     private readonly IUiDispatcher _dispatcher;
     private WorkspaceOperationSession? _session;
     private CancellationTokenSource? _activeOperation;
+    private Task _nativePickerCompletion = Task.CompletedTask;
     private bool _isBusy;
 
     /// <summary>Creates the lifecycle owned by one composed workspace window.</summary>
@@ -88,6 +90,48 @@ public sealed class WorkspaceOperationLifecycle : ReactiveObject
             finally
             {
                 DisposeSessionWhenIdle(session);
+            }
+        }
+    }
+
+    /// <summary>Runs one window picker while retaining its native-dialog slot until the picker task really ends.</summary>
+    internal async Task<string?> PickFolderAsync(Func<Task<FolderPickerOperation>> startPicker,
+        CancellationToken operationToken, CancellationToken sessionToken)
+    {
+        ArgumentNullException.ThrowIfNull(startPicker);
+
+        while (true)
+        {
+            var previousPicker = _nativePickerCompletion;
+            await previousPicker.WaitAsync(operationToken);
+
+            var slot = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var reserved = await _dispatcher.InvokeAsync(() =>
+            {
+                VerifyUiThread();
+                if (!ReferenceEquals(_nativePickerCompletion, previousPicker)) return false;
+                _nativePickerCompletion = slot.Task;
+                return true;
+            });
+            if (!reserved) continue;
+
+            var slotTransferredToPicker = false;
+            try
+            {
+                var pickerTask = await _dispatcher.InvokeAsync(() =>
+                {
+                    operationToken.ThrowIfCancellationRequested();
+                    return startPicker();
+                });
+                var picker = await pickerTask;
+                _ = picker.LateCompletionObserved.ContinueWith(_ => slot.TrySetResult(), CancellationToken.None,
+                    TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+                slotTransferredToPicker = true;
+                return await picker.AwaitSelectionAsync(operationToken, sessionToken);
+            }
+            finally
+            {
+                if (!slotTransferredToPicker) slot.TrySetResult();
             }
         }
     }

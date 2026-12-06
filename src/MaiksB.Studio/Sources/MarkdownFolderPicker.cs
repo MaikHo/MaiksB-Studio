@@ -28,13 +28,16 @@ public sealed class FolderPickerOperation
     {
         try
         {
-            return await _selection.WaitAsync(operationToken);
+            var selection = await _selection.WaitAsync(operationToken);
+            _lateCompletionObserved.TrySetResult();
+            return selection;
         }
         catch (OperationCanceledException) when (operationToken.IsCancellationRequested)
         {
             try
             {
                 _ = await _selection.WaitAsync(sessionToken);
+                _lateCompletionObserved.TrySetResult();
             }
             catch (OperationCanceledException) when (sessionToken.IsCancellationRequested)
             {
@@ -46,6 +49,11 @@ public sealed class FolderPickerOperation
                 ObserveLateCompletion();
             }
 
+            throw;
+        }
+        catch
+        {
+            _lateCompletionObserved.TrySetResult();
             throw;
         }
     }
