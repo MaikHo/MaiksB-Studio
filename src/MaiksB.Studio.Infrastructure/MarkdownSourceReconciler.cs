@@ -19,17 +19,39 @@ public sealed class MarkdownSourceReconciler : ISourceReconciler
     private int _dirty;
     private int _signalWorker;
     private readonly CancellationTokenSource _lifetime = new();
-    private readonly Task _periodicTask;
+    private Task _periodicTask = Task.CompletedTask;
+    private Task _signalWorkerTask = Task.CompletedTask;
+    private int _activated;
 
-    /// <summary>Starts watching one already-granted source; watcher errors trigger the same full reconciliation.</summary>
+    /// <summary>Prepares a passive watcher for one already-granted source.</summary>
     public MarkdownSourceReconciler(ISourceIndexer indexer, string workspaceId, SourceGrant grant,
         IMarkdownSourceScanner scanner)
     {
         _indexer = indexer; _workspaceId = workspaceId; _scanner = scanner; _sourceId = grant.SourceId; _root = grant.Root;
-        _watcher = new FileSystemWatcher(_root) { IncludeSubdirectories = true, NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size, EnableRaisingEvents = true };
+        _watcher = new FileSystemWatcher(_root) { IncludeSubdirectories = true, NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size, EnableRaisingEvents = false };
         _watcher.Changed += Signal; _watcher.Created += Signal; _watcher.Deleted += Signal; _watcher.Renamed += Signal;
         _watcher.Error += (_, _) => SignalForReconciliation();
-        _periodicTask = RunPeriodicCatchUpAsync();
+    }
+
+    /// <summary>Enables event and periodic reconciliation after the host publishes its resource owner.</summary>
+    public void Activate()
+    {
+        lock (_disposeGate)
+        {
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+            if (Interlocked.Exchange(ref _activated, 1) != 0) return;
+            try
+            {
+                _watcher.EnableRaisingEvents = true;
+                _periodicTask = RunPeriodicCatchUpAsync();
+            }
+            catch
+            {
+                Volatile.Write(ref _activated, 0);
+                _watcher.EnableRaisingEvents = false;
+                throw;
+            }
+        }
     }
 
     /// <summary>For a file event, overflow recovery, startup catch-up or explicit manual reindex.</summary>
@@ -52,23 +74,38 @@ public sealed class MarkdownSourceReconciler : ISourceReconciler
     /// <summary>Simulates a duplicate, lost-event recovery, or overflow notification with no trusted path payload.</summary>
     public void SignalForReconciliation()
     {
-        if (Volatile.Read(ref _disposed) != 0) return;
-        Volatile.Write(ref _dirty, 1);
-        if (Interlocked.CompareExchange(ref _signalWorker, 1, 0) == 0) _ = ReconcileFromSignalAsync();
+        lock (_disposeGate)
+        {
+            if (Volatile.Read(ref _disposed) != 0 || Volatile.Read(ref _activated) == 0) return;
+            Volatile.Write(ref _dirty, 1);
+            if (Interlocked.CompareExchange(ref _signalWorker, 1, 0) == 0)
+                _signalWorkerTask = Task.Run(ReconcileFromSignalAsync);
+        }
     }
 
     private async Task ReconcileFromSignalAsync()
     {
-        do
+        try
         {
-            Interlocked.Exchange(ref _dirty, 0);
-            try { await ReconcileAsync().ConfigureAwait(false); }
-            catch (OperationCanceledException) { }
-            catch (Exception) { /* A later watcher signal or manual reconciliation retries without logging local paths. */ }
-        } while (Volatile.Read(ref _dirty) != 0 && Volatile.Read(ref _disposed) == 0);
-        Volatile.Write(ref _signalWorker, 0);
-        if (Volatile.Read(ref _dirty) != 0 && Volatile.Read(ref _disposed) == 0 && Interlocked.CompareExchange(ref _signalWorker, 1, 0) == 0)
-            await ReconcileFromSignalAsync().ConfigureAwait(false);
+            while (Volatile.Read(ref _disposed) == 0 && Volatile.Read(ref _activated) != 0)
+            {
+                Interlocked.Exchange(ref _dirty, 0);
+                try { await ReconcileAsync().ConfigureAwait(false); }
+                catch (OperationCanceledException) { }
+                catch (Exception) { /* A later watcher signal or manual reconciliation retries without logging local paths. */ }
+                if (Volatile.Read(ref _dirty) == 0) break;
+            }
+        }
+        finally
+        {
+            lock (_disposeGate)
+            {
+                Volatile.Write(ref _signalWorker, 0);
+                if (Volatile.Read(ref _dirty) != 0 && Volatile.Read(ref _disposed) == 0 && Volatile.Read(ref _activated) != 0 &&
+                    Interlocked.CompareExchange(ref _signalWorker, 1, 0) == 0)
+                    _signalWorkerTask = Task.Run(ReconcileFromSignalAsync);
+            }
+        }
     }
 
     private async Task RunPeriodicCatchUpAsync()
@@ -92,6 +129,8 @@ public sealed class MarkdownSourceReconciler : ISourceReconciler
     private void Stop()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        Volatile.Write(ref _activated, 0);
+        _watcher.EnableRaisingEvents = false;
         _watcher.Dispose(); _lifetime.Cancel();
     }
 
@@ -105,6 +144,7 @@ public sealed class MarkdownSourceReconciler : ISourceReconciler
     {
         Stop();
         await _periodicTask.ConfigureAwait(false);
+        await _signalWorkerTask.ConfigureAwait(false);
         await _gate.WaitAsync().ConfigureAwait(false);
         _gate.Release();
         _gate.Dispose();

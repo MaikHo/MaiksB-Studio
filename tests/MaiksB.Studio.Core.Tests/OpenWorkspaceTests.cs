@@ -35,6 +35,43 @@ public sealed class OpenWorkspaceTests
     }
 
     [Fact]
+    public async Task PrepareAsync_DisableStorageFailureKeepsGrantExcludedAndSkipsDerivedCleanup()
+    {
+        var events = new List<string>();
+        var id = WorkspaceId.Create();
+        var grants = new[] { new SourceGrant("overlap", "/workspace/notes", true) };
+        var session = new FakeSession(id.Value, grants, events) { DisableFailure = new WorkspacePersistenceException() };
+        var resourcesFactory = new FakeResourcesFactory(events);
+        var useCase = new OpenWorkspace(new FakeIdentityResolver(new("/workspace", id), events),
+            new FakeSessionFactory(session, events), resourcesFactory);
+
+        await using var preparation = await useCase.PrepareAsync("/workspace");
+
+        Assert.Contains("overlap", preparation.ExcludedSourceIds);
+        Assert.True(session.Enabled.Single().IsEnabled);
+        Assert.Contains("disable:overlap", events);
+        Assert.DoesNotContain("cleanup:overlap", events);
+        Assert.Contains("resources:", events);
+    }
+
+    [Fact]
+    public async Task PrepareAsync_UnexpectedDisableDefectIsNotReportedAsOrdinaryPersistenceFailure()
+    {
+        var events = new List<string>();
+        var id = WorkspaceId.Create();
+        var session = new FakeSession(id.Value, [new SourceGrant("overlap", "/workspace/notes", true)], events)
+        { DisableFailure = new InvalidOperationException("synthetic defect") };
+        var resources = new FakeResourcesFactory(events);
+        var useCase = new OpenWorkspace(new FakeIdentityResolver(new("/workspace", id), events),
+            new FakeSessionFactory(session, events), resources);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => useCase.PrepareAsync("/workspace"));
+
+        Assert.DoesNotContain("cleanup:overlap", events);
+        Assert.False(resources.Created);
+    }
+
+    [Fact]
     public async Task PrepareAsync_RejectsMismatchedBoundSessionAndNeverCreatesHostResources()
     {
         var resources = new FakeResourcesFactory([]);
@@ -82,6 +119,23 @@ public sealed class OpenWorkspaceTests
     }
 
     [Fact]
+    public async Task PrepareAsync_RejectsAndDisposesResourcesBoundToAnotherSessionExactlyOnce()
+    {
+        var id = WorkspaceId.Create();
+        var validSession = new FakeSession(id.Value, [], []);
+        var wrongSession = new FakeSession(WorkspaceId.Create().Value, [], []);
+        var wrongOwner = new FakeResources(wrongSession);
+        var resourcesFactory = new FakeResourcesFactory([]) { SuppliedResources = wrongOwner };
+        var useCase = new OpenWorkspace(new FakeIdentityResolver(new("/workspace", id), []),
+            new FakeSessionFactory(validSession, []), resourcesFactory);
+
+        await Assert.ThrowsAsync<WorkspaceOpenRejectedException>(() => useCase.PrepareAsync("/workspace"));
+
+        Assert.Equal(1, wrongOwner.DisposeCount);
+        Assert.True(wrongOwner.IsDisposed);
+    }
+
+    [Fact]
     public async Task PrepareAsync_CancellationAfterGrantReadPublishesNoResources()
     {
         using var cancellation = new CancellationTokenSource();
@@ -126,13 +180,14 @@ public sealed class OpenWorkspaceTests
     private sealed class FakeResourcesFactory(List<string> events) : IWorkspaceResourcesFactory
     {
         public bool Created { get; private set; }
+        public IWorkspaceResources? SuppliedResources { get; init; }
         public IWorkspaceResources Create(IWorkspaceSession session, IReadOnlyList<SourceGrant> grants,
             CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
             Created = true;
             events.Add("resources:" + string.Join(",", grants.Select(grant => grant.SourceId)));
-            return new FakeResources(session);
+            return SuppliedResources ?? new FakeResources(session);
         }
     }
 
@@ -141,6 +196,7 @@ public sealed class OpenWorkspaceTests
         private readonly List<SourceGrant> _grants = grants.ToList();
         public string Id { get; } = id;
         public Action? AfterGrantRead { get; init; }
+        public Exception? DisableFailure { get; init; }
         public IReadOnlyList<SourceGrant> Enabled => _grants;
         public Task<IReadOnlyList<SourceGrant>> GetEnabledSourcesAsync(CancellationToken cancellationToken = default)
         {
@@ -152,6 +208,7 @@ public sealed class OpenWorkspaceTests
         public Task DisableSourceAsync(string sourceId, CancellationToken cancellationToken = default)
         {
             events.Add("disable:" + sourceId);
+            if (DisableFailure is not null) throw DisableFailure;
             var index = _grants.FindIndex(grant => grant.SourceId == sourceId);
             if (index >= 0) _grants[index] = _grants[index] with { IsEnabled = false };
             return Task.CompletedTask;
@@ -171,15 +228,18 @@ public sealed class OpenWorkspaceTests
     private sealed class FakeResources(IWorkspaceSession session) : IWorkspaceResources
     {
         private int _disposed;
+        private int _disposeCount;
         public IWorkspaceSession Session { get; } = session;
         public IReadOnlyCollection<string> UnavailableSourceIds => Array.Empty<string>();
         public bool IsDisposed => Volatile.Read(ref _disposed) != 0;
+        public int DisposeCount => Volatile.Read(ref _disposeCount);
         public ISourceReconciler? GetReconciler(string sourceId) => null;
         public bool TryAddReconciler(SourceGrant grant) => !IsDisposed;
         public ISourceReconciler? RemoveReconciler(string sourceId) => null;
         public void StopWatchers() { }
         public ValueTask StopWatchersAsync() => ValueTask.CompletedTask;
-        public void Dispose() => Interlocked.Exchange(ref _disposed, 1);
+        public void Activate() { }
+        public void Dispose() { Interlocked.Increment(ref _disposeCount); Interlocked.Exchange(ref _disposed, 1); }
         public ValueTask DisposeAsync() { Dispose(); return ValueTask.CompletedTask; }
     }
 }

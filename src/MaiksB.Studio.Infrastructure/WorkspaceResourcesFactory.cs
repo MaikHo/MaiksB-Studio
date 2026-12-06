@@ -36,8 +36,11 @@ internal sealed class WorkspaceResources(IWorkspaceSession session, IMarkdownSou
 {
     private readonly object _gate = new();
     private readonly Dictionary<string, ISourceReconciler> _reconcilers = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, SourceGrant> _grants = new(StringComparer.Ordinal);
     private readonly HashSet<string> _unavailable = new(StringComparer.Ordinal);
+    private bool _activated;
     private bool _disposed;
+    private Task _drainTask = Task.CompletedTask;
     private Task? _disposeTask;
 
     public IWorkspaceSession Session { get; } = session;
@@ -54,24 +57,11 @@ internal sealed class WorkspaceResources(IWorkspaceSession session, IMarkdownSou
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
+            _grants[grant.SourceId] = grant;
             if (_reconcilers.ContainsKey(grant.SourceId)) return true;
-            if (!Directory.Exists(grant.Root))
-            {
-                _unavailable.Add(grant.SourceId);
-                return false;
-            }
-            try
-            {
-                _reconcilers.Add(grant.SourceId, new MarkdownSourceReconciler(
-                    (ISourceIndexer)Session, Session.Id, grant, scanner));
-                _unavailable.Remove(grant.SourceId);
-                return true;
-            }
-            catch (Exception error) when (IsSourceUnavailable(error))
-            {
-                _unavailable.Add(grant.SourceId);
-                return false;
-            }
+            if (!TryCreateReconcilerLocked(grant, out var reconciler)) return false;
+            if (!_activated) return true;
+            return TryActivateLocked(grant.SourceId, reconciler);
         }
     }
 
@@ -79,67 +69,101 @@ internal sealed class WorkspaceResources(IWorkspaceSession session, IMarkdownSou
     {
         lock (_gate)
         {
+            _grants.Remove(sourceId);
             _unavailable.Remove(sourceId);
             if (!_reconcilers.Remove(sourceId, out var reconciler)) return null;
             return reconciler;
         }
     }
 
-    public void Dispose()
+    public void Activate()
     {
-        var values = Stop();
-        foreach (var value in values) value.Dispose();
-    }
-
-    public void StopWatchers()
-    {
-        ISourceReconciler[] values;
         lock (_gate)
         {
-            if (_disposed) return;
-            values = _reconcilers.Values.ToArray();
-            _reconcilers.Clear();
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_activated) return;
+            _activated = true;
+            foreach (var grant in _grants.Values.ToArray())
+            {
+                if (!_reconcilers.TryGetValue(grant.SourceId, out var reconciler) &&
+                    !TryCreateReconcilerLocked(grant, out reconciler)) continue;
+                TryActivateLocked(grant.SourceId, reconciler);
+            }
         }
-        foreach (var value in values) value.Dispose();
     }
 
-    public ValueTask StopWatchersAsync()
-    {
-        ISourceReconciler[] values;
-        lock (_gate)
-        {
-            if (_disposed) return ValueTask.CompletedTask;
-            values = _reconcilers.Values.ToArray();
-            _reconcilers.Clear();
-        }
-        return new ValueTask(DisposeAllAsync(values));
-    }
+    public void Dispose() => Stop(disposeOwner: true);
 
-    public ValueTask DisposeAsync()
+    public void StopWatchers() => Stop(disposeOwner: false);
+
+    public ValueTask StopWatchersAsync() => new(Stop(disposeOwner: false));
+
+    public ValueTask DisposeAsync() => new(Stop(disposeOwner: true));
+
+    private Task Stop(bool disposeOwner)
     {
         lock (_gate)
         {
-            if (_disposeTask is not null) return new ValueTask(_disposeTask);
-            _disposed = true;
+            if (_disposed) return _disposeTask ?? _drainTask;
+            _activated = false;
             var values = _reconcilers.Values.ToArray();
             _reconcilers.Clear();
-            _unavailable.Clear();
-            _disposeTask = DisposeAllAsync(values);
-            return new ValueTask(_disposeTask);
+            if (disposeOwner)
+            {
+                _disposed = true;
+                _grants.Clear();
+                _unavailable.Clear();
+            }
+            TrackDrainLocked(values);
+            if (disposeOwner) _disposeTask = _drainTask;
+            return _disposeTask ?? _drainTask;
         }
     }
 
-    private ISourceReconciler[] Stop()
+    private bool TryCreateReconcilerLocked(SourceGrant grant, out ISourceReconciler reconciler)
     {
-        lock (_gate)
+        reconciler = null!;
+        if (!Directory.Exists(grant.Root))
         {
-            if (_disposed) return Array.Empty<ISourceReconciler>();
-            _disposed = true;
-            var values = _reconcilers.Values.ToArray();
-            _reconcilers.Clear();
-            _unavailable.Clear();
-            return values;
+            _unavailable.Add(grant.SourceId);
+            return false;
         }
+        try
+        {
+            reconciler = new MarkdownSourceReconciler(Session, Session.Id, grant, scanner);
+            _reconcilers.Add(grant.SourceId, reconciler);
+            _unavailable.Remove(grant.SourceId);
+            return true;
+        }
+        catch (Exception error) when (IsSourceUnavailable(error))
+        {
+            _unavailable.Add(grant.SourceId);
+            return false;
+        }
+    }
+
+    private bool TryActivateLocked(string sourceId, ISourceReconciler reconciler)
+    {
+        try
+        {
+            reconciler.Activate();
+            return true;
+        }
+        catch (Exception error) when (IsSourceUnavailable(error))
+        {
+            _reconcilers.Remove(sourceId);
+            _unavailable.Add(sourceId);
+            TrackDrainLocked([reconciler]);
+            return false;
+        }
+    }
+
+    private void TrackDrainLocked(IEnumerable<ISourceReconciler> reconcilers)
+    {
+        var values = reconcilers.ToArray();
+        if (values.Length == 0) return;
+        var newDrain = DisposeAllAsync(values);
+        _drainTask = Task.WhenAll(_drainTask, newDrain);
     }
 
     private static async Task DisposeAllAsync(IEnumerable<ISourceReconciler> reconcilers)

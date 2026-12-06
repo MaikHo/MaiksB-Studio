@@ -40,6 +40,8 @@ public interface IWorkspaceSessionFactory
 /// <summary>One host-owned, cancellable watcher/reconciliation resource.</summary>
 public interface ISourceReconciler : IDisposable, IAsyncDisposable
 {
+    /// <summary>Enables notifications only after its owning host has been published.</summary>
+    void Activate();
     /// <summary>Runs one bounded reconciliation for the already-authorized source.</summary>
     Task<MarkdownScanResult> ReconcileAsync(CancellationToken cancellationToken = default);
     /// <summary>Schedules reconciliation without trusting event path payloads.</summary>
@@ -49,7 +51,7 @@ public interface ISourceReconciler : IDisposable, IAsyncDisposable
 /// <summary>Owns the session's watcher resources and their disposal as one prepared runtime.</summary>
 public interface IWorkspaceResources : IDisposable, IAsyncDisposable
 {
-    /// <summary>The workspace session whose lifetime this resource set represents.</summary>
+    /// <summary>The exact workspace session supplied when this owner was created.</summary>
     IWorkspaceSession Session { get; }
     /// <summary>Sources that could not be watched or are otherwise unavailable on this host.</summary>
     IReadOnlyCollection<string> UnavailableSourceIds { get; }
@@ -65,6 +67,8 @@ public interface IWorkspaceResources : IDisposable, IAsyncDisposable
     void StopWatchers();
     /// <summary>Asynchronously stops current watchers while retaining this workspace owner for later reactivation.</summary>
     ValueTask StopWatchersAsync();
+    /// <summary>Activates passive watchers after the owning host has published this resource set.</summary>
+    void Activate();
 }
 
 /// <summary>Creates a host-owned runtime after its workspace and source scope have been prepared.</summary>
@@ -168,26 +172,32 @@ public sealed class OpenWorkspace
             }
 
             excluded.Add(grant.SourceId);
+            var disabled = false;
             try
             {
                 await session.DisableSourceAsync(grant.SourceId, cancellationToken).ConfigureAwait(false);
+                disabled = true;
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
-            catch (Exception) { /* The unsafe grant remains excluded from this prepared view. */ }
+            catch (WorkspacePersistenceException) { /* Keep the unsafe grant excluded; an unconfirmed revocation must not remove index rows. */ }
             cancellationToken.ThrowIfCancellationRequested();
-            try
+            if (disabled)
             {
-                await session.CleanupRevokedSourceAsync(grant.SourceId, cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    await session.CleanupRevokedSourceAsync(grant.SourceId, cancellationToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+                catch (WorkspacePersistenceException) { /* Authoritative revocation stands; derived cleanup is best-effort. */ }
+                cancellationToken.ThrowIfCancellationRequested();
             }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
-            catch (Exception) { /* Derived cleanup may be retried after a later explicit open. */ }
-            cancellationToken.ThrowIfCancellationRequested();
         }
 
         var resources = _resources.Create(session, Array.AsReadOnly(visible.ToArray()), cancellationToken);
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (!ReferenceEquals(resources.Session, session)) throw new WorkspaceOpenRejectedException();
             excluded.UnionWith(resources.UnavailableSourceIds);
             return new WorkspaceOpenPreparation(identity.Root, identity.Id, Array.AsReadOnly(visible.ToArray()),
                 Array.AsReadOnly(excluded.ToArray()), resources);

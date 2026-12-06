@@ -93,6 +93,95 @@ public sealed class WorkspaceOpeningIntegrationTests
         finally { Directory.Delete(root, recursive: true); }
     }
 
+    [Fact]
+    [Trait("Suite", "Integration")]
+    public async Task MarkerDirectoryIsRejectedBeforeLockOrStoreInitialization()
+    {
+        var root = NewRoot();
+        try
+        {
+            var marker = Path.Combine(root, ".maiksb-workspace-id");
+            Directory.CreateDirectory(marker);
+
+            await Assert.ThrowsAsync<WorkspaceOpenRejectedException>(() => new WorkspaceIdentityResolver()
+                .ResolveAsync(root, CancellationToken.None));
+
+            Assert.True(Directory.Exists(marker));
+            Assert.False(File.Exists(Path.Combine(root, ".maiksb-workspace-id.lock")));
+            Assert.Equal(marker, Assert.Single(Directory.EnumerateDirectories(root)));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
+    [Trait("Suite", "Integration")]
+    public async Task MarkerReadIsByteBoundedAndAcceptsExistingCrLfFormat()
+    {
+        var validRoot = NewRoot();
+        var oversizedRoot = NewRoot();
+        try
+        {
+            var expected = WorkspaceId.Create();
+            var validMarker = Path.Combine(validRoot, ".maiksb-workspace-id");
+            await File.WriteAllTextAsync(validMarker, expected.Value + "\r\n");
+            var resolved = await new WorkspaceIdentityResolver().ResolveAsync(validRoot, CancellationToken.None);
+            Assert.Equal(expected, resolved.Id);
+            Assert.False(File.Exists(Path.Combine(validRoot, ".maiksb-workspace-id.lock")));
+
+            var oversizedMarker = Path.Combine(oversizedRoot, ".maiksb-workspace-id");
+            var bytes = System.Text.Encoding.UTF8.GetBytes(expected.Value + new string(' ', 256));
+            await File.WriteAllBytesAsync(oversizedMarker, bytes);
+            await Assert.ThrowsAsync<WorkspaceOpenRejectedException>(() => new WorkspaceIdentityResolver()
+                .ResolveAsync(oversizedRoot, CancellationToken.None));
+            Assert.Equal(bytes, await File.ReadAllBytesAsync(oversizedMarker));
+            Assert.False(File.Exists(Path.Combine(oversizedRoot, ".maiksb-workspace-id.lock")));
+        }
+        finally
+        {
+            Directory.Delete(validRoot, recursive: true);
+            Directory.Delete(oversizedRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    [Trait("Suite", "Integration")]
+    public async Task PreparedResourcesStayPassiveUntilActivationAndOwnerDisposeDrainsStartedWork()
+    {
+        var workspaceRoot = NewRoot();
+        var sourceRoot = Path.Combine(workspaceRoot, "source");
+        Directory.CreateDirectory(sourceRoot);
+        try
+        {
+            var id = WorkspaceId.Create();
+            var store = await WorkspaceStore.OpenAsync(workspaceRoot, id);
+            var grant = new SourceGrant(WorkspaceId.Create().Value, sourceRoot, true);
+            await ((ISourceGrantStore)store).GrantSourceAsync(id.Value, grant.SourceId, sourceRoot, CancellationToken.None);
+            var scanner = new DelayedScanner();
+            var resources = (WorkspaceResources)new WorkspaceResourcesFactory(scanner).Create(store, [grant], CancellationToken.None);
+            var reconciler = Assert.IsType<MarkdownSourceReconciler>(resources.GetReconciler(grant.SourceId));
+
+            reconciler.SignalForReconciliation();
+            Assert.Equal(0, scanner.Calls);
+            resources.Activate();
+            resources.Activate();
+            reconciler.SignalForReconciliation();
+            await scanner.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(1, scanner.Calls);
+
+            var stop = resources.StopWatchersAsync().AsTask();
+            var dispose = resources.DisposeAsync().AsTask();
+            Assert.False(stop.IsCompleted);
+            Assert.False(dispose.IsCompleted);
+            reconciler.SignalForReconciliation();
+            Assert.Equal(1, scanner.Calls);
+            scanner.Complete(new MarkdownScanResult(ScanStatus.Cancelled, Array.Empty<MarkdownDocument>(), "cancelled", sourceRoot));
+            await Task.WhenAll(stop, dispose).WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(resources.IsDisposed);
+            Assert.Equal(1, scanner.Calls);
+        }
+        finally { Directory.Delete(workspaceRoot, recursive: true); }
+    }
+
     private static OpenWorkspace CreateOpenWorkspace()
     {
         var scanner = new MarkdownSourceScanner();
@@ -111,5 +200,21 @@ public sealed class WorkspaceOpeningIntegrationTests
         var path = Path.Combine(tempRoot, "maiksb-workspace-open-tests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(path);
         return path;
+    }
+
+    private sealed class DelayedScanner : IMarkdownSourceScanner
+    {
+        private readonly TaskCompletionSource<MarkdownScanResult> _result = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _calls;
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public int Calls => Volatile.Read(ref _calls);
+        public Task<MarkdownScanResult> ScanAsync(string root, CancellationToken cancellationToken = default,
+            IProgress<string>? inspectedEntries = null)
+        {
+            Interlocked.Increment(ref _calls);
+            Started.TrySetResult();
+            return _result.Task;
+        }
+        public void Complete(MarkdownScanResult result) => _result.TrySetResult(result);
     }
 }

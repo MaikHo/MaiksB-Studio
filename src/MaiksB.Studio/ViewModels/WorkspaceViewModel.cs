@@ -305,6 +305,9 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
         DeactivateOperations();
         _operationSession = new OperationSession();
         IsBusy = false;
+        IWorkspaceResources? resources;
+        lock (_stateGate) resources = _workspaceResources;
+        resources?.Activate();
     }
 
     /// <summary>Cancels view-owned work and discards results that complete after deactivation.</summary>
@@ -652,6 +655,7 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
                     this.RaisePropertyChanged(nameof(IsWorkspaceOpen));
                     this.RaisePropertyChanged(nameof(WorkspaceHeader));
                     ExplorerStatus = Copy.WorkspaceLabel + ": " + Path.GetFileName(preparation.Root);
+                    preparedResources.Activate();
                 }
             });
         }

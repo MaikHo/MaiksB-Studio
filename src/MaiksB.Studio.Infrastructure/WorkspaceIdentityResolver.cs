@@ -10,6 +10,7 @@ public sealed class WorkspaceIdentityResolver : IWorkspaceIdentityResolver
 {
     private const string MarkerName = ".maiksb-workspace-id";
     private const string MarkerLockName = ".maiksb-workspace-id.lock";
+    private const int MaximumMarkerBytes = 64;
 
     /// <inheritdoc />
     public Task<WorkspaceIdentityResolution> ResolveAsync(string selectedRoot, CancellationToken cancellationToken) =>
@@ -31,7 +32,7 @@ public sealed class WorkspaceIdentityResolver : IWorkspaceIdentityResolver
             }
 
             var marker = Path.Combine(root, MarkerName);
-            if (File.Exists(marker))
+            if (MarkerEntryExists(root, marker))
                 return new WorkspaceIdentityResolution(root, await ReadIdentityAsync(marker, cancellationToken).ConfigureAwait(false));
 
             cancellationToken.ThrowIfCancellationRequested();
@@ -41,7 +42,7 @@ public sealed class WorkspaceIdentityResolver : IWorkspaceIdentityResolver
             // The lock file is a non-authoritative sidecar; the marker remains the only identity source.
             await using var markerLock = await AcquireMarkerLockAsync(root, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            if (File.Exists(marker))
+            if (MarkerEntryExists(root, marker))
                 return new WorkspaceIdentityResolution(root, await ReadIdentityAsync(marker, cancellationToken).ConfigureAwait(false));
             if (ContainsUnmarkedWorkspaceDatabase(root)) throw new WorkspaceOpenRejectedException();
 
@@ -76,10 +77,26 @@ public sealed class WorkspaceIdentityResolver : IWorkspaceIdentityResolver
     {
         try
         {
+            MarkdownSourceScanner.ValidateExplicitRoot(marker);
             var attributes = File.GetAttributes(marker);
-            if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint | FileAttributes.Device)) != 0)
+            if (!MarkdownSourceScanner.IsRegularFile(marker, attributes))
                 throw new WorkspaceOpenRejectedException();
-            var value = (await File.ReadAllTextAsync(marker, cancellationToken).ConfigureAwait(false)).Trim();
+
+            await using var stream = new FileStream(marker, FileMode.Open, FileAccess.Read, FileShare.Read,
+                bufferSize: MaximumMarkerBytes + 1, FileOptions.Asynchronous | FileOptions.SequentialScan);
+            if (stream.Length > MaximumMarkerBytes) throw new WorkspaceOpenRejectedException();
+            var bytes = new byte[MaximumMarkerBytes + 1];
+            var length = 0;
+            while (length < bytes.Length)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var read = await stream.ReadAsync(bytes.AsMemory(length, bytes.Length - length), cancellationToken).ConfigureAwait(false);
+                if (read == 0) break;
+                length += read;
+            }
+            if (length > MaximumMarkerBytes) throw new WorkspaceOpenRejectedException();
+            var start = length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF ? 3 : 0;
+            var value = new UTF8Encoding(false, true).GetString(bytes, start, length - start).Trim();
             return WorkspaceId.Parse(value);
         }
         catch (WorkspaceOpenRejectedException) { throw; }
@@ -88,6 +105,36 @@ public sealed class WorkspaceIdentityResolver : IWorkspaceIdentityResolver
         {
             throw new WorkspaceOpenRejectedException();
         }
+    }
+
+    private static bool MarkerEntryExists(string root, string marker)
+    {
+        try
+        {
+            _ = File.GetAttributes(marker);
+            return true;
+        }
+        catch (FileNotFoundException) { }
+        catch (DirectoryNotFoundException) { }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or PlatformNotSupportedException)
+        {
+            throw new WorkspaceOpenRejectedException();
+        }
+
+        // File.GetAttributes may treat a dangling link as a missing target; directory enumeration
+        // still sees the entry, so it is rejected as an invalid existing marker position.
+        try
+        {
+            if (Directory.EnumerateFileSystemEntries(root, "*", SearchOption.TopDirectoryOnly)
+                .Any(path => string.Equals(Path.GetFileName(path), MarkerName, StringComparison.Ordinal)))
+                throw new WorkspaceOpenRejectedException();
+        }
+        catch (WorkspaceOpenRejectedException) { throw; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            throw new WorkspaceOpenRejectedException();
+        }
+        return false;
     }
 
     private static async Task<FileStream> AcquireMarkerLockAsync(string root, CancellationToken cancellationToken)
