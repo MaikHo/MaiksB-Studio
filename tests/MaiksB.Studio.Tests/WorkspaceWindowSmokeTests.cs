@@ -408,6 +408,95 @@ public sealed class WorkspaceWindowSmokeTests
 
     [AvaloniaFact]
     [Trait("Suite", "Headless")]
+    public async Task OpeningSecondDocumentPublishesOnlyTheHitPreview()
+    {
+        SetupHeadless();
+
+        using var workspace = new TemporaryDirectory();
+        using var source = new TemporaryDirectory();
+        await File.WriteAllTextAsync(Path.Combine(source.Path, "a-first.md"), "first synthetic document");
+        await File.WriteAllTextAsync(Path.Combine(source.Path, "z-target.md"), "target synthetic needle");
+        var openScanner = new OrderedSearchHitScanner(source.Path,
+            new MarkdownDocument("a-first.md", "first synthetic document"),
+            new MarkdownDocument("z-target.md", "target synthetic needle"));
+        var viewModel = WorkspaceViewModelFixture.Create(openHitScanner: openScanner);
+        var window = new MainWindow(viewModel);
+        window.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        await viewModel.OpenWorkspaceAsync(workspace.Path);
+        await viewModel.ImportFolderAsync(source.Path);
+        viewModel.SearchQuery = "target synthetic needle";
+        await viewModel.SearchAsync();
+        var hit = Assert.Single(viewModel.SearchHits);
+        Assert.Equal("z-target.md", hit.RelativePath);
+        viewModel.SelectedHit = hit;
+        viewModel.SelectedDocument = null;
+
+        var selectedDocumentNotifications = new List<MarkdownDocument?>();
+        viewModel.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(viewModel.SelectedDocument))
+                selectedDocumentNotifications.Add(viewModel.SelectedDocument);
+        };
+
+        Assert.True(await viewModel.OpenSelectedHitAsync());
+
+        Assert.Equal(new MarkdownDocument("z-target.md", "target synthetic needle"), Assert.Single(selectedDocumentNotifications));
+        Assert.Equal("z-target.md", viewModel.SelectedDocument?.RelativePath);
+        Assert.Equal(ScanStatus.Complete, viewModel.Scan?.Status);
+        Assert.Same(viewModel.Scan, viewModel.LastCompleteScan);
+        window.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        await viewModel.DisposeSourceWatchersAsync();
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task ReadOnlyHitOpenDoesNotClearPendingIndexFromFailedSameSourceReimport()
+    {
+        SetupHeadless();
+
+        using var workspace = new TemporaryDirectory();
+        using var source = new TemporaryDirectory();
+        await File.WriteAllTextAsync(Path.Combine(source.Path, "note.md"), "existing sqlite revision remains searchable");
+        var viewModel = WorkspaceViewModelFixture.Create();
+        var window = new MainWindow(viewModel);
+        window.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        await viewModel.OpenWorkspaceAsync(workspace.Path);
+        await viewModel.ImportFolderAsync(source.Path);
+        var grant = Assert.Single(viewModel.Sources);
+        viewModel.SearchQuery = "existing sqlite revision";
+        await viewModel.SearchAsync();
+        var hit = Assert.Single(viewModel.SearchHits);
+        viewModel.SelectedHit = hit;
+
+        viewModel.SourceIndexerOverride = _ => new ExpectedFailingSourceIndexer();
+        await viewModel.ImportFolderAsync(source.Path);
+        Assert.Equal(grant.SourceId, Assert.Single(viewModel.Sources).SourceId);
+        Assert.Equal(viewModel.Copy.IndexPending, viewModel.ScanSummary);
+        var workspaceId = WorkspaceId.Parse((await File.ReadAllTextAsync(Path.Combine(workspace.Path, ".maiksb-workspace-id"))).Trim());
+        var store = await WorkspaceStore.OpenAsync(workspace.Path, workspaceId);
+        Assert.Single(await store.SearchAsync(workspaceId.Value, "existing sqlite revision", 10,
+            [grant.SourceId], CancellationToken.None));
+
+        Assert.True(await viewModel.OpenSelectedHitAsync());
+
+        Assert.Equal(viewModel.Copy.IndexPending, viewModel.ScanSummary);
+        Assert.Equal("note.md", viewModel.SelectedDocument?.RelativePath);
+        Assert.Single(await store.SearchAsync(workspaceId.Value, "existing sqlite revision", 10,
+            [grant.SourceId], CancellationToken.None));
+
+        await File.WriteAllTextAsync(Path.Combine(source.Path, "note.md"), "confirmed reconciliation revision");
+        Assert.False(await viewModel.OpenSelectedHitAsync());
+
+        Assert.Equal(viewModel.Copy.IndexRefreshed, viewModel.ExplorerStatus);
+        Assert.NotEqual(viewModel.Copy.IndexPending, viewModel.ScanSummary);
+        Assert.Single(await store.SearchAsync(workspaceId.Value, "confirmed reconciliation revision", 10,
+            [grant.SourceId], CancellationToken.None));
+        window.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        await viewModel.DisposeSourceWatchersAsync();
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
     public async Task DelayedOpenHitAfterWorkspaceSwitchCannotPublishOldDocumentOrScan()
     {
         SetupHeadless();
@@ -1689,6 +1778,23 @@ public sealed class WorkspaceWindowSmokeTests
             }
             return await inner.ScanAsync(root, CancellationToken.None, inspectedEntries);
         }
+    }
+
+    private sealed class OrderedSearchHitScanner(string sourceRoot, params MarkdownDocument[] documents) : IMarkdownSourceScanner
+    {
+        public Task<MarkdownScanResult> ScanAsync(string root, CancellationToken cancellationToken = default,
+            IProgress<string>? inspectedEntries = null)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Assert.Equal(sourceRoot, root);
+            return Task.FromResult(new MarkdownScanResult(ScanStatus.Complete, Array.AsReadOnly(documents), SourcePath: sourceRoot));
+        }
+    }
+
+    private sealed class ExpectedFailingSourceIndexer : ISourceIndexer
+    {
+        public Task IndexCompleteSourceAsync(string workspaceId, string sourceId, MarkdownScanResult scan,
+            CancellationToken cancellationToken) => throw new SourceIndexUnavailableException();
     }
 
     private sealed class DrainBarrierWorkspaceResourcesFactory(IWorkspaceResourcesFactory inner) : IWorkspaceResourcesFactory

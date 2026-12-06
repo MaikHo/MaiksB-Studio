@@ -577,12 +577,15 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
     public MarkdownScanResult? Scan
     {
         get => _scan;
-        private set
-        {
-            this.RaiseAndSetIfChanged(ref _scan, value);
-            this.RaisePropertyChanged(nameof(ScanSummary));
-            if (value?.Status == ScanStatus.Complete) SelectedDocument = value.Documents.FirstOrDefault();
-        }
+        private set => SetScanResult(value, selectFirstCompleteDocument: true);
+    }
+
+    private void SetScanResult(MarkdownScanResult? value, bool selectFirstCompleteDocument)
+    {
+        this.RaiseAndSetIfChanged(ref _scan, value, nameof(Scan));
+        this.RaisePropertyChanged(nameof(ScanSummary));
+        if (selectFirstCompleteDocument && value?.Status == ScanStatus.Complete)
+            SelectedDocument = value.Documents.FirstOrDefault();
     }
 
     /// <summary>Document selected from the last complete scan.</summary>
@@ -1177,16 +1180,10 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
                         SourcePathRules.SamePath(source.Root, grant.Root))) return;
             }
             if (cancellationToken.IsCancellationRequested) return;
-            Scan = scan;
+            SetScanResult(scan, selectFirstCompleteDocument: false);
             _selectedDocumentSourceId = hit.SourceId;
             _lastCompleteScan = scan;
             this.RaisePropertyChanged(nameof(LastCompleteScan));
-            if (hit.SourceId == _pendingIndexSourceId)
-            {
-                _pendingIndexSourceId = null;
-                _lastImportDisposition = null;
-                this.RaisePropertyChanged(nameof(ScanSummary));
-            }
             SelectedDocument = document;
             opened = true;
         });
@@ -1234,6 +1231,12 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
                     IsSourceExcludedLocked(hit.SourceId) || _revokingSourceIds.Contains(hit.SourceId) ||
                     !Equals(SelectedHit, hit) || !Sources.Any(source => source.IsEnabled && source.SourceId == hit.SourceId &&
                         SourcePathRules.SamePath(source.Root, grant.Root))) return;
+            if (hit.SourceId == _pendingIndexSourceId)
+            {
+                _pendingIndexSourceId = null;
+                _lastImportDisposition = null;
+                this.RaisePropertyChanged(nameof(ScanSummary));
+            }
             ExplorerStatus = Copy.IndexRefreshed;
         });
         return false;
