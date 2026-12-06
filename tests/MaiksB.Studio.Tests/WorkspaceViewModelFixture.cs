@@ -10,14 +10,15 @@ namespace MaiksB.Studio.Tests;
 internal static class WorkspaceViewModelFixture
 {
     public static WorkspaceViewModel Create(IProgress<string>? scanProgress = null,
-        MarkdownSourceScanner? scanner = null, ImportMarkdownSource? importMarkdownSource = null)
+        IMarkdownSourceScanner? scanner = null, ImportMarkdownSource? importMarkdownSource = null,
+        IWorkspaceResourcesFactory? resourcesFactory = null)
     {
         var actualScanner = scanner ?? new MarkdownSourceScanner();
         var openWorkspace = new OpenWorkspace(new WorkspaceIdentityResolver(), new WorkspaceStoreFactory(),
-            new WorkspaceResourcesFactory(actualScanner));
+            resourcesFactory ?? new WorkspaceResourcesFactory(actualScanner));
         var viewModel = new WorkspaceViewModel(actualScanner,
             new SearchDocuments(), importMarkdownSource ?? new ImportMarkdownSource(actualScanner),
-            openWorkspace, scanProgress)
+            openWorkspace, new MaiksB.Studio.Core.Sources.RevokeSource(), scanProgress)
         {
             SearchQuery = "synthetic query"
         };

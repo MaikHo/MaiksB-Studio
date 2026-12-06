@@ -4,6 +4,7 @@ using System.Text;
 using MaiksB.Studio.Core;
 using MaiksB.Studio.Sources;
 using MaiksB.Studio.Core.Search;
+using MaiksB.Studio.Core.Sources;
 using MaiksB.Studio.Core.Workspaces;
 
 namespace MaiksB.Studio.Persistence;
@@ -218,25 +219,44 @@ public sealed class WorkspaceStore : IWorkspaceSession
     }, cancellationToken);
 
     /// <summary>Removes stale derived records after authoritative revocation; safe to retry.</summary>
-    public Task CleanupRevokedSourceAsync(string sourceId, CancellationToken cancellationToken = default) => Task.Run(() =>
+    public Task<SourceIndexCleanupDisposition> CleanupRevokedSourceAsync(string sourceId, CancellationToken cancellationToken = default) => Task.Run(() =>
     {
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (IsSourceEnabled(sourceId)) return SourceIndexCleanupDisposition.SkippedAfterReauthorization;
             using var index = OpenVerified(_indexPath, DatabaseKind.Index);
             using var cleanup = index.CreateCommand(); cleanup.CommandText = "DELETE FROM search_fts WHERE source_id=$id;";
             cleanup.Parameters.AddWithValue("$id", sourceId); cleanup.ExecuteNonQuery();
+            return SourceIndexCleanupDisposition.Completed;
         }
         catch (WorkspaceDatabaseException) { throw; }
         catch (SqliteException exception) { throw ExplainSqliteError(exception); }
     });
 
-    /// <summary>Revokes a source and then attempts idempotent derived-index cleanup.</summary>
-    public async Task RevokeSourceAsync(string sourceId, CancellationToken cancellationToken = default)
+    /// <summary>Reads source IDs with indexed rows from the explicitly bound derived database.</summary>
+    public Task<IReadOnlyCollection<string>> GetIndexedSourceIdsAsync(string workspaceId,
+        CancellationToken cancellationToken = default) => Task.Run<IReadOnlyCollection<string>>(() =>
     {
-        await DisableSourceAsync(sourceId, cancellationToken).ConfigureAwait(false);
-        await CleanupRevokedSourceAsync(sourceId, cancellationToken).ConfigureAwait(false);
-    }
+        EnsureSearchWorkspace(workspaceId);
+        cancellationToken.ThrowIfCancellationRequested();
+        try
+        {
+            using var index = OpenVerified(_indexPath, DatabaseKind.Index);
+            using var command = index.CreateCommand();
+            command.CommandText = "SELECT DISTINCT source_id FROM search_fts ORDER BY source_id;";
+            using var reader = command.ExecuteReader();
+            var sourceIds = new List<string>();
+            while (reader.Read())
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                sourceIds.Add(reader.GetString(0));
+            }
+            return sourceIds;
+        }
+        catch (WorkspaceDatabaseException) { throw; }
+        catch (SqliteException exception) { throw ExplainSqliteError(exception); }
+    }, cancellationToken);
 
     /// <summary>Replaces one source's derived records only after a complete scan of that same root.</summary>
     public Task IndexCompleteSourceAsync(string sourceId, MarkdownScanResult scan, CancellationToken cancellationToken = default) => Task.Run(() =>
@@ -259,6 +279,15 @@ public sealed class WorkspaceStore : IWorkspaceSession
         cancellationToken.ThrowIfCancellationRequested();
         transaction.Commit();
     }, cancellationToken);
+
+    private bool IsSourceEnabled(string sourceId)
+    {
+        using var workspace = OpenVerified(_workspacePath, DatabaseKind.Workspace);
+        using var command = workspace.CreateCommand();
+        command.CommandText = "SELECT 1 FROM source_grants WHERE source_id=$id AND enabled=1 LIMIT 1;";
+        command.Parameters.AddWithValue("$id", sourceId);
+        return command.ExecuteScalar() is not null;
+    }
 
     Task<IReadOnlyList<SourceGrant>> ISourceGrantStore.GetSourceGrantsAsync(string workspaceId,
         CancellationToken cancellationToken) => Task.Run<IReadOnlyList<SourceGrant>>(() =>

@@ -25,6 +25,16 @@
   <data name="SearchPlaceholder" xml:space="preserve"><value>Enter up to 8 terms</value></data>
   <data name="Reindex" xml:space="preserve"><value>Reconcile now</value></data>
   <data name="Revoke" xml:space="preserve"><value>Revoke source</value></data>
+  <data name="RetryCleanup" xml:space="preserve"><value>Retry index cleanup</value></data>
+  <data name="RevocationComplete" xml:space="preserve"><value>Source revoked; index cleanup completed.</value></data>
+  <data name="RevocationPending" xml:space="preserve"><value>Source revoked; index cleanup is pending. You can retry it.</value></data>
+  <data name="RevocationUnknown" xml:space="preserve"><value>Could not confirm authorization status. The source remains hidden locally.</value></data>
+  <data name="RevocationFailed" xml:space="preserve"><value>The source authorization could not be revoked.</value></data>
+  <data name="RevocationUnexpected" xml:space="preserve"><value>Unexpected revocation failure. Index cleanup may still be pending.</value></data>
+  <data name="RevocationUnexpectedComplete" xml:space="preserve"><value>Revocation and index cleanup completed; an unexpected error occurred during the operation.</value></data>
+  <data name="RevocationCancelled" xml:space="preserve"><value>Revocation was cancelled before authorization changed.</value></data>
+  <data name="RevocationReauthorized" xml:space="preserve"><value>Index cleanup skipped because the source was authorized again.</value></data>
+  <data name="RevocationIndexUnknown" xml:space="preserve"><value>Could not verify source index state. Cleanup remains retryable.</value></data>
   <data name="OpenResult" xml:space="preserve"><value>Open result</value></data>
   <data name="Sources" xml:space="preserve"><value>Granted sources</value></data>
   <data name="WorkspaceClosed" xml:space="preserve"><value>No workspace is open</value></data>

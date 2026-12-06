@@ -6,6 +6,7 @@ using Avalonia.Threading;
 using Avalonia.ReactiveUI;
 using MaiksB.Studio.ViewModels;
 using MaiksB.Studio.Core;
+using MaiksB.Studio.Core.Sources;
 using MaiksB.Studio.Sources;
 using MaiksB.Studio.Core.Workspaces;
 using Microsoft.Extensions.DependencyInjection;
@@ -16,6 +17,7 @@ using System.Reactive;
 using ReactiveUI;
 using System.Reactive.Linq;
 using System.Reflection;
+using Microsoft.Data.Sqlite;
 
 namespace MaiksB.Studio.Tests;
 
@@ -92,7 +94,7 @@ public sealed class WorkspaceWindowSmokeTests
         var viewModelConstructors = typeof(WorkspaceViewModel).GetConstructors();
         var viewModelConstructor = Assert.Single(viewModelConstructors);
         Assert.Equal(new[] { typeof(IMarkdownSourceScanner), typeof(MaiksB.Studio.Core.Search.SearchDocuments),
-            typeof(ImportMarkdownSource), typeof(OpenWorkspace), typeof(IProgress<string>) },
+            typeof(ImportMarkdownSource), typeof(OpenWorkspace), typeof(RevokeSource), typeof(IProgress<string>) },
             viewModelConstructor.GetParameters().Select(parameter => parameter.ParameterType));
         var windowConstructor = Assert.Single(typeof(MainWindow).GetConstructors());
         Assert.Equal(new[] { typeof(WorkspaceViewModel) },
@@ -305,7 +307,9 @@ public sealed class WorkspaceWindowSmokeTests
         using var liveSource = new TemporaryDirectory();
         await File.WriteAllTextAsync(Path.Combine(source.Path, "private.md"), "private phrase revoked");
         await File.WriteAllTextAsync(Path.Combine(liveSource.Path, "live.md"), "delayed phrase allowed");
-        var viewModel = WorkspaceViewModelFixture.Create();
+        var revocationScanner = new RevocationBarrierScanner();
+        var resourcesFactory = new DrainBarrierWorkspaceResourcesFactory(new WorkspaceResourcesFactory(revocationScanner));
+        var viewModel = WorkspaceViewModelFixture.Create(scanner: revocationScanner, resourcesFactory: resourcesFactory);
         var window = new MainWindow(viewModel);
         window.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
         var wrongThreadMutation = false;
@@ -322,7 +326,6 @@ public sealed class WorkspaceWindowSmokeTests
         Assert.True(await viewModel.OpenSelectedHitAsync());
         viewModel.SelectedSource = Assert.Single(viewModel.Sources);
 
-        var cleanupObserved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var oldSearchEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseOldSearch = new TaskCompletionSource<IReadOnlyList<SearchHit>>(TaskCreationOptions.RunContinuationsAsynchronously);
         var searchCalls = 0;
@@ -345,27 +348,39 @@ public sealed class WorkspaceWindowSmokeTests
         var oldSearch = viewModel.SearchAsync();
         var oldOpen = viewModel.OpenSelectedHitAsync();
         await Task.WhenAll(oldSearchEntered.Task, openEntered.Task).WaitAsync(TimeSpan.FromSeconds(3));
-        viewModel.RevokedSourceCleanupOverride = async (_, _, _) =>
+        revocationScanner.BlockNextScan();
+        var inFlightReindex = viewModel.ReindexAsync();
+        await revocationScanner.ScanStarted.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        var revoke = viewModel.RevokeSelectedSourceAsync();
+        await resourcesFactory.DrainStarted.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        await Dispatcher.UIThread.InvokeAsync(() =>
         {
-            await Dispatcher.UIThread.InvokeAsync(() =>
-            {
-                Assert.Empty(viewModel.SearchHits);
-                Assert.Null(viewModel.SelectedHit);
-                Assert.Null(viewModel.SelectedDocument);
-                Assert.Null(viewModel.MarkdownPreview);
-                Assert.Empty(viewModel.Sources);
-            });
-            cleanupObserved.TrySetResult();
-            throw new OperationCanceledException("Synthetic interrupted derived-index cleanup.");
-        };
-        await viewModel.RevokeSelectedSourceAsync();
-        await cleanupObserved.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.Empty(viewModel.SearchHits);
+            Assert.Null(viewModel.SelectedHit);
+            Assert.Null(viewModel.SelectedDocument);
+            Assert.Null(viewModel.MarkdownPreview);
+            Assert.Empty(viewModel.Sources);
+        });
+        var workspaceId = WorkspaceId.Parse((await File.ReadAllTextAsync(Path.Combine(workspace.Path, ".maiksb-workspace-id"))).Trim());
+        var indexPath = Path.Combine(workspace.Path, workspaceId.Value, "index.sqlite");
+        Assert.Equal(1, await CountSourceIndexRowsAsync(indexPath, revokedHit.SourceId));
+        revocationScanner.ReleaseScan.TrySetResult();
+        await revocationScanner.ScanReleased.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        resourcesFactory.ReleaseDrain.TrySetResult();
+        await revoke.WaitAsync(TimeSpan.FromSeconds(3));
+        try { await inFlightReindex.WaitAsync(TimeSpan.FromSeconds(3)); }
+        catch (OperationCanceledException) { }
+        catch (InvalidOperationException) { }
         releaseOldSearch.TrySetResult(new[] { revokedHit });
         releaseOpen.TrySetResult();
         await oldSearch.WaitAsync(TimeSpan.FromSeconds(3));
         Assert.False(await oldOpen.WaitAsync(TimeSpan.FromSeconds(3)));
         Assert.Empty(viewModel.SearchHits);
         Assert.Null(viewModel.SelectedDocument);
+        Assert.Equal(0, await CountSourceIndexRowsAsync(indexPath, revokedHit.SourceId));
+        viewModel.SearchQuery = "private phrase";
+        await viewModel.SearchAsync();
+        Assert.Empty(viewModel.SearchHits);
         viewModel.SearchIndexOverride = null;
         viewModel.OpenHitBeforeCommitOverride = null;
 
@@ -390,6 +405,94 @@ public sealed class WorkspaceWindowSmokeTests
         Assert.False(wrongThreadMutation);
 
         window.Close();
+        await viewModel.DisposeSourceWatchersAsync();
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task ReopenedWorkspaceOffersRetryForDisabledGrantCleanup()
+    {
+        SetupHeadless();
+        using var workspace = new TemporaryDirectory();
+        using var source = new TemporaryDirectory();
+        await File.WriteAllTextAsync(Path.Combine(source.Path, "pending.md"), "persisted pending cleanup");
+        var identity = await new WorkspaceIdentityResolver().ResolveAsync(workspace.Path, CancellationToken.None);
+        var workspaceId = identity.Id;
+        var store = await WorkspaceStore.OpenAsync(workspace.Path, workspaceId);
+        var sourceId = Guid.NewGuid().ToString("N");
+        await store.GrantSourceAsync(sourceId, source.Path);
+        await store.IndexCompleteSourceAsync(sourceId, await new MarkdownSourceScanner().ScanAsync(source.Path));
+        await store.DisableSourceAsync(sourceId);
+
+        var viewModel = WorkspaceViewModelFixture.Create();
+        var window = new MainWindow(viewModel);
+        window.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        await viewModel.OpenWorkspaceAsync(workspace.Path);
+
+        Assert.True(viewModel.HasPendingRevocationCleanup);
+        Assert.Contains(viewModel.PendingRevocationCleanup, grant => grant.SourceId == sourceId && !grant.IsEnabled);
+        var retryButton = window.FindControl<Button>("RetryRevocationCleanupButton")!;
+        Assert.True(retryButton.IsVisible);
+        await ExecuteBoundCommand(retryButton.Command!);
+
+        Assert.False(viewModel.HasPendingRevocationCleanup);
+        Assert.False(retryButton.IsVisible);
+        Assert.Equal("Quelle widerrufen; Indexbereinigung abgeschlossen.", viewModel.ExplorerStatus);
+        var indexPath = Path.Combine(workspace.Path, workspaceId.Value, "index.sqlite");
+        Assert.Equal(0, await CountSourceIndexRowsAsync(indexPath, sourceId));
+
+        await viewModel.OpenWorkspaceAsync(workspace.Path);
+        Assert.False(viewModel.HasPendingRevocationCleanup);
+        Assert.Empty(viewModel.PendingRevocationCleanup);
+
+        window.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        await viewModel.DisposeSourceWatchersAsync();
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task RetryContinuesPastAnUnconfirmedCandidateAndReopenShowsOnlyRealResidualRows()
+    {
+        SetupHeadless();
+        using var workspace = new TemporaryDirectory();
+        using var sourceA = new TemporaryDirectory();
+        using var sourceB = new TemporaryDirectory();
+        await File.WriteAllTextAsync(Path.Combine(sourceA.Path, "a.md"), "first cleanup candidate");
+        await File.WriteAllTextAsync(Path.Combine(sourceB.Path, "b.md"), "second cleanup candidate");
+        var identity = await new WorkspaceIdentityResolver().ResolveAsync(workspace.Path, CancellationToken.None);
+        var store = await WorkspaceStore.OpenAsync(workspace.Path, identity.Id);
+        const string sourceIdA = "a0000000000000000000000000000000";
+        const string sourceIdB = "b0000000000000000000000000000000";
+        await store.GrantSourceAsync(sourceIdA, sourceA.Path);
+        await store.GrantSourceAsync(sourceIdB, sourceB.Path);
+        await store.IndexCompleteSourceAsync(sourceIdA, await new MarkdownSourceScanner().ScanAsync(sourceA.Path));
+        await store.IndexCompleteSourceAsync(sourceIdB, await new MarkdownSourceScanner().ScanAsync(sourceB.Path));
+        await store.DisableSourceAsync(sourceIdA);
+        await store.DisableSourceAsync(sourceIdB);
+        var resourcesFactory = new FailOneDrainResourcesFactory(new WorkspaceResourcesFactory(new MarkdownSourceScanner()), sourceIdA);
+        var viewModel = WorkspaceViewModelFixture.Create(resourcesFactory: resourcesFactory);
+        var window = new MainWindow(viewModel);
+        window.Show(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+
+        await viewModel.OpenWorkspaceAsync(workspace.Path);
+        Assert.Equal(2, viewModel.PendingRevocationCleanup.Count);
+        Assert.True(viewModel.HasPendingRevocationCleanup);
+        var indexPath = Path.Combine(workspace.Path, identity.Id.Value, "index.sqlite");
+        var retryButton = window.FindControl<Button>("RetryRevocationCleanupButton")!;
+        await ExecuteBoundCommand(retryButton.Command!);
+
+        Assert.Equal(sourceIdA, Assert.Single(viewModel.PendingRevocationCleanup).SourceId);
+        Assert.True(await CountSourceIndexRowsAsync(indexPath, sourceIdA) > 0);
+        Assert.Equal(0, await CountSourceIndexRowsAsync(indexPath, sourceIdB));
+
+        await ExecuteBoundCommand(retryButton.Command!);
+        Assert.False(viewModel.HasPendingRevocationCleanup);
+        Assert.Equal(0, await CountSourceIndexRowsAsync(indexPath, sourceIdA));
+        await viewModel.OpenWorkspaceAsync(workspace.Path);
+        Assert.Empty(viewModel.PendingRevocationCleanup);
+        Assert.False(viewModel.HasPendingRevocationCleanup);
+
+        window.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
         await viewModel.DisposeSourceWatchersAsync();
     }
 
@@ -1316,6 +1419,106 @@ public sealed class WorkspaceWindowSmokeTests
             await Release.Task;
             return new MarkdownScanResult(ScanStatus.Complete,
                 [new MarkdownDocument("sentinel.md", "synthetic sentinel")], SourcePath: Path.GetFullPath(root));
+        }
+    }
+
+    private sealed class RevocationBarrierScanner : IMarkdownSourceScanner
+    {
+        private readonly MarkdownSourceScanner _inner = new();
+        private int _blockNext;
+        public TaskCompletionSource ScanStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource ScanReleased { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource ReleaseScan { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void BlockNextScan() => Interlocked.Exchange(ref _blockNext, 1);
+
+        public async Task<MarkdownScanResult> ScanAsync(string root, CancellationToken cancellationToken = default,
+            IProgress<string>? inspectedEntries = null)
+        {
+            if (Interlocked.Exchange(ref _blockNext, 0) == 1)
+            {
+                ScanStarted.TrySetResult();
+                await ReleaseScan.Task.WaitAsync(cancellationToken);
+                ScanReleased.TrySetResult();
+            }
+            return await _inner.ScanAsync(root, cancellationToken, inspectedEntries);
+        }
+    }
+
+    private sealed class DrainBarrierWorkspaceResourcesFactory(IWorkspaceResourcesFactory inner) : IWorkspaceResourcesFactory
+    {
+        public TaskCompletionSource DrainStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource ReleaseDrain { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public IWorkspaceResources Create(IWorkspaceSession session, IReadOnlyList<SourceGrant> grants,
+            CancellationToken cancellationToken) => new DrainBarrierWorkspaceResources(
+                inner.Create(session, grants, cancellationToken), DrainStarted, ReleaseDrain);
+    }
+
+    private sealed class FailOneDrainResourcesFactory(IWorkspaceResourcesFactory inner, string failingSourceId) : IWorkspaceResourcesFactory
+    {
+        private int _failuresRemaining = 1;
+        public IWorkspaceResources Create(IWorkspaceSession session, IReadOnlyList<SourceGrant> grants,
+            CancellationToken cancellationToken) => new FailOneDrainResources(
+                inner.Create(session, grants, cancellationToken), failingSourceId, this);
+        public bool ShouldFail(string sourceId) => sourceId == failingSourceId && Interlocked.CompareExchange(ref _failuresRemaining, 0, 1) == 1;
+    }
+
+    private sealed class FailOneDrainResources(IWorkspaceResources inner, string failingSourceId,
+        FailOneDrainResourcesFactory factory) : IWorkspaceResources
+    {
+        public IWorkspaceSession Session => inner.Session;
+        public IReadOnlyCollection<string> UnavailableSourceIds => inner.UnavailableSourceIds;
+        public bool IsDisposed => inner.IsDisposed;
+        public ISourceReconciler? GetReconciler(string sourceId) => inner.GetReconciler(sourceId);
+        public bool TryAddReconciler(SourceGrant grant) => inner.TryAddReconciler(grant);
+        public ValueTask StopAndDrainSourceAsync(string sourceId)
+        {
+            if (sourceId == failingSourceId && factory.ShouldFail(sourceId))
+                return ValueTask.FromException(new IOException("synthetic drain failure"));
+            return inner.StopAndDrainSourceAsync(sourceId);
+        }
+        public void StopWatchers() => inner.StopWatchers();
+        public ValueTask StopWatchersAsync() => inner.StopWatchersAsync();
+        public void Activate() => inner.Activate();
+        public void Dispose() => inner.Dispose();
+        public ValueTask DisposeAsync() => inner.DisposeAsync();
+    }
+
+    private static async Task<long> CountSourceIndexRowsAsync(string indexPath, string sourceId)
+    {
+        await using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = indexPath,
+            Pooling = false
+        }.ToString());
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT COUNT(*) FROM search_fts WHERE source_id=$id;";
+        command.Parameters.AddWithValue("$id", sourceId);
+        return (long)(await command.ExecuteScalarAsync())!;
+    }
+
+    private sealed class DrainBarrierWorkspaceResources(IWorkspaceResources inner, TaskCompletionSource drainStarted,
+        TaskCompletionSource releaseDrain) : IWorkspaceResources
+    {
+        public IWorkspaceSession Session => inner.Session;
+        public IReadOnlyCollection<string> UnavailableSourceIds => inner.UnavailableSourceIds;
+        public bool IsDisposed => inner.IsDisposed;
+        public ISourceReconciler? GetReconciler(string sourceId) => inner.GetReconciler(sourceId);
+        public bool TryAddReconciler(SourceGrant grant) => inner.TryAddReconciler(grant);
+        public ValueTask StopAndDrainSourceAsync(string sourceId) => new(StopAndDrainAsync(sourceId));
+        public void StopWatchers() => inner.StopWatchers();
+        public ValueTask StopWatchersAsync() => inner.StopWatchersAsync();
+        public void Activate() => inner.Activate();
+        public void Dispose() => inner.Dispose();
+        public ValueTask DisposeAsync() => inner.DisposeAsync();
+
+        private async Task StopAndDrainAsync(string sourceId)
+        {
+            drainStarted.TrySetResult();
+            await releaseDrain.Task;
+            await inner.StopAndDrainSourceAsync(sourceId);
         }
     }
 

@@ -1,5 +1,6 @@
 using MaiksB.Studio.Core;
 using MaiksB.Studio.Core.Search;
+using MaiksB.Studio.Core.Sources;
 using MaiksB.Studio.Sources;
 using MaiksB.Studio.Core.Workspaces;
 
@@ -24,14 +25,41 @@ public sealed class OpenWorkspaceTests
 
         await using var preparation = await useCase.PrepareAsync("/workspace");
 
-        Assert.Equal(new[] { "resolve:/workspace", $"open:{id.Value}", "grants", "disable:overlap", "cleanup:overlap", "resources:visible" }, events);
+        Assert.Equal(new[] { "resolve:/workspace", $"open:{id.Value}", "grants", "disable:overlap", "grants", "index-source-ids", "resources:visible" }, events);
         Assert.Equal(id, preparation.Id);
         Assert.Equal("/workspace", preparation.Root);
         Assert.Equal("visible", Assert.Single(preparation.VisibleSources).SourceId);
         Assert.Contains("overlap", preparation.ExcludedSourceIds);
+        Assert.Contains("overlap", preparation.RevocationCleanupCandidates.Select(grant => grant.SourceId));
         Assert.Same(session, preparation.Resources.Session);
         Assert.False(preparation.Resources.IsDisposed);
         Assert.False(session.Enabled.Single(grant => grant.SourceId == "overlap").IsEnabled);
+    }
+
+    [Fact]
+    public async Task PrepareAsync_ReportsOnlyResidualIndexRowsAndFlagsUnknownIndexReads()
+    {
+        var id = WorkspaceId.Create();
+        var grants = new[]
+        {
+            new SourceGrant("residual", "/sources/residual", false),
+            new SourceGrant("already-clean", "/sources/clean", false)
+        };
+        var session = new FakeSession(id.Value, grants, []) { IndexedSourceIds = ["residual"] };
+        var useCase = new OpenWorkspace(new FakeIdentityResolver(new("/workspace", id), []),
+            new FakeSessionFactory(session, []), new FakeResourcesFactory([]));
+
+        await using var preparation = await useCase.PrepareAsync("/workspace");
+
+        Assert.Equal("residual", Assert.Single(preparation.RevocationCleanupCandidates).SourceId);
+        Assert.False(preparation.RevocationCleanupStateUnknown);
+        Assert.Empty(preparation.VisibleSources);
+
+        session.IndexedSourceReadFailure = new WorkspacePersistenceException();
+        await using var unreadablePreparation = await useCase.PrepareAsync("/workspace");
+        Assert.Equal(2, unreadablePreparation.RevocationCleanupCandidates.Count);
+        Assert.True(unreadablePreparation.RevocationCleanupStateUnknown);
+        Assert.Empty(unreadablePreparation.VisibleSources);
     }
 
     [Fact]
@@ -197,6 +225,8 @@ public sealed class OpenWorkspaceTests
         public string Id { get; } = id;
         public Action? AfterGrantRead { get; init; }
         public Exception? DisableFailure { get; init; }
+        public IReadOnlyCollection<string>? IndexedSourceIds { get; init; }
+        public Exception? IndexedSourceReadFailure { get; set; }
         public IReadOnlyList<SourceGrant> Enabled => _grants;
         public Task<IReadOnlyList<SourceGrant>> GetEnabledSourcesAsync(CancellationToken cancellationToken = default)
         {
@@ -213,14 +243,25 @@ public sealed class OpenWorkspaceTests
             if (index >= 0) _grants[index] = _grants[index] with { IsEnabled = false };
             return Task.CompletedTask;
         }
-        public Task CleanupRevokedSourceAsync(string sourceId, CancellationToken cancellationToken = default)
-        { events.Add("cleanup:" + sourceId); return Task.CompletedTask; }
+        public Task<SourceIndexCleanupDisposition> CleanupRevokedSourceAsync(string sourceId, CancellationToken cancellationToken = default)
+        { events.Add("cleanup:" + sourceId); return Task.FromResult(SourceIndexCleanupDisposition.Completed); }
+        public Task<IReadOnlyCollection<string>> GetIndexedSourceIdsAsync(string workspaceId, CancellationToken cancellationToken = default)
+        {
+            events.Add("index-source-ids");
+            if (IndexedSourceReadFailure is not null) throw IndexedSourceReadFailure;
+            return Task.FromResult(IndexedSourceIds ?? (IReadOnlyCollection<string>)_grants.Where(grant => !grant.IsEnabled).Select(grant => grant.SourceId).ToArray());
+        }
         public Task<IReadOnlyCollection<string>> GetEnabledSourceIdsAsync(string workspaceId, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyCollection<string>>(_grants.Where(grant => grant.IsEnabled).Select(grant => grant.SourceId).ToArray());
         public Task<IReadOnlyList<SearchHit>> SearchAsync(string workspaceId, string query, int limit,
             IReadOnlyCollection<string> sourceScope, CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<SearchHit>>([]);
-        public Task<IReadOnlyList<SourceGrant>> GetSourceGrantsAsync(string workspaceId, CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyList<SourceGrant>>(_grants.ToArray());
+        public Task<IReadOnlyList<SourceGrant>> GetSourceGrantsAsync(string workspaceId, CancellationToken cancellationToken)
+        {
+            events.Add("grants");
+            var snapshot = _grants.ToArray();
+            AfterGrantRead?.Invoke();
+            return Task.FromResult<IReadOnlyList<SourceGrant>>(snapshot);
+        }
         public Task GrantSourceAsync(string workspaceId, string sourceId, string root, CancellationToken cancellationToken) => Task.CompletedTask;
         public Task IndexCompleteSourceAsync(string workspaceId, string sourceId, MarkdownScanResult scan, CancellationToken cancellationToken) => Task.CompletedTask;
     }
@@ -235,7 +276,7 @@ public sealed class OpenWorkspaceTests
         public int DisposeCount => Volatile.Read(ref _disposeCount);
         public ISourceReconciler? GetReconciler(string sourceId) => null;
         public bool TryAddReconciler(SourceGrant grant) => !IsDisposed;
-        public ISourceReconciler? RemoveReconciler(string sourceId) => null;
+        public ValueTask StopAndDrainSourceAsync(string sourceId) => ValueTask.CompletedTask;
         public void StopWatchers() { }
         public ValueTask StopWatchersAsync() => ValueTask.CompletedTask;
         public void Activate() { }
