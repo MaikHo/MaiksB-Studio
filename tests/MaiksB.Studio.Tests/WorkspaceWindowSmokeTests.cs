@@ -1076,6 +1076,7 @@ public sealed class WorkspaceWindowSmokeTests
         startInfo.ArgumentList.Add(assemblyPath);
         startInfo.ArgumentList.Add($"--TestCaseFilter:{testFilter}");
         startInfo.ArgumentList.Add("--logger:console;verbosity=normal");
+        startInfo.Environment["DOTNET_CLI_UI_LANGUAGE"] = "en-US";
         startInfo.Environment["MAIKSB_PICKER_FAULT_PROBE"] = "1";
         startInfo.Environment["MAIKSB_PICKER_ASSEMBLY_SHA256"] =
             Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(assemblyPath)));
