@@ -1,6 +1,6 @@
 # Entscheidungsvorbereitung: Lesezeichen (#64)
 
-**Status: Vorschlag, nicht zur Implementierung freigegeben.** Bezug: [#64](https://github.com/MaikHo/MaiksB-Studio/issues/64), [#8 Migration](https://github.com/MaikHo/MaiksB-Studio/issues/8), [#6 Backup](https://github.com/MaikHo/MaiksB-Studio/issues/6), [#7 Restore](https://github.com/MaikHo/MaiksB-Studio/issues/7). Analyse am Stand `82bd2170…`; #26 und #11 bleiben unverändert.
+**Status: fachliche Entscheidungsvorbereitung.** Die kontinuierliche Entwicklung ist im Rahmen der [aktuellen Roadmap](roadmap.md) freigegeben. Die autoritative Integration wartet auf #8; eine Änderung der Sicherheitsgrenze erfordert weiterhin ausdrückliche Entscheidung. Bezug: [#64](https://github.com/MaikHo/MaiksB-Studio/issues/64), [#8 Migration](https://github.com/MaikHo/MaiksB-Studio/issues/8), [#6 Backup](https://github.com/MaikHo/MaiksB-Studio/issues/6), [#7 Restore](https://github.com/MaikHo/MaiksB-Studio/issues/7). Analyse am Stand `82bd2170…`; #26 und #11 bleiben unverändert.
 
 ## Empfehlung
 
