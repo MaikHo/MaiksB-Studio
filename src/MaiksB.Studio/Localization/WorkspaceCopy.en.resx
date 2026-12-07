@@ -39,6 +39,7 @@
   <data name="Sources" xml:space="preserve"><value>Granted sources</value></data>
   <data name="WorkspaceClosed" xml:space="preserve"><value>No workspace is open</value></data>
   <data name="SearchResults" xml:space="preserve"><value>Search results: {0}</value></data>
+  <data name="SearchResultSource" xml:space="preserve"><value>Source: {0}</value></data>
   <data name="IndexRefreshed" xml:space="preserve"><value>Document changed; the index was refreshed.</value></data>
   <data name="MarkdownTab" xml:space="preserve"><value>Markdown</value></data>
   <data name="SearchResultsTab" xml:space="preserve"><value>Search results</value></data>

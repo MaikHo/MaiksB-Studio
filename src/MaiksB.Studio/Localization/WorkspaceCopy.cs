@@ -45,6 +45,7 @@ public enum UiLanguage
 /// <param name="Sources">The granted-source list heading.</param>
 /// <param name="WorkspaceClosed">The no-workspace status.</param>
 /// <param name="SearchResults">Localized result count.</param>
+/// <param name="SearchResultSource">Localized source context shown for each search result.</param>
 /// <param name="IndexRefreshed">Localized stale-revision result.</param>
 /// <param name="MarkdownTab">The source document tab.</param>
 /// <param name="SearchResultsTab">The search result tab.</param>
@@ -103,6 +104,7 @@ public sealed record WorkspaceCopy(
     string Sources,
     string WorkspaceClosed,
     string SearchResults,
+    string SearchResultSource,
     string IndexRefreshed,
     string MarkdownTab,
     string SearchResultsTab,
@@ -174,6 +176,7 @@ public sealed record WorkspaceCopy(
             WorkspaceResources.GetString(nameof(Sources), culture),
             WorkspaceResources.GetString(nameof(WorkspaceClosed), culture),
             WorkspaceResources.GetString(nameof(SearchResults), culture),
+            WorkspaceResources.GetString(nameof(SearchResultSource), culture),
             WorkspaceResources.GetString(nameof(IndexRefreshed), culture),
             WorkspaceResources.GetString(nameof(MarkdownTab), culture),
             WorkspaceResources.GetString(nameof(SearchResultsTab), culture),

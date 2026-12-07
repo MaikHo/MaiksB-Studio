@@ -1115,8 +1115,10 @@ public sealed class WorkspaceWindowSmokeTests
         viewModelSearch.Results.Add(hit);
         var resultsList = view.FindControl<ListBox>("SearchResultList");
         Assert.NotNull(resultsList);
-        Assert.Same(viewModelSearch.Results, resultsList.ItemsSource);
-        resultsList.SelectedItem = hit;
+        Assert.Same(viewModelSearch.PresentedResults, resultsList.ItemsSource);
+        var row = Assert.Single(viewModelSearch.PresentedResults);
+        Assert.Same(hit, row.Hit);
+        resultsList.SelectedItem = row;
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
         Assert.Same(hit, viewModelSearch.SelectedHit);
 
@@ -1170,6 +1172,8 @@ public sealed class WorkspaceWindowSmokeTests
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
         Assert.Same(candidate, modules.Browser.SelectedCandidate);
         await modules.Browser.OpenDocumentCommand.Execute(candidate).ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+        await WaitForDocumentIdleAsync(modules.Document);
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
         var presenter = FindDocumentControl<MarkdownDocumentPresenter>(window, "MarkdownPreview");
         Assert.Contains(string.Join(" ", Assert.IsType<StackPanel>(presenter.Content).Children.OfType<TextBlock>().Select(block => block.Text)), "revision bound needle", StringComparison.OrdinalIgnoreCase);
 
@@ -1180,8 +1184,9 @@ public sealed class WorkspaceWindowSmokeTests
         var resultsView = FindDocumentControl<SearchResultsView>(window, "EmbeddedSearchResultsView")!;
         Assert.Same(modules.Search, resultsView.DataContext);
         var resultsList = resultsView.FindControl<ListBox>("SearchResultList")!;
-        Assert.Same(modules.Search.Results, resultsList.ItemsSource);
-        resultsList.SelectedItem = hit;
+        Assert.Same(modules.Search.PresentedResults, resultsList.ItemsSource);
+        var hitRow = Assert.Single(modules.Search.PresentedResults, result => ReferenceEquals(result.Hit, hit));
+        resultsList.SelectedItem = hitRow;
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
         Assert.Same(hit, modules.Search.SelectedHit);
         Assert.Same(modules.Document.OpenResultCommand, openButton.Command);
@@ -1195,7 +1200,7 @@ public sealed class WorkspaceWindowSmokeTests
         Assert.Null(openButton.CommandParameter);
         Assert.False(openButton.IsEffectivelyEnabled);
         Assert.False(openButton.Command!.CanExecute(null));
-        resultsList.SelectedItem = hit;
+        resultsList.SelectedItem = hitRow;
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
 
         modules.Workspace.Language = UiLanguage.English;
@@ -1213,12 +1218,13 @@ public sealed class WorkspaceWindowSmokeTests
         modules.Search.Results.Add(nextHit);
         tabs.SelectedIndex = 1;
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        resultsList.SelectedItem = nextHit;
+        var nextRow = Assert.Single(modules.Search.PresentedResults, result => ReferenceEquals(result.Hit, nextHit));
+        resultsList.SelectedItem = nextRow;
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
         Assert.Same(nextHit, modules.Search.SelectedHit);
         Assert.Same(nextHit, openButton.CommandParameter);
         Assert.True(openButton.Command!.CanExecute(nextHit));
-        resultsList.SelectedItem = hit;
+        resultsList.SelectedItem = hitRow;
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
 
         await ExecuteBoundCommand(openButton.Command!, Assert.IsType<SearchHit>(openButton.CommandParameter));

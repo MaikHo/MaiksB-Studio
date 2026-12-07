@@ -77,8 +77,9 @@ internal sealed class WorkspacePresentationContext : ReactiveObject
         {
             if (_sources.Any(item => item.SourceId == source.SourceId)) return false;
             _sources = Array.AsReadOnly(_sources.Append(source).ToArray());
-            return true;
         }
+        this.RaisePropertyChanged(nameof(Sources));
+        return true;
     }
 
     internal bool RemoveVisibleSource(string sourceId)
@@ -88,8 +89,9 @@ internal sealed class WorkspacePresentationContext : ReactiveObject
             var next = _sources.Where(item => item.SourceId != sourceId).ToArray();
             if (next.Length == _sources.Count) return false;
             _sources = Array.AsReadOnly(next);
-            return true;
         }
+        this.RaisePropertyChanged(nameof(Sources));
+        return true;
     }
 
     internal int CurrentWorkspaceEpoch => CaptureOwner().WorkspaceEpoch;

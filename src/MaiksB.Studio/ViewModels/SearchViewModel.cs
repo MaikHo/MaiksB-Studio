@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using System.Reactive.Linq;
 using MaiksB.Studio.Core.Search;
 using MaiksB.Studio.Localization;
@@ -27,8 +28,12 @@ public sealed class SearchViewModel : ReactiveObject, IActivatableViewModel
     private readonly WorkspacePresentationContext _workspace;
     private readonly WorkspaceOperationLifecycle _operations;
     private readonly IUiDispatcher _dispatcher;
+    private readonly ObservableCollection<SearchResultPresentation> _presentedResults = new();
+    private readonly ReadOnlyObservableCollection<SearchResultPresentation> _presentedResultsView;
+    private IReadOnlyDictionary<string, string>? _sourceContexts;
     private string _searchQuery = string.Empty;
     private SearchHit? _selectedHit;
+    private bool _updatingPresentedResults;
     private SearchStatusValue _status;
     private SearchOperationError? _operationError;
 
@@ -39,6 +44,8 @@ public sealed class SearchViewModel : ReactiveObject, IActivatableViewModel
         _workspace = workspace ?? throw new ArgumentNullException(nameof(workspace));
         _operations = operations ?? throw new ArgumentNullException(nameof(operations));
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
+        _presentedResultsView = new ReadOnlyObservableCollection<SearchResultPresentation>(_presentedResults);
+        Results.CollectionChanged += OnResultsChanged;
 
         var idle = _operations.WhenAnyValue(owner => owner.IsBusy).Select(busy => !busy);
         SearchCommand = ReactiveCommand.CreateFromTask(token =>
@@ -47,7 +54,18 @@ public sealed class SearchViewModel : ReactiveObject, IActivatableViewModel
         this.WhenActivated(disposables =>
         {
             _workspace.WhenAnyValue(owner => owner.Language)
-                .Subscribe(_ => RaiseSearchLabels())
+                .Subscribe(_ =>
+                {
+                    RaiseSearchLabels();
+                    RefreshSourceLabels();
+                })
+                .DisposeWith(disposables);
+            _workspace.WhenAnyValue(owner => owner.Sources)
+                .Subscribe(_ =>
+                {
+                    _sourceContexts = null;
+                    RefreshSourceLabels();
+                })
                 .DisposeWith(disposables);
         });
     }
@@ -61,8 +79,33 @@ public sealed class SearchViewModel : ReactiveObject, IActivatableViewModel
     /// <summary>The bounded, revision-bound results of the last completed search.</summary>
     public ObservableCollection<SearchHit> Results { get; } = new();
 
+    /// <summary>UI-only result rows that retain each original SearchHit for selection and opening.</summary>
+    public ReadOnlyObservableCollection<SearchResultPresentation> PresentedResults => _presentedResultsView;
+
     /// <summary>The currently selected hit, passed explicitly to the shell's document-opening boundary.</summary>
-    public SearchHit? SelectedHit { get => _selectedHit; set => this.RaiseAndSetIfChanged(ref _selectedHit, value); }
+    public SearchHit? SelectedHit
+    {
+        get => _selectedHit;
+        set
+        {
+            if (!ReferenceEquals(_selectedHit, value))
+            {
+                this.RaiseAndSetIfChanged(ref _selectedHit, value);
+                this.RaisePropertyChanged(nameof(SelectedResult));
+            }
+        }
+    }
+
+    /// <summary>The selected UI row; setting it preserves the original SearchHit as the command value.</summary>
+    public SearchResultPresentation? SelectedResult
+    {
+        get => FindPresentation(_selectedHit);
+        set
+        {
+            if (!_updatingPresentedResults && !ReferenceEquals(_selectedHit, value?.Hit))
+                SelectedHit = value?.Hit;
+        }
+    }
 
     /// <summary>Localized search result count or safe search status.</summary>
     public string Status => FormatStatus(_workspace.Copy, _status);
@@ -88,7 +131,10 @@ public sealed class SearchViewModel : ReactiveObject, IActivatableViewModel
 
     internal void ClearForWorkspaceChange()
     {
+        // Adoption publishes the new root and Sources snapshot atomically without a Sources property event.
+        _sourceContexts = null;
         var selectedChanged = _selectedHit is not null;
+        var selectedResultChanged = FindPresentation(_selectedHit) is not null;
         var statusChanged = _status.Kind != SearchStatusKind.Empty;
         var errorChanged = _operationError is not null;
         _selectedHit = null;
@@ -102,6 +148,7 @@ public sealed class SearchViewModel : ReactiveObject, IActivatableViewModel
         }
         Publish(Results.Clear);
         if (selectedChanged) Publish(() => this.RaisePropertyChanged(nameof(SelectedHit)));
+        if (selectedResultChanged) Publish(() => this.RaisePropertyChanged(nameof(SelectedResult)));
         if (statusChanged) Publish(() => this.RaisePropertyChanged(nameof(Status)));
         if (errorChanged) Publish(() => this.RaisePropertyChanged(nameof(OperationError)));
         if (failures is { Count: 1 }) ExceptionDispatchInfo.Capture(failures[0]).Throw();
@@ -124,6 +171,8 @@ public sealed class SearchViewModel : ReactiveObject, IActivatableViewModel
         if (selectedChanged)
         {
             try { this.RaisePropertyChanged(nameof(SelectedHit)); }
+            catch (Exception error) { (failures ??= []).Add(error); }
+            try { this.RaisePropertyChanged(nameof(SelectedResult)); }
             catch (Exception error) { (failures ??= []).Add(error); }
         }
         if (failures is { Count: 1 }) ExceptionDispatchInfo.Capture(failures[0]).Throw();
@@ -235,4 +284,135 @@ public sealed class SearchViewModel : ReactiveObject, IActivatableViewModel
         this.RaisePropertyChanged(nameof(ResultsLabel));
         this.RaisePropertyChanged(nameof(Status));
     }
+
+    private void OnResultsChanged(object? sender, NotifyCollectionChangedEventArgs args)
+    {
+        var previousHit = _selectedHit;
+        if (args.Action == NotifyCollectionChangedAction.Add && args.NewItems is not null)
+        {
+            var contexts = GetSourceContexts();
+            _updatingPresentedResults = true;
+            try
+            {
+                var index = args.NewStartingIndex;
+                foreach (SearchHit hit in args.NewItems)
+                {
+                    if (index < 0 || index > PresentedResults.Count) _presentedResults.Add(CreatePresentation(hit, contexts));
+                    else _presentedResults.Insert(index++, CreatePresentation(hit, contexts));
+                }
+            }
+            finally { _updatingPresentedResults = false; }
+            return;
+        }
+
+        _updatingPresentedResults = true;
+        try
+        {
+            var contexts = GetSourceContexts();
+            _presentedResults.Clear();
+            foreach (var hit in Results) _presentedResults.Add(CreatePresentation(hit, contexts));
+        }
+        finally { _updatingPresentedResults = false; }
+
+        if (previousHit is not null)
+            SelectedHit = Results.FirstOrDefault(hit => ReferenceEquals(hit, previousHit) || Equals(hit, previousHit));
+        this.RaisePropertyChanged(nameof(SelectedResult));
+    }
+
+    private SearchResultPresentation CreatePresentation(SearchHit hit, IReadOnlyDictionary<string, string> contexts) =>
+        new(hit, FormatSourceLabel(hit.SourceId, contexts));
+
+    private IReadOnlyDictionary<string, string> GetSourceContexts() =>
+        _sourceContexts ??= BuildSourceContexts();
+
+    private void RefreshSourceLabels()
+    {
+        var contexts = GetSourceContexts();
+        foreach (var result in PresentedResults)
+            result.UpdateSourceLabel(FormatSourceLabel(result.Hit.SourceId, contexts));
+    }
+
+    private string FormatSourceLabel(string sourceId, IReadOnlyDictionary<string, string> contexts) =>
+        contexts.TryGetValue(sourceId, out var context)
+            ? string.Format(_workspace.Copy.SearchResultSource, context)
+            : string.Empty;
+
+    private Dictionary<string, string> BuildSourceContexts()
+    {
+        var sources = _workspace.Sources.Where(source => source.IsEnabled)
+            .DistinctBy(source => source.SourceId, StringComparer.Ordinal).ToArray();
+        var paths = sources.Select(source => GetDisplaySegments(source.Root, _workspace.WorkspaceRoot)).ToArray();
+        var labels = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        for (var index = 0; index < sources.Length; index++)
+        {
+            var segments = paths[index];
+            for (var depth = 1; depth <= Math.Max(segments.Length, 1); depth++)
+            {
+                var candidate = JoinSuffix(segments, depth);
+                if (paths.Where((_, other) => other != index)
+                    .All(other => !string.Equals(candidate, JoinSuffix(other, depth), StringComparison.Ordinal)))
+                {
+                    labels[sources[index].SourceId] = candidate;
+                    break;
+                }
+            }
+
+            if (!labels.ContainsKey(sources[index].SourceId))
+                labels[sources[index].SourceId] = JoinSuffix(segments, segments.Length);
+        }
+
+        foreach (var duplicate in labels.GroupBy(pair => pair.Value, StringComparer.Ordinal).Where(group => group.Count() > 1))
+        {
+            var order = duplicate.Select(pair => pair.Key).OrderBy(sourceId => sourceId, StringComparer.Ordinal).ToArray();
+            for (var index = 0; index < order.Length; index++)
+                labels[order[index]] = $"{duplicate.Key} [{index + 1}]";
+        }
+
+        return labels;
+    }
+
+    private static string[] GetDisplaySegments(string sourceRoot, string? workspaceRoot)
+    {
+        try
+        {
+            var fullSourceRoot = Path.GetFullPath(sourceRoot);
+            if (!string.IsNullOrWhiteSpace(workspaceRoot))
+            {
+                var relative = Path.GetRelativePath(Path.GetFullPath(workspaceRoot), fullSourceRoot);
+                if (!Path.IsPathRooted(relative) && relative != "." && relative != ".." &&
+                    !relative.StartsWith($"..{Path.DirectorySeparatorChar}", StringComparison.Ordinal) &&
+                    !relative.StartsWith($"..{Path.AltDirectorySeparatorChar}", StringComparison.Ordinal))
+                    return SplitPath(relative);
+            }
+
+            var pathRoot = Path.GetPathRoot(fullSourceRoot) ?? string.Empty;
+            var withoutRoot = fullSourceRoot[pathRoot.Length..];
+            return SplitPath(withoutRoot);
+        }
+        catch (Exception error) when (error is ArgumentException or IOException or NotSupportedException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+    }
+
+    private static string[] SplitPath(string path) => path.Split(
+        [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries);
+
+    private static string JoinSuffix(string[] segments, int depth) => segments.Length == 0
+        ? string.Empty
+        : string.Join("/", segments.TakeLast(Math.Min(depth, segments.Length)).Select(EscapeDisplaySegment));
+
+    private static string EscapeDisplaySegment(string segment) => segment
+        .Replace("%", "%25", StringComparison.Ordinal)
+        .Replace("[", "%5B", StringComparison.Ordinal)
+        .Replace("]", "%5D", StringComparison.Ordinal);
+
+    private SearchResultPresentation? FindPresentation(SearchHit? hit)
+    {
+        if (hit is null) return null;
+        return PresentedResults.FirstOrDefault(item => ReferenceEquals(item.Hit, hit)) ??
+            PresentedResults.FirstOrDefault(item => Equals(item.Hit, hit));
+    }
+
 }
