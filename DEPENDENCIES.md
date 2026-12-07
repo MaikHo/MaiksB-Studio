@@ -53,6 +53,7 @@ Diese Liste vereinigt die gelockten Desktop- und Testgraphen; die Testabhängigk
 | Microsoft.Extensions.Caching.Abstractions | 10.0.14 | MIT |
 | Microsoft.Extensions.Configuration.Abstractions | 10.0.14 | MIT |
 | Microsoft.Extensions.DependencyInjection.Abstractions | 10.0.14 | MIT |
+| Microsoft.Extensions.DependencyInjection.Abstractions | 10.0.2 | MIT |
 | Microsoft.Extensions.Diagnostics.Abstractions | 10.0.14 | MIT |
 | Microsoft.Extensions.FileProviders.Abstractions | 10.0.14 | MIT |
 | Microsoft.Extensions.Hosting.Abstractions | 10.0.14 | MIT |

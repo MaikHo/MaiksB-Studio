@@ -1,19 +1,17 @@
-using System.ComponentModel;
 using System.Text;
 using System.Text.Json;
 using MaiksB.Studio.Core.Search;
-using ModelContextProtocol.Server;
+using ModelContextProtocol.Protocol;
 
 namespace MaiksB.Studio.Mcp;
 
 /// <summary>Exposes the core read-only search use case through one bounded presentation adapter.</summary>
-[McpServerToolType]
 public sealed class SearchDocumentsTool
 {
-    /// <summary>Hard UTF-8 output ceiling for the JSON result payload.</summary>
-    public const int MaximumResultBytes = 32 * 1024;
+    /// <summary>Ceiling for the UTF-8 JSON text payload returned as MCP text content.</summary>
+    public const int MaximumPayloadUtf8Bytes = 32 * 1024;
 
-    /// <summary>Maximum duration of one read-only search request.</summary>
+    /// <summary>Cooperative cancellation budget for one search request.</summary>
     public static readonly TimeSpan SearchTimeout = TimeSpan.FromSeconds(5);
 
     private static readonly JsonSerializerOptions s_jsonOptions = new(JsonSerializerDefaults.Web);
@@ -49,15 +47,12 @@ public sealed class SearchDocumentsTool
         _authorizedSourceIds = Array.AsReadOnly(authorizedSourceIds.Distinct(StringComparer.Ordinal).ToArray());
     }
 
-    /// <summary>Searches the fixed synthetic research workspace and returns relative paths and revisions only.</summary>
-    /// <param name="query">One to eight literal word terms, up to 128 characters.</param>
-    /// <param name="limit">Maximum number of results, from 1 through 50.</param>
-    /// <param name="cancellationToken">Protocol cancellation for this request.</param>
-    /// <returns>A bounded JSON array containing only relative paths and revisions, or a safe error object.</returns>
-    [McpServerTool(Name = "search_documents"), Description("Search the fixed synthetic local research workspace. Accepts only a literal query and a result limit; paths and source scope cannot be selected. Returns relative locations and revisions only, never document text.")]
-    public async Task<string> SearchDocumentsAsync(
-        [Description("One to eight literal word terms, up to 128 characters.")] string query,
-        [Description("Maximum result count from 1 to 50.")] int limit = 10,
+    /// <summary>Executes the bound Core use case for explicit non-wire test fixtures.</summary>
+    /// <param name="query">A bounded literal search query.</param>
+    /// <param name="limit">Maximum number of results.</param>
+    /// <param name="cancellationToken">Cooperative cancellation token.</param>
+    /// <returns>A success payload or a safe MCP error.</returns>
+    public async Task<CallToolResult> SearchDocumentsAsync(string query, int limit,
         CancellationToken cancellationToken = default)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -75,7 +70,7 @@ public sealed class SearchDocumentsTool
         }
         catch (Exception)
         {
-            return SafeError("Search could not be completed safely.");
+            return ToolError("Search could not be completed safely.");
         }
 
         if (cancellationToken.IsCancellationRequested)
@@ -85,17 +80,12 @@ public sealed class SearchDocumentsTool
 
         if (outcome is SearchCancelled)
         {
-            if (cancellationToken.IsCancellationRequested)
-            {
-                throw new OperationCanceledException(cancellationToken);
-            }
-
-            return SafeError("Search timed out or was cancelled.");
+            return ToolError("Search did not complete within its cooperative time limit.");
         }
 
         if (outcome is not SearchSucceeded succeeded)
         {
-            return SafeError("Search input or adapter response was rejected.");
+            return ToolError("Search query or adapter response was rejected.");
         }
 
         var projected = new List<PresentedHit>(succeeded.Hits.Count);
@@ -103,17 +93,23 @@ public sealed class SearchDocumentsTool
         {
             if (!IsSafeRelativePath(hit.RelativePath) || !IsSafeRevision(hit.Revision))
             {
-                return SafeError("Search input or adapter response was rejected.");
+                return ToolError("Search query or adapter response was rejected.");
             }
 
             projected.Add(new(hit.RelativePath, hit.Revision));
         }
 
         var json = JsonSerializer.Serialize(projected, s_jsonOptions);
-        return Encoding.UTF8.GetByteCount(json) <= MaximumResultBytes
-            ? json
-            : SafeError("Search result exceeded the output limit.");
+        return Encoding.UTF8.GetByteCount(json) <= MaximumPayloadUtf8Bytes
+            ? ToolSuccess(json)
+            : ToolError("Search result exceeded the UTF-8 payload limit.");
     }
+
+    private static CallToolResult ToolSuccess(string text)
+        => new() { Content = [new TextContentBlock { Text = text }], IsError = false };
+
+    internal static CallToolResult ToolError(string safeMessage)
+        => new() { Content = [new TextContentBlock { Text = safeMessage }], IsError = true };
 
     private static bool IsSafeRelativePath(string path)
     {
@@ -131,8 +127,6 @@ public sealed class SearchDocumentsTool
     private static bool IsSafeRevision(string revision)
         => !string.IsNullOrWhiteSpace(revision) && revision.Length <= 128 &&
            revision.All(character => char.IsAsciiLetterOrDigit(character) || character is '-' or '_' or '.');
-
-    private static string SafeError(string message) => JsonSerializer.Serialize(new { error = message }, s_jsonOptions);
 
     private sealed record PresentedHit(string RelativePath, string Revision);
 }

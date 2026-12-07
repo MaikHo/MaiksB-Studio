@@ -1,10 +1,14 @@
 using System.Diagnostics;
+using System.IO.Pipelines;
+using System.Text;
 using System.Text.Json;
 using MaiksB.Studio.Core.Search;
 using MaiksB.Studio.Mcp;
+using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
+using ModelContextProtocol.Server;
 
 namespace MaiksB.Studio.Tests;
 
@@ -27,12 +31,14 @@ public sealed class LocalMcpHostTests
             .Select(property => property.Name).Order(StringComparer.Ordinal).ToArray();
         Assert.Equal(["limit", "query"], parameterNames);
         Assert.DoesNotContain(parameterNames, name => name is "workspaceId" or "sourceId" or "path");
+        Assert.False(tool.JsonSchema.GetProperty("additionalProperties").GetBoolean());
 
         var result = await client.CallToolAsync(tool.Name,
             new Dictionary<string, object?> { ["query"] = "authorized", ["limit"] = 50 },
             cancellationToken: timeout.Token);
-        Assert.True(result.IsError is not true, string.Join("\n", result.Content.Select(block => block.ToString())));
+        Assert.False(result.IsError is true, string.Join("\n", result.Content.Select(block => block.ToString())));
         var json = Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text;
+        Assert.True(Encoding.UTF8.GetByteCount(json) <= SearchDocumentsTool.MaximumPayloadUtf8Bytes);
         var hits = JsonSerializer.Deserialize<PresentedHit[]>(json, new JsonSerializerOptions(JsonSerializerDefaults.Web));
         var hit = Assert.Single(hits!);
         Assert.Equal("docs/overview.md", hit.RelativePath);
@@ -40,6 +46,52 @@ public sealed class LocalMcpHostTests
         Assert.DoesNotContain("revision-b1", json, StringComparison.Ordinal);
         Assert.DoesNotContain("Synthetic authorized match", json, StringComparison.Ordinal);
         Assert.DoesNotContain("research-source", json, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Suite", "Integration")]
+    public async Task RawChildWireRejectsUnknownArgumentsAndReturnsToolErrors()
+    {
+        using var process = StartHostProcess();
+        using var discover = await SendRawRequestAsync(process, 1, "server/discover", new Dictionary<string, object?>());
+        Assert.True(discover.RootElement.TryGetProperty("result", out _), discover.RootElement.ToString());
+
+        using var list = await SendRawRequestAsync(process, 2, "tools/list", new Dictionary<string, object?>());
+        var tool = Assert.Single(list.RootElement.GetProperty("result").GetProperty("tools").EnumerateArray());
+        var schema = tool.GetProperty("inputSchema");
+        Assert.False(schema.GetProperty("additionalProperties").GetBoolean());
+        Assert.Equal(new[] { "limit", "query" }, schema.GetProperty("properties").EnumerateObject()
+            .Select(property => property.Name).Order(StringComparer.Ordinal).ToArray());
+
+        using var valid = await SendRawRequestAsync(process, 3, "tools/call",
+            CallArguments(("query", "authorized"), ("limit", 50)));
+        Assert.True(valid.RootElement.TryGetProperty("result", out var validResult), valid.RootElement.ToString());
+        Assert.False(validResult.GetProperty("isError").GetBoolean());
+        var payload = validResult.GetProperty("content")[0].GetProperty("text").GetString()!;
+        Assert.True(Encoding.UTF8.GetByteCount(payload) <= SearchDocumentsTool.MaximumPayloadUtf8Bytes);
+        Assert.Contains("revision-a1", payload, StringComparison.Ordinal);
+        Assert.DoesNotContain("revision-b1", payload, StringComparison.Ordinal);
+
+        using var invalidLimit = await SendRawRequestAsync(process, 4, "tools/call",
+            CallArguments(("query", "authorized"), ("limit", 51)));
+        AssertMcpToolError(invalidLimit.RootElement, "limit from 1 through 50");
+
+        using var extraScope = await SendRawRequestAsync(process, 5, "tools/call",
+            CallArguments(("query", "authorized"), ("limit", 50),
+                ("sourceId", SyntheticSearchIndex.ForeignSourceId)));
+        AssertMcpToolError(extraScope.RootElement, "limit from 1 through 50");
+        Assert.DoesNotContain(SyntheticSearchIndex.ForeignSourceId, extraScope.RootElement.ToString(), StringComparison.Ordinal);
+
+        using var empty = await SendRawRequestAsync(process, 6, "tools/call",
+            CallArguments(("query", "zzznomatch"), ("limit", 10)));
+        var emptyResult = empty.RootElement.GetProperty("result");
+        Assert.False(emptyResult.GetProperty("isError").GetBoolean());
+        Assert.Equal("[]", emptyResult.GetProperty("content")[0].GetProperty("text").GetString());
+
+        process.StandardInput.Close();
+        await process.WaitForExitAsync(new CancellationTokenSource(TimeSpan.FromSeconds(10)).Token);
+        Assert.Equal(0, process.ExitCode);
+        Assert.Equal(string.Empty, await process.StandardError.ReadToEndAsync());
     }
 
     [Fact]
@@ -74,9 +126,17 @@ public sealed class LocalMcpHostTests
 
         using (var process = StartHostProcess())
         {
-            var oversizedFrame = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"server/discover\",\"params\":{\"padding\":\"" +
-                new string('a', McpHost.MaximumFrameBytes) +
-                "\"},\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientInfo\":{\"name\":\"test\",\"version\":\"1\"},\"io.modelcontextprotocol/clientCapabilities\":{}}}";
+            var oversizedFrame = JsonSerializer.Serialize(new Dictionary<string, object?>
+            {
+                ["jsonrpc"] = "2.0",
+                ["id"] = 1,
+                ["method"] = "server/discover",
+                ["params"] = RawParams(new Dictionary<string, object?>
+                {
+                    ["padding"] = new string('a', McpHost.MaximumFrameBytes),
+                }),
+            });
+            Assert.True(Encoding.UTF8.GetByteCount(oversizedFrame) > McpHost.MaximumFrameBytes);
             await process.StandardInput.WriteLineAsync(oversizedFrame);
             process.StandardInput.Close();
             await process.WaitForExitAsync(new CancellationTokenSource(TimeSpan.FromSeconds(10)).Token);
@@ -99,7 +159,9 @@ public sealed class LocalMcpHostTests
             [allowedHit, foreignHit], respectScope: true);
         var tool = CreateTool(index, [SyntheticSearchIndex.AllowedSourceId]);
 
-        var json = await tool.SearchDocumentsAsync("synthetic", 50);
+        var result = await tool.SearchDocumentsAsync("synthetic", 50);
+        Assert.False(result.IsError is true);
+        var json = Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text;
 
         var hit = Assert.Single(JsonSerializer.Deserialize<PresentedHit[]>(json,
             new JsonSerializerOptions(JsonSerializerDefaults.Web))!);
@@ -124,9 +186,11 @@ public sealed class LocalMcpHostTests
 
         var result = await tool.SearchDocumentsAsync("synthetic", 10);
 
-        Assert.Contains("error", result, StringComparison.Ordinal);
-        Assert.DoesNotContain("docs/overview.md", result, StringComparison.Ordinal);
-        Assert.DoesNotContain("revision-foreign", result, StringComparison.Ordinal);
+        Assert.True(result.IsError is true);
+        var errorText = Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text;
+        Assert.Contains("adapter response was rejected", errorText, StringComparison.Ordinal);
+        Assert.DoesNotContain("docs/overview.md", errorText, StringComparison.Ordinal);
+        Assert.DoesNotContain("revision-foreign", errorText, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -137,7 +201,8 @@ public sealed class LocalMcpHostTests
             "docs/overview.md", "revision-allowed", "synthetic match");
         var emptyIndex = new FakeIndex([SyntheticSearchIndex.AllowedSourceId], [hit], respectScope: true);
         var emptyResult = await CreateTool(emptyIndex, []).SearchDocumentsAsync("synthetic", 10);
-        Assert.Equal("[]", emptyResult);
+        Assert.False(emptyResult.IsError is true);
+        Assert.Equal("[]", Assert.IsType<TextContentBlock>(Assert.Single(emptyResult.Content)).Text);
         Assert.Equal(0, emptyIndex.SearchCalls);
 
         var searchStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -155,7 +220,9 @@ public sealed class LocalMcpHostTests
         active = false;
         releaseSearch.TrySetResult();
 
-        Assert.Equal("[]", await pending);
+        var revokedResult = await pending;
+        Assert.False(revokedResult.IsError is true);
+        Assert.Equal("[]", Assert.IsType<TextContentBlock>(Assert.Single(revokedResult.Content)).Text);
         Assert.Equal(2, revokingIndex.GrantReads);
     }
 
@@ -165,8 +232,10 @@ public sealed class LocalMcpHostTests
     {
         var index = new FakeIndex([SyntheticSearchIndex.AllowedSourceId], [], respectScope: true);
         var tool = CreateTool(index, [SyntheticSearchIndex.AllowedSourceId]);
-        Assert.Contains("error", await tool.SearchDocumentsAsync(new string('a', 129), 10), StringComparison.Ordinal);
-        Assert.Contains("error", await tool.SearchDocumentsAsync("synthetic", 51), StringComparison.Ordinal);
+        var invalidQuery = await tool.SearchDocumentsAsync(new string('a', 129), 10);
+        Assert.True(invalidQuery.IsError is true);
+        var invalidLimit = await tool.SearchDocumentsAsync("synthetic", 51);
+        Assert.True(invalidLimit.IsError is true);
         Assert.Equal(0, index.SearchCalls);
 
         var largeHits = Enumerable.Range(0, 50).Select(number => new SearchHit(
@@ -174,7 +243,9 @@ public sealed class LocalMcpHostTests
             $"{number:D2}-{new string('a', 500)}.md", new string('b', 128), "synthetic" )).ToArray();
         var largeIndex = new FakeIndex([SyntheticSearchIndex.AllowedSourceId], largeHits, respectScope: true);
         var largeResult = await CreateTool(largeIndex, [SyntheticSearchIndex.AllowedSourceId]).SearchDocumentsAsync("synthetic", 50);
-        Assert.Contains("output limit", largeResult, StringComparison.Ordinal);
+        Assert.True(largeResult.IsError is true);
+        Assert.Contains("UTF-8 payload limit", Assert.IsType<TextContentBlock>(Assert.Single(largeResult.Content)).Text,
+            StringComparison.Ordinal);
 
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var blockingIndex = new FakeIndex([SyntheticSearchIndex.AllowedSourceId], [], respectScope: true,
@@ -208,13 +279,112 @@ public sealed class LocalMcpHostTests
 
         var result = await pending.WaitAsync(TimeSpan.FromSeconds(10));
 
-        Assert.Contains("timed out", result, StringComparison.Ordinal);
+        Assert.True(result.IsError is true);
+        Assert.Contains("cooperative time limit", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text,
+            StringComparison.Ordinal);
         Assert.Equal(1, blockingIndex.SearchCalls);
         Assert.Equal(1, blockingIndex.GrantReads);
+        Assert.True(blockingIndex.LastSearchToken.IsCancellationRequested);
+    }
+
+    [Fact]
+    [Trait("Suite", "Integration")]
+    public async Task StreamWireDeadlineReturnsSafeMcpToolError()
+    {
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var fakeIndex = new FakeIndex([SyntheticSearchIndex.AllowedSourceId], [], respectScope: true,
+            onSearch: async token =>
+            {
+                started.TrySetResult();
+                await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            });
+        var search = new SearchDocuments();
+        var clientToServer = new Pipe();
+        var serverToClient = new Pipe();
+
+        await using var services = McpHost.BuildServicesForTesting(clientToServer.Reader.AsStream(),
+            serverToClient.Writer.AsStream(), search, fakeIndex);
+        var server = services.GetRequiredService<McpServer>();
+        using var serverCancellation = new CancellationTokenSource();
+        var serverTask = server.RunAsync(serverCancellation.Token);
+        var clientTransport = new StreamClientTransport(clientToServer.Writer.AsStream(), serverToClient.Reader.AsStream());
+        using var callerDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        await using var client = await McpClient.CreateAsync(clientTransport,
+            new McpClientOptions { ProtocolVersion = McpHost.ProtocolVersion }, cancellationToken: callerDeadline.Token);
+
+        var tools = await client.ListToolsAsync(cancellationToken: callerDeadline.Token);
+        var toolInfo = Assert.Single(tools);
+        var startedAt = Stopwatch.GetTimestamp();
+        var pending = client.CallToolAsync(toolInfo.Name,
+            new Dictionary<string, object?> { ["query"] = "synthetic", ["limit"] = 10 },
+            cancellationToken: callerDeadline.Token).AsTask();
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var result = await pending.WaitAsync(TimeSpan.FromSeconds(10));
+        var elapsed = Stopwatch.GetElapsedTime(startedAt);
+
+        Assert.InRange(elapsed, TimeSpan.FromSeconds(4), TimeSpan.FromSeconds(9));
+        Assert.True(result.IsError is true);
+        var text = Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text;
+        Assert.Contains("cooperative time limit", text, StringComparison.Ordinal);
+        Assert.True(fakeIndex.LastSearchToken.IsCancellationRequested);
+
+        serverCancellation.Cancel();
+        await serverTask.WaitAsync(TimeSpan.FromSeconds(5));
     }
 
     private static SearchDocumentsTool CreateTool(FakeIndex index, IReadOnlyCollection<string> sourceScope)
         => new(new SearchDocuments(), index, SyntheticSearchIndex.WorkspaceId, sourceScope);
+
+    private static Dictionary<string, object?> ToolArguments(params (string Name, object? Value)[] entries)
+        => entries.ToDictionary(entry => entry.Name, entry => entry.Value, StringComparer.Ordinal);
+
+    private static Dictionary<string, object?> CallArguments(params (string Name, object? Value)[] entries)
+        => new(StringComparer.Ordinal)
+        {
+            ["name"] = "search_documents",
+            ["arguments"] = ToolArguments(entries),
+        };
+
+    private static Dictionary<string, object?> RawParams(Dictionary<string, object?> parameters)
+    {
+        parameters["_meta"] = new Dictionary<string, object?>
+        {
+            ["io.modelcontextprotocol/protocolVersion"] = McpHost.ProtocolVersion,
+            ["io.modelcontextprotocol/clientInfo"] = new Dictionary<string, object?>
+            {
+                ["name"] = "raw-stdio-test",
+                ["version"] = "1.0.0",
+            },
+            ["io.modelcontextprotocol/clientCapabilities"] = new Dictionary<string, object?>(),
+        };
+        return parameters;
+    }
+
+    private static async Task<JsonDocument> SendRawRequestAsync(Process process, int id, string method,
+        Dictionary<string, object?> parameters)
+    {
+        var request = new Dictionary<string, object?>
+        {
+            ["jsonrpc"] = "2.0",
+            ["id"] = id,
+            ["method"] = method,
+            ["params"] = RawParams(parameters),
+        };
+        await process.StandardInput.WriteLineAsync(JsonSerializer.Serialize(request));
+        await process.StandardInput.FlushAsync();
+        var response = await process.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.NotNull(response);
+        return JsonDocument.Parse(response!);
+    }
+
+    private static void AssertMcpToolError(JsonElement response, string expectedSafeText)
+    {
+        var result = response.GetProperty("result");
+        Assert.True(result.GetProperty("isError").GetBoolean());
+        var text = result.GetProperty("content")[0].GetProperty("text").GetString();
+        Assert.Contains(expectedSafeText, text, StringComparison.Ordinal);
+        Assert.DoesNotContain("research-source", text, StringComparison.Ordinal);
+    }
 
     private static StdioClientTransportOptions CreateClientTransportOptions()
         => new()
@@ -274,6 +444,7 @@ public sealed class LocalMcpHostTests
         public int GrantReads { get; private set; }
         public int SearchCalls { get; private set; }
         public IReadOnlyCollection<string> LastScope { get; private set; } = [];
+        public CancellationToken LastSearchToken { get; private set; }
 
         public Task<IReadOnlyCollection<string>> GetEnabledSourceIdsAsync(string workspaceId,
             CancellationToken cancellationToken)
@@ -287,6 +458,7 @@ public sealed class LocalMcpHostTests
             IReadOnlyCollection<string> sourceScope, CancellationToken cancellationToken)
         {
             SearchCalls++;
+            LastSearchToken = cancellationToken;
             LastScope = sourceScope.ToArray();
             if (onSearch is not null)
             {
