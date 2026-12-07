@@ -22,6 +22,13 @@ public enum ScanStatus
 /// <param name="Content">Decoded text that passed the scanner's file limits.</param>
 public sealed record MarkdownDocument(string RelativePath, string Content);
 
+/// <summary>One bounded, validated Markdown path offered for explicit opening.</summary>
+public sealed record MarkdownDocumentCandidate(string RelativePath, long Length);
+
+/// <summary>Metadata-only result of listing a source; it never contains document text.</summary>
+public sealed record MarkdownDocumentListResult(ScanStatus Status,
+    IReadOnlyList<MarkdownDocumentCandidate> Candidates, string? ErrorCode = null, string? SourcePath = null);
+
 /// <summary>Result that distinguishes a complete empty folder from an unsuccessful scan.</summary>
 /// <param name="Status">The explicit scan outcome.</param>
 /// <param name="Documents">Documents from the scan; incomplete results must not be reconciled.</param>

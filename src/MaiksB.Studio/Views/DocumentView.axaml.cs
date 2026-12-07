@@ -3,6 +3,8 @@ using Avalonia.Controls;
 using Avalonia.Markup.Xaml;
 using MaiksB.Studio.ViewModels;
 using Avalonia.ReactiveUI;
+using ReactiveUI;
+using System.Reactive.Disposables;
 
 namespace MaiksB.Studio.Views;
 
@@ -14,7 +16,14 @@ public sealed partial class DocumentView : ReactiveUserControl<DocumentViewModel
         AvaloniaProperty.Register<DocumentView, SearchViewModel?>(nameof(Search));
 
     /// <summary>Loads native bindings for the document module.</summary>
-    public DocumentView() => AvaloniaXamlLoader.Load(this);
+    public DocumentView()
+    {
+        AvaloniaXamlLoader.Load(this);
+        this.WhenActivated(disposables =>
+        {
+            if (ViewModel?.Browser is { } browser) browser.Activator.Activate().DisposeWith(disposables);
+        });
+    }
 
     /// <summary>The separately owned search module supplied once by the window composition.</summary>
     public SearchViewModel? Search

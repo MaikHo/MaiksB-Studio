@@ -47,4 +47,16 @@
   <data name="MarkdownImageNotLoaded" xml:space="preserve"><value>Image not loaded</value></data>
   <data name="ShutdownWaiting" xml:space="preserve"><value>Cleanup is still running. The application remains open; try closing again later.</value></data>
   <data name="ShutdownFailed" xml:space="preserve"><value>Cleanup could not be safely confirmed. The application remains open.</value></data>
+  <data name="BrowseDocuments" xml:space="preserve"><value>Show documents</value></data>
+  <data name="OpenDocument" xml:space="preserve"><value>Open document</value></data>
+  <data name="BrowseLoading" xml:space="preserve"><value>Reading document list …</value></data>
+  <data name="BrowseEmpty" xml:space="preserve"><value>This source contains no supported Markdown documents.</value></data>
+  <data name="BrowseIncomplete" xml:space="preserve"><value>The list is incomplete because a safety limit was reached.</value></data>
+  <data name="BrowseUnavailable" xml:space="preserve"><value>The authorized source is unavailable or no longer authorized.</value></data>
+  <data name="BrowseFailed" xml:space="preserve"><value>Documents could not be read safely.</value></data>
+  <data name="BrowseCancelled" xml:space="preserve"><value>The operation was cancelled.</value></data>
+  <data name="BrowseRevoked" xml:space="preserve"><value>Access to this source was revoked.</value></data>
+  <data name="BrowseUnselected" xml:space="preserve"><value>Select a granted source to browse its documents.</value></data>
+  <data name="BrowseOpening" xml:space="preserve"><value>Opening document …</value></data>
+  <data name="BrowseOpenUnavailable" xml:space="preserve"><value>The selected document is no longer available.</value></data>
 </root>

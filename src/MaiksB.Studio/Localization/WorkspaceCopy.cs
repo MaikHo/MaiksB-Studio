@@ -53,6 +53,18 @@ public enum UiLanguage
 /// <param name="MarkdownImageNotLoaded">Label shown instead of loading an image.</param>
 /// <param name="ShutdownWaiting">Safe status displayed while shutdown cleanup remains incomplete.</param>
 /// <param name="ShutdownFailed">Safe status displayed when cleanup failed and shutdown is refused.</param>
+/// <param name="BrowseDocuments">Action that lists documents in the selected authorized source.</param>
+/// <param name="OpenDocument">Action that opens the selected listed document.</param>
+/// <param name="BrowseLoading">Status while listing the selected source.</param>
+/// <param name="BrowseEmpty">Status for a complete source with no Markdown documents.</param>
+/// <param name="BrowseIncomplete">Status when configured listing bounds were reached.</param>
+/// <param name="BrowseUnavailable">Status when the authorized source cannot be read.</param>
+/// <param name="BrowseFailed">Status for an unexpected listing or open failure.</param>
+/// <param name="BrowseCancelled">Status when listing or opening was cancelled.</param>
+/// <param name="BrowseRevoked">Status after the selected source grant is revoked.</param>
+/// <param name="BrowseUnselected">Status when a workspace is open but no source is selected.</param>
+/// <param name="BrowseOpening">Status while the selected listed document is opened.</param>
+/// <param name="BrowseOpenUnavailable">Status when the selected candidate is no longer readable.</param>
 public sealed record WorkspaceCopy(
     string AppTitle,
     string WorkspaceLabel,
@@ -96,7 +108,19 @@ public sealed record WorkspaceCopy(
     string MarkdownLimitReached,
     string MarkdownImageNotLoaded,
     string ShutdownWaiting,
-    string ShutdownFailed)
+    string ShutdownFailed,
+    string BrowseDocuments,
+    string OpenDocument,
+    string BrowseLoading,
+    string BrowseEmpty,
+    string BrowseIncomplete,
+    string BrowseUnavailable,
+    string BrowseFailed,
+    string BrowseCancelled,
+    string BrowseRevoked,
+    string BrowseUnselected,
+    string BrowseOpening,
+    string BrowseOpenUnavailable)
 {
     /// <summary>Returns the shell text from the localized resources for the requested language.</summary>
     /// <param name="language">The selected interface language.</param>
@@ -153,6 +177,18 @@ public sealed record WorkspaceCopy(
             WorkspaceResources.GetString(nameof(MarkdownLimitReached), culture),
             WorkspaceResources.GetString(nameof(MarkdownImageNotLoaded), culture),
             WorkspaceResources.GetString(nameof(ShutdownWaiting), culture),
-            WorkspaceResources.GetString(nameof(ShutdownFailed), culture));
+            WorkspaceResources.GetString(nameof(ShutdownFailed), culture),
+            WorkspaceResources.GetString(nameof(BrowseDocuments), culture),
+            WorkspaceResources.GetString(nameof(OpenDocument), culture),
+            WorkspaceResources.GetString(nameof(BrowseLoading), culture),
+            WorkspaceResources.GetString(nameof(BrowseEmpty), culture),
+            WorkspaceResources.GetString(nameof(BrowseIncomplete), culture),
+            WorkspaceResources.GetString(nameof(BrowseUnavailable), culture),
+            WorkspaceResources.GetString(nameof(BrowseFailed), culture),
+            WorkspaceResources.GetString(nameof(BrowseCancelled), culture),
+            WorkspaceResources.GetString(nameof(BrowseRevoked), culture),
+            WorkspaceResources.GetString(nameof(BrowseUnselected), culture),
+            WorkspaceResources.GetString(nameof(BrowseOpening), culture),
+            WorkspaceResources.GetString(nameof(BrowseOpenUnavailable), culture));
     }
 }

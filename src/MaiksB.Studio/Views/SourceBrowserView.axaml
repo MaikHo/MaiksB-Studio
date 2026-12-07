@@ -1,0 +1,19 @@
+<rxui:ReactiveUserControl xmlns="https://github.com/avaloniaui"
+                          xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                          xmlns:rxui="using:Avalonia.ReactiveUI"
+                          xmlns:vm="using:MaiksB.Studio.ViewModels"
+                          x:Class="MaiksB.Studio.Views.SourceBrowserView"
+                          x:DataType="vm:SourceBrowserViewModel">
+  <StackPanel Spacing="6">
+    <Button x:Name="BrowseSourceButton" Command="{Binding BrowseSourceCommand}"><TextBlock Text="{Binding BrowseLabel}" /></Button>
+    <TextBlock x:Name="BrowseStatus" Text="{Binding ListingStatus}" TextWrapping="Wrap" />
+    <ListBox x:Name="SourceDocumentList" x:CompileBindings="False" ItemsSource="{Binding Candidates}"
+             IsVisible="{Binding HasSource}"
+             SelectedItem="{Binding SelectedCandidate, Mode=TwoWay}">
+      <ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding RelativePath}" TextWrapping="Wrap" /></DataTemplate></ListBox.ItemTemplate>
+    </ListBox>
+    <Button x:CompileBindings="False" x:Name="OpenDocumentButton" Command="{Binding OpenDocumentCommand}"
+            CommandParameter="{Binding SelectedCandidate}"><TextBlock Text="{Binding OpenLabel}" /></Button>
+    <TextBlock x:Name="OpenDocumentStatus" Text="{Binding OpeningStatus}" TextWrapping="Wrap" />
+  </StackPanel>
+</rxui:ReactiveUserControl>

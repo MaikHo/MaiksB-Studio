@@ -13,9 +13,17 @@
       <TextBlock Text="{Binding Copy.EmptyDescription}" TextWrapping="Wrap" />
       <TabControl x:Name="WorkspaceTabs">
         <TabItem Header="{Binding Copy.MarkdownTab}">
-          <ListBox x:Name="DocumentList" x:CompileBindings="False" ItemsSource="{Binding Scan.Documents}" SelectedItem="{Binding SelectedDocument, Mode=TwoWay}">
-            <ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding RelativePath}" TextWrapping="Wrap" /></DataTemplate></ListBox.ItemTemplate>
-          </ListBox>
+          <StackPanel Spacing="6">
+            <views:SourceBrowserView x:Name="SourceBrowserView" />
+            <ListBox x:CompileBindings="False" x:Name="ScannedPreviewList"
+                     ItemsSource="{Binding ScannedPreviewDocuments}"
+                     SelectedItem="{Binding SelectedDocument, Mode=TwoWay}"
+                     IsVisible="{Binding CanChooseScannedDocument}">
+              <ListBox.ItemTemplate>
+                <DataTemplate><TextBlock Text="{Binding RelativePath}" TextWrapping="Wrap" /></DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </StackPanel>
         </TabItem>
         <TabItem x:CompileBindings="False" x:Name="SearchResultsTab"
                  Header="{Binding Search.ResultsLabel, ElementName=DocumentRoot}">

@@ -23,7 +23,9 @@ public static class DesktopServices
         var services = new ServiceCollection();
         services.AddSingleton<MarkdownSourceScanner>();
         services.AddSingleton<IMarkdownSourceScanner>(provider => provider.GetRequiredService<MarkdownSourceScanner>());
+        services.AddSingleton<IMarkdownSourceBrowser>(provider => provider.GetRequiredService<MarkdownSourceScanner>());
         services.AddSingleton<ImportMarkdownSource>();
+        services.AddSingleton<BrowseSourceDocuments>();
         services.AddSingleton<ReconcileSource>();
         services.AddSingleton<SearchDocuments>();
         services.AddSingleton<OpenSearchHit>();
@@ -39,13 +41,17 @@ public static class DesktopServices
             var presentation = new WorkspacePresentationContext();
             var operations = new WorkspaceOperationLifecycle(dispatcher);
             var search = new SearchViewModel(provider.GetRequiredService<SearchDocuments>(), presentation, operations, dispatcher);
-            SourceManagerViewModel? sourceManager = null;
-            var document = new DocumentViewModel(search.WhenAnyValue(owner => owner.SelectedHit), search.IsSelected,
-                presentation, operations, provider.GetRequiredService<OpenSearchHit>(), dispatcher,
-                indexed => sourceManager?.ConfirmIndexed(indexed));
-            sourceManager = new SourceManagerViewModel(provider.GetRequiredService<ImportMarkdownSource>(),
+            DocumentViewModel? document = null;
+            var sourceManager = new SourceManagerViewModel(provider.GetRequiredService<ImportMarkdownSource>(),
                 provider.GetRequiredService<RevokeSource>(), presentation, operations, dispatcher,
-                document.ApplySourceScan, sourceId => ApplySourceRevocation(sourceId, search, document));
+                scan => document?.ApplySourceScan(scan), sourceId => ApplySourceRevocation(sourceId, search, document));
+            document = new DocumentViewModel(search.WhenAnyValue(owner => owner.SelectedHit), search.IsSelected,
+                sourceManager.WhenAnyValue(owner => owner.SelectedSource), presentation, operations,
+                provider.GetRequiredService<OpenSearchHit>(), dispatcher,
+                indexed => sourceManager?.ConfirmIndexed(indexed));
+            document.AttachBrowser(new SourceBrowserViewModel(provider.GetRequiredService<BrowseSourceDocuments>(),
+                sourceManager.WhenAnyValue(owner => owner.SelectedSource), presentation, operations, dispatcher,
+                document.ApplyBrowsedDocument));
             var workspace = new WorkspaceViewModel(provider.GetRequiredService<OpenWorkspace>(), presentation,
                 operations, dispatcher, opened => ApplyWorkspaceAdoption(opened, document, search, sourceManager));
             return new MainWindow(workspace, search, document, sourceManager);
@@ -62,6 +68,8 @@ public static class DesktopServices
         DocumentViewModel document, SearchViewModel search, SourceManagerViewModel sourceManager)
     {
         List<Exception>? failures = null;
+        try { document.Browser?.ApplyWorkspaceAdoption(opened); }
+        catch (Exception error) { (failures ??= []).Add(error); }
         try { document.ApplyWorkspaceAdoption(opened); }
         catch (Exception error) { (failures ??= []).Add(error); }
         try { search.ClearForWorkspaceChange(); }
@@ -74,12 +82,12 @@ public static class DesktopServices
         throw new AggregateException("Multiple workspace presentation observers failed.", failures);
     }
 
-    private static void ApplySourceRevocation(string sourceId, SearchViewModel search, DocumentViewModel document)
+    private static void ApplySourceRevocation(string sourceId, SearchViewModel search, DocumentViewModel? document)
     {
         List<Exception>? failures = null;
         try { search.RemoveSource(sourceId); }
         catch (Exception error) { (failures ??= []).Add(error); }
-        try { document.OnSourceRevoked(sourceId); }
+        try { document?.OnSourceRevoked(sourceId); }
         catch (Exception error) { (failures ??= []).Add(error); }
         if (failures is null) return;
         if (failures.Count == 1) ExceptionDispatchInfo.Capture(failures[0]).Throw();

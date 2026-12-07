@@ -49,6 +49,28 @@ public sealed class WorkspaceWindowSmokeTests
         return canExecute.FirstAsync(value => value == expected).ToTask().WaitAsync(TimeSpan.FromSeconds(3));
     }
 
+    internal static Task WaitForDocumentIdleAsync(DocumentViewModel viewModel) =>
+        viewModel.Operations.WhenAnyValue(operations => operations.IsBusy)
+            .FirstAsync(isBusy => !isBusy).ToTask().WaitAsync(TimeSpan.FromSeconds(10));
+
+    private static async Task WaitForBrowserCandidateAsync(SourceBrowserViewModel browser, string relativePath)
+    {
+        if (browser.Candidates.Any(candidate => candidate.RelativePath == relativePath)) return;
+        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void Changed(object? sender, PropertyChangedEventArgs args)
+        {
+            if (args.PropertyName == nameof(SourceBrowserViewModel.Candidates) &&
+                browser.Candidates.Any(candidate => candidate.RelativePath == relativePath)) ready.TrySetResult();
+        }
+        browser.PropertyChanged += Changed;
+        try
+        {
+            if (browser.Candidates.Any(candidate => candidate.RelativePath == relativePath)) ready.TrySetResult();
+            await ready.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        }
+        finally { browser.PropertyChanged -= Changed; }
+    }
+
     private static Task<Unit> ExecuteBoundCommand(System.Windows.Input.ICommand command, SearchHit? hit = null) => command switch
     {
         ReactiveCommand<Unit, Unit> unitCommand => unitCommand.Execute().ToTask(),
@@ -272,6 +294,7 @@ public sealed class WorkspaceWindowSmokeTests
         Assert.Equal(ScanStatus.Complete, explorer.Scan?.Status);
         var grantA = Assert.Single(explorerSources.Sources);
         explorerSources.SelectedSource = grantA;
+        await WaitForDocumentIdleAsync(explorer);
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
         Assert.Same(grantA, sourcesView.SelectedItem);
 
@@ -330,6 +353,7 @@ public sealed class WorkspaceWindowSmokeTests
         explorer.SelectedDocument = new MarkdownDocument("synthetic-b.md", "workspace B preview");
         explorerSearch.SelectedHit = hitB;
         explorerSources.SelectedSource = Assert.Single(explorerSources.Sources);
+        await WaitForDocumentIdleAsync(explorer);
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
         var sourceStatusObserverFailed = false;
         PropertyChangedEventHandler sourceStatusObserver = (_, args) =>
@@ -617,6 +641,7 @@ public sealed class WorkspaceWindowSmokeTests
         var grant = Assert.Single(sourceModules.SourceManager.Sources);
         var list = FindSourceControl<ListBox>(sourceWindow, "SourceListBox");
         sourceModules.SourceManager.SelectedSource = grant;
+        await WaitForDocumentIdleAsync(sourceModules.Document);
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
         Assert.Same(grant, list.SelectedItem);
         Assert.True(CanExecute(reindex.Command!));
@@ -797,6 +822,7 @@ public sealed class WorkspaceWindowSmokeTests
         await ExecuteBoundCommand(FindSearchButton(explorerWindow).Command!);
         Assert.Single(explorerViewModelSearch.Results);
         explorerViewModelSources.SelectedSource = Assert.Single(explorerViewModelSources.Sources);
+        await WaitForDocumentIdleAsync(explorerViewModel);
         await WaitForCanExecute(FindSourceControl<Button>(explorerWindow, "ReindexButton")!.Command!, true);
         await ExecuteBoundCommand(FindSourceControl<Button>(explorerWindow, "ReindexButton")!.Command!);
         await WaitForCanExecute(FindSourceControl<Button>(explorerWindow, "RevokeButton")!.Command!, true);
@@ -846,6 +872,7 @@ public sealed class WorkspaceWindowSmokeTests
         viewModelSearch.SelectedHit = revokedHit;
         Assert.True(await viewModel.OpenSelectedHitAsync(viewModelSearch.SelectedHit!));
         viewModelSources.SelectedSource = Assert.Single(viewModelSources.Sources);
+        await WaitForDocumentIdleAsync(viewModel);
 
         var oldSearchEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseOldSearch = new TaskCompletionSource<IReadOnlyList<SearchHit>>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -951,6 +978,7 @@ public sealed class WorkspaceWindowSmokeTests
         Assert.True(await explorer.OpenSelectedHitAsync(hit));
         var grant = Assert.Single(sourceManager.Sources);
         sourceManager.SelectedSource = grant;
+        await WaitForDocumentIdleAsync(explorer);
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
         Assert.NotNull(explorer.SelectedDocument);
         Assert.Single(sourceList.Items);
@@ -1121,6 +1149,8 @@ public sealed class WorkspaceWindowSmokeTests
         Assert.Single(modules.Search.Results);
         documentView.IsVisible = true;
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        await WaitForDocumentIdleAsync(modules.Document);
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
         var tabs = FindDocumentControl<TabControl>(window, "WorkspaceTabs");
         var searchTab = FindDocumentControl<TabItem>(window, "SearchResultsTab");
         var openButton = FindDocumentControl<Button>(window, "OpenResultButton");
@@ -1129,12 +1159,17 @@ public sealed class WorkspaceWindowSmokeTests
         Assert.False(openButton.IsEffectivelyEnabled);
         Assert.Null(openButton.CommandParameter);
 
-        var documentsList = FindDocumentControl<ListBox>(window, "DocumentList");
-        Assert.Same(modules.Document.Scan!.Documents, documentsList.ItemsSource);
-        var selected = modules.Document.Scan.Documents.Single(document => document.RelativePath == "z-hit.md");
-        documentsList.SelectedItem = selected;
+        var browserView = FindDocumentControl<SourceBrowserView>(window, "SourceBrowserView")!;
+        var documentsList = browserView.FindControl<ListBox>("SourceDocumentList")!;
+        FindSourceControl<ListBox>(window, "SourceListBox").SelectedItem = Assert.Single(modules.SourceManager.Sources);
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        Assert.Same(selected, modules.Document.SelectedDocument);
+        await WaitForBrowserCandidateAsync(modules.Browser, "z-hit.md");
+        Assert.Same(modules.Browser.Candidates, documentsList.ItemsSource);
+        var candidate = modules.Browser.Candidates.Single(document => document.RelativePath == "z-hit.md");
+        documentsList.SelectedItem = candidate;
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.Same(candidate, modules.Browser.SelectedCandidate);
+        await modules.Browser.OpenDocumentCommand.Execute(candidate).ToTask().WaitAsync(TimeSpan.FromSeconds(5));
         var presenter = FindDocumentControl<MarkdownDocumentPresenter>(window, "MarkdownPreview");
         Assert.Contains(string.Join(" ", Assert.IsType<StackPanel>(presenter.Content).Children.OfType<TextBlock>().Select(block => block.Text)), "revision bound needle", StringComparison.OrdinalIgnoreCase);
 
@@ -2121,6 +2156,7 @@ public sealed class WorkspaceWindowSmokeTests
         await viewModelWorkspace.OpenWorkspaceAsync(currentWorkspace.Path);
         await viewModelSources.ImportFolderAsync(currentSource.Path);
         viewModelSources.SelectedSource = Assert.Single(viewModelSources.Sources);
+        await WaitForDocumentIdleAsync(viewModel);
 
         var staleId = WorkspaceId.Parse((await File.ReadAllTextAsync(Path.Combine(staleWorkspace.Path, ".maiksb-workspace-id"))).Trim());
         var stalePrepared = uiDispatcher.PauseNextInvoke();
@@ -2176,6 +2212,7 @@ public sealed class WorkspaceWindowSmokeTests
         await viewModelWorkspace.OpenWorkspaceAsync(currentWorkspace.Path);
         await viewModelSources.ImportFolderAsync(currentSource.Path);
         viewModelSources.SelectedSource = Assert.Single(viewModelSources.Sources);
+        await WaitForDocumentIdleAsync(viewModel);
 
         var rejectedId = WorkspaceId.Parse((await File.ReadAllTextAsync(Path.Combine(rejectedWorkspace.Path, ".maiksb-workspace-id"))).Trim());
         uiDispatcher.FailNextInvoke(new InvalidOperationException("synthetic dispatcher failure"));
@@ -2369,6 +2406,7 @@ public sealed class WorkspaceWindowSmokeTests
 
         scanner.NextResult = new MarkdownScanResult(status, [], SourcePath: source.Path);
         viewModelSources.SelectedSource = Assert.Single(viewModelSources.Sources);
+        await WaitForDocumentIdleAsync(viewModel);
         await viewModelSources.ReindexAsync();
 
         Assert.Same(completeScan, viewModel.Scan);
@@ -2465,6 +2503,7 @@ public sealed class WorkspaceWindowSmokeTests
             await modules.SourceManager.ImportFolderAsync(source.Path);
             var grant = Assert.Single(modules.SourceManager.Sources);
             modules.SourceManager.SelectedSource = grant;
+            await WaitForDocumentIdleAsync(modules.Document);
             Assert.Equal(ScanStatus.Complete, modules.Document.LastCompleteScan?.Status);
             Assert.Equal("old handoff marker", modules.Document.SelectedDocument?.Content);
 
@@ -2613,6 +2652,7 @@ public sealed class WorkspaceWindowSmokeTests
         await ExecuteSearch(viewModel, viewModelSearch);
         Assert.Equal(allowedId, Assert.Single(viewModelSearch.Results).SourceId);
         viewModelSources.SelectedSource = viewModelSources.Sources.Single(grant => grant.SourceId == missingId);
+        await WaitForDocumentIdleAsync(viewModel);
         var scanBeforeUnavailableReindex = viewModel.Scan;
         await viewModelSources.ReindexAsync();
         Assert.Equal(scanBeforeUnavailableReindex, viewModel.Scan);

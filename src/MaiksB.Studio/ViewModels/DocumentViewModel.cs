@@ -26,6 +26,7 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
     }
 
     private readonly OpenSearchHit _openSearchHit;
+    private readonly IObservable<SourceGrant?> _selectedSource;
     private readonly WorkspacePresentationContext _presentation;
     private readonly WorkspaceOperationLifecycle _operations;
     private readonly IUiDispatcher _uiDispatcher;
@@ -37,8 +38,12 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
     private string? _selectedDocumentSourceId;
     private DocumentStatusKind _documentStatus;
     private DocumentOperationError? _operationError;
+    private SourceGrant? _selectedSourceGrant;
+    private bool _hasExplicitlyOpenedDocument;
+    private SourceBrowserViewModel? _browser;
 
-    internal DocumentViewModel(IObservable<SearchHit?> selectedHit, Func<SearchHit, bool> isSelectedHit, WorkspacePresentationContext presentation,
+    internal DocumentViewModel(IObservable<SearchHit?> selectedHit, Func<SearchHit, bool> isSelectedHit,
+        IObservable<SourceGrant?> selectedSource, WorkspacePresentationContext presentation,
         WorkspaceOperationLifecycle operations, OpenSearchHit openSearchHit, IUiDispatcher uiDispatcher,
         Action<SourceIndexedPresentation> sourceIndexed)
     {
@@ -47,6 +52,7 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
         _presentation = presentation ?? throw new ArgumentNullException(nameof(presentation));
         _operations = operations ?? throw new ArgumentNullException(nameof(operations));
         _openSearchHit = openSearchHit ?? throw new ArgumentNullException(nameof(openSearchHit));
+        _selectedSource = selectedSource ?? throw new ArgumentNullException(nameof(selectedSource));
         _uiDispatcher = uiDispatcher ?? throw new ArgumentNullException(nameof(uiDispatcher));
         _sourceIndexed = sourceIndexed ?? throw new ArgumentNullException(nameof(sourceIndexed));
         OpenResultCommand = ReactiveCommand.CreateFromTask<SearchHit>((hit, token) => _operations.RunAsync(
@@ -57,7 +63,53 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
         this.WhenActivated(disposables =>
         {
             _presentation.WhenAnyValue(owner => owner.Language).Subscribe(_ => { this.RaisePropertyChanged(nameof(Copy)); this.RaisePropertyChanged(nameof(ScanSummary)); this.RaisePropertyChanged(nameof(OperationErrorMessage)); this.RaisePropertyChanged(nameof(DocumentStatus)); }).DisposeWith(disposables);
+            _selectedSource.Subscribe(OnSelectedSourceChanged).DisposeWith(disposables);
         });
+    }
+
+    private void OnSelectedSourceChanged(SourceGrant? source)
+    {
+        if (SameSource(_selectedSourceGrant, source)) return;
+        var hadPreviousSource = _selectedSourceGrant is not null;
+        _selectedSourceGrant = source;
+        // Import/reindex may have selected this same source just before the selection
+        // notification arrives. Keep its projection only when its recorded root still
+        // matches the newly selected grant; a different source clears it immediately.
+        var keepCurrentScan = !hadPreviousSource && IsScanForSource(_scan, source);
+        var keepLastScan = !hadPreviousSource && IsScanForSource(_lastCompleteScan, source);
+        var keepDocument = keepCurrentScan && _selectedDocumentSourceId == source?.SourceId;
+        var scanChanged = _scan is not null && !keepCurrentScan;
+        var lastScanChanged = _lastCompleteScan is not null && !keepLastScan;
+        if (!keepCurrentScan) _scan = null;
+        if (!keepLastScan) _lastCompleteScan = null;
+        if (!keepDocument)
+        {
+            _selectedDocumentSourceId = null;
+            _hasExplicitlyOpenedDocument = false;
+            _selectedDocument = null;
+        }
+        List<Exception>? failures = null;
+        void Publish(string property)
+        {
+            try { this.RaisePropertyChanged(property); }
+            catch (Exception error) { (failures ??= []).Add(error); }
+        }
+        if (scanChanged) Publish(nameof(Scan));
+        Publish(nameof(ScanSummary));
+        if (lastScanChanged) Publish(nameof(LastCompleteScan));
+        Publish(nameof(SelectedDocument));
+        if (failures is { Count: 1 }) ExceptionDispatchInfo.Capture(failures[0]).Throw();
+        if (failures is not null) throw new AggregateException("Document source transition observers failed.", failures);
+    }
+
+    private static bool SameSource(SourceGrant? left, SourceGrant? right) => left is null ? right is null : right is not null &&
+        left.IsEnabled == right.IsEnabled && left.SourceId == right.SourceId && SourcePathRules.SamePath(left.Root, right.Root);
+
+    private static bool IsScanForSource(MarkdownScanResult? scan, SourceGrant? source)
+    {
+        if (scan?.SourcePath is null || source is not { IsEnabled: true } || string.IsNullOrWhiteSpace(source.Root)) return false;
+        try { return SourcePathRules.SamePath(scan.SourcePath, source.Root); }
+        catch (ArgumentException) { return false; }
     }
 
     /// <summary>ReactiveUI activation owner for presentation subscriptions.</summary>
@@ -66,14 +118,39 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
     internal WorkspaceOperationLifecycle Operations => _operations;
     /// <summary>Opens the selected revision-bound hit through Core.</summary>
     public ReactiveCommand<SearchHit, Unit> OpenResultCommand { get; }
+    /// <summary>The separately owned bounded source-browser presentation component.</summary>
+    public SourceBrowserViewModel? Browser => _browser;
+
+    /// <summary>Attaches the single source-browser component composed for this document module.</summary>
+    internal void AttachBrowser(SourceBrowserViewModel browser)
+    {
+        if (_browser is not null) throw new InvalidOperationException("A source browser is already attached.");
+        _browser = browser ?? throw new ArgumentNullException(nameof(browser));
+        this.RaisePropertyChanged(nameof(Browser));
+    }
+
     /// <summary>Localized labels from the shared window presentation context.</summary>
     public WorkspaceCopy Copy => _presentation.Copy;
     /// <summary>Latest bounded scan result presented as a document preview.</summary>
     public MarkdownScanResult? Scan { get => _scan; private set => SetScan(value, true); }
+    /// <summary>Documents from a complete, already-scanned preview when no workspace or grant is active.</summary>
+    public IReadOnlyList<MarkdownDocument> ScannedPreviewDocuments => CanChooseScannedDocument
+        ? _scan!.Documents : Array.Empty<MarkdownDocument>();
+    /// <summary>Whether the no-workspace import snapshot can be selected for read-only preview.</summary>
+    public bool CanChooseScannedDocument => _presentation.CaptureOwner().Session is null &&
+        _selectedSourceGrant is null && _scan is { Status: ScanStatus.Complete, SourcePath: not null, Documents.Count: > 0 };
     /// <summary>Last complete scan retained across incomplete attempts.</summary>
     public MarkdownScanResult? LastCompleteScan => _lastCompleteScan;
     /// <summary>Currently selected neutral Markdown document.</summary>
-    public MarkdownDocument? SelectedDocument { get => _selectedDocument; set => this.RaiseAndSetIfChanged(ref _selectedDocument, value); }
+    public MarkdownDocument? SelectedDocument
+    {
+        get => _selectedDocument;
+        set
+        {
+            _hasExplicitlyOpenedDocument = false;
+            this.RaiseAndSetIfChanged(ref _selectedDocument, value);
+        }
+    }
     /// <summary>Safe source-operation failure category.</summary>
     public DocumentOperationError? OperationError { get => _operationError; private set { if (_operationError == value) return; this.RaiseAndSetIfChanged(ref _operationError, value); this.RaisePropertyChanged(nameof(OperationErrorMessage)); } }
     /// <summary>Localized safe document-opening failure text.</summary>
@@ -90,9 +167,9 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
         ScanStatus.Cancelled => Copy.ScanCancelled,
         _ => Copy.ScanFailed
     };
-
     internal void ApplyWorkspaceAdoption(WorkspaceOpenPresentation _)
     {
+        OnSelectedSourceChanged(null);
         var scanChanged = _scan is not null;
         var documentChanged = _selectedDocument is not null;
         var lastScanChanged = _lastCompleteScan is not null;
@@ -101,6 +178,7 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
         _scan = null;
         _selectedDocument = null;
         _selectedDocumentSourceId = null;
+        _hasExplicitlyOpenedDocument = false;
         _lastCompleteScan = null;
         _operationError = null;
         _documentStatus = DocumentStatusKind.Empty;
@@ -113,6 +191,11 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
         }
         if (scanChanged) Publish(nameof(Scan));
         Publish(nameof(ScanSummary));
+        if (scanChanged)
+        {
+            Publish(nameof(ScannedPreviewDocuments));
+            Publish(nameof(CanChooseScannedDocument));
+        }
         if (documentChanged) Publish(nameof(SelectedDocument));
         if (lastScanChanged) Publish(nameof(LastCompleteScan));
         if (errorChanged) { Publish(nameof(OperationError)); Publish(nameof(OperationErrorMessage)); }
@@ -130,10 +213,10 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
             !_presentation.IsCurrent(result.Store, result.WorkspaceEpoch)) return;
         if (result.SourceId is not null && result.SourceEpoch.HasValue &&
             !_presentation.IsCurrentSourceProjection(result.SourceId, result.SourceEpoch.Value, requireVisible: false)) return;
-        Scan = result.Scan;
+        SetScan(result.Scan, selectFirstDocument: !_hasExplicitlyOpenedDocument);
         if (result.Scan.Status == ScanStatus.Complete)
         {
-            _selectedDocumentSourceId = result.SourceId;
+            if (!_hasExplicitlyOpenedDocument) _selectedDocumentSourceId = result.SourceId;
             _lastCompleteScan = result.Scan;
             this.RaisePropertyChanged(nameof(LastCompleteScan));
         }
@@ -141,26 +224,50 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
 
     internal void OnSourceRevoked(string sourceId)
     {
-        if (_selectedDocumentSourceId != sourceId) return;
-        var scanChanged = _scan is not null;
-        var documentChanged = _selectedDocument is not null;
-        var lastScanChanged = _lastCompleteScan is not null;
-        _scan = null;
-        _selectedDocument = null;
-        _selectedDocumentSourceId = null;
-        _lastCompleteScan = null;
         List<Exception>? failures = null;
+        var ownsDocument = _selectedDocumentSourceId == sourceId;
+        var scanChanged = ownsDocument && _scan is not null;
+        var documentChanged = ownsDocument && _selectedDocument is not null;
+        var lastScanChanged = ownsDocument && _lastCompleteScan is not null;
+        if (ownsDocument)
+        {
+            _scan = null;
+            _selectedDocument = null;
+            _selectedDocumentSourceId = null;
+            _hasExplicitlyOpenedDocument = false;
+            _lastCompleteScan = null;
+        }
+        try { _browser?.OnSourceRevoked(sourceId); }
+        catch (Exception error) { (failures ??= []).Add(error); }
         void Publish(string property)
         {
             try { this.RaisePropertyChanged(property); }
             catch (Exception error) { (failures ??= []).Add(error); }
         }
         if (scanChanged) Publish(nameof(Scan));
-        Publish(nameof(ScanSummary));
+        if (ownsDocument) Publish(nameof(ScanSummary));
         if (documentChanged) Publish(nameof(SelectedDocument));
         if (lastScanChanged) Publish(nameof(LastCompleteScan));
         if (failures is { Count: 1 }) ExceptionDispatchInfo.Capture(failures[0]).Throw();
         if (failures is not null) throw new AggregateException("Document revocation reset observers failed.", failures);
+    }
+
+    /// <summary>Applies a document opened by the bounded browser on its validated UI handoff.</summary>
+    internal void ApplyBrowsedDocument(string sourceId, MarkdownDocument? document)
+    {
+        if (!_uiDispatcher.CheckAccess())
+            throw new InvalidOperationException("Browsed document projection must be committed on the UI thread.");
+        if (_selectedDocumentSourceId != sourceId && document is null) return;
+        if (document is null)
+        {
+            _selectedDocumentSourceId = null;
+            _hasExplicitlyOpenedDocument = false;
+            SelectedDocument = null;
+            return;
+        }
+        _selectedDocumentSourceId = sourceId;
+        _hasExplicitlyOpenedDocument = true;
+        this.RaiseAndSetIfChanged(ref _selectedDocument, document, nameof(SelectedDocument));
     }
 
     /// <summary>Opens a selected search hit only after current workspace, source, grant, and revision checks.</summary>
@@ -187,8 +294,8 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
                 if (!_operations.CanApply(session, token) || !_presentation.IsSourceProjectionCurrent(capture.Resources, capture.Session,
                         hit.SourceId, capture.SourceEpoch, requireVisible: true) || !_isSelectedHit(hit) ||
                     !_presentation.Sources.Any(source => source.SourceId == hit.SourceId && SourcePathRules.SamePath(source.Root, grant.Root))) return;
-                SetScan(scan, false); _selectedDocumentSourceId = hit.SourceId; _lastCompleteScan = scan;
-                this.RaisePropertyChanged(nameof(LastCompleteScan)); SelectedDocument = document; committed = true;
+                SetScan(scan, false); _lastCompleteScan = scan;
+                this.RaisePropertyChanged(nameof(LastCompleteScan)); SetExplicitlyOpenedDocument(hit.SourceId, document); committed = true;
             });
             return committed;
         }
@@ -313,6 +420,15 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
     {
         this.RaiseAndSetIfChanged(ref _scan, value, nameof(Scan));
         this.RaisePropertyChanged(nameof(ScanSummary));
+        this.RaisePropertyChanged(nameof(ScannedPreviewDocuments));
+        this.RaisePropertyChanged(nameof(CanChooseScannedDocument));
         if (selectFirstDocument && value?.Status == ScanStatus.Complete) SelectedDocument = value.Documents.FirstOrDefault();
+    }
+
+    private void SetExplicitlyOpenedDocument(string sourceId, MarkdownDocument document)
+    {
+        _selectedDocumentSourceId = sourceId;
+        _hasExplicitlyOpenedDocument = true;
+        this.RaiseAndSetIfChanged(ref _selectedDocument, document, nameof(SelectedDocument));
     }
 }
