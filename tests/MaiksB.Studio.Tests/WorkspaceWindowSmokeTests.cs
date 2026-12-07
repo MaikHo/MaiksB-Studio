@@ -3,6 +3,7 @@ using MaiksB.Studio.Infrastructure.Workspaces;
 using MaiksB.Studio.Infrastructure.Sources;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Documents;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
@@ -107,6 +108,16 @@ public sealed class WorkspaceWindowSmokeTests
 
     private static void DeactivateWindowOperations(WorkspaceViewModel workspace) => workspace.Operations.Deactivate();
 
+    private static void LayoutWindow(Window window)
+    {
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        var size = new Size(window.Width, window.Height);
+        window.Measure(size);
+        window.Arrange(new Rect(0, 0, size.Width, size.Height));
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Render);
+    }
+
     private static void ExecuteBoundCommandDetached(System.Windows.Input.ICommand command)
     {
         void Execute() => ((ReactiveCommand<Unit, Unit>)command).Execute().Subscribe();
@@ -130,39 +141,76 @@ public sealed class WorkspaceWindowSmokeTests
     /// <summary>The source trust reminder is visible before the picker and follows the live language switch.</summary>
     [AvaloniaFact]
     [Trait("Suite", "Headless")]
-    public void SourceTrustNoticeIsVisibleAndLocalizedBeforeFolderSelection()
+    public void SourceTrustNoticeAndImportRemainReachableAtMinimumWindowSizeWithLongSourceList()
     {
         SetupHeadless();
         var modules = WorkspaceViewModelFixture.Create();
         var window = new MainWindow(modules.Workspace, modules.Search, modules.Document, modules.SourceManager);
-        window.Width = 900;
-        window.Height = 620;
-        window.Show();
-        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        window.Width = 560;
+        window.Height = 400;
+        try
+        {
+            window.Show();
+            LayoutWindow(window);
 
-        var sourceView = window.FindControl<SourceManagerView>("SourceManagerView")!;
-        var notice = FindSourceControl<TextBlock>(window, "SourceTrustNotice");
-        var importButton = FindSourceControl<Button>(window, "ImportButton");
-        Assert.True(notice.IsVisible);
-        Assert.Equal(TextWrapping.Wrap, notice.TextWrapping);
-        Assert.True(notice.Bounds.Width > 0);
-        Assert.True(notice.Bounds.Height > 0);
-        Assert.True(sourceView.Content is StackPanel stack && stack.Children.IndexOf(notice) < stack.Children.IndexOf(importButton));
-        Assert.Equal("Verwende nur Ordner, die du selbst kontrollierst. Andere nicht vertrauenswürdige Personen oder Prozesse dürfen nicht gleichzeitig hineinschreiben. B-Studio erkennt oder verhindert solche Schreibzugriffe nicht automatisch.", notice.Text);
+            var sourceView = window.FindControl<SourceManagerView>("SourceManagerView")!;
+            var sourceList = FindSourceControl<ListBox>(window, "SourceListBox");
+            var notice = FindSourceControl<TextBlock>(window, "SourceTrustNotice");
+            var importButton = FindSourceControl<Button>(window, "ImportButton");
+            sourceList.ItemsSource = Enumerable.Range(1, 24)
+                .Select(index => new SyntheticSourceRow($"/synthetic/long-source-{index:00}"))
+                .ToArray();
+            LayoutWindow(window);
 
-        window.FindControl<Button>("LanguageButton")!.Command!.Execute(null);
-        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        Assert.True(notice.IsVisible);
-        Assert.Equal("Use only folders you control. Other untrusted people or processes must not be able to write to them at the same time. B-Studio does not automatically detect or prevent such writes.", notice.Text);
+            Assert.Equal(24, sourceList.ItemCount);
+            Assert.True(sourceList.Bounds.Height > 0,
+                $"window={window.Bounds}, client={window.ClientSize}, source={sourceView.Bounds}, list={sourceList.Bounds}, visible={sourceList.IsVisible}.");
+            Assert.True(sourceList.Bounds.Height <= 64);
+            Assert.Equal(ScrollBarVisibility.Auto, ScrollViewer.GetVerticalScrollBarVisibility(sourceList));
+            Assert.True(notice.IsVisible);
+            Assert.Equal(TextWrapping.Wrap, notice.TextWrapping);
+            Assert.True(notice.Bounds.Width > 0);
+            Assert.True(notice.Bounds.Height > 0);
+            Assert.True(sourceView.Content is ScrollViewer { VerticalScrollBarVisibility: ScrollBarVisibility.Auto } shellScrollViewer &&
+                shellScrollViewer.Content is StackPanel stack && stack.Children.IndexOf(notice) < stack.Children.IndexOf(importButton));
+            Assert.Equal("Nutze nur selbst kontrollierte Ordner. B-Studio erkennt oder verhindert keine gleichzeitigen Schreibzugriffe durch nicht vertrauenswürdige Personen oder Prozesse.", notice.Text);
+            AssertControlWithinClient(notice, window);
+            AssertControlWithinClient(importButton, window);
 
-        window.FindControl<Button>("LanguageButton")!.Command!.Execute(null);
-        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        Assert.True(notice.IsVisible);
-        Assert.Equal("Verwende nur Ordner, die du selbst kontrollierst. Andere nicht vertrauenswürdige Personen oder Prozesse dürfen nicht gleichzeitig hineinschreiben. B-Studio erkennt oder verhindert solche Schreibzugriffe nicht automatisch.", notice.Text);
+            window.FindControl<Button>("LanguageButton")!.Command!.Execute(null);
+            LayoutWindow(window);
+            Assert.True(notice.IsVisible);
+            Assert.Equal("Use only folders you control. B-Studio does not detect or prevent simultaneous writes by untrusted people or processes.", notice.Text);
+            AssertControlWithinClient(notice, window);
+            AssertControlWithinClient(importButton, window);
 
-        window.Close();
-        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            window.FindControl<Button>("LanguageButton")!.Command!.Execute(null);
+            LayoutWindow(window);
+            Assert.True(notice.IsVisible);
+            Assert.Equal("Nutze nur selbst kontrollierte Ordner. B-Studio erkennt oder verhindert keine gleichzeitigen Schreibzugriffe durch nicht vertrauenswürdige Personen oder Prozesse.", notice.Text);
+            AssertControlWithinClient(notice, window);
+            AssertControlWithinClient(importButton, window);
+        }
+        finally
+        {
+            if (window.IsVisible) window.Close();
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            DeactivateWindowOperations(modules.Workspace);
+        }
     }
+
+    private static void AssertControlWithinClient(Control control, Window window)
+    {
+        var topLeft = control.TranslatePoint(new Point(0, 0), window);
+        Assert.True(topLeft.HasValue);
+        Assert.True(topLeft.Value.X >= 0);
+        Assert.True(topLeft.Value.Y >= 0);
+        Assert.True(topLeft.Value.X + control.Bounds.Width <= window.ClientSize.Width);
+        Assert.True(topLeft.Value.Y + control.Bounds.Height <= window.ClientSize.Height,
+            $"{control.Name} bottom={topLeft.Value.Y + control.Bounds.Height}, clientHeight={window.ClientSize.Height}, bounds={control.Bounds}.");
+    }
+
+    private sealed record SyntheticSourceRow(string Root);
 
     [AvaloniaFact]
     [Trait("Suite", "Headless")]

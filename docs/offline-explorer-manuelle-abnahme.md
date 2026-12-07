@@ -1,6 +1,6 @@
 # Native Kurzabnahme: Offline-Explorer (#63) und relative Links (#24)
 
-Zuerst auf einem nativen macOS-Desktop, danach Linux. **Kein Release-Test:** Der Ablauf prüft die Bedienung am echten Fenster. [Dateisystem-/TOCTOU-Gate #26](https://github.com/MaikHo/MaiksB-Studio/issues/26), [Release-Gate #11](https://github.com/MaikHo/MaiksB-Studio/issues/11), IDE-Previewer und Windows sind davon nicht abgedeckt. Keine echten Wissensbestände oder Zugangsdaten verwenden.
+Zuerst auf einem nativen macOS-Desktop, danach Linux. **Kein Release-Test:** Der Ablauf prüft die Bedienung am echten Fenster. Issue [#26](https://github.com/MaikHo/MaiksB-Studio/issues/26) ist mit der v1-Nutzungsgrenze abgeschlossen: Es sollen nur selbst kontrollierte lokale Quellen ohne gleichzeitige Schreibmöglichkeit durch andere nicht vertrauenswürdige Personen oder Prozesse verwendet werden. Die Anwendung erkennt oder verhindert solche Schreibzugriffe nicht automatisch und bietet keine Isolation gegen bösartige lokale Konkurrenz; diese technische Grenze ist in [ADR 0026](adr/0026-quelldateien-vertrauensgrenze.md) dokumentiert. Diese Checkliste prüft sie nicht technisch. [Release-Gate #11](https://github.com/MaikHo/MaiksB-Studio/issues/11), IDE-Previewer und Windows sind ebenfalls nicht abgedeckt. Keine echten Wissensbestände oder Zugangsdaten verwenden.
 
 ## Starten
 

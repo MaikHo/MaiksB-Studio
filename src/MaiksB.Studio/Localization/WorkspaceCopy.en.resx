@@ -10,7 +10,7 @@
   <data name="EmptyTitle" xml:space="preserve"><value>No workspace is open yet</value></data>
   <data name="EmptyDescription" xml:space="preserve"><value>Open a local workspace, then explicitly select a Markdown folder.</value></data>
   <data name="ImportFolder" xml:space="preserve"><value>Select Markdown folder</value></data>
-  <data name="SourceTrustNotice" xml:space="preserve"><value>Use only folders you control. Other untrusted people or processes must not be able to write to them at the same time. B-Studio does not automatically detect or prevent such writes.</value></data>
+  <data name="SourceTrustNotice" xml:space="preserve"><value>Use only folders you control. B-Studio does not detect or prevent simultaneous writes by untrusted people or processes.</value></data>
   <data name="ScanComplete" xml:space="preserve"><value>Scan complete: {0} Markdown files.</value></data>
   <data name="ScanIncomplete" xml:space="preserve"><value>Scan incomplete. Existing entries are kept.</value></data>
   <data name="ScanUnreachable" xml:space="preserve"><value>Folder unavailable. Existing entries are kept.</value></data>
