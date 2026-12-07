@@ -382,6 +382,64 @@ public sealed class WorkspaceExplorerTests
         }
     }
 
+    [Theory]
+    [InlineData(ScanStatus.Incomplete)]
+    [InlineData(ScanStatus.Failed)]
+    [Trait("Suite", "Integration")]
+    public async Task NonCompleteReconciliationPreservesPreviouslyIndexedRows(ScanStatus status)
+    {
+        var data = NewRoot(); var source = NewRoot();
+        try
+        {
+            var store = await WorkspaceStore.OpenAsync(data, WorkspaceId.Create());
+            var sourceId = Guid.NewGuid().ToString("N");
+            await store.GrantSourceAsync(sourceId, source);
+            var grant = Assert.Single(await WorkspaceTestGrantReader.ReadEnabledAsync(store));
+            await store.IndexCompleteSourceAsync(sourceId, new MarkdownScanResult(ScanStatus.Complete,
+                [new MarkdownDocument("old.md", "legacy marker preexistingdocument")], SourcePath: source));
+
+            var scanner = new FixedResultScanner(new MarkdownScanResult(status,
+                [new MarkdownDocument("partial.md", "partial marker rejecteddocument")], "synthetic", source));
+            var result = await new ReconcileSource(scanner).ExecuteAsync(store, store.Id, grant);
+
+            Assert.Equal(SourceReconciliationDisposition.ScanRejected, result.Disposition);
+            Assert.Empty(result.Documents);
+            var oldHit = Assert.Single(await SearchScopeAsync(store, "preexistingdocument"));
+            Assert.Contains("[preexistingdocument]", oldHit.Snippet);
+            Assert.Empty(await SearchScopeAsync(store, "rejecteddocument"));
+            Assert.Equal(grant, Assert.Single(await WorkspaceTestGrantReader.ReadEnabledAsync(store)));
+        }
+        finally { Directory.Delete(data, true); Directory.Delete(source, true); }
+    }
+
+    [Fact]
+    [Trait("Suite", "Integration")]
+    public async Task CompleteReconciliationReplacesPreviouslyIndexedRows()
+    {
+        var data = NewRoot(); var source = NewRoot();
+        try
+        {
+            var store = await WorkspaceStore.OpenAsync(data, WorkspaceId.Create());
+            var sourceId = Guid.NewGuid().ToString("N");
+            await store.GrantSourceAsync(sourceId, source);
+            var grant = Assert.Single(await WorkspaceTestGrantReader.ReadEnabledAsync(store));
+            await store.IndexCompleteSourceAsync(sourceId, new MarkdownScanResult(ScanStatus.Complete,
+                [new MarkdownDocument("old.md", "legacy marker preexistingdocument")], SourcePath: source));
+
+            var scanner = new FixedResultScanner(new MarkdownScanResult(ScanStatus.Complete,
+                [new MarkdownDocument("new.md", "replacement marker completedocument")], SourcePath: source));
+            var result = await new ReconcileSource(scanner).ExecuteAsync(store, store.Id, grant);
+
+            Assert.Equal(SourceReconciliationDisposition.Indexed, result.Disposition);
+            Assert.Equal("completedocument", Assert.Single(result.Documents).Content.Split(' ').Last());
+            Assert.Empty(await SearchScopeAsync(store, "preexistingdocument"));
+            var newHit = Assert.Single(await SearchScopeAsync(store, "completedocument"));
+            Assert.Contains("[completedocument]", newHit.Snippet);
+            Assert.Equal(grant, Assert.Single(await WorkspaceTestGrantReader.ReadEnabledAsync(store)));
+        }
+        finally { Directory.Delete(data, true); Directory.Delete(source, true); }
+    }
+
     [Fact]
     [Trait("Suite", "Integration")]
     public async Task SqliteGrantChangedDuringBoundedReconciliationPreservesPreviousIndexRows()
@@ -443,6 +501,12 @@ public sealed class WorkspaceExplorerTests
             await afterScan();
             return result;
         }
+    }
+
+    private sealed class FixedResultScanner(MarkdownScanResult result) : IMarkdownSourceScanner
+    {
+        public Task<MarkdownScanResult> ScanAsync(string root, CancellationToken cancellationToken = default,
+            IProgress<string>? inspectedEntries = null) => Task.FromResult(result);
     }
 
     private static async Task<long> CountSourceIndexRowsAsync(WorkspaceStore store, string sourceId)
