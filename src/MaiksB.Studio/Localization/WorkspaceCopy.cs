@@ -65,6 +65,8 @@ public enum UiLanguage
 /// <param name="BrowseUnselected">Status when a workspace is open but no source is selected.</param>
 /// <param name="BrowseOpening">Status while the selected listed document is opened.</param>
 /// <param name="BrowseOpenUnavailable">Status when the selected candidate is no longer readable.</param>
+/// <param name="BackDocument">Action that returns to the previously opened document.</param>
+/// <param name="MarkdownLinkUnavailable">Status shown when a Markdown link cannot be safely opened.</param>
 public sealed record WorkspaceCopy(
     string AppTitle,
     string WorkspaceLabel,
@@ -120,7 +122,9 @@ public sealed record WorkspaceCopy(
     string BrowseRevoked,
     string BrowseUnselected,
     string BrowseOpening,
-    string BrowseOpenUnavailable)
+    string BrowseOpenUnavailable,
+    string BackDocument,
+    string MarkdownLinkUnavailable)
 {
     /// <summary>Returns the shell text from the localized resources for the requested language.</summary>
     /// <param name="language">The selected interface language.</param>
@@ -189,6 +193,8 @@ public sealed record WorkspaceCopy(
             WorkspaceResources.GetString(nameof(BrowseRevoked), culture),
             WorkspaceResources.GetString(nameof(BrowseUnselected), culture),
             WorkspaceResources.GetString(nameof(BrowseOpening), culture),
-            WorkspaceResources.GetString(nameof(BrowseOpenUnavailable), culture));
+            WorkspaceResources.GetString(nameof(BrowseOpenUnavailable), culture),
+            WorkspaceResources.GetString(nameof(BackDocument), culture),
+            WorkspaceResources.GetString(nameof(MarkdownLinkUnavailable), culture));
     }
 }

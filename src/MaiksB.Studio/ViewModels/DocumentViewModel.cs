@@ -147,6 +147,7 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
         get => _selectedDocument;
         set
         {
+            _browser?.InvalidateDocumentNavigation();
             _hasExplicitlyOpenedDocument = false;
             this.RaiseAndSetIfChanged(ref _selectedDocument, value);
         }
@@ -427,6 +428,7 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
 
     private void SetExplicitlyOpenedDocument(string sourceId, MarkdownDocument document)
     {
+        _browser?.InvalidateDocumentNavigation();
         _selectedDocumentSourceId = sourceId;
         _hasExplicitlyOpenedDocument = true;
         this.RaiseAndSetIfChanged(ref _selectedDocument, document, nameof(SelectedDocument));

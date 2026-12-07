@@ -1,6 +1,9 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MaiksB.Studio.Core.Sources;
@@ -13,6 +16,7 @@ using MaiksB.Studio.Views;
 using ReactiveUI;
 using System.Reactive;
 using System.ComponentModel;
+using System.Reactive.Linq;
 using System.Reactive.Threading.Tasks;
 
 namespace MaiksB.Studio.Tests;
@@ -20,6 +24,189 @@ namespace MaiksB.Studio.Tests;
 [Collection("Avalonia headless")]
 public sealed class SourceBrowsingHeadlessTests
 {
+    [AvaloniaFact, Trait("Suite", "Headless")]
+    public async Task RelativeLinkButtonOpensResolvedCandidateAndBackRevalidatesOrigin()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        using var root = new TemporaryDirectory();
+        var setup = await CreateGrantedWorkspaceAsync(root, "link-source");
+        var browser = new RelativeLinkBrowser(setup.SourcePath);
+        var modules = WorkspaceViewModelFixture.Create(sourceBrowser: browser);
+        var window = new MainWindow(modules.Workspace, modules.Search, modules.Document, modules.SourceManager);
+        window.Show();
+        window.Activate();
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        window.FindControl<DocumentView>("DocumentView")!.FindControl<TabControl>("WorkspaceTabs")!.SelectedIndex = 0;
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        await modules.Workspace.OpenWorkspaceAsync(setup.WorkspacePath);
+        var sourceList = window.FindControl<SourceManagerView>("SourceManagerView")!.FindControl<ListBox>("SourceListBox")!;
+        sourceList.SelectedItem = Assert.Single(modules.SourceManager.Sources);
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        await WaitForCandidateAsync(modules.Browser, "docs/index.md");
+        var browserView = window.FindControl<DocumentView>("DocumentView")!.FindControl<SourceBrowserView>("SourceBrowserView")!;
+        var list = browserView.FindControl<ListBox>("SourceDocumentList")!;
+        var index = modules.Browser.Candidates.Single(item => item.RelativePath == "docs/index.md");
+        list.SelectedItem = index;
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        await modules.Browser.OpenDocumentCommand.Execute(index).ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+        Layout(window);
+        var presenter = window.FindControl<DocumentView>("DocumentView")!.FindControl<MarkdownDocumentPresenter>("MarkdownPreview")!;
+        var link = FindLinkButtons(presenter).Single();
+        var proposal = Assert.IsType<MarkdownLinkProposal>(link.CommandParameter);
+        Assert.Equal("guide.md", proposal.Candidate.RelativePath);
+        var rootOpened = WaitForDocumentAsync(modules.Document, "guide.md", "[Nested guide](docs/guide.md)");
+        Click(window, link);
+        await rootOpened.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal("guide.md", modules.Document.SelectedDocument?.RelativePath);
+        Assert.True(modules.Browser.CanGoBack);
+
+        var workspaceTabs = window.FindControl<DocumentView>("DocumentView")!.FindControl<TabControl>("WorkspaceTabs")!;
+        workspaceTabs.SelectedIndex = 0;
+        Layout(window);
+        var back = window.FindControl<DocumentView>("DocumentView")!.FindControl<Button>("BackDocumentButton")!;
+        Assert.True(back.IsEnabled);
+        var returnedToIndex = WaitForDocumentAsync(modules.Document, "docs/index.md", "[Root guide](../guide.md)");
+        Click(window, back);
+        await returnedToIndex.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal("docs/index.md", modules.Document.SelectedDocument?.RelativePath);
+        Assert.Equal(3, browser.OpenedPaths.Count);
+        Assert.Equal(new[] { "docs/index.md", "guide.md", "docs/index.md" }, browser.OpenedPaths);
+
+        // The same path is presented again with a fresh identity; the first rendering's proposal is stale.
+        await ((ReactiveCommand<MarkdownLinkProposal, Unit>)link.Command!).Execute(proposal).ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(3, browser.OpenedPaths.Count);
+        Assert.Equal("docs/index.md", modules.Document.SelectedDocument?.RelativePath);
+
+        // Replacing it with a same-named unscoped preview removes authority and disables the old button proposal.
+        modules.Document.SelectedDocument = new MarkdownDocument("docs/index.md", "[Root guide](../guide.md)");
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        Assert.Null(modules.Browser.ActiveLinkContext);
+        Assert.Empty(FindLinkButtons(presenter));
+        await ((ReactiveCommand<MarkdownLinkProposal, Unit>)link.Command).Execute(proposal).ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(3, browser.OpenedPaths.Count);
+
+        // A noncooperative late link-open may not replace a newer presentation.
+        var reloadIndex = modules.Browser.Candidates.Single(item => item.RelativePath == "docs/index.md");
+        list.SelectedItem = reloadIndex;
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        await modules.Browser.OpenDocumentCommand.Execute(reloadIndex).ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+        Layout(window);
+        var delayedButton = FindLinkButtons(presenter).Single();
+        var delayedProposal = Assert.IsType<MarkdownLinkProposal>(delayedButton.CommandParameter);
+        browser.BlockNextRootOpen();
+        var delayedOpen = ((ReactiveCommand<MarkdownLinkProposal, Unit>)delayedButton.Command!)
+            .Execute(delayedProposal).ToTask();
+        await browser.DelayedOpenStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var newerPreview = new MarkdownDocument("docs/index.md", "newer unscoped presentation");
+        modules.Document.SelectedDocument = newerPreview;
+        browser.ReleaseDelayedOpen(new MarkdownDocument("guide.md", "late linked payload"));
+        await delayedOpen.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Same(newerPreview, modules.Document.SelectedDocument);
+        Assert.NotEqual(modules.Workspace.Copy.BrowseOpening, modules.Browser.OpeningStatus);
+        Assert.DoesNotContain("late linked payload", VisibleText(presenter.Content));
+        Assert.Null(modules.Browser.ActiveLinkContext);
+
+        window.Close();
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        await modules.SourceManager.DisposeWatchersAsync();
+    }
+
+    [AvaloniaFact, Trait("Suite", "Headless"), Trait("Suite", "Integration")]
+    public async Task MissingLinkTargetStaysUnavailableAndARealRevokeRemovesAuthority()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        using var root = new TemporaryDirectory();
+        var setup = await CreateGrantedWorkspaceAsync(root, "missing-link-source");
+        var browser = new RelativeLinkBrowser(setup.SourcePath);
+        var modules = WorkspaceViewModelFixture.Create(sourceBrowser: browser);
+        var window = new MainWindow(modules.Workspace, modules.Search, modules.Document, modules.SourceManager);
+        window.Show();
+        window.Activate();
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        window.FindControl<DocumentView>("DocumentView")!.FindControl<TabControl>("WorkspaceTabs")!.SelectedIndex = 0;
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        await modules.Workspace.OpenWorkspaceAsync(setup.WorkspacePath);
+        var sourceList = window.FindControl<SourceManagerView>("SourceManagerView")!.FindControl<ListBox>("SourceListBox")!;
+        sourceList.SelectedItem = Assert.Single(modules.SourceManager.Sources);
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        await WaitForCandidateAsync(modules.Browser, "docs/index.md");
+        var index = modules.Browser.Candidates.Single(candidate => candidate.RelativePath == "docs/index.md");
+        var sourceBrowser = window.FindControl<DocumentView>("DocumentView")!.FindControl<SourceBrowserView>("SourceBrowserView")!;
+        sourceBrowser.FindControl<ListBox>("SourceDocumentList")!.SelectedItem = index;
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        await modules.Browser.OpenDocumentCommand.Execute(index).ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+        var presenter = window.FindControl<DocumentView>("DocumentView")!.FindControl<MarkdownDocumentPresenter>("MarkdownPreview")!;
+        var selectedDocument = Assert.IsType<MarkdownDocument>(modules.Document.SelectedDocument);
+        await WaitForPresentedDocumentAsync(presenter, selectedDocument).WaitAsync(TimeSpan.FromSeconds(5));
+        Layout(window);
+        var proposal = Assert.IsType<MarkdownLinkProposal>(Assert.Single(FindLinkButtons(presenter)).CommandParameter);
+        browser.HideRootGuide = true;
+        await modules.Browser.OpenLinkedDocumentCommand.Execute(proposal).ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(modules.Browser.HasSource);
+        Assert.Equal(modules.Workspace.Copy.BrowseOpenUnavailable, modules.Browser.OpeningStatus);
+        Assert.NotEqual(modules.Workspace.Copy.BrowseRevoked, modules.Browser.ListingStatus);
+        Assert.Equal("docs/index.md", modules.Document.SelectedDocument?.RelativePath);
+        Assert.NotNull(modules.Browser.ActiveLinkContext);
+
+        await modules.SourceManager.RevokeCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.False(modules.Browser.HasSource);
+        Assert.Equal(modules.Workspace.Copy.BrowseRevoked, modules.Browser.ListingStatus);
+        Assert.Null(modules.Document.SelectedDocument);
+        Assert.Null(modules.Browser.ActiveLinkContext);
+        window.Close();
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        await modules.SourceManager.DisposeWatchersAsync();
+    }
+
+    [AvaloniaFact, Trait("Suite", "Headless")]
+    public async Task DelayedBackOpenCannotReplaceNewSameNamedUnscopedPresentation()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        using var root = new TemporaryDirectory();
+        var setup = await CreateGrantedWorkspaceAsync(root, "delayed-back-source");
+        var browser = new RelativeLinkBrowser(setup.SourcePath);
+        var modules = WorkspaceViewModelFixture.Create(sourceBrowser: browser);
+        var window = new MainWindow(modules.Workspace, modules.Search, modules.Document, modules.SourceManager);
+        window.Show();
+        window.Activate();
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        window.FindControl<DocumentView>("DocumentView")!.FindControl<TabControl>("WorkspaceTabs")!.SelectedIndex = 0;
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        await modules.Workspace.OpenWorkspaceAsync(setup.WorkspacePath);
+        window.FindControl<SourceManagerView>("SourceManagerView")!.FindControl<ListBox>("SourceListBox")!.SelectedItem =
+            Assert.Single(modules.SourceManager.Sources);
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        await WaitForCandidateAsync(modules.Browser, "docs/index.md");
+        var sourceBrowser = window.FindControl<DocumentView>("DocumentView")!.FindControl<SourceBrowserView>("SourceBrowserView")!;
+        var index = modules.Browser.Candidates.Single(item => item.RelativePath == "docs/index.md");
+        sourceBrowser.FindControl<ListBox>("SourceDocumentList")!.SelectedItem = index;
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        await modules.Browser.OpenDocumentCommand.Execute(index).ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+        Layout(window);
+        var presenter = window.FindControl<DocumentView>("DocumentView")!.FindControl<MarkdownDocumentPresenter>("MarkdownPreview")!;
+        var button = FindLinkButtons(presenter).Single();
+        var proposal = Assert.IsType<MarkdownLinkProposal>(button.CommandParameter);
+        var openedGuide = WaitForDocumentAsync(modules.Document, "guide.md", "[Nested guide](docs/guide.md)");
+        Click(window, button);
+        await openedGuide.WaitAsync(TimeSpan.FromSeconds(5));
+
+        browser.BlockNextIndexOpen();
+        var backCompleted = WaitForOperationIdleAfterBusyAsync(modules.Workspace);
+        Click(window, window.FindControl<DocumentView>("DocumentView")!.FindControl<Button>("BackDocumentButton")!);
+        await browser.DelayedBackOpenStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var newer = new MarkdownDocument("docs/index.md", "newer same-named unscoped document");
+        modules.Document.SelectedDocument = newer;
+        browser.ReleaseDelayedBackOpen(new MarkdownDocument("docs/index.md", "late back payload"));
+        await backCompleted.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Same(newer, modules.Document.SelectedDocument);
+        Assert.DoesNotContain("late back payload", VisibleText(presenter.Content));
+        Assert.Null(modules.Browser.ActiveLinkContext);
+        window.Close();
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        await modules.SourceManager.DisposeWatchersAsync();
+    }
+
     [AvaloniaFact, Trait("Suite", "Headless"), Trait("Suite", "Integration")]
     public async Task ReopenedWorkspaceListsAndOpensOnlySelectedDocumentWithoutIndexing()
     {
@@ -733,6 +920,139 @@ public sealed class SourceBrowsingHeadlessTests
         LineBreak => "\n",
         _ => inline.ToString() ?? string.Empty
     };
+
+    private static IEnumerable<Button> FindLinkButtons(MarkdownDocumentPresenter presenter) =>
+        Descendants(Assert.IsAssignableFrom<Control>(presenter.Content)).OfType<TextBlock>()
+            .SelectMany(block => block.Inlines?.OfType<InlineUIContainer>() ?? Enumerable.Empty<InlineUIContainer>())
+            .Select(container => container.Child).OfType<Button>();
+
+    private static void Click(Window window, Control target)
+    {
+        Layout(window);
+        var topLevel = TopLevel.GetTopLevel(target) ?? throw new InvalidOperationException("The interactive target is detached from its window.");
+        var focusManager = topLevel.FocusManager ?? throw new InvalidOperationException("The window has no focus manager.");
+        target.Focus(NavigationMethod.Tab, KeyModifiers.None);
+        if (ReferenceEquals(target, focusManager.GetFocusedElement()))
+        {
+            window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "\r");
+            window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "\r");
+        }
+        else
+        {
+            var point = target.TranslatePoint(new Point(target.Bounds.Width / 2, target.Bounds.Height / 2), window);
+            Assert.True(point.HasValue, $"Pointer target bounds={target.Bounds}.");
+            window.MouseMove(point!.Value, RawInputModifiers.None);
+            window.MouseDown(point.Value, MouseButton.Left, RawInputModifiers.None);
+            window.MouseUp(point.Value, MouseButton.Left, RawInputModifiers.None);
+        }
+        Dispatcher.UIThread.RunJobs();
+    }
+
+    private static void Layout(Window window)
+    {
+        window.Measure(new Size(window.Bounds.Width, window.Bounds.Height));
+        window.Arrange(new Rect(0, 0, window.Bounds.Width, window.Bounds.Height));
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Render);
+    }
+
+    private static Task WaitForDocumentAsync(DocumentViewModel document, string path, string content)
+    {
+        if (document.SelectedDocument is { } current && current.RelativePath == path && current.Content == content)
+            return Task.CompletedTask;
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        PropertyChangedEventHandler? handler = null;
+        handler = (_, args) =>
+        {
+            if (args.PropertyName == nameof(DocumentViewModel.SelectedDocument) &&
+                document.SelectedDocument is { } selected && selected.RelativePath == path && selected.Content == content)
+            {
+                document.PropertyChanged -= handler;
+                completion.TrySetResult();
+            }
+        };
+        document.PropertyChanged += handler;
+        if (document.SelectedDocument is { } updated && updated.RelativePath == path && updated.Content == content)
+        {
+            document.PropertyChanged -= handler;
+            completion.TrySetResult();
+        }
+        return completion.Task;
+    }
+
+    private static Task WaitForPresentedDocumentAsync(MarkdownDocumentPresenter presenter, MarkdownDocument expected) =>
+        ReferenceEquals(presenter.Document, expected)
+            ? Task.CompletedTask
+            : presenter.GetObservable(MarkdownDocumentPresenter.DocumentProperty)
+                .Where(document => ReferenceEquals(document, expected))
+                .FirstAsync()
+                .ToTask();
+
+    private static Task WaitForOperationIdleAfterBusyAsync(WorkspaceViewModel workspace)
+    {
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var wasBusy = false;
+        IDisposable? subscription = null;
+        subscription = workspace.Operations.WhenAnyValue(owner => owner.IsBusy).Subscribe(isBusy =>
+        {
+            if (isBusy) wasBusy = true;
+            else if (wasBusy) completion.TrySetResult();
+        });
+        return DisposeWhenCompleteAsync(completion.Task, subscription);
+    }
+
+    private static async Task DisposeWhenCompleteAsync(Task task, IDisposable subscription)
+    {
+        try { await task; }
+        finally { subscription.Dispose(); }
+    }
+
+    private sealed class RelativeLinkBrowser(string sourcePath) : IMarkdownSourceBrowser
+    {
+        private static readonly MarkdownDocumentCandidate[] Documents =
+        [
+            new("docs/index.md", 1), new("docs/guide.md", 1), new("guide.md", 1)
+        ];
+        public List<string> OpenedPaths { get; } = [];
+        private readonly TaskCompletionSource<MarkdownDocument?> _delayedOpen = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource<MarkdownDocument?> _delayedBackOpen = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _blockNextRootOpen;
+        private int _blockNextIndexOpen;
+        public bool HideRootGuide { get; set; }
+        public TaskCompletionSource DelayedOpenStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource DelayedBackOpenStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public void BlockNextRootOpen() => Interlocked.Exchange(ref _blockNextRootOpen, 1);
+        public void BlockNextIndexOpen() => Interlocked.Exchange(ref _blockNextIndexOpen, 1);
+        public void ReleaseDelayedOpen(MarkdownDocument document) => _delayedOpen.TrySetResult(document);
+        public void ReleaseDelayedBackOpen(MarkdownDocument document) => _delayedBackOpen.TrySetResult(document);
+        public Task<MarkdownDocumentListResult> ListAsync(string root, CancellationToken cancellationToken = default) =>
+            Task.FromResult(SourcePathRules.SamePath(root, sourcePath)
+                ? new MarkdownDocumentListResult(ScanStatus.Complete,
+                    HideRootGuide ? Documents.Where(item => item.RelativePath != "guide.md").ToArray() : Documents,
+                    SourcePath: sourcePath)
+                : new MarkdownDocumentListResult(ScanStatus.Failed, [], "wrong-source", root));
+        public Task<MarkdownDocument?> OpenAsync(string root, MarkdownDocumentCandidate candidate,
+            CancellationToken cancellationToken = default)
+        {
+            OpenedPaths.Add(candidate.RelativePath);
+            if (candidate.RelativePath == "docs/index.md" && Interlocked.Exchange(ref _blockNextIndexOpen, 0) == 1)
+            {
+                DelayedBackOpenStarted.TrySetResult();
+                return _delayedBackOpen.Task;
+            }
+            if (candidate.RelativePath == "guide.md" && Interlocked.Exchange(ref _blockNextRootOpen, 0) == 1)
+            {
+                DelayedOpenStarted.TrySetResult();
+                return _delayedOpen.Task;
+            }
+            var content = candidate.RelativePath switch
+            {
+                "docs/index.md" => "[Root guide](../guide.md)",
+                "guide.md" => "[Nested guide](docs/guide.md)",
+                _ => "nested guide"
+            };
+            return Task.FromResult<MarkdownDocument?>(new(candidate.RelativePath, content));
+        }
+    }
 
     private sealed class ControlledBrowser(string sourceA, string sourceB) : IMarkdownSourceBrowser
     {

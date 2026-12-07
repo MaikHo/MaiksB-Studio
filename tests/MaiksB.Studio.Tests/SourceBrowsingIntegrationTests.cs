@@ -87,6 +87,56 @@ public sealed class SourceBrowsingIntegrationTests
         Assert.Single(await ((ISourceGrantStore)storeB).GetSourceGrantsAsync(storeB.Id, CancellationToken.None));
     }
 
+    [Fact, Trait("Suite", "Integration")]
+    public async Task RelativeNavigationUsesListedCandidatesAndPersistedWorkspaceGrant()
+    {
+        using var root = new TemporaryDirectory();
+        var workspacePath = Path.Combine(root.Path, "workspace");
+        var sourcePath = Path.Combine(root.Path, "source");
+        Directory.CreateDirectory(Path.Combine(sourcePath, "docs"));
+        await File.WriteAllTextAsync(Path.Combine(sourcePath, "docs", "index.md"), "[guide](../guide.md)");
+        await File.WriteAllTextAsync(Path.Combine(sourcePath, "docs", "guide.md"), "nested guide");
+        await File.WriteAllTextAsync(Path.Combine(sourcePath, "guide.md"), "root guide");
+        if (!OperatingSystem.IsWindows())
+            await File.WriteAllTextAsync(Path.Combine(sourcePath, "docs\\index.md"), "literal backslash filename");
+
+        var store = await WorkspaceStore.OpenAsync(workspacePath, WorkspaceId.Create());
+        var grant = new SourceGrant(WorkspaceId.Create().Value, sourcePath, true);
+        await ((ISourceGrantStore)store).GrantSourceAsync(store.Id, grant.SourceId, grant.Root, CancellationToken.None);
+        var useCase = new BrowseSourceDocuments(new MarkdownSourceScanner());
+        var listing = await useCase.ListAsync(store, store.Id, grant, [grant]);
+        var originCandidate = Assert.Single(listing.Candidates, candidate => candidate.RelativePath == "docs/index.md");
+        var nestedCandidate = Assert.Single(listing.Candidates, candidate => candidate.RelativePath == "docs/guide.md");
+        Assert.DoesNotContain(listing.Candidates, candidate => candidate.RelativePath.Contains('\\'));
+        var nested = await useCase.OpenAsync(store, store.Id, grant, [grant], nestedCandidate);
+        Assert.Equal(BrowseSourceDisposition.Complete, nested.Disposition);
+        Assert.Equal("docs/guide.md", nested.Document?.RelativePath);
+        Assert.Equal("nested guide", nested.Document?.Content);
+        var relativeTarget = BrowseSourceDocuments.ResolveRelativeTarget(originCandidate.RelativePath, "../guide.md", listing.Candidates);
+        var rootCandidate = Assert.Single(listing.Candidates, candidate => candidate.RelativePath == "guide.md");
+        Assert.Same(rootCandidate, relativeTarget);
+
+        var navigated = await useCase.OpenAsync(store, store.Id, grant, [grant], rootCandidate);
+        Assert.Equal(BrowseSourceDisposition.Complete, navigated.Disposition);
+        Assert.Equal("root guide", navigated.Document?.Content);
+        var returned = await useCase.OpenAsync(store, store.Id, grant, [grant], originCandidate);
+        Assert.Equal(BrowseSourceDisposition.Complete, returned.Disposition);
+        Assert.Equal("[guide](../guide.md)", returned.Document?.Content);
+        Assert.Empty(await store.GetIndexedSourceIdsAsync(store.Id));
+        Assert.Equal(grant, Assert.Single(await ((ISourceGrantStore)store).GetSourceGrantsAsync(store.Id, CancellationToken.None)));
+
+        File.Delete(Path.Combine(sourcePath, "guide.md"));
+        var missing = await useCase.OpenAsync(store, store.Id, grant, [grant], rootCandidate);
+        Assert.Equal(BrowseSourceDisposition.Unavailable, missing.Disposition);
+        Assert.Equal("candidate-unavailable", missing.ErrorCode);
+        Assert.Null(missing.Document);
+
+        await store.DisableSourceAsync(grant.SourceId, CancellationToken.None);
+        var revoked = await useCase.OpenAsync(store, store.Id, grant, [grant], originCandidate);
+        Assert.Equal(BrowseSourceDisposition.NotAuthorized, revoked.Disposition);
+        Assert.Null(revoked.Document);
+    }
+
     private static async Task<MarkdownDocument> Open(IWorkspaceSession session, SourceGrant selected,
         IReadOnlyList<SourceGrant> scope, BrowseSourceDocuments useCase)
     {

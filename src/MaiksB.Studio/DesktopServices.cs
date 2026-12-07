@@ -51,7 +51,7 @@ public static class DesktopServices
                 indexed => sourceManager?.ConfirmIndexed(indexed));
             document.AttachBrowser(new SourceBrowserViewModel(provider.GetRequiredService<BrowseSourceDocuments>(),
                 sourceManager.WhenAnyValue(owner => owner.SelectedSource), presentation, operations, dispatcher,
-                document.ApplyBrowsedDocument));
+                document.ApplyBrowsedDocument, () => document.SelectedDocument?.RelativePath));
             var workspace = new WorkspaceViewModel(provider.GetRequiredService<OpenWorkspace>(), presentation,
                 operations, dispatcher, opened => ApplyWorkspaceAdoption(opened, document, search, sourceManager));
             return new MainWindow(workspace, search, document, sourceManager);

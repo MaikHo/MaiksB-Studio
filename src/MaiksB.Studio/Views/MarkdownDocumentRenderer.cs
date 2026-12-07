@@ -9,6 +9,9 @@ using Markdig.Extensions.Tables;
 using Markdig.Syntax;
 using Markdig.Syntax.Inlines;
 using System.Text;
+using System.Windows.Input;
+using MaiksB.Studio.Core.Sources;
+using MaiksB.Studio.ViewModels;
 
 namespace MaiksB.Studio.Views;
 
@@ -28,14 +31,22 @@ internal sealed class MarkdownDocumentRenderer
     private readonly string _unsupported;
     private readonly string _limited;
     private readonly string _image;
+    private readonly string _linkUnavailable;
+    private readonly ICommand? _linkCommand;
+    private readonly PresentedDocumentLinkContext? _linkContext;
     private int _renderNodes;
     private bool _limitReached;
 
-    internal MarkdownDocumentRenderer(string unsupported, string limited, string image)
+    internal MarkdownDocumentRenderer(string unsupported, string limited, string image,
+        string linkUnavailable = "Link unavailable in this source", ICommand? linkCommand = null,
+        PresentedDocumentLinkContext? linkContext = null)
     {
         _unsupported = unsupported;
         _limited = limited;
         _image = image;
+        _linkUnavailable = linkUnavailable;
+        _linkCommand = linkCommand;
+        _linkContext = linkContext;
     }
 
     internal Control Create(string markdown)
@@ -241,7 +252,24 @@ internal sealed class MarkdownDocumentRenderer
                 case LineBreakInline lineBreak when lineBreak.IsHard: output.Add(new LineBreak()); break;
                 case LineBreakInline: output.Add(new Run(" ")); break;
                 case LinkInline link when link.IsImage: output.Add(new Run($"[{_image}: {InlinePlainText(link, output)}]")); break;
-                case LinkInline link: AppendInlines(link, output, depth + 1); break;
+                case LinkInline link:
+                    var target = link.Url ?? string.Empty;
+                    var candidate = _linkContext is null ? null : BrowseSourceDocuments.ResolveRelativeTarget(
+                        _linkContext.OriginRelativePath, target, _linkContext.Candidates);
+                    if (candidate is not null && _linkCommand is not null)
+                    {
+                        output.Add(new InlineUIContainer
+                        {
+                            Child = new Button { Content = new TextBlock { Text = PlainLabel(link) },
+                                Command = _linkCommand, CommandParameter = new MarkdownLinkProposal(_linkContext!, candidate), Padding = new Thickness(2, 0) }
+                        });
+                    }
+                    else
+                    {
+                        AppendInlines(link, output, depth + 1);
+                        output.Add(new Run($" [{_linkUnavailable}]") { FontStyle = FontStyle.Italic });
+                    }
+                    break;
                 case EmphasisInline emphasis when depth < MaxDepth:
                     Span span = emphasis.DelimiterCount > 1 ? new Bold() : new Italic();
                     AppendInlines(emphasis, span.Inlines, depth + 1);
@@ -258,6 +286,23 @@ internal sealed class MarkdownDocumentRenderer
                     break;
             }
         }
+    }
+
+    private static string PlainLabel(LinkInline link)
+    {
+        var text = new StringBuilder();
+        void Append(ContainerInline container, int depth)
+        {
+            if (depth > MaxDepth) return;
+            for (var node = container.FirstChild; node is not null && text.Length < MaxFallbackLength; node = node.NextSibling)
+            {
+                if (node is LiteralInline literal) text.Append(literal.Content);
+                else if (node is CodeInline code) text.Append(code.Content);
+                else if (node is ContainerInline nested) Append(nested, depth + 1);
+            }
+        }
+        Append(link, 0);
+        return text.Length == 0 ? link.Url ?? string.Empty : text.ToString();
     }
 
     private string InlinePlainText(ContainerInline container, InlineCollection output, int depth = 0)

@@ -9,6 +9,24 @@ public sealed class BrowseSourceDocumentsTests
     private static readonly SourceGrant Grant = new("source-a", Path.Combine(Path.GetTempPath(), "source-a"), true);
 
     [Fact, Trait("Suite", "Unit")]
+    public void RelativeLinkResolvesFromOriginDirectoryAndReturnsOnlyListedCandidate()
+    {
+        var root = new MarkdownDocumentCandidate("guide.md", 1);
+        var nested = new MarkdownDocumentCandidate("docs/guide.md", 2);
+        var other = new MarkdownDocumentCandidate("other/guide.md", 3);
+        MarkdownDocumentCandidate[] candidates = [root, nested, other];
+
+        Assert.Same(nested, BrowseSourceDocuments.ResolveRelativeTarget("docs/index.md", "./guide.md", candidates));
+        Assert.Same(root, BrowseSourceDocuments.ResolveRelativeTarget("docs/index.md", "../guide.md", candidates));
+        Assert.Null(BrowseSourceDocuments.ResolveRelativeTarget("docs/index.md", "other/guide.md", candidates));
+        Assert.Null(BrowseSourceDocuments.ResolveRelativeTarget("index.md", "../guide.md", candidates));
+        Assert.Null(BrowseSourceDocuments.ResolveRelativeTarget("docs/index.md", "https://host/guide.md", candidates));
+        Assert.Null(BrowseSourceDocuments.ResolveRelativeTarget("docs/index.md", "/guide.md", candidates));
+        Assert.Null(BrowseSourceDocuments.ResolveRelativeTarget("docs/index.md", "guide.md#section", candidates));
+        Assert.Null(BrowseSourceDocuments.ResolveRelativeTarget("docs/index.md", "guide.md?download=1", candidates));
+    }
+
+    [Fact, Trait("Suite", "Unit")]
     public async Task ListingRequiresCurrentScopeAndAnActiveBoundGrant()
     {
         var browser = new FakeBrowser();
@@ -64,8 +82,28 @@ public sealed class BrowseSourceDocumentsTests
         browser.Candidates = [candidate with { Length = 5 }];
         browser.ResetCounts();
         var rejected = await useCase.OpenAsync(session, Workspace, Grant, [Grant], candidate);
-        Assert.Equal(BrowseSourceDisposition.NotAuthorized, rejected.Disposition);
+        Assert.Equal(BrowseSourceDisposition.Unavailable, rejected.Disposition);
+        Assert.Equal("candidate-unavailable", rejected.ErrorCode);
         Assert.Null(rejected.Document);
+        Assert.Equal(0, browser.OpenCalls);
+    }
+
+    [Fact, Trait("Suite", "Unit")]
+    public async Task MissingCandidateIsUnavailableButARevokedGrantStillFailsClosed()
+    {
+        var candidate = new MarkdownDocumentCandidate("folder/note.md", 4);
+        var browser = new FakeBrowser { Candidates = [] };
+        var active = new FakeGrantReader(Workspace, [Grant]);
+        var missing = await new BrowseSourceDocuments(browser).OpenAsync(active, Workspace, Grant, [Grant], candidate);
+        Assert.Equal(BrowseSourceDisposition.Unavailable, missing.Disposition);
+        Assert.Equal("candidate-unavailable", missing.ErrorCode);
+        Assert.Null(missing.Document);
+        Assert.Equal(0, browser.OpenCalls);
+
+        var revoked = new FakeGrantReader(Workspace, [Grant], [Grant with { IsEnabled = false }]);
+        var denied = await new BrowseSourceDocuments(browser).OpenAsync(revoked, Workspace, Grant, [Grant], candidate);
+        Assert.Equal(BrowseSourceDisposition.NotAuthorized, denied.Disposition);
+        Assert.Null(denied.Document);
         Assert.Equal(0, browser.OpenCalls);
     }
 

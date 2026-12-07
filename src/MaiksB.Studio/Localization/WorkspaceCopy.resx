@@ -59,4 +59,6 @@
   <data name="BrowseUnselected" xml:space="preserve"><value>Wähle eine freigegebene Quelle aus, um ihre Dokumente anzuzeigen.</value></data>
   <data name="BrowseOpening" xml:space="preserve"><value>Dokument wird geöffnet …</value></data>
   <data name="BrowseOpenUnavailable" xml:space="preserve"><value>Das ausgewählte Dokument ist nicht mehr verfügbar.</value></data>
+  <data name="BackDocument" xml:space="preserve"><value>Zurück</value></data>
+  <data name="MarkdownLinkUnavailable" xml:space="preserve"><value>Interner Link ist in der aktuellen Quellenliste nicht verfügbar</value></data>
 </root>

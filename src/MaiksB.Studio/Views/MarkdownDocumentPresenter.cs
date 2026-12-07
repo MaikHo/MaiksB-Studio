@@ -1,6 +1,8 @@
 using Avalonia;
 using Avalonia.Controls;
+using System.Windows.Input;
 using MaiksB.Studio.Core.Sources;
+using MaiksB.Studio.ViewModels;
 
 namespace MaiksB.Studio.Views;
 
@@ -20,6 +22,15 @@ public sealed class MarkdownDocumentPresenter : ContentControl
     /// <summary>Avalonia property for the inert image label.</summary>
     public static readonly StyledProperty<string> ImageNotLoadedProperty =
         AvaloniaProperty.Register<MarkdownDocumentPresenter, string>(nameof(ImageNotLoaded), "Image not loaded");
+    /// <summary>Localized label for internal links that are not in the current authorized listing.</summary>
+    public static readonly StyledProperty<string> LinkUnavailableProperty =
+        AvaloniaProperty.Register<MarkdownDocumentPresenter, string>(nameof(LinkUnavailable), "Link unavailable in this source");
+    /// <summary>Command that receives an explicit, relative Markdown target after a user activates a link.</summary>
+    public static readonly StyledProperty<ICommand?> LinkCommandProperty =
+        AvaloniaProperty.Register<MarkdownDocumentPresenter, ICommand?>(nameof(LinkCommand));
+    /// <summary>Authority snapshot bound to the exact source document currently displayed.</summary>
+    public static readonly StyledProperty<PresentedDocumentLinkContext?> LinkContextProperty =
+        AvaloniaProperty.Register<MarkdownDocumentPresenter, PresentedDocumentLinkContext?>(nameof(LinkContext));
 
     /// <summary>Localized label used when Markdown content is outside the supported subset.</summary>
     public string UnsupportedContent { get => GetValue(UnsupportedContentProperty); set => SetValue(UnsupportedContentProperty, value); }
@@ -27,6 +38,12 @@ public sealed class MarkdownDocumentPresenter : ContentControl
     public string RenderLimitReached { get => GetValue(RenderLimitReachedProperty); set => SetValue(RenderLimitReachedProperty, value); }
     /// <summary>Localized label shown instead of loading an image.</summary>
     public string ImageNotLoaded { get => GetValue(ImageNotLoadedProperty); set => SetValue(ImageNotLoadedProperty, value); }
+    /// <summary>Localized explanation shown for non-navigable link targets.</summary>
+    public string LinkUnavailable { get => GetValue(LinkUnavailableProperty); set => SetValue(LinkUnavailableProperty, value); }
+    /// <summary>Explicit UI command for user-activated internal link targets.</summary>
+    public ICommand? LinkCommand { get => GetValue(LinkCommandProperty); set => SetValue(LinkCommandProperty, value); }
+    /// <summary>Navigation identity for this exact displayed source projection.</summary>
+    public PresentedDocumentLinkContext? LinkContext { get => GetValue(LinkContextProperty); set => SetValue(LinkContextProperty, value); }
 
     /// <summary>Gets or sets the selected document rendered by this control.</summary>
     public MarkdownDocument? Document
@@ -40,10 +57,12 @@ public sealed class MarkdownDocumentPresenter : ContentControl
     {
         base.OnPropertyChanged(change);
         if (change.Property == DocumentProperty || change.Property == UnsupportedContentProperty ||
-            change.Property == RenderLimitReachedProperty || change.Property == ImageNotLoadedProperty)
+            change.Property == RenderLimitReachedProperty || change.Property == ImageNotLoadedProperty ||
+            change.Property == LinkUnavailableProperty || change.Property == LinkCommandProperty || change.Property == LinkContextProperty)
         {
             Content = Document is { } document
-                ? new MarkdownDocumentRenderer(UnsupportedContent, RenderLimitReached, ImageNotLoaded).Create(document.Content)
+                ? new MarkdownDocumentRenderer(UnsupportedContent, RenderLimitReached, ImageNotLoaded,
+                    LinkUnavailable, LinkCommand, LinkContext).Create(document.Content)
                 : null;
         }
     }
