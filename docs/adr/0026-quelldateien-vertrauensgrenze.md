@@ -1,8 +1,8 @@
 # ADR 0026: Vertrauensgrenze beim Lesen freigegebener Quelldateien
 
-- Status: **Vorgeschlagen / nicht entschieden**; keine Produkt- oder Releasefreigabe
+- Status: **Option A als Vertrauensgrenze für v1 durch den Product Owner akzeptiert**; keine technische Implementierungs- oder Releasefreigabe
 - Datum: 2026-12-07
-- Scope: Entscheidungsvorbereitung zu Issue #26; #11 bleibt ein separates Release-Gate
+- Scope: Einordnung der weiterhin offenen technischen Fragen aus Issue #26 unter der festgelegten v1-Nutzungsgrenze; #11 bleibt ein separates Release-Gate
 - Prüfstand: `0a3f1ea8328fac8368e1407342e2346b1bc051bf`
 
 ## Anlass
@@ -21,17 +21,19 @@ Auch ein später gebundener Handle würde zunächst nur das geöffnete Objekt ad
 
 Die integrierte Probe aus [#87](https://github.com/MaikHo/MaiksB-Studio/pull/87) ist ein nützliches, enges Datenorakel: bei aktivem Grant erhält ein echter temporärer SQLite-/FTS-Workspace den alten Treffer, wenn ein synthetisches Ergebnis abgelehnt wird; ein vollständiges Ergebnis ersetzt ihn. Der unabhängige Testreview berichtet 291/291 Solutiontests und dokumentiert den CI-Stand zu diesem Reviewzeitpunkt ([Abnahme und Grenzen](https://github.com/MaikHo/MaiksB-Studio/pull/87#issuecomment-7489295406)); der gesonderte finale Integrationsentscheid belegt nach unverändertem Basis-/Head-Stand 5/5 CI-Jobs ([Votum](https://github.com/MaikHo/MaiksB-Studio/pull/87#issuecomment-7489311666)). Das belegt Index-/Grantfolgen dieses Falls, nicht die Identität des geöffneten Dateisystemobjekts.
 
-## Vertrauensoptionen und vorläufige Empfehlung
+## Vertrauensoptionen und v1-Entscheidung
 
 ### A. Explizit benutzerkontrollierte lokale Quellen (KISS-Baseline)
 
-Annahme: Die Person wählt und kontrolliert die Quelle; die Anwendung schützt gegen gewöhnliche Änderungen oder Fehler, verlangt gültige Grants und veröffentlicht bei unvollständigem Lesen keine Teilresultate. Ein absichtlich feindlicher lokaler Prozess mit Schreibzugriff auf denselben Quellbaum gehört nicht zur angenommenen Schutzgrenze. Der Scanner ist keine Sicherheitsbarriere zwischen Prozessen mit derselben Benutzeridentität. Ob ein gewählter Pfad ein lokales Dateisystem, einen Mount oder ein Wechselmedium bezeichnet, ist im vorhandenen Produkt nicht zuverlässig als Sicherheitsstufe feststellbar.
+**Entschiedene Nutzungsgrenze für v1:** Quellen sollen selbst kontrollierte lokale Quellen sein. Nutzer:innen dürfen dafür keine Ordner verwenden, in die andere nicht vertrauenswürdige Personen oder Prozesse gleichzeitig schreiben können. Die Anwendung erkennt oder erzwingt diese Grenze derzeit nicht automatisch. Sie bietet keine Isolation gegen bösartige lokale Konkurrenz; der Scanner ist keine Sicherheitsbarriere zwischen Prozessen mit derselben Benutzeridentität. Die Wahl eines Ordners oder eine unveränderte Pfadzeichenfolge beweist diese Vertrauensannahme nicht.
 
-Dies ist die verhältnismäßige Empfehlung für den bestehenden lokalen Desktop-Schnitt, **falls der Product Owner diese Vertrauensannahme ausdrücklich akzeptiert**. Sie erhält den bestehenden Use-Case-/Infrastructure-Schnitt und erfordert keine parallele native Abstraktion. Sie darf nicht als Schutz gegen feindliche lokale Konkurrenz, Kontenübernahme, Administrator oder Kernel formuliert werden.
+Aus dieser Entscheidung folgt keine pauschale Unterstützung oder Ablehnung von Mounts, Wechseldatenträgern, freigegebenen oder synchronisierten Verzeichnissen. Die Anwendung klassifiziert solche Umgebungen nicht automatisch. Nutzer:innen müssen selbst beurteilen, ob die Quelle unter ihrer Kontrolle steht und keine nicht vertrauenswürdigen gleichzeitigen Schreiber hat. Die Entscheidung begründet keine Garantie gegen Kontenübernahme, Administrator oder Kernel.
+
+Diese Grenze erhält den bestehenden Use-Case-/Infrastructure-Schnitt und erfordert keine parallele native Abstraktion. Sie darf nicht als Schutz gegen feindliche lokale Konkurrenz, Kontenübernahme, Administrator oder Kernel formuliert werden.
 
 ### B. Optionaler strikt rootgebundener Native Reader in Infrastructure
 
-Falls der Product Owner die Baseline nicht akzeptiert, kann ein einzelner Infrastructure-Reader als möglicher nächster Schnitt untersucht werden. Sein noch zu spezifizierender Vertrag müsste einen vom gewährten Root aus aufgelösten, tatsächlich geöffneten regulären Gegenstand lesen, die bestehenden Größenlimits einhalten und Ablehnung/Unverfügbarkeit statt Bytes oder eines leeren vollständigen Scans zurückgeben. Core behielte Grant-, Workspace- und Scope-Autorität; Views und ViewModels bekämen keine Datei- oder Sicherheitslogik. Bestehende Core-Verträge wären zunächst weiterzuverwenden, soweit sie diesen Vertrag korrekt ausdrücken. Das wäre erst nach genauer Vertrags- und Plattformprüfung zu entscheiden.
+Nur falls die Schutzanforderung später ausdrücklich geändert wird, kann ein einzelner Infrastructure-Reader als möglicher nächster Schnitt untersucht werden. Sein noch zu spezifizierender Vertrag müsste einen vom gewährten Root aus aufgelösten, tatsächlich geöffneten regulären Gegenstand lesen, die bestehenden Größenlimits einhalten und Ablehnung/Unverfügbarkeit statt Bytes oder eines leeren vollständigen Scans zurückgeben. Core behielte Grant-, Workspace- und Scope-Autorität; Views und ViewModels bekämen keine Datei- oder Sicherheitslogik. Bestehende Core-Verträge wären zunächst weiterzuverwenden, soweit sie diesen Vertrag korrekt ausdrücken. Das wäre erst nach genauer Vertrags- und Plattformprüfung zu entscheiden.
 
 **Linux-Kandidat:** [`openat2(2)`](https://man7.org/linux/man-pages/man2/openat2.2.html) stellt Root-bezogene Auflösungsregeln wie `RESOLVE_BENEATH`/`RESOLVE_IN_ROOT` und Link-Regeln bereit. Die Linux man-pages nennen Linux 5.6 als Einführung. Der Aufruf ist ein Linux-Systemaufruf ohne glibc-Wrapper; ein Adapter müsste ABI, `syscall`-Übergabe, unterstützte Kernel, Root-Handle, Dateityp, Limits und Fehler wie `EAGAIN` auf den tatsächlich zugelassenen Dateisystemen belegen. Eine strengere Betriebsart darf bei fehlender Fähigkeit nicht still auf den aktuellen Pfad-Open zurückfallen.
 
@@ -49,15 +51,14 @@ Der Desktop zielt auf `net10.0`; [sein Projekt](../../src/MaiksB.Studio/MaiksB.S
 
 Wenn die Anforderung auch einen feindlichen lokalen Prozess mit derselben Benutzeridentität umfasst oder die Quelldateien nicht vertrauenswürdig sind, wäre ein Worker unter derselben Identität keine zusätzliche Sicherheitsgrenze. Eine stärkere Alternative wäre ein separat berechtigter Account oder eine vom Betriebssystem erzwungene Sandbox mit minimalem Zugriff ausschließlich auf freigegebene Quellen, eng begrenztem IPC, Nichtvererbung unnötiger Handles und kontrollierter Lebensdauer. ACLs, Dateiauswahl, Betrieb, Portabilität und Wiederherstellung wären Teil des Entwurfs. Das ist deutlich teurer, plattformabhängig und kein Anlass, eine allgemeine Sandbox selbst zu bauen. Auch dies schützt nicht automatisch gegen Administrator- oder Kernelkontrolle.
 
-## Noch nötige Entscheidung des Product Owners
+## Noch offene Produktfragen
 
-Vor einer Produktänderung muss der Owner entscheiden:
+Die Vertrauensgrenze Option A für v1 ist entschieden. Vor einem späteren stärkeren Schutz oder einer Ausweitung der Produktgrenze wären gesonderte Entscheidungen nötig:
 
-1. Akzeptiert B-Studio als Einsatzgrenze ausdrücklich die benutzerkontrollierte Quelle und den Ausschluss eines feindlichen konkurrierenden Prozesses mit Schreibzugriff? Sind Mounts/Wechselmedien darin enthalten, obwohl das Programm sie nicht zuverlässig klassifiziert?
-2. Falls nicht: Gegen welchen konkreten Angreifer muss Schutz gelten und auf welchen OS-Versionen/Architekturen muss die Anwendung ihn anbieten? Genügt ein optionaler Native Reader, dessen Capability bei fehlender Unterstützung geschlossen ausfällt?
-3. Falls der geforderte Schutz eine getrennte OS-Identität verlangt: Sind Installation, Quellfreigabe und Betrieb eines minimalprivilegierten Readers überhaupt Produktanforderung?
+1. Falls stärkerer Schutz gefordert wird: Gegen welchen konkreten Angreifer und auf welchen OS-Versionen/Architekturen muss er gelten? Genügt ein optionaler Native Reader, dessen Capability bei fehlender Unterstützung geschlossen ausfällt?
+2. Falls eine getrennte OS-Identität verlangt wird: Sind Installation, Quellfreigabe und Betrieb eines minimalprivilegierten Readers Produktanforderung?
 
-**KISS-Empfehlung:** Option A beibehalten, sofern der Owner sie für den vorgesehenen lokalen Desktopbetrieb akzeptiert. Option B erst dann als begrenzten Infrastructure-Schnitt entwerfen, wenn eine konkrete stärkere Schutzanforderung und Zielplattformen benannt sind. Option C nur bei einer echten OS-Isolationsanforderung verfolgen. Dieser ADR-Entwurf nimmt die Entscheidung nicht vorweg.
+**KISS-Folge:** Option A ist die festgelegte Vertrauensgrenze für v1. Option B darf erst als begrenzter Infrastructure-Schnitt entworfen werden, wenn eine konkrete stärkere Schutzanforderung und Zielplattformen benannt sind. Option C setzt eine echte OS-Isolationsanforderung voraus.
 
 ## Architekturgrenzen, defensive Orakel und Restnachweise
 

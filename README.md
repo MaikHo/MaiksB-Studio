@@ -2,6 +2,8 @@
 
 Eine lokale Wissenswerkbank für Linux, macOS und Windows. Die Avalonia-Shell öffnet lokal ausgewählte Workspaces und lesende Markdown-Quellen. Sie zeigt Markdown als native Controls an und bietet begrenzte lokale FTS5-Suche, manuellen Abgleich und Quellenwiderruf. Es gibt keine Telemetrie, Modellanbindung oder Netzwerkfunktion.
 
+Für v1 sollen nur selbst kontrollierte lokale Quellen verwendet werden. Die Anwendung erkennt oder erzwingt diese Nutzungsgrenze nicht automatisch; siehe [ADR 0026](docs/adr/0026-quelldateien-vertrauensgrenze.md).
+
 **Projektstand:** Die [Grundarchitektur ist freigegeben](docs/architektur-freigabe.md). Der [Abnahmebericht zum Offline-Explorer](docs/abnahme-offline-explorer-v1.md) belegt Wiederöffnung persistierter Quellen und interne Markdown-Navigation. Das ist keine Produkt- oder Releasefreigabe. Die weitere Entwicklung läuft in kleinen, getrennten Schritten; verbindliche Grenzen und Abhängigkeiten stehen in der [Roadmap](docs/roadmap.md).
 
 ## Entwickeln
