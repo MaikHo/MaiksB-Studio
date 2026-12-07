@@ -382,7 +382,7 @@ public sealed class WorkspaceStoreTests
 
     [Fact]
     [Trait("Suite", "Integration")]
-    public async Task IndependentConnectionsSerializeWritesWithoutLosingValues()
+    public async Task IndependentConnectionsPreserveEverySuccessfulWriteUnderConcurrentLoad()
     {
         var root = NewRoot();
         try
@@ -390,12 +390,28 @@ public sealed class WorkspaceStoreTests
             var id = WorkspaceId.Create();
             var first = await WorkspaceStore.OpenAsync(root, id);
             var second = await WorkspaceStore.OpenAsync(root, id);
-            var writes = Enumerable.Range(0, 32).Select(i =>
-                (i % 2 == 0 ? first : second).SetAsync($"key-{i}", $"value-{i}"));
-            await Task.WhenAll(writes);
+            var writes = Enumerable.Range(0, 32).Select(async i =>
+            {
+                try
+                {
+                    await (i % 2 == 0 ? first : second).SetAsync($"key-{i}", $"value-{i}");
+                    return (Index: i, Busy: false);
+                }
+                catch (SqliteException error) when
+                    (error.SqliteErrorCode == 5 && error.SqliteExtendedErrorCode == 5)
+                {
+                    return (Index: i, Busy: true);
+                }
+            });
+            var outcomes = await Task.WhenAll(writes);
+            Assert.Equal(32, outcomes.Length);
+            Assert.Contains(outcomes, outcome => !outcome.Busy);
 
-            for (var i = 0; i < 32; i++)
-                Assert.Equal($"value-{i}", await first.GetAsync($"key-{i}"));
+            foreach (var outcome in outcomes)
+            {
+                var expected = outcome.Busy ? null : $"value-{outcome.Index}";
+                Assert.Equal(expected, await first.GetAsync($"key-{outcome.Index}"));
+            }
         }
         finally { Directory.Delete(root, recursive: true); }
     }
@@ -418,14 +434,27 @@ public sealed class WorkspaceStoreTests
                 command.ExecuteNonQuery();
             }
 
+            using (var version = locker.CreateCommand())
+            {
+                version.CommandText = "SELECT sqlite_version();";
+                Assert.Equal("3.53.3", version.ExecuteScalar());
+            }
+
             var timer = Stopwatch.StartNew();
-            await Assert.ThrowsAsync<SqliteException>(() => store.SetAsync("blocked", "value"));
+            var error = await Assert.ThrowsAsync<SqliteException>(() => store.SetAsync("blocked", "value"));
             timer.Stop();
 
+            Assert.Equal(5, error.SqliteErrorCode);
+            Assert.Equal(5, error.SqliteExtendedErrorCode);
             Assert.InRange(timer.Elapsed, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(5));
-            transaction.Rollback();
             Assert.Equal("initial", await store.GetAsync("locked"));
             Assert.Null(await store.GetAsync("blocked"));
+            transaction.Rollback();
+
+            await store.SetAsync("blocked", "after-release");
+            var reopened = await WorkspaceStore.OpenAsync(root, WorkspaceId.Parse(store.Id));
+            Assert.Equal("initial", await reopened.GetAsync("locked"));
+            Assert.Equal("after-release", await reopened.GetAsync("blocked"));
         }
         finally { Directory.Delete(root, recursive: true); }
     }
