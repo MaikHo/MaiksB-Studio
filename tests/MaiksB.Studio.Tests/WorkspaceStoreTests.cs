@@ -405,6 +405,7 @@ public sealed class WorkspaceStoreTests
             });
             var outcomes = await Task.WhenAll(writes);
             Assert.Equal(32, outcomes.Length);
+            Assert.Contains(outcomes, outcome => !outcome.Busy);
 
             foreach (var outcome in outcomes)
             {
