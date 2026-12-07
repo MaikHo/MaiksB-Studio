@@ -46,6 +46,51 @@ public interface IWorkspaceSession : ISearchIndex, IWorkspaceReconciliationSessi
     Task<SourceIndexCleanupDisposition> CleanupRevokedSourceAsync(string sourceId, CancellationToken cancellationToken = default);
 }
 
+/// <summary>Workspace-bound capability for creating an explicit local snapshot of authoritative state.</summary>
+public interface IWorkspaceSnapshotStore
+{
+    /// <summary>Identity of the workspace represented by this snapshot capability.</summary>
+    string WorkspaceId { get; }
+
+    /// <summary>Creates a validated snapshot at the caller-selected local destination.</summary>
+    Task<WorkspaceSnapshotResult> CreateSnapshotAsync(string workspaceId, string destinationPath,
+        CancellationToken cancellationToken);
+}
+
+/// <summary>Safe outcome of an explicit workspace snapshot request.</summary>
+public enum WorkspaceSnapshotStatus
+{
+    /// <summary>Snapshot was completely copied, validated and published.</summary>
+    Created,
+    /// <summary>The selected identity did not match the bound workspace capability.</summary>
+    WorkspaceMismatch,
+    /// <summary>The destination already existed and was left unchanged.</summary>
+    DestinationExists,
+    /// <summary>The selected destination is inside the application's managed workspace persistence root.</summary>
+    DestinationNotAllowed,
+    /// <summary>Cancellation was observed before publication.</summary>
+    Cancelled,
+    /// <summary>The snapshot could not be safely created or published.</summary>
+    Failed
+}
+
+/// <summary>Snapshot outcome; contains no file contents or raw adapter error.</summary>
+public sealed record WorkspaceSnapshotResult(WorkspaceSnapshotStatus Status);
+
+/// <summary>Coordinates an explicit snapshot request against the selected workspace capability.</summary>
+public sealed class CreateWorkspaceSnapshot
+{
+    /// <summary>Creates a snapshot only when the supplied capability is bound to the selected workspace.</summary>
+    public Task<WorkspaceSnapshotResult> ExecuteAsync(WorkspaceId selectedWorkspace,
+        IWorkspaceSnapshotStore snapshotStore, string destinationPath, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(snapshotStore);
+        if (!string.Equals(selectedWorkspace.Value, snapshotStore.WorkspaceId, StringComparison.Ordinal))
+            return Task.FromResult(new WorkspaceSnapshotResult(WorkspaceSnapshotStatus.WorkspaceMismatch));
+        return snapshotStore.CreateSnapshotAsync(selectedWorkspace.Value, destinationPath, cancellationToken);
+    }
+}
+
 /// <summary>Opens the separated SQLite files for the explicit identity resolved by the application workflow.</summary>
 public interface IWorkspaceSessionFactory
 {
