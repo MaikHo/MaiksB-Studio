@@ -157,6 +157,8 @@ public sealed class WorkspaceWindowSmokeTests
             var sourceList = FindSourceControl<ListBox>(window, "SourceListBox");
             var notice = FindSourceControl<TextBlock>(window, "SourceTrustNotice");
             var importButton = FindSourceControl<Button>(window, "ImportButton");
+            var sourceManagerScrollViewer = FindSourceControl<ScrollViewer>(window, "SourceManagerScrollViewer");
+            sourceManagerScrollViewer.ApplyTemplate();
             sourceList.ItemsSource = Enumerable.Range(1, 24)
                 .Select(index => new SyntheticSourceRow($"/synthetic/long-source-{index:00}"))
                 .ToArray();
@@ -171,9 +173,21 @@ public sealed class WorkspaceWindowSmokeTests
             Assert.Equal(TextWrapping.Wrap, notice.TextWrapping);
             Assert.True(notice.Bounds.Width > 0);
             Assert.True(notice.Bounds.Height > 0);
-            Assert.True(sourceView.Content is ScrollViewer { VerticalScrollBarVisibility: ScrollBarVisibility.Auto } shellScrollViewer &&
-                shellScrollViewer.Content is StackPanel stack && stack.Children.IndexOf(notice) < stack.Children.IndexOf(importButton));
+            Assert.True(sourceView.Content is Grid { ClipToBounds: true } sourceGrid &&
+                Grid.GetRow(sourceManagerScrollViewer) == 0 && Grid.GetRow(notice) == 1 && Grid.GetRow(importButton) == 2 &&
+                sourceManagerScrollViewer.Content is StackPanel sourceActions && sourceActions.Children.Contains(sourceList) &&
+                sourceActions.Children.Contains(FindSourceControl<Button>(window, "RetryRevocationCleanupButton")) &&
+                sourceActions.Children.Contains(FindSourceControl<Button>(window, "CancelImportButton")) &&
+                sourceActions.Children.Contains(FindSourceControl<Button>(window, "ReindexButton")) &&
+                sourceActions.Children.Contains(FindSourceControl<Button>(window, "RevokeButton")) &&
+                sourceActions.Children.Contains(FindSourceControl<TextBlock>(window, "SourceStatus")) &&
+                sourceActions.Children.Contains(FindSourceControl<TextBlock>(window, "OperationErrorMessage")));
             Assert.Equal("Nutze nur selbst kontrollierte Ordner. B-Studio erkennt oder verhindert keine gleichzeitigen Schreibzugriffe durch nicht vertrauenswürdige Personen oder Prozesse.", notice.Text);
+            Assert.Equal(ScrollBarVisibility.Auto, sourceManagerScrollViewer.VerticalScrollBarVisibility);
+            Assert.Equal(0, sourceManagerScrollViewer.Offset.Y);
+            Assert.True(sourceManagerScrollViewer.Bounds.Height > 0);
+            AssertControlWithinContainer(notice, (Grid)sourceView.Content);
+            AssertControlWithinContainer(importButton, (Grid)sourceView.Content);
             AssertControlWithinClient(notice, window);
             AssertControlWithinClient(importButton, window);
 
@@ -181,6 +195,9 @@ public sealed class WorkspaceWindowSmokeTests
             LayoutWindow(window);
             Assert.True(notice.IsVisible);
             Assert.Equal("Use only folders you control. B-Studio does not detect or prevent simultaneous writes by untrusted people or processes.", notice.Text);
+            Assert.Equal(0, sourceManagerScrollViewer.Offset.Y);
+            AssertControlWithinContainer(notice, (Grid)sourceView.Content);
+            AssertControlWithinContainer(importButton, (Grid)sourceView.Content);
             AssertControlWithinClient(notice, window);
             AssertControlWithinClient(importButton, window);
 
@@ -188,6 +205,9 @@ public sealed class WorkspaceWindowSmokeTests
             LayoutWindow(window);
             Assert.True(notice.IsVisible);
             Assert.Equal("Nutze nur selbst kontrollierte Ordner. B-Studio erkennt oder verhindert keine gleichzeitigen Schreibzugriffe durch nicht vertrauenswürdige Personen oder Prozesse.", notice.Text);
+            Assert.Equal(0, sourceManagerScrollViewer.Offset.Y);
+            AssertControlWithinContainer(notice, (Grid)sourceView.Content);
+            AssertControlWithinContainer(importButton, (Grid)sourceView.Content);
             AssertControlWithinClient(notice, window);
             AssertControlWithinClient(importButton, window);
         }
@@ -208,6 +228,15 @@ public sealed class WorkspaceWindowSmokeTests
         Assert.True(topLeft.Value.X + control.Bounds.Width <= window.ClientSize.Width);
         Assert.True(topLeft.Value.Y + control.Bounds.Height <= window.ClientSize.Height,
             $"{control.Name} bottom={topLeft.Value.Y + control.Bounds.Height}, clientHeight={window.ClientSize.Height}, bounds={control.Bounds}.");
+    }
+
+    private static void AssertControlWithinContainer(Control control, Control container)
+    {
+        var topLeft = control.TranslatePoint(new Point(0, 0), container);
+        Assert.True(topLeft.HasValue);
+        Assert.True(topLeft.Value.Y >= 0);
+        Assert.True(topLeft.Value.Y + control.Bounds.Height <= container.Bounds.Height,
+            $"{control.Name} bottom={topLeft.Value.Y + control.Bounds.Height}, clipHeight={container.Bounds.Height}, bounds={control.Bounds}.");
     }
 
     private sealed record SyntheticSourceRow(string Root);
