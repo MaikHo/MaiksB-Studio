@@ -151,6 +151,68 @@ public sealed class WorkspaceMigrationTests
         }
     }
 
+    [Fact, Trait("Suite", "Integration")]
+    public async Task DeniedCommitAfterWorkspaceUpgradeMutationsRollsBackAndNormalOpenRecovers()
+    {
+        var dataRoot = NewRoot();
+        try
+        {
+            var id = WorkspaceId.Create();
+            var directory = Path.Combine(dataRoot, id.Value);
+            Directory.CreateDirectory(directory);
+            var workspacePath = Path.Combine(directory, "workspace.sqlite");
+            CreateLegacyDatabase(workspacePath, id, "workspace", 1, "profile", "preserve-on-rollback");
+
+            var observed = new HashSet<string>(StringComparer.Ordinal);
+            var deniedCommit = false;
+            using (var connection = SqliteTestConnectionFactory.Open(workspacePath))
+            {
+                var authorizer = new SQLitePCL.strdelegate_authorizer((_, action, first, second, _, _) =>
+                {
+                    if (action == SQLitePCL.raw.SQLITE_ALTER_TABLE && second == "workspace_identity")
+                        observed.Add("alter-identity");
+                    if (action == SQLitePCL.raw.SQLITE_UPDATE && first == "workspace_identity" && second == "kind")
+                        observed.Add("assign-role");
+                    if (action == SQLitePCL.raw.SQLITE_CREATE_TABLE && first == "source_grants")
+                        observed.Add("create-grants");
+                    if (action == SQLitePCL.raw.SQLITE_PRAGMA && first == "user_version" && second == "3")
+                        observed.Add("set-version");
+                    if (action == SQLitePCL.raw.SQLITE_TRANSACTION && first == "COMMIT" &&
+                        observed.Contains("alter-identity") && observed.Contains("assign-role") &&
+                        observed.Contains("create-grants") && observed.Contains("set-version"))
+                    {
+                        deniedCommit = true;
+                        return SQLitePCL.raw.SQLITE_DENY;
+                    }
+                    return SQLitePCL.raw.SQLITE_OK;
+                });
+                Assert.Equal(SQLitePCL.raw.SQLITE_OK,
+                    SQLitePCL.raw.sqlite3_set_authorizer(connection.Handle, authorizer, null));
+
+                Assert.Throws<WorkspaceDatabaseException>(() => WorkspaceDatabaseFiles.Initialize(
+                    connection, id, WorkspaceDatabaseFiles.DatabaseKind.Workspace));
+            }
+
+            Assert.True(deniedCommit, "The only denial must occur at COMMIT after the upgrade statements.");
+            Assert.Contains("alter-identity", observed);
+            Assert.Contains("assign-role", observed);
+            Assert.Contains("create-grants", observed);
+            Assert.Contains("set-version", observed);
+
+            Assert.Equal(1, ReadVersion(workspacePath));
+            Assert.Equal(new[] { "id" }, ReadColumns(workspacePath, "workspace_identity"));
+            Assert.False(ObjectExists(workspacePath, "source_grants"));
+            Assert.Equal("preserve-on-rollback", ReadLegacyValue(workspacePath, "workspace_values", "profile"));
+
+            var store = await WorkspaceStore.OpenAsync(dataRoot, id);
+
+            Assert.Equal("preserve-on-rollback", await store.GetAsync("profile"));
+            AssertMigratedRole(workspacePath, id, "workspace");
+            Assert.True(ObjectExists(workspacePath, "source_grants"));
+        }
+        finally { Directory.Delete(dataRoot, recursive: true); }
+    }
+
     private static void CreateLegacyDatabase(string path, WorkspaceId id, string role, int version,
         string valueKey, string value)
     {
@@ -209,6 +271,26 @@ public sealed class WorkspaceMigrationTests
         command.CommandText = "SELECT 1 FROM sqlite_schema WHERE name = $name;";
         command.Parameters.AddWithValue("$name", name);
         return command.ExecuteScalar() is not null;
+    }
+
+    private static string[] ReadColumns(string path, string table)
+    {
+        using var connection = SqliteTestConnectionFactory.Open(path, SqliteOpenMode.ReadOnly);
+        using var command = connection.CreateCommand();
+        command.CommandText = $"PRAGMA table_info('{table}');";
+        using var reader = command.ExecuteReader();
+        var columns = new List<string>();
+        while (reader.Read()) columns.Add(reader.GetString(1));
+        return columns.ToArray();
+    }
+
+    private static string? ReadLegacyValue(string path, string table, string key)
+    {
+        using var connection = SqliteTestConnectionFactory.Open(path, SqliteOpenMode.ReadOnly);
+        using var command = connection.CreateCommand();
+        command.CommandText = $"SELECT value FROM {table} WHERE key = $key;";
+        command.Parameters.AddWithValue("$key", key);
+        return command.ExecuteScalar() as string;
     }
 
     private static string NewRoot()
