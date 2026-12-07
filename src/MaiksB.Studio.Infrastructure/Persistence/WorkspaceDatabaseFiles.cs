@@ -7,7 +7,7 @@ namespace MaiksB.Studio.Persistence;
 /// <summary>Owns the two role-bound SQLite files and their shared connection/schema policy.</summary>
 internal sealed class WorkspaceDatabaseFiles
 {
-    private enum DatabaseKind { Workspace, Index }
+    internal enum DatabaseKind { Workspace, Index }
     private const int SchemaVersion = 3;
     private const int LegacySchemaVersion = 1;
     private static readonly TimeSpan BusyTimeout = TimeSpan.FromSeconds(2);
@@ -157,6 +157,25 @@ internal sealed class WorkspaceDatabaseFiles
         try
         {
             using var connection = Open(path, SqliteOpenMode.ReadWriteCreate);
+            Initialize(connection, id, kind);
+        }
+        catch (WorkspaceDatabaseException)
+        {
+            throw;
+        }
+        catch (SqliteException exception)
+        {
+            throw ExplainSqliteError(exception);
+        }
+    }
+
+    /// <summary>Initializes or upgrades one already-open, role-bound SQLite file in one transaction.</summary>
+    /// <remarks>The production path opens this connection through the fixed per-role path; this overload
+    /// keeps the exact transaction body testable on one concrete SQLite handle.</remarks>
+    internal static void Initialize(SqliteConnection connection, WorkspaceId id, DatabaseKind kind)
+    {
+        try
+        {
             using var transaction = connection.BeginTransaction(deferred: false);
             var version = ReadSchemaVersion(connection, transaction);
             if (version > SchemaVersion) throw UnsupportedSchema(version);
