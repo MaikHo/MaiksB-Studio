@@ -31,6 +31,7 @@ python3 tools/publish_inventory.py create \
   --lock src/MaiksB.Studio.Infrastructure/packages.lock.json \
   --packages-root "$HOME/.nuget/packages" \
   --source-revision "$(git rev-parse HEAD)" \
+  --inventory-tool-revision "$(git rev-parse HEAD)" \
   --dotnet-sdk-version "$(dotnet --version)" \
   --output /tmp/maiksb-issue11-inventory.json
 python3 tools/publish_inventory.py verify \
@@ -42,7 +43,7 @@ python3 tools/publish_inventory.py verify \
 
 ## Reproduzierbarkeits- und Freigabegrenzen
 
-Auf dem versionierten Projektstand `d5b3ddd2699e2d2bd218d02bd7028eef8a55bee0`, Linux x64, SDK 10.0.404 wurden nach `dotnet clean` zwei getrennte Release-Publishes ausgeführt. Beide enthielten byteidentisch dieselben 51 Dateien: 39 Paketassets (36 verwaltete DLLs und drei native Bibliotheken) sowie zwölf Projekt-/Publish-Ausgaben. Der zweite Publish wurde gegen das aus dem ersten erzeugte Inventar geprüft. Der Build zeigte die schon dokumentierte Avalonia-Warnung AVLN3001 für `MainWindow.axaml`; der Publish endete erfolgreich. Der SDK-NuGet-Reader berechnete die Content-Hashes der gelockten `net10.0`-Pakete; diese stimmten jeweils mit dem Lockfile und, getrennt geprüft, mit den Cache-Metadaten überein. 28 Pakete liefern Assets in dieses Publish-Inventar. Create-Kontrollen wiesen geänderte und fehlende Paketdateien sowie `unknown.bin` zurück.
+Auf dem versionierten Projektstand `d5b3ddd2699e2d2bd218d02bd7028eef8a55bee0`, Linux x64, SDK 10.0.404 wurden nach `dotnet clean` zwei getrennte Release-Publishes ausgeführt. Beide enthielten byteidentisch dieselben 51 Dateien: 39 Paketassets (36 verwaltete DLLs und drei native Bibliotheken) sowie zwölf Projekt-/Publish-Ausgaben. Der zweite Publish wurde gegen das aus dem ersten erzeugte Inventar geprüft. Der Build zeigte die schon dokumentierte Avalonia-Warnung AVLN3001 für `MainWindow.axaml`; der Publish endete erfolgreich. Der SDK-NuGet-Reader berechnete die Content-Hashes der 28 im ausgewählten `linux-x64`-Assetgraph verwendeten Pakete; diese stimmten jeweils mit dem Lockfile und, getrennt geprüft, mit den Cache-Metadaten überein. Create-Kontrollen wiesen geänderte und fehlende Paketdateien sowie `unknown.bin` zurück. Das JSON hält die Revision des Inventarwerkzeugs getrennt von der Revision der Desktop-Projektdateien fest.
 
 Das Orakel belegt die vollständige und unveränderte Dateimenge dieser lokalen Publishes sowie die Paketasset-Zuordnung, keine allgemeine Reproduzierbarkeit über beliebige Quellpfade, SDK-Patches, Umgebungen oder RIDs. Die unabhängig dokumentierte Kontrolle zu #11 zeigt insbesondere pfadabhängige DLL-/PDB-Abweichungen bei verschiedenen Checkout-Wurzeln und 51/51 Übereinstimmung bei zwei frischen Checkouts unter demselben kanonischen Pfad. Diese Prüfung setzt weder XAML-Kompilierung noch Symbole ab.
 

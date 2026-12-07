@@ -225,7 +225,7 @@ def deps_expected_files(deps_path: Path, package_data: dict) -> tuple[dict, dict
 
 
 def create_inventory(publish_dir: Path, deps_path: Path, lockfiles: list[Path], packages_root: Path,
-                     source_revision: str, dotnet_sdk_version: str,
+                     source_revision: str, inventory_tool_revision: str, dotnet_sdk_version: str,
                      content_hash_provider: Callable[[list[Path]], dict[str, str]] | None = None) -> dict:
     files = relative_files(publish_dir)
     if content_hash_provider is None:
@@ -290,6 +290,7 @@ def create_inventory(publish_dir: Path, deps_path: Path, lockfiles: list[Path], 
             "mode": "framework-dependent",
             "project": "src/MaiksB.Studio/MaiksB.Studio.csproj",
             "sourceRevision": source_revision,
+            "inventoryToolRevision": inventory_tool_revision,
             "dotnetSdkVersion": dotnet_sdk_version,
             "wholeArchiveSha256": None,
             "wholeArchiveSha256Note": "No archive is created by this local publish check; this is not the NuGet package archive hash.",
@@ -322,6 +323,7 @@ def main() -> int:
     create.add_argument("--lock", type=Path, action="append", required=True)
     create.add_argument("--packages-root", type=Path, required=True)
     create.add_argument("--source-revision", required=True)
+    create.add_argument("--inventory-tool-revision", required=True)
     create.add_argument("--dotnet-sdk-version", required=True)
     create.add_argument("--output", type=Path, required=True)
     verify = commands.add_parser("verify")
@@ -331,7 +333,7 @@ def main() -> int:
     try:
         if args.command == "create":
             inventory = create_inventory(args.publish_dir, args.deps, args.lock, args.packages_root,
-                                         args.source_revision, args.dotnet_sdk_version)
+                                         args.source_revision, args.inventory_tool_revision, args.dotnet_sdk_version)
             args.output.write_text(json.dumps(inventory, indent=2, sort_keys=True) + "\n", encoding="utf-8")
             print(f"Inventoried {len(inventory['files'])} files: {args.output}")
         else:

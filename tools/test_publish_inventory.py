@@ -81,7 +81,8 @@ class PublishInventoryTests(unittest.TestCase):
 
     def create(self):
         return inventory.create_inventory(
-            self.output, self.deps, [self.lock], self.package_root, "synthetic-revision", "10.0.404",
+            self.output, self.deps, [self.lock], self.package_root, "synthetic-revision",
+            "synthetic-tool-revision", "10.0.404",
             content_hash_provider=self.provider,
         )
 
@@ -100,7 +101,8 @@ class PublishInventoryTests(unittest.TestCase):
         wrong_hash = lambda archives: {str(path.resolve()): "wrong-calculated-value" for path in archives}
         with self.assertRaisesRegex(inventory.InventoryError, "Computed NuGet content hash does not match lockfile"):
             inventory.create_inventory(self.output, self.deps, [self.lock], self.package_root,
-                                       "synthetic-revision", "10.0.404", content_hash_provider=wrong_hash)
+                                       "synthetic-revision", "synthetic-tool-revision", "10.0.404",
+                                       content_hash_provider=wrong_hash)
 
     def test_create_rejects_cache_metadata_that_differs_from_computed_hash(self):
         metadata_path = self.archive.parent / ".nupkg.metadata"
