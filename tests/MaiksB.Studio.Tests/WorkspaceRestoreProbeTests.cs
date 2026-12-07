@@ -77,6 +77,25 @@ public sealed class WorkspaceRestoreProbeTests
             Assert.Equal(RestoreProbeDisposition.Rejected,
                 await RestoreProbeAsync(collidedPath, workspaceId, existingRoot));
 
+            // A future schema must be rejected during the read-only preflight, before any target
+            // directory or staging area exists. The input artifact is never normalized in place.
+            var futureSchemaPath = Path.Combine(root, "future-schema.sqlite");
+            File.Copy(snapshotPath, futureSchemaPath);
+            using (var futureSchema = SqliteTestConnectionFactory.Open(futureSchemaPath))
+            using (var command = futureSchema.CreateCommand())
+            {
+                command.CommandText = "PRAGMA user_version = 999;";
+                command.ExecuteNonQuery();
+            }
+            var futureSchemaBytes = await File.ReadAllBytesAsync(futureSchemaPath);
+            var futureTargetRoot = Path.Combine(root, "future-schema-target");
+            Assert.Equal(RestoreProbeDisposition.Rejected,
+                await RestoreProbeAsync(futureSchemaPath, workspaceId, futureTargetRoot));
+            Assert.False(Directory.Exists(futureTargetRoot));
+            Assert.Empty(Directory.EnumerateFileSystemEntries(root,
+                Path.GetFileName(futureTargetRoot) + ".restore-staging-*"));
+            Assert.Equal(futureSchemaBytes, await File.ReadAllBytesAsync(futureSchemaPath));
+
             Assert.Equal(existingWorkspaceBytes, await File.ReadAllBytesAsync(existingWorkspacePath));
             Assert.Equal(existingIndexBytes, await File.ReadAllBytesAsync(existingIndexPath));
             Assert.Equal(originalWorkspaceBytes, await File.ReadAllBytesAsync(live.WorkspaceFilePath));
