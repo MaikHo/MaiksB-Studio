@@ -1,5 +1,6 @@
 """Focused tests for the separate license/notice staging check."""
 
+import hashlib
 import importlib.util
 import shutil
 import subprocess
@@ -56,6 +57,49 @@ class PublishAttachmentTests(unittest.TestCase):
     def test_accepts_repository_attachments_copied_to_exact_paths(self):
         attachments.verify_attachments(REPOSITORY_ROOT, self.staging)
 
+    def test_avalonia_native_license_matches_pinned_upstream_bytes_and_copyright(self):
+        relative_path = "licenses/AvaloniaUI-Avalonia.Native-11.3.9-LICENSE.txt"
+        source_bytes = (REPOSITORY_ROOT / relative_path).read_bytes()
+        self.assertEqual(len(source_bytes), 1096)
+        self.assertEqual(
+            hashlib.sha256(source_bytes).hexdigest(),
+            "213814d306090074d234d760239ff0f67eb9b8d20eefb4d5631bb39dbe0b769b",
+        )
+        self.assertIn(b"Copyright (c) AvaloniaUI O\xc3\x9c\nAll Rights Reserved", source_bytes)
+        generic_mit = (REPOSITORY_ROOT / "licenses/MIT.txt").read_bytes()
+        self.assertIn(b"Copyright (c) <year> <copyright holders>", generic_mit)
+        self.assertNotEqual(source_bytes, generic_mit)
+        self.assertEqual(source_bytes, (self.staging / relative_path).read_bytes())
+
+    def test_rejects_missing_avalonia_native_license_attachment(self):
+        relative_path = "licenses/AvaloniaUI-Avalonia.Native-11.3.9-LICENSE.txt"
+        (self.staging / relative_path).unlink()
+        with self.assertRaisesRegex(
+            attachments.AttachmentError,
+            f"Staged attachment is missing: {relative_path}",
+        ):
+            attachments.verify_attachments(REPOSITORY_ROOT, self.staging)
+
+    def test_rejects_changed_avalonia_native_license_attachment(self):
+        relative_path = "licenses/AvaloniaUI-Avalonia.Native-11.3.9-LICENSE.txt"
+        (self.staging / relative_path).write_bytes(b"synthetic changed Avalonia license bytes")
+        with self.assertRaisesRegex(
+            attachments.AttachmentError,
+            f"Staged attachment bytes differ from source: {relative_path}",
+        ):
+            attachments.verify_attachments(REPOSITORY_ROOT, self.staging)
+
+    def test_rejects_misplaced_avalonia_native_license_attachment(self):
+        original = self.staging / "licenses/AvaloniaUI-Avalonia.Native-11.3.9-LICENSE.txt"
+        misplaced = self.staging / "elsewhere/AvaloniaUI-Avalonia.Native-11.3.9-LICENSE.txt"
+        misplaced.parent.mkdir()
+        original.replace(misplaced)
+        with self.assertRaisesRegex(
+            attachments.AttachmentError,
+            "misplaced: elsewhere/AvaloniaUI-Avalonia.Native-11.3.9-LICENSE.txt",
+        ):
+            attachments.verify_attachments(REPOSITORY_ROOT, self.staging)
+
     def test_rejects_missing_required_attachment(self):
         (self.staging / "LICENSE").unlink()
         with self.assertRaisesRegex(attachments.AttachmentError, "Staged attachment is missing: LICENSE"):
@@ -77,7 +121,7 @@ class PublishAttachmentTests(unittest.TestCase):
     def test_command_entrypoint_reports_only_bounded_success(self):
         completed = self.run_cli(REPOSITORY_ROOT, self.staging)
         self.assertEqual(completed.returncode, 0, completed.stderr)
-        self.assertEqual(completed.stdout, "Attachment verification passed (11 required files).\n")
+        self.assertEqual(completed.stdout, "Attachment verification passed (12 required files).\n")
         self.assertEqual(completed.stderr, "")
         self.assertNotIn("LICENSE", completed.stdout)
         self.assertNotIn("sha256", completed.stdout.lower())
