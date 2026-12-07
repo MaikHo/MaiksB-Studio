@@ -6,7 +6,7 @@ using MaiksB.Studio.Core.Search;
 namespace MaiksB.Studio.Persistence;
 
 /// <summary>Small local store with separate authoritative workspace and rebuildable index files.</summary>
-internal sealed class WorkspaceStore : IWorkspaceSession, IWorkspaceIndexWriteRetirement
+internal sealed class WorkspaceStore : IWorkspaceSession, IWorkspaceSnapshotStore, IWorkspaceIndexWriteRetirement
 {
     private const int MaxSourcesPerWorkspace = 512;
     private readonly WorkspaceDatabaseFiles _databases;
@@ -27,6 +27,18 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IWorkspaceIndexWriteRe
 
     /// <summary>Opaque identity of the workspace to which this store is bound.</summary>
     public string Id => _workspaceId.Value;
+
+    string IWorkspaceSnapshotStore.WorkspaceId => Id;
+
+    Task<WorkspaceSnapshotResult> IWorkspaceSnapshotStore.CreateSnapshotAsync(string workspaceId,
+        string destinationPath, CancellationToken cancellationToken) => Task.Run(() =>
+    {
+        if (!string.Equals(workspaceId, Id, StringComparison.Ordinal))
+            return new WorkspaceSnapshotResult(WorkspaceSnapshotStatus.WorkspaceMismatch);
+        if (cancellationToken.IsCancellationRequested)
+            return new WorkspaceSnapshotResult(WorkspaceSnapshotStatus.Cancelled);
+        return _databases.CreateWorkspaceSnapshot(destinationPath, cancellationToken);
+    }, CancellationToken.None);
 
     /// <summary>Opens or creates files under an explicit local data root and opaque ID.</summary>
     internal static Task<WorkspaceStore> OpenAsync(string localDataRoot, WorkspaceId workspaceId,

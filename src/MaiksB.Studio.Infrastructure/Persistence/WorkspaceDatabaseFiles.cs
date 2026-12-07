@@ -56,6 +56,81 @@ internal sealed class WorkspaceDatabaseFiles
     }
 
     internal string WorkspaceFilePath => _workspacePath;
+
+    /// <summary>Copies only the validated authoritative database to a same-directory temporary file.</summary>
+    internal WorkspaceSnapshotResult CreateWorkspaceSnapshot(string destinationPath,
+        CancellationToken cancellationToken)
+    {
+        string? temporaryPath = null;
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (string.IsNullOrWhiteSpace(destinationPath))
+                return new WorkspaceSnapshotResult(WorkspaceSnapshotStatus.Failed);
+
+            var fullDestination = Path.GetFullPath(destinationPath);
+            if (File.Exists(fullDestination))
+                return new WorkspaceSnapshotResult(WorkspaceSnapshotStatus.DestinationExists);
+            var directory = Path.GetDirectoryName(fullDestination);
+            if (string.IsNullOrEmpty(directory) || !Directory.Exists(directory))
+                return new WorkspaceSnapshotResult(WorkspaceSnapshotStatus.Failed);
+
+            temporaryPath = Path.Combine(directory, $".maiksb-snapshot-{Guid.NewGuid():N}.tmp");
+            using (new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None)) { }
+
+            using (var source = Workspace.Open())
+            using (var destination = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = temporaryPath,
+                Mode = SqliteOpenMode.ReadWrite,
+                Pooling = false,
+                DefaultTimeout = (int)BusyTimeout.TotalSeconds
+            }.ToString()))
+            {
+                destination.Open();
+                source.BackupDatabase(destination);
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            ValidateDatabase(temporaryPath, _workspaceId, DatabaseKind.Workspace);
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                // File.Move without overwrite is the publication boundary. Both paths share one directory.
+                File.Move(temporaryPath, fullDestination);
+                temporaryPath = null;
+                return new WorkspaceSnapshotResult(WorkspaceSnapshotStatus.Created);
+            }
+            catch (IOException) when (File.Exists(fullDestination))
+            {
+                return new WorkspaceSnapshotResult(WorkspaceSnapshotStatus.DestinationExists);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            return new WorkspaceSnapshotResult(WorkspaceSnapshotStatus.Cancelled);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException and not StackOverflowException)
+        {
+            // This boundary exposes only a safe status; adapter diagnostics never enter Core/UI results.
+            return new WorkspaceSnapshotResult(WorkspaceSnapshotStatus.Failed);
+        }
+        finally
+        {
+            if (temporaryPath is not null) DeleteSnapshotTemporaryFiles(temporaryPath);
+        }
+    }
+
+    private static void DeleteSnapshotTemporaryFiles(string path)
+    {
+        foreach (var candidate in new[] { path, path + "-wal", path + "-shm", path + "-journal" })
+        {
+            try { if (File.Exists(candidate)) File.Delete(candidate); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+    }
+
     internal static void ValidateKey(string key)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
@@ -114,7 +189,7 @@ internal sealed class WorkspaceDatabaseFiles
         }
     }
 
-    private static void ValidateDatabase(string path, WorkspaceId id, DatabaseKind kind)
+    internal static void ValidateDatabase(string path, WorkspaceId id, DatabaseKind kind)
     {
         // A zero-byte file is demonstrably empty. SQLite will initialize it after the pair preflight.
         if (new FileInfo(path).Length == 0) return;
