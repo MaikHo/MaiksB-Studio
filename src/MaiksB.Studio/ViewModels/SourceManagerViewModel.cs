@@ -97,6 +97,8 @@ public sealed class SourceManagerViewModel : ReactiveObject, IActivatableViewMod
     public string SourcesLabel => Copy.Sources;
     /// <summary>Localized action to choose and import a source folder.</summary>
     public string ImportLabel => Copy.ImportFolder;
+    /// <summary>Localized source trust reminder shown before the native folder picker.</summary>
+    public string SourceTrustNotice => Copy.SourceTrustNotice;
     /// <summary>Localized action to reconcile the selected source.</summary>
     public string ReindexLabel => Copy.Reindex;
     /// <summary>Localized action to revoke the selected source.</summary>
@@ -510,6 +512,7 @@ public sealed class SourceManagerViewModel : ReactiveObject, IActivatableViewMod
     private void RaiseLocalizedProperties()
     {
         this.RaisePropertyChanged(nameof(SourcesLabel)); this.RaisePropertyChanged(nameof(ImportLabel));
+        this.RaisePropertyChanged(nameof(SourceTrustNotice));
         this.RaisePropertyChanged(nameof(ReindexLabel)); this.RaisePropertyChanged(nameof(RevokeLabel));
         this.RaisePropertyChanged(nameof(RetryCleanupLabel)); this.RaisePropertyChanged(nameof(CancelLabel));
         this.RaisePropertyChanged(nameof(OperationErrorMessage)); this.RaisePropertyChanged(nameof(Status));

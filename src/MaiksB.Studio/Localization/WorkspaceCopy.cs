@@ -9,13 +9,14 @@ public enum UiLanguage
     /// <summary>English interface text.</summary>
     English
 }
-/// <summary>Localized labels displayed by the empty workspace shell.</summary>
+/// <summary>Localized labels and notices displayed by the desktop shell.</summary>
 /// <param name="AppTitle">The application title.</param>
 /// <param name="WorkspaceLabel">The workspace section label.</param>
 /// <param name="LanguageButton">The label for switching to the other language.</param>
 /// <param name="EmptyTitle">The empty workspace heading.</param>
 /// <param name="EmptyDescription">The explanation shown while no workspace is open.</param>
 /// <param name="ImportFolder">The explicit source folder picker label.</param>
+/// <param name="SourceTrustNotice">The source trust reminder shown before opening the folder picker.</param>
 /// <param name="ScanComplete">Complete scan message with a document count placeholder.</param>
 /// <param name="ScanIncomplete">Incomplete scan message.</param>
 /// <param name="ScanUnreachable">Unavailable source message.</param>
@@ -75,6 +76,7 @@ public sealed record WorkspaceCopy(
     string EmptyTitle,
     string EmptyDescription,
     string ImportFolder,
+    string SourceTrustNotice,
     string ScanComplete,
     string ScanIncomplete,
     string ScanUnreachable,
@@ -147,6 +149,7 @@ public sealed record WorkspaceCopy(
             WorkspaceResources.GetString(nameof(EmptyTitle), culture),
             WorkspaceResources.GetString(nameof(EmptyDescription), culture),
             WorkspaceResources.GetString(nameof(ImportFolder), culture),
+            WorkspaceResources.GetString(nameof(SourceTrustNotice), culture),
             WorkspaceResources.GetString(nameof(ScanComplete), culture),
             WorkspaceResources.GetString(nameof(ScanIncomplete), culture),
             WorkspaceResources.GetString(nameof(ScanUnreachable), culture),

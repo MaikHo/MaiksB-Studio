@@ -6,6 +6,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Avalonia.ReactiveUI;
@@ -124,6 +125,43 @@ public sealed class WorkspaceWindowSmokeTests
                 .SetupWithoutStarting();
             _avaloniaReady = true;
         }
+    }
+
+    /// <summary>The source trust reminder is visible before the picker and follows the live language switch.</summary>
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public void SourceTrustNoticeIsVisibleAndLocalizedBeforeFolderSelection()
+    {
+        SetupHeadless();
+        var modules = WorkspaceViewModelFixture.Create();
+        var window = new MainWindow(modules.Workspace, modules.Search, modules.Document, modules.SourceManager);
+        window.Width = 900;
+        window.Height = 620;
+        window.Show();
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+
+        var sourceView = window.FindControl<SourceManagerView>("SourceManagerView")!;
+        var notice = FindSourceControl<TextBlock>(window, "SourceTrustNotice");
+        var importButton = FindSourceControl<Button>(window, "ImportButton");
+        Assert.True(notice.IsVisible);
+        Assert.Equal(TextWrapping.Wrap, notice.TextWrapping);
+        Assert.True(notice.Bounds.Width > 0);
+        Assert.True(notice.Bounds.Height > 0);
+        Assert.True(sourceView.Content is StackPanel stack && stack.Children.IndexOf(notice) < stack.Children.IndexOf(importButton));
+        Assert.Equal("Verwende nur Ordner, die du selbst kontrollierst. Andere nicht vertrauenswürdige Personen oder Prozesse dürfen nicht gleichzeitig hineinschreiben. B-Studio erkennt oder verhindert solche Schreibzugriffe nicht automatisch.", notice.Text);
+
+        window.FindControl<Button>("LanguageButton")!.Command!.Execute(null);
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.True(notice.IsVisible);
+        Assert.Equal("Use only folders you control. Other untrusted people or processes must not be able to write to them at the same time. B-Studio does not automatically detect or prevent such writes.", notice.Text);
+
+        window.FindControl<Button>("LanguageButton")!.Command!.Execute(null);
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.True(notice.IsVisible);
+        Assert.Equal("Verwende nur Ordner, die du selbst kontrollierst. Andere nicht vertrauenswürdige Personen oder Prozesse dürfen nicht gleichzeitig hineinschreiben. B-Studio erkennt oder verhindert solche Schreibzugriffe nicht automatisch.", notice.Text);
+
+        window.Close();
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
     }
 
     [AvaloniaFact]

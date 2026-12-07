@@ -2,14 +2,14 @@
 
 - Status: **Option A als Vertrauensgrenze für v1 durch den Product Owner akzeptiert**; keine technische Implementierungs- oder Releasefreigabe
 - Datum: 2026-12-07
-- Scope: Einordnung der weiterhin offenen technischen Fragen aus Issue #26 unter der festgelegten v1-Nutzungsgrenze; #11 bleibt ein separates Release-Gate
+- Scope: Festgehaltene v1-Nutzungsentscheidung und verbleibende technische Dateisystemgrenze aus dem abgeschlossenen Issue #26; #11 bleibt ein separates Release-Gate
 - Prüfstand: `0a3f1ea8328fac8368e1407342e2346b1bc051bf`
 
 ## Anlass
 
 Der Quellenimport, die Reconciliation, der Suchtreffer-Open und der read-only Browser verwenden lokale Dateisystemadapter. Bereits vorhandene Grants, Scope-Prüfungen, Kandidatenbindung, Limits und Fehlerzustände begrenzen diese Vorgänge. Sie beantworten aber nicht die Produktfrage, gegen welche lokale Schreibberechtigung die Anwendung Quellen lesen können muss. Eine Auswahl im Dialog oder eine unveränderte Pfadzeichenfolge ist keine Dateisystemisolation.
 
-Diese ADR hält Alternativen und offene Plattformbefunde fest. Sie ändert weder das tatsächliche Bedrohungsmodell noch die bestehenden Verträge, Einsatzgrenzen oder Release-Gates.
+Issue #26 ist abgeschlossen. Diese ADR hält die akzeptierte v1-Nutzungsgrenze, verbleibende technische Risiken und mögliche spätere Alternativen fest; sie ändert weder Scannerverhalten noch Verträge, Berechtigungen oder Release-Gates.
 
 ## Tatsächlicher Ist-Stand
 
@@ -66,7 +66,7 @@ Core bleibt zuständig für Workspace-/Source-Grants, Scope, Revalidierung und d
 
 Vor einer strengeren Native-Reader-Entscheidung fehlen mindestens: exakte Root-Handle-Bindung und Close-/Dispose-Lifetime; Typ-/Link-/Mount-Regeln der unterstützten Plattformen und Dateisysteme; begrenzte Lese- und Fehlersemantik; Fail-closed-Verhalten ohne stillen Fallback; Tests auf festgelegten Mindestversionen und Architekturen. Harmlose Vertragstests mit synthetischen Quellen können Core-/Indexfolgen belegen, ersetzen aber keine native Abnahme des tatsächlichen Opens. In diesem Entscheidungsschritt wurde keine Race-Reproduktion, kein Angriff, kein Native Adapter und kein Test ausgeführt.
 
-Release-/Lieferfreigabe bleibt unverändert Aufgabe des separaten [Issue #11](https://github.com/MaikHo/MaiksB-Studio/issues/11). Diese ADR schließt weder #26 noch #11.
+Issue [#26](https://github.com/MaikHo/MaiksB-Studio/issues/26) ist abgeschlossen und hat die v1-Nutzungsgrenze samt Restrisiko dokumentiert; daraus folgt keine technische Race-Freiheit oder Releasefreigabe. Release-/Lieferfreigabe bleibt unverändert Aufgabe des separaten [Issue #11](https://github.com/MaikHo/MaiksB-Studio/issues/11).
 
 ## Technische Vorarbeiten und Quellen
 

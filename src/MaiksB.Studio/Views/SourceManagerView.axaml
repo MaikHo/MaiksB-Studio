@@ -11,6 +11,7 @@
         <DataTemplate><TextBlock Text="{Binding Root}" TextWrapping="Wrap" MaxHeight="48" /></DataTemplate>
       </ListBox.ItemTemplate>
     </ListBox>
+    <TextBlock x:Name="SourceTrustNotice" Text="{Binding SourceTrustNotice}" TextWrapping="Wrap" />
     <Button x:Name="ImportButton" Command="{Binding ImportSourceCommand}"><TextBlock Text="{Binding ImportLabel}" /></Button>
     <Button x:Name="CancelImportButton" Command="{Binding Operations.CancelOperationCommand}"><TextBlock Text="{Binding CancelLabel}" /></Button>
     <Button x:Name="ReindexButton" Command="{Binding ReindexCommand}"><TextBlock Text="{Binding ReindexLabel}" /></Button>
