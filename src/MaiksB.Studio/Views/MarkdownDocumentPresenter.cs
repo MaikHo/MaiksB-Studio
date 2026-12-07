@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using System.Windows.Input;
 using MaiksB.Studio.Core.Sources;
+using MaiksB.Studio.ViewModels;
 
 namespace MaiksB.Studio.Views;
 
@@ -27,9 +28,9 @@ public sealed class MarkdownDocumentPresenter : ContentControl
     /// <summary>Command that receives an explicit, relative Markdown target after a user activates a link.</summary>
     public static readonly StyledProperty<ICommand?> LinkCommandProperty =
         AvaloniaProperty.Register<MarkdownDocumentPresenter, ICommand?>(nameof(LinkCommand));
-    /// <summary>Relative targets currently present in the bounded authorized listing.</summary>
-    public static readonly StyledProperty<IReadOnlyCollection<string>?> LinkTargetsProperty =
-        AvaloniaProperty.Register<MarkdownDocumentPresenter, IReadOnlyCollection<string>?>(nameof(LinkTargets));
+    /// <summary>Authority snapshot bound to the exact source document currently displayed.</summary>
+    public static readonly StyledProperty<PresentedDocumentLinkContext?> LinkContextProperty =
+        AvaloniaProperty.Register<MarkdownDocumentPresenter, PresentedDocumentLinkContext?>(nameof(LinkContext));
 
     /// <summary>Localized label used when Markdown content is outside the supported subset.</summary>
     public string UnsupportedContent { get => GetValue(UnsupportedContentProperty); set => SetValue(UnsupportedContentProperty, value); }
@@ -41,8 +42,8 @@ public sealed class MarkdownDocumentPresenter : ContentControl
     public string LinkUnavailable { get => GetValue(LinkUnavailableProperty); set => SetValue(LinkUnavailableProperty, value); }
     /// <summary>Explicit UI command for user-activated internal link targets.</summary>
     public ICommand? LinkCommand { get => GetValue(LinkCommandProperty); set => SetValue(LinkCommandProperty, value); }
-    /// <summary>Targets eligible for presentation as buttons in the current source listing.</summary>
-    public IReadOnlyCollection<string>? LinkTargets { get => GetValue(LinkTargetsProperty); set => SetValue(LinkTargetsProperty, value); }
+    /// <summary>Navigation identity for this exact displayed source projection.</summary>
+    public PresentedDocumentLinkContext? LinkContext { get => GetValue(LinkContextProperty); set => SetValue(LinkContextProperty, value); }
 
     /// <summary>Gets or sets the selected document rendered by this control.</summary>
     public MarkdownDocument? Document
@@ -57,11 +58,11 @@ public sealed class MarkdownDocumentPresenter : ContentControl
         base.OnPropertyChanged(change);
         if (change.Property == DocumentProperty || change.Property == UnsupportedContentProperty ||
             change.Property == RenderLimitReachedProperty || change.Property == ImageNotLoadedProperty ||
-            change.Property == LinkUnavailableProperty || change.Property == LinkCommandProperty || change.Property == LinkTargetsProperty)
+            change.Property == LinkUnavailableProperty || change.Property == LinkCommandProperty || change.Property == LinkContextProperty)
         {
             Content = Document is { } document
                 ? new MarkdownDocumentRenderer(UnsupportedContent, RenderLimitReached, ImageNotLoaded,
-                    LinkUnavailable, LinkCommand, LinkTargets).Create(document.Content)
+                    LinkUnavailable, LinkCommand, LinkContext).Create(document.Content)
                 : null;
         }
     }

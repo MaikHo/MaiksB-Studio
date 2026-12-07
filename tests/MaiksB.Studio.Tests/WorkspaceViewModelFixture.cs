@@ -39,7 +39,7 @@ internal static class WorkspaceViewModelFixture
             indexed => sourceManager.ConfirmIndexed(indexed));
         var browser = new SourceBrowserViewModel(new BrowseSourceDocuments(sourceBrowser ?? actualScanner as IMarkdownSourceBrowser ?? new MarkdownSourceScanner()),
             sourceManager.WhenAnyValue(owner => owner.SelectedSource), presentation, operations, dispatcher,
-            explorer.ApplyBrowsedDocument);
+            explorer.ApplyBrowsedDocument, () => explorer.SelectedDocument?.RelativePath);
         explorer.AttachBrowser(browser);
         var workspace = new WorkspaceViewModel(openWorkspace, presentation, operations, dispatcher,
             opened => DesktopServices.ApplyWorkspaceAdoption(opened, explorer, search, sourceManager));

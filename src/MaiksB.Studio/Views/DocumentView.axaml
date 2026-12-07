@@ -45,7 +45,7 @@
                                          ImageNotLoaded="{Binding Copy.MarkdownImageNotLoaded}"
                                          LinkUnavailable="{Binding Copy.MarkdownLinkUnavailable}"
                                          LinkCommand="{Binding Browser.OpenLinkedDocumentCommand}"
-                                         LinkTargets="{Binding Browser.LinkTargets}" />
+                                         LinkContext="{Binding Browser.ActiveLinkContext}" />
       </StackPanel>
     </ScrollViewer>
   </Grid>

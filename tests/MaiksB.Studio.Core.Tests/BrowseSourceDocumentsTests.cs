@@ -9,6 +9,24 @@ public sealed class BrowseSourceDocumentsTests
     private static readonly SourceGrant Grant = new("source-a", Path.Combine(Path.GetTempPath(), "source-a"), true);
 
     [Fact, Trait("Suite", "Unit")]
+    public void RelativeLinkResolvesFromOriginDirectoryAndReturnsOnlyListedCandidate()
+    {
+        var root = new MarkdownDocumentCandidate("guide.md", 1);
+        var nested = new MarkdownDocumentCandidate("docs/guide.md", 2);
+        var other = new MarkdownDocumentCandidate("other/guide.md", 3);
+        MarkdownDocumentCandidate[] candidates = [root, nested, other];
+
+        Assert.Same(nested, BrowseSourceDocuments.ResolveRelativeTarget("docs/index.md", "./guide.md", candidates));
+        Assert.Same(root, BrowseSourceDocuments.ResolveRelativeTarget("docs/index.md", "../guide.md", candidates));
+        Assert.Null(BrowseSourceDocuments.ResolveRelativeTarget("docs/index.md", "other/guide.md", candidates));
+        Assert.Null(BrowseSourceDocuments.ResolveRelativeTarget("index.md", "../guide.md", candidates));
+        Assert.Null(BrowseSourceDocuments.ResolveRelativeTarget("docs/index.md", "https://host/guide.md", candidates));
+        Assert.Null(BrowseSourceDocuments.ResolveRelativeTarget("docs/index.md", "/guide.md", candidates));
+        Assert.Null(BrowseSourceDocuments.ResolveRelativeTarget("docs/index.md", "guide.md#section", candidates));
+        Assert.Null(BrowseSourceDocuments.ResolveRelativeTarget("docs/index.md", "guide.md?download=1", candidates));
+    }
+
+    [Fact, Trait("Suite", "Unit")]
     public async Task ListingRequiresCurrentScopeAndAnActiveBoundGrant()
     {
         var browser = new FakeBrowser();

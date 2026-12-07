@@ -10,6 +10,8 @@ using Markdig.Syntax;
 using Markdig.Syntax.Inlines;
 using System.Text;
 using System.Windows.Input;
+using MaiksB.Studio.Core.Sources;
+using MaiksB.Studio.ViewModels;
 
 namespace MaiksB.Studio.Views;
 
@@ -31,20 +33,20 @@ internal sealed class MarkdownDocumentRenderer
     private readonly string _image;
     private readonly string _linkUnavailable;
     private readonly ICommand? _linkCommand;
-    private readonly HashSet<string> _linkTargets;
+    private readonly PresentedDocumentLinkContext? _linkContext;
     private int _renderNodes;
     private bool _limitReached;
 
     internal MarkdownDocumentRenderer(string unsupported, string limited, string image,
         string linkUnavailable = "Link unavailable in this source", ICommand? linkCommand = null,
-        IReadOnlyCollection<string>? linkTargets = null)
+        PresentedDocumentLinkContext? linkContext = null)
     {
         _unsupported = unsupported;
         _limited = limited;
         _image = image;
         _linkUnavailable = linkUnavailable;
         _linkCommand = linkCommand;
-        _linkTargets = linkTargets is null ? new(StringComparer.Ordinal) : new(linkTargets, StringComparer.Ordinal);
+        _linkContext = linkContext;
     }
 
     internal Control Create(string markdown)
@@ -252,12 +254,14 @@ internal sealed class MarkdownDocumentRenderer
                 case LinkInline link when link.IsImage: output.Add(new Run($"[{_image}: {InlinePlainText(link, output)}]")); break;
                 case LinkInline link:
                     var target = link.Url ?? string.Empty;
-                    if (IsEligibleInternalTarget(target) && _linkTargets.Contains(target) && _linkCommand is not null)
+                    var candidate = _linkContext is null ? null : BrowseSourceDocuments.ResolveRelativeTarget(
+                        _linkContext.OriginRelativePath, target, _linkContext.Candidates);
+                    if (candidate is not null && _linkCommand is not null)
                     {
                         output.Add(new InlineUIContainer
                         {
                             Child = new Button { Content = new TextBlock { Text = PlainLabel(link) },
-                                Command = _linkCommand, CommandParameter = target, Padding = new Thickness(2, 0) }
+                                Command = _linkCommand, CommandParameter = new MarkdownLinkProposal(_linkContext!, candidate), Padding = new Thickness(2, 0) }
                         });
                     }
                     else
@@ -282,16 +286,6 @@ internal sealed class MarkdownDocumentRenderer
                     break;
             }
         }
-    }
-
-    internal static bool IsEligibleInternalTarget(string target)
-    {
-        if (string.IsNullOrWhiteSpace(target) || target.StartsWith('/') || target.StartsWith('\\') ||
-            target.Contains('%') || target.Contains(':') || target.Contains('?') || target.Contains('#') ||
-            target.Contains('\\') || target.Any(char.IsControl)) return false;
-        var segments = target.Split('/');
-        return segments.All(segment => segment.Length > 0 && segment is not ("." or "..") &&
-            !segment.EndsWith('.') && !segment.EndsWith(' ') && !segment.Any(char.IsWhiteSpace));
     }
 
     private static string PlainLabel(LinkInline link)

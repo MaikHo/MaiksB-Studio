@@ -30,6 +30,45 @@ public sealed record BrowseSourceDocumentResult(BrowseSourceDisposition Disposit
 /// <summary>Lists and opens a document only while its workspace-bound source grant remains current.</summary>
 public sealed class BrowseSourceDocuments(IMarkdownSourceBrowser browser)
 {
+    /// <summary>Resolves one explicit relative Markdown target from the origin directory to one listed candidate.</summary>
+    public static MarkdownDocumentCandidate? ResolveRelativeTarget(string originRelativePath, string target,
+        IReadOnlyList<MarkdownDocumentCandidate> candidates)
+    {
+        ArgumentNullException.ThrowIfNull(originRelativePath);
+        ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(candidates);
+        if (!IsSafeRelativePath(originRelativePath) || !IsSafeTarget(target)) return null;
+        var parts = originRelativePath.Split('/').SkipLast(1).ToList();
+        foreach (var segment in target.Split('/'))
+        {
+            if (segment == ".") continue;
+            if (segment == "..")
+            {
+                if (parts.Count == 0) return null;
+                parts.RemoveAt(parts.Count - 1);
+            }
+            else parts.Add(segment);
+        }
+        var resolved = string.Join('/', parts);
+        if (resolved.Length == 0) return null;
+        MarkdownDocumentCandidate? match = null;
+        foreach (var candidate in candidates)
+        {
+            if (!string.Equals(candidate.RelativePath, resolved, StringComparison.Ordinal)) continue;
+            if (match is not null) return null;
+            match = candidate;
+        }
+        return match;
+    }
+
+    private static bool IsSafeRelativePath(string path) => IsSafeTarget(path) && !path.Split('/').Any(s => s is "." or "..");
+    private static bool IsSafeTarget(string path) => !string.IsNullOrWhiteSpace(path) && !path.StartsWith('/') &&
+        !path.StartsWith('\\') && !path.Contains('\\') && !path.Contains('%') && !path.Contains(':') &&
+        !path.Contains('?') && !path.Contains('#') && !path.Any(char.IsControl) &&
+        path.Split('/').All(IsSafeSegment);
+    private static bool IsSafeSegment(string segment) => segment.Length > 0 &&
+        (segment is "." or ".." || !segment.EndsWith('.') && !segment.EndsWith(' ') && !segment.Any(char.IsWhiteSpace));
+
     /// <summary>Lists bounded relative candidates for a source in the current host scope.</summary>
     public async Task<BrowseSourceListResult> ListAsync(IWorkspaceSourceGrantReader session, string workspaceId,
         SourceGrant selected, IReadOnlyList<SourceGrant> currentScope, CancellationToken cancellationToken = default)
