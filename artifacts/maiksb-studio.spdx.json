@@ -7,7 +7,7 @@
     ]
   },
   "dataLicense": "CC0-1.0",
-  "documentNamespace": "https://spdx.org/spdxdocs/maiksb-studio-c79690514e797a093fcab27a58af88d88fdf2ea7e033bdde648e7dc2f5d84291",
+  "documentNamespace": "https://spdx.org/spdxdocs/maiksb-studio-98f1b78fba6bda184335e84926a11572b2d15e1d31dc8585c752ee9fad6960f6",
   "name": "MaiksB-Studio-NuGet-SBOM",
   "packages": [
     {
@@ -559,6 +559,18 @@
       "versionInfo": "0.1.0"
     },
     {
+      "SPDXID": "SPDXRef-Package-MaiksB.Studio.Mcp-0.1.0",
+      "comment": "Project source: src/MaiksB.Studio.Mcp",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "name": "MaiksB.Studio.Mcp",
+      "primaryPackagePurpose": "APPLICATION",
+      "versionInfo": "0.1.0"
+    },
+    {
       "SPDXID": "SPDXRef-Package-MaiksB.Studio.Tests-0.1.0",
       "comment": "Project source: tests/MaiksB.Studio.Tests",
       "copyrightText": "NOASSERTION",
@@ -696,6 +708,81 @@
       "versionInfo": "10.0.15"
     },
     {
+      "SPDXID": "SPDXRef-Package-Microsoft.Extensions.AI.Abstractions-10.11.0",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "8780d7fd37495387e4d4619a7f5f67e8aba3923e955db19e2f85043ac43cf99242e5f540a4f6aea240adbc13faf380586dccd461940d7e8d666e6c871b85954a"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0, net10.0/linux-x64, net10.0/osx-arm64, net10.0/osx-x64, net10.0/win-x64",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.ai.abstractions/10.11.0/microsoft.extensions.ai.abstractions.10.11.0.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/Microsoft.Extensions.AI.Abstractions@10.11.0",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "name": "Microsoft.Extensions.AI.Abstractions",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "10.11.0"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-Microsoft.Extensions.Caching.Abstractions-10.0.14",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "7a749fa9e10d9d28c61f760060ab02b6c6b9a1bd07362c05da7c09882db286294d5d3943ff4a6bc6b80f9168e8029f6cbc972ed380221082ad761fc0e783f67c"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0, net10.0/linux-x64, net10.0/osx-arm64, net10.0/osx-x64, net10.0/win-x64",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.caching.abstractions/10.0.14/microsoft.extensions.caching.abstractions.10.0.14.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/Microsoft.Extensions.Caching.Abstractions@10.0.14",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "name": "Microsoft.Extensions.Caching.Abstractions",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "10.0.14"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-Microsoft.Extensions.Configuration.Abstractions-10.0.14",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "e1875fbdaa169f7b41d714101c6ae145315627c7c63aac5387176eca7499cbd6454e249a522def5f810afe48fc8761d03304e592cf4c595d5fbf659106fe7fd7"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0, net10.0/linux-x64, net10.0/osx-arm64, net10.0/osx-x64, net10.0/win-x64",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.configuration.abstractions/10.0.14/microsoft.extensions.configuration.abstractions.10.0.14.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/Microsoft.Extensions.Configuration.Abstractions@10.0.14",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "name": "Microsoft.Extensions.Configuration.Abstractions",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "10.0.14"
+    },
+    {
       "SPDXID": "SPDXRef-Package-Microsoft.Extensions.DependencyInjection-10.0.2",
       "checksums": [
         {
@@ -721,6 +808,31 @@
       "versionInfo": "10.0.2"
     },
     {
+      "SPDXID": "SPDXRef-Package-Microsoft.Extensions.DependencyInjection.Abstractions-10.0.14",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "42da50cee4995724cf0ae1d6d39f320acf4d8f4dfde2e5243721474bcd779ce98af5481474175aa6b2793cfb0182c408a710034ec4e46da30ca27ca47a6eaa77"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0, net10.0/linux-x64, net10.0/osx-arm64, net10.0/osx-x64, net10.0/win-x64",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.dependencyinjection.abstractions/10.0.14/microsoft.extensions.dependencyinjection.abstractions.10.0.14.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/Microsoft.Extensions.DependencyInjection.Abstractions@10.0.14",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "name": "Microsoft.Extensions.DependencyInjection.Abstractions",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "10.0.14"
+    },
+    {
       "SPDXID": "SPDXRef-Package-Microsoft.Extensions.DependencyInjection.Abstractions-10.0.2",
       "checksums": [
         {
@@ -744,6 +856,156 @@
       "name": "Microsoft.Extensions.DependencyInjection.Abstractions",
       "primaryPackagePurpose": "LIBRARY",
       "versionInfo": "10.0.2"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-Microsoft.Extensions.Diagnostics.Abstractions-10.0.14",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "be6f8f3eca3abcec06797e7631d38f87acff47a287831414c2aabb93b25cf63872d893b13b6281e317e8250041a76362f0ce332a0278af66b5760ad81bbf8c2b"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0, net10.0/linux-x64, net10.0/osx-arm64, net10.0/osx-x64, net10.0/win-x64",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.diagnostics.abstractions/10.0.14/microsoft.extensions.diagnostics.abstractions.10.0.14.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/Microsoft.Extensions.Diagnostics.Abstractions@10.0.14",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "name": "Microsoft.Extensions.Diagnostics.Abstractions",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "10.0.14"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-Microsoft.Extensions.FileProviders.Abstractions-10.0.14",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "ac0a9fd849b66632ea35b70b2656e84275cdc893fad3817deb44ec08a3623f4d14afa13121cd6673098d6fc2f6793453f110bc50ac7f1a379ca16716d928fb6f"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0, net10.0/linux-x64, net10.0/osx-arm64, net10.0/osx-x64, net10.0/win-x64",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.fileproviders.abstractions/10.0.14/microsoft.extensions.fileproviders.abstractions.10.0.14.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/Microsoft.Extensions.FileProviders.Abstractions@10.0.14",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "name": "Microsoft.Extensions.FileProviders.Abstractions",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "10.0.14"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-Microsoft.Extensions.Hosting.Abstractions-10.0.14",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "a7a3541249a5681f85ba34194edc8d04a1542d03be163f122ae61d60701242ca3e4647987450cf36c30ce26b4e1eac751993509d99bf8a79aca869236bf0f0db"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0, net10.0/linux-x64, net10.0/osx-arm64, net10.0/osx-x64, net10.0/win-x64",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.hosting.abstractions/10.0.14/microsoft.extensions.hosting.abstractions.10.0.14.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/Microsoft.Extensions.Hosting.Abstractions@10.0.14",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "name": "Microsoft.Extensions.Hosting.Abstractions",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "10.0.14"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-Microsoft.Extensions.Logging.Abstractions-10.0.14",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "4b071b101b64102ab70f6a32c2f1e49b8e9fcab5fd0ddd893d6a610e71d4736f9c51647531da38d5ab408e1ffd8998e0431baf6ca7d9297aa8b2d4ff2d97de7c"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0, net10.0/linux-x64, net10.0/osx-arm64, net10.0/osx-x64, net10.0/win-x64",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.logging.abstractions/10.0.14/microsoft.extensions.logging.abstractions.10.0.14.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/Microsoft.Extensions.Logging.Abstractions@10.0.14",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "name": "Microsoft.Extensions.Logging.Abstractions",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "10.0.14"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-Microsoft.Extensions.Options-10.0.14",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "11e37fdf74b8d7c9bda1611a658e0de53f81371b4ea8d4c816815b22004ac32961e0e24f2885850336c88694dd35bc14b36e8c86499b2c201b758f98089d5d21"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0, net10.0/linux-x64, net10.0/osx-arm64, net10.0/osx-x64, net10.0/win-x64",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.options/10.0.14/microsoft.extensions.options.10.0.14.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/Microsoft.Extensions.Options@10.0.14",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "name": "Microsoft.Extensions.Options",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "10.0.14"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-Microsoft.Extensions.Primitives-10.0.14",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "d5b6d9aaa0894cf6dade29d30031316e9ffd3ec195caf18e5f7cebead16bef2482815917f4ba70ec15744e2ce4b4d22d7774ac6d4bb5b107d20189b519932837"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0, net10.0/linux-x64, net10.0/osx-arm64, net10.0/osx-x64, net10.0/win-x64",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.primitives/10.0.14/microsoft.extensions.primitives.10.0.14.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/Microsoft.Extensions.Primitives@10.0.14",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "name": "Microsoft.Extensions.Primitives",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "10.0.14"
     },
     {
       "SPDXID": "SPDXRef-Package-Microsoft.NET.Test.Sdk-18.0.1",
@@ -819,6 +1081,56 @@
       "name": "Microsoft.TestPlatform.TestHost",
       "primaryPackagePurpose": "LIBRARY",
       "versionInfo": "18.0.1"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-ModelContextProtocol-2.4.1",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "d766ac36eea362a78f23b858aba25a1f8364521697e0f09844f13309323bc1bef4351f39c134a5b15ab225567599e5e0472ae58ab89c46ba3da78f9037db2b31"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0, net10.0/linux-x64, net10.0/osx-arm64, net10.0/osx-x64, net10.0/win-x64",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/modelcontextprotocol/2.4.1/modelcontextprotocol.2.4.1.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/ModelContextProtocol@2.4.1",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "Apache-2.0",
+      "name": "ModelContextProtocol",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "2.4.1"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-ModelContextProtocol.Core-2.4.1",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "c28ed2cd8e51a3af9810f16938d9ce0d9573e6b410fe62b0d0dce226bd2233a7ef32999b500be554174af039570de412f77612dc49980ade14b9e0b13d263306"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0, net10.0/linux-x64, net10.0/osx-arm64, net10.0/osx-x64, net10.0/win-x64",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/modelcontextprotocol.core/2.4.1/modelcontextprotocol.core.2.4.1.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/ModelContextProtocol.Core@2.4.1",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "Apache-2.0",
+      "name": "ModelContextProtocol.Core",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "2.4.1"
     },
     {
       "SPDXID": "SPDXRef-Package-Newtonsoft.Json-13.0.3",
@@ -1414,6 +1726,11 @@
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-MaiksB.Studio.Infrastructure-0.1.0",
+      "relationshipType": "DESCRIBES",
+      "spdxElementId": "SPDXRef-DOCUMENT"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-MaiksB.Studio.Mcp-0.1.0",
       "relationshipType": "DESCRIBES",
       "spdxElementId": "SPDXRef-DOCUMENT"
     },
@@ -2648,6 +2965,18 @@
     },
     {
       "comment": "Resolved for net10.0",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.DependencyInjection-10.0.2",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio.Mcp-0.1.0"
+    },
+    {
+      "comment": "Resolved for net10.0",
+      "relatedSpdxElement": "SPDXRef-Package-ModelContextProtocol-2.4.1",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio.Mcp-0.1.0"
+    },
+    {
+      "comment": "Resolved for net10.0",
       "relatedSpdxElement": "SPDXRef-Package-Avalonia.Headless.XUnit-11.3.9",
       "relationshipType": "DEPENDS_ON",
       "spdxElementId": "SPDXRef-Package-MaiksB.Studio.Tests-0.1.0"
@@ -2888,6 +3217,96 @@
     },
     {
       "comment": "Resolved for net10.0",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.Primitives-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.Caching.Abstractions-10.0.14"
+    },
+    {
+      "comment": "Resolved for net10.0/linux-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.Primitives-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.Caching.Abstractions-10.0.14"
+    },
+    {
+      "comment": "Resolved for net10.0/osx-arm64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.Primitives-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.Caching.Abstractions-10.0.14"
+    },
+    {
+      "comment": "Resolved for net10.0/osx-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.Primitives-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.Caching.Abstractions-10.0.14"
+    },
+    {
+      "comment": "Resolved for net10.0/win-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.Primitives-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.Caching.Abstractions-10.0.14"
+    },
+    {
+      "comment": "Resolved for net10.0",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.Primitives-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.Configuration.Abstractions-10.0.14"
+    },
+    {
+      "comment": "Resolved for net10.0/linux-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.Primitives-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.Configuration.Abstractions-10.0.14"
+    },
+    {
+      "comment": "Resolved for net10.0/osx-arm64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.Primitives-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.Configuration.Abstractions-10.0.14"
+    },
+    {
+      "comment": "Resolved for net10.0/osx-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.Primitives-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.Configuration.Abstractions-10.0.14"
+    },
+    {
+      "comment": "Resolved for net10.0/win-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.Primitives-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.Configuration.Abstractions-10.0.14"
+    },
+    {
+      "comment": "Resolved for net10.0",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.DependencyInjection.Abstractions-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.DependencyInjection-10.0.2"
+    },
+    {
+      "comment": "Resolved for net10.0/linux-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.DependencyInjection.Abstractions-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.DependencyInjection-10.0.2"
+    },
+    {
+      "comment": "Resolved for net10.0/osx-arm64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.DependencyInjection.Abstractions-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.DependencyInjection-10.0.2"
+    },
+    {
+      "comment": "Resolved for net10.0/osx-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.DependencyInjection.Abstractions-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.DependencyInjection-10.0.2"
+    },
+    {
+      "comment": "Resolved for net10.0/win-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.DependencyInjection.Abstractions-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.DependencyInjection-10.0.2"
+    },
+    {
+      "comment": "Resolved for net10.0",
       "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.DependencyInjection.Abstractions-10.0.2",
       "relationshipType": "DEPENDS_ON",
       "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.DependencyInjection-10.0.2"
@@ -2915,6 +3334,336 @@
       "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.DependencyInjection.Abstractions-10.0.2",
       "relationshipType": "DEPENDS_ON",
       "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.DependencyInjection-10.0.2"
+    },
+    {
+      "comment": "Resolved for net10.0",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.DependencyInjection.Abstractions-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.Diagnostics.Abstractions-10.0.14"
+    },
+    {
+      "comment": "Resolved for net10.0/linux-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.DependencyInjection.Abstractions-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.Diagnostics.Abstractions-10.0.14"
+    },
+    {
+      "comment": "Resolved for net10.0/osx-arm64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.DependencyInjection.Abstractions-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.Diagnostics.Abstractions-10.0.14"
+    },
+    {
+      "comment": "Resolved for net10.0/osx-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.DependencyInjection.Abstractions-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.Diagnostics.Abstractions-10.0.14"
+    },
+    {
+      "comment": "Resolved for net10.0/win-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.DependencyInjection.Abstractions-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.Diagnostics.Abstractions-10.0.14"
+    },
+    {
+      "comment": "Resolved for net10.0",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.Options-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.Diagnostics.Abstractions-10.0.14"
+    },
+    {
+      "comment": "Resolved for net10.0/linux-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.Options-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.Diagnostics.Abstractions-10.0.14"
+    },
+    {
+      "comment": "Resolved for net10.0/osx-arm64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.Options-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.Diagnostics.Abstractions-10.0.14"
+    },
+    {
+      "comment": "Resolved for net10.0/osx-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.Options-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.Diagnostics.Abstractions-10.0.14"
+    },
+    {
+      "comment": "Resolved for net10.0/win-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.Options-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.Diagnostics.Abstractions-10.0.14"
+    },
+    {
+      "comment": "Resolved for net10.0",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.Primitives-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.FileProviders.Abstractions-10.0.14"
+    },
+    {
+      "comment": "Resolved for net10.0/linux-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.Primitives-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.FileProviders.Abstractions-10.0.14"
+    },
+    {
+      "comment": "Resolved for net10.0/osx-arm64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.Primitives-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.FileProviders.Abstractions-10.0.14"
+    },
+    {
+      "comment": "Resolved for net10.0/osx-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.Primitives-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.FileProviders.Abstractions-10.0.14"
+    },
+    {
+      "comment": "Resolved for net10.0/win-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.Primitives-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.FileProviders.Abstractions-10.0.14"
+    },
+    {
+      "comment": "Resolved for net10.0",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.Configuration.Abstractions-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.Hosting.Abstractions-10.0.14"
+    },
+    {
+      "comment": "Resolved for net10.0/linux-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.Configuration.Abstractions-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.Hosting.Abstractions-10.0.14"
+    },
+    {
+      "comment": "Resolved for net10.0/osx-arm64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.Configuration.Abstractions-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.Hosting.Abstractions-10.0.14"
+    },
+    {
+      "comment": "Resolved for net10.0/osx-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.Configuration.Abstractions-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.Hosting.Abstractions-10.0.14"
+    },
+    {
+      "comment": "Resolved for net10.0/win-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.Configuration.Abstractions-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.Hosting.Abstractions-10.0.14"
+    },
+    {
+      "comment": "Resolved for net10.0",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.DependencyInjection.Abstractions-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.Hosting.Abstractions-10.0.14"
+    },
+    {
+      "comment": "Resolved for net10.0/linux-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.DependencyInjection.Abstractions-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.Hosting.Abstractions-10.0.14"
+    },
+    {
+      "comment": "Resolved for net10.0/osx-arm64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.DependencyInjection.Abstractions-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.Hosting.Abstractions-10.0.14"
+    },
+    {
+      "comment": "Resolved for net10.0/osx-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.DependencyInjection.Abstractions-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.Hosting.Abstractions-10.0.14"
+    },
+    {
+      "comment": "Resolved for net10.0/win-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.DependencyInjection.Abstractions-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.Hosting.Abstractions-10.0.14"
+    },
+    {
+      "comment": "Resolved for net10.0",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.Diagnostics.Abstractions-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.Hosting.Abstractions-10.0.14"
+    },
+    {
+      "comment": "Resolved for net10.0/linux-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.Diagnostics.Abstractions-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.Hosting.Abstractions-10.0.14"
+    },
+    {
+      "comment": "Resolved for net10.0/osx-arm64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.Diagnostics.Abstractions-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.Hosting.Abstractions-10.0.14"
+    },
+    {
+      "comment": "Resolved for net10.0/osx-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.Diagnostics.Abstractions-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.Hosting.Abstractions-10.0.14"
+    },
+    {
+      "comment": "Resolved for net10.0/win-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.Diagnostics.Abstractions-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.Hosting.Abstractions-10.0.14"
+    },
+    {
+      "comment": "Resolved for net10.0",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.FileProviders.Abstractions-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.Hosting.Abstractions-10.0.14"
+    },
+    {
+      "comment": "Resolved for net10.0/linux-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.FileProviders.Abstractions-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.Hosting.Abstractions-10.0.14"
+    },
+    {
+      "comment": "Resolved for net10.0/osx-arm64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.FileProviders.Abstractions-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.Hosting.Abstractions-10.0.14"
+    },
+    {
+      "comment": "Resolved for net10.0/osx-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.FileProviders.Abstractions-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.Hosting.Abstractions-10.0.14"
+    },
+    {
+      "comment": "Resolved for net10.0/win-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.FileProviders.Abstractions-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.Hosting.Abstractions-10.0.14"
+    },
+    {
+      "comment": "Resolved for net10.0",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.Logging.Abstractions-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.Hosting.Abstractions-10.0.14"
+    },
+    {
+      "comment": "Resolved for net10.0/linux-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.Logging.Abstractions-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.Hosting.Abstractions-10.0.14"
+    },
+    {
+      "comment": "Resolved for net10.0/osx-arm64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.Logging.Abstractions-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.Hosting.Abstractions-10.0.14"
+    },
+    {
+      "comment": "Resolved for net10.0/osx-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.Logging.Abstractions-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.Hosting.Abstractions-10.0.14"
+    },
+    {
+      "comment": "Resolved for net10.0/win-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.Logging.Abstractions-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.Hosting.Abstractions-10.0.14"
+    },
+    {
+      "comment": "Resolved for net10.0",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.DependencyInjection.Abstractions-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.Logging.Abstractions-10.0.14"
+    },
+    {
+      "comment": "Resolved for net10.0/linux-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.DependencyInjection.Abstractions-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.Logging.Abstractions-10.0.14"
+    },
+    {
+      "comment": "Resolved for net10.0/osx-arm64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.DependencyInjection.Abstractions-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.Logging.Abstractions-10.0.14"
+    },
+    {
+      "comment": "Resolved for net10.0/osx-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.DependencyInjection.Abstractions-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.Logging.Abstractions-10.0.14"
+    },
+    {
+      "comment": "Resolved for net10.0/win-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.DependencyInjection.Abstractions-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.Logging.Abstractions-10.0.14"
+    },
+    {
+      "comment": "Resolved for net10.0",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.DependencyInjection.Abstractions-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.Options-10.0.14"
+    },
+    {
+      "comment": "Resolved for net10.0/linux-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.DependencyInjection.Abstractions-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.Options-10.0.14"
+    },
+    {
+      "comment": "Resolved for net10.0/osx-arm64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.DependencyInjection.Abstractions-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.Options-10.0.14"
+    },
+    {
+      "comment": "Resolved for net10.0/osx-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.DependencyInjection.Abstractions-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.Options-10.0.14"
+    },
+    {
+      "comment": "Resolved for net10.0/win-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.DependencyInjection.Abstractions-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.Options-10.0.14"
+    },
+    {
+      "comment": "Resolved for net10.0",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.Primitives-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.Options-10.0.14"
+    },
+    {
+      "comment": "Resolved for net10.0/linux-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.Primitives-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.Options-10.0.14"
+    },
+    {
+      "comment": "Resolved for net10.0/osx-arm64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.Primitives-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.Options-10.0.14"
+    },
+    {
+      "comment": "Resolved for net10.0/osx-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.Primitives-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.Options-10.0.14"
+    },
+    {
+      "comment": "Resolved for net10.0/win-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.Primitives-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Microsoft.Extensions.Options-10.0.14"
     },
     {
       "comment": "Resolved for net10.0",
@@ -3035,6 +3784,156 @@
       "relatedSpdxElement": "SPDXRef-Package-Newtonsoft.Json-13.0.3",
       "relationshipType": "DEPENDS_ON",
       "spdxElementId": "SPDXRef-Package-Microsoft.TestPlatform.TestHost-18.0.1"
+    },
+    {
+      "comment": "Resolved for net10.0",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.Caching.Abstractions-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-ModelContextProtocol-2.4.1"
+    },
+    {
+      "comment": "Resolved for net10.0/linux-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.Caching.Abstractions-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-ModelContextProtocol-2.4.1"
+    },
+    {
+      "comment": "Resolved for net10.0/osx-arm64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.Caching.Abstractions-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-ModelContextProtocol-2.4.1"
+    },
+    {
+      "comment": "Resolved for net10.0/osx-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.Caching.Abstractions-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-ModelContextProtocol-2.4.1"
+    },
+    {
+      "comment": "Resolved for net10.0/win-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.Caching.Abstractions-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-ModelContextProtocol-2.4.1"
+    },
+    {
+      "comment": "Resolved for net10.0",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.Hosting.Abstractions-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-ModelContextProtocol-2.4.1"
+    },
+    {
+      "comment": "Resolved for net10.0/linux-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.Hosting.Abstractions-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-ModelContextProtocol-2.4.1"
+    },
+    {
+      "comment": "Resolved for net10.0/osx-arm64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.Hosting.Abstractions-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-ModelContextProtocol-2.4.1"
+    },
+    {
+      "comment": "Resolved for net10.0/osx-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.Hosting.Abstractions-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-ModelContextProtocol-2.4.1"
+    },
+    {
+      "comment": "Resolved for net10.0/win-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.Hosting.Abstractions-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-ModelContextProtocol-2.4.1"
+    },
+    {
+      "comment": "Resolved for net10.0",
+      "relatedSpdxElement": "SPDXRef-Package-ModelContextProtocol.Core-2.4.1",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-ModelContextProtocol-2.4.1"
+    },
+    {
+      "comment": "Resolved for net10.0/linux-x64",
+      "relatedSpdxElement": "SPDXRef-Package-ModelContextProtocol.Core-2.4.1",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-ModelContextProtocol-2.4.1"
+    },
+    {
+      "comment": "Resolved for net10.0/osx-arm64",
+      "relatedSpdxElement": "SPDXRef-Package-ModelContextProtocol.Core-2.4.1",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-ModelContextProtocol-2.4.1"
+    },
+    {
+      "comment": "Resolved for net10.0/osx-x64",
+      "relatedSpdxElement": "SPDXRef-Package-ModelContextProtocol.Core-2.4.1",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-ModelContextProtocol-2.4.1"
+    },
+    {
+      "comment": "Resolved for net10.0/win-x64",
+      "relatedSpdxElement": "SPDXRef-Package-ModelContextProtocol.Core-2.4.1",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-ModelContextProtocol-2.4.1"
+    },
+    {
+      "comment": "Resolved for net10.0",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.AI.Abstractions-10.11.0",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-ModelContextProtocol.Core-2.4.1"
+    },
+    {
+      "comment": "Resolved for net10.0/linux-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.AI.Abstractions-10.11.0",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-ModelContextProtocol.Core-2.4.1"
+    },
+    {
+      "comment": "Resolved for net10.0/osx-arm64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.AI.Abstractions-10.11.0",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-ModelContextProtocol.Core-2.4.1"
+    },
+    {
+      "comment": "Resolved for net10.0/osx-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.AI.Abstractions-10.11.0",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-ModelContextProtocol.Core-2.4.1"
+    },
+    {
+      "comment": "Resolved for net10.0/win-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.AI.Abstractions-10.11.0",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-ModelContextProtocol.Core-2.4.1"
+    },
+    {
+      "comment": "Resolved for net10.0",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.Logging.Abstractions-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-ModelContextProtocol.Core-2.4.1"
+    },
+    {
+      "comment": "Resolved for net10.0/linux-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.Logging.Abstractions-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-ModelContextProtocol.Core-2.4.1"
+    },
+    {
+      "comment": "Resolved for net10.0/osx-arm64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.Logging.Abstractions-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-ModelContextProtocol.Core-2.4.1"
+    },
+    {
+      "comment": "Resolved for net10.0/osx-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.Logging.Abstractions-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-ModelContextProtocol.Core-2.4.1"
+    },
+    {
+      "comment": "Resolved for net10.0/win-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Microsoft.Extensions.Logging.Abstractions-10.0.14",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-ModelContextProtocol.Core-2.4.1"
     },
     {
       "comment": "Resolved for net10.0",

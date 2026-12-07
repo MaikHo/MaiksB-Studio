@@ -6,6 +6,12 @@
 - **Provider/MCP:** lokale Stubs für Verträge und Fehler; Live-Integrationen separat und ohne Modellkosten. MCP-Berechtigungen positiv und negativ testen. Keine Private-Daten-Fixtures.
 - **CI:** GitHub-Standardrunner für Linux, macOS und Windows, minimale `contents: read`-Berechtigung, Actions auf vollständigen Commit-SHAs, Locked Restore. Build, Unit-Tests, Headless-Smoke und native Runs getrennt berichten; Distribution inkl. Paket-/Lizenzprüfung und SBOM.
 
+## Issue #72: lokaler MCP-STDIO-Forschungs-Host
+
+Der neue Host wird ausschließlich mit fiktiven In-Memory-Daten gestartet. Ein offizieller C#-MCP-Client startet den echten .NET-Kindprozess über STDIO, fordert fest Revision `2026-07-28` an, prüft die ausgehandelte Revision und das einzelne `search_documents`-Werkzeug. Ein unabhängiger Raw-Wire-Kindprozesslauf sendet `server/discover`, `tools/list` und `tools/call` mit revisionsrichtigen `params._meta`-Feldern. Er prüft `additionalProperties: false`, einen gültigen Treffer, ungültiges `limit=51` als `CallToolResult.isError=true`, einen zusätzlichen `sourceId` als abgelehnten MCP-Toolaufruf ohne Source-ID-Leck und eine leere Trefferliste als Erfolg. Ein zweiter Clientlauf mit dem älteren Handshake muss am Protokollgrenzfehler scheitern, ohne Downgrade. EOF beendet den echten Prozess sauber; eine JSON-RPC-Zeile mit gültigen Request-Metadaten, die nur wegen Überschreitung des 16-KiB-UTF-8-Frame-Limits ungültig ist, wird vor dem SDK-Parser geschlossen und erzeugt keine stdout-Antwort.
+
+In-Process-Integrationen rufen denselben Tool-Adapter und echten Core-Use-Case mit kontrolliertem `ISearchIndex` auf. Sie decken gleichnamige fremde Quelle, Scope-Übersteuerung durch fehlerhaften Adapter, leeren Scope, Widerruf während einer blockierten Suche, expliziten Abbruch und Query-/Limitgrenzen ab. Eine echte SDK-Stream-Wire-Fixture mit kooperativ blockierendem Adapter belegt, dass nach fünf Sekunden der Adaptertoken abgebrochen und ein sicheres MCP-Tool-Fehlerresultat gesendet wird. Das ist kein harter Timeout gegenüber einem Adapter, der den Cancellation-Token ignoriert oder nie zurückkehrt. Die 32-KiB-Prüfung misst den serialisierten fachlichen JSON-Textpayload als UTF-8, nicht die äußeren MCP-Wirebytes. Erfolgsausgaben enthalten nur relative Pfade und Revisionen; Testdaten enthalten keine privaten Workspace-Pfade oder Dokumente. Keine Datenbank-, Datei-, GUI-, Provider- oder plattformspezifischen Tests werden für diesen Host beansprucht.
+
 ## Issue #2 Nachweis (Cloud, Debian 13, linux-x64)
 
 | Prüfschritt | Befehl | Ergebnis |
