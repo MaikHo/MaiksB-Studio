@@ -66,12 +66,12 @@ public sealed partial class MarkdownSourceScanner
                     !AllowedExtensions.Contains(Path.GetExtension(entry)) ||
                     ExcludedFiles.Contains(name) || name.StartsWith(".env.", StringComparison.OrdinalIgnoreCase)) continue;
                 var relative = Path.GetRelativePath(fullRoot!, entry);
-                if (!IsSafeRelativeCandidate(relative)) continue;
+                if (!IsSafeNativeRelativeCandidate(relative)) continue;
                 var length = new FileInfo(entry).Length;
                 if (length < 0 || length > _limits.MaxFileBytes) throw new ListLimitException("file-size-limit");
                 if (length > _limits.MaxTotalBytes - totalBytes) throw new ListLimitException("total-size-limit");
                 if (candidates.Count >= _limits.MaxFiles) throw new ListLimitException("file-count-limit");
-                candidates.Add(new MarkdownDocumentCandidate(relative, length));
+                candidates.Add(new MarkdownDocumentCandidate(ToCanonicalRelativePath(relative), length));
                 totalBytes += length;
             }
         }
@@ -82,8 +82,9 @@ public sealed partial class MarkdownSourceScanner
         ArgumentNullException.ThrowIfNull(candidate);
         token.ThrowIfCancellationRequested();
         var fullRoot = Path.GetFullPath(root);
-        if (!IsSafeRelativeCandidate(candidate.RelativePath)) return null;
-        var path = Path.GetFullPath(Path.Combine(fullRoot, candidate.RelativePath));
+        if (!IsSafeCanonicalRelativeCandidate(candidate.RelativePath)) return null;
+        var nativeRelativePath = candidate.RelativePath.Replace('/', Path.DirectorySeparatorChar);
+        var path = Path.GetFullPath(Path.Combine(fullRoot, nativeRelativePath));
         if (!IsWithinRoot(fullRoot, path)) return null;
         EnsureRegularPath(fullRoot);
         EnsureRegularPath(path);
@@ -109,13 +110,28 @@ public sealed partial class MarkdownSourceScanner
         catch (DecoderFallbackException) { return null; }
     }
 
-    private static bool IsSafeRelativeCandidate(string relative)
+    private static string ToCanonicalRelativePath(string relative) =>
+        Path.DirectorySeparatorChar == '/' ? relative : relative.Replace(Path.DirectorySeparatorChar, '/');
+
+    private static bool IsSafeNativeRelativeCandidate(string relative)
     {
         if (string.IsNullOrWhiteSpace(relative) || Path.IsPathRooted(relative) || relative.Contains('%') ||
             relative.Contains('\0') || relative.Contains(':') ||
             (Path.AltDirectorySeparatorChar != Path.DirectorySeparatorChar && relative.Contains(Path.AltDirectorySeparatorChar)) ||
             (!OperatingSystem.IsWindows() && relative.Contains('\\'))) return false;
-        var segments = relative.Split(new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar }, StringSplitOptions.None);
+        var segments = relative.Split(Path.DirectorySeparatorChar, StringSplitOptions.None);
+        return IsSafeSegments(segments);
+    }
+
+    private static bool IsSafeCanonicalRelativeCandidate(string relative)
+    {
+        if (string.IsNullOrWhiteSpace(relative) || relative.StartsWith('/') || relative.Contains('\\') ||
+            relative.Contains('%') || relative.Contains('\0') || relative.Contains(':')) return false;
+        return IsSafeSegments(relative.Split('/', StringSplitOptions.None));
+    }
+
+    private static bool IsSafeSegments(IEnumerable<string> segments)
+    {
         return segments.All(segment => segment.Length > 0 && segment is not ("." or "..") &&
             !segment.Any(char.IsControl) && !segment.EndsWith(' ') && !segment.EndsWith('.') && !IsWindowsDeviceName(segment));
     }

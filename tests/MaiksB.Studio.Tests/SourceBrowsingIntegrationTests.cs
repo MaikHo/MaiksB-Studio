@@ -97,6 +97,8 @@ public sealed class SourceBrowsingIntegrationTests
         await File.WriteAllTextAsync(Path.Combine(sourcePath, "docs", "index.md"), "[guide](../guide.md)");
         await File.WriteAllTextAsync(Path.Combine(sourcePath, "docs", "guide.md"), "nested guide");
         await File.WriteAllTextAsync(Path.Combine(sourcePath, "guide.md"), "root guide");
+        if (!OperatingSystem.IsWindows())
+            await File.WriteAllTextAsync(Path.Combine(sourcePath, "docs\\index.md"), "literal backslash filename");
 
         var store = await WorkspaceStore.OpenAsync(workspacePath, WorkspaceId.Create());
         var grant = new SourceGrant(WorkspaceId.Create().Value, sourcePath, true);
@@ -104,6 +106,12 @@ public sealed class SourceBrowsingIntegrationTests
         var useCase = new BrowseSourceDocuments(new MarkdownSourceScanner());
         var listing = await useCase.ListAsync(store, store.Id, grant, [grant]);
         var originCandidate = Assert.Single(listing.Candidates, candidate => candidate.RelativePath == "docs/index.md");
+        var nestedCandidate = Assert.Single(listing.Candidates, candidate => candidate.RelativePath == "docs/guide.md");
+        Assert.DoesNotContain(listing.Candidates, candidate => candidate.RelativePath.Contains('\\'));
+        var nested = await useCase.OpenAsync(store, store.Id, grant, [grant], nestedCandidate);
+        Assert.Equal(BrowseSourceDisposition.Complete, nested.Disposition);
+        Assert.Equal("docs/guide.md", nested.Document?.RelativePath);
+        Assert.Equal("nested guide", nested.Document?.Content);
         var relativeTarget = BrowseSourceDocuments.ResolveRelativeTarget(originCandidate.RelativePath, "../guide.md", listing.Candidates);
         var rootCandidate = Assert.Single(listing.Candidates, candidate => candidate.RelativePath == "guide.md");
         Assert.Same(rootCandidate, relativeTarget);
