@@ -14,5 +14,6 @@
   <ItemGroup>
     <ProjectReference Include="../../src/MaiksB.Studio.Core/MaiksB.Studio.Core.csproj" />
     <ProjectReference Include="../../src/MaiksB.Studio/MaiksB.Studio.csproj" />
+    <ProjectReference Include="../../src/MaiksB.Studio.Mcp/MaiksB.Studio.Mcp.csproj" />
   </ItemGroup>
 </Project>

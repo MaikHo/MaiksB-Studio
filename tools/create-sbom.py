@@ -18,6 +18,7 @@ LOCK_FILES = [
     ROOT / "src/MaiksB.Studio.Core/packages.lock.json",
     ROOT / "src/MaiksB.Studio.Infrastructure/packages.lock.json",
     ROOT / "src/MaiksB.Studio/packages.lock.json",
+    ROOT / "src/MaiksB.Studio.Mcp/packages.lock.json",
     ROOT / "tests/MaiksB.Studio.Core.Tests/packages.lock.json",
     ROOT / "tests/MaiksB.Studio.Tests/packages.lock.json",
 ]
@@ -55,6 +56,7 @@ def generate(packages_root: Path, output: Path, root: Path = ROOT, lock_files: l
         lock_files = [root / "src/MaiksB.Studio.Core/packages.lock.json",
                       root / "src/MaiksB.Studio.Infrastructure/packages.lock.json",
                       root / "src/MaiksB.Studio/packages.lock.json",
+                      root / "src/MaiksB.Studio.Mcp/packages.lock.json",
                       root / "tests/MaiksB.Studio.Core.Tests/packages.lock.json",
                       root / "tests/MaiksB.Studio.Tests/packages.lock.json"]
     nodes: dict[tuple[str, str], dict[str, object]] = {}

@@ -11,6 +11,7 @@ Diese Anwendung nutzt die direkten und transitiven Pakete in [`DEPENDENCIES.md`]
 - BSD-3-Clause: [`licenses/BSD-3-Clause.txt`](licenses/BSD-3-Clause.txt)
 - ANGLE-Lizenzdatei aus dem gelockten Windows-Paket: [`licenses/ANGLE-License.txt`](licenses/ANGLE-License.txt)
 - Unveränderte native Drittanbieterhinweise aus dem SkiaSharp-/HarfBuzzSharp-Paket: [`licenses/SkiaSharp-HarfBuzz-Third-Party-Notices.txt`](licenses/SkiaSharp-HarfBuzz-Third-Party-Notices.txt)
+- MCP C# SDK 2.4.1 Lizenzübergang/Lizenztext (Apache-2.0 mit Legacy-MIT-Beiträgen) und unveränderte SDK-Drittanbieterhinweise aus dem gleichversionierten Tag: [`licenses/ModelContextProtocol-2.4.1-LICENSE.txt`](licenses/ModelContextProtocol-2.4.1-LICENSE.txt), [`licenses/ModelContextProtocol-2.4.1-THIRD-PARTY-NOTICES.txt`](licenses/ModelContextProtocol-2.4.1-THIRD-PARTY-NOTICES.txt)
 
 Die ANGLE-Binärdateien und die Skia-/HarfBuzz-Native-Assets führen zusätzliche BSD-, MIT- und andere Hinweise mit. Für diese Komponenten gelten die vollständigen Upstream-Hinweise in der oben verlinkten 139.775-Byte-Datei; sie darf für Distributionen nicht weggelassen oder lokalisiert werden. Die gelockten NuGet-Pakete deklarieren MIT für HarfBuzzSharp 8.3.1.1 und SkiaSharp 2.88.9.
 
