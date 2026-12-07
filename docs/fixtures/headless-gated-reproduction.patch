@@ -1,0 +1,99 @@
+diff --git a/tests/MaiksB.Studio.Tests/SourceBrowsingHeadlessTests.cs b/tests/MaiksB.Studio.Tests/SourceBrowsingHeadlessTests.cs
+index 85a3923..16147b0 100644
+--- a/tests/MaiksB.Studio.Tests/SourceBrowsingHeadlessTests.cs
++++ b/tests/MaiksB.Studio.Tests/SourceBrowsingHeadlessTests.cs
+@@ -621,7 +621,16 @@ public sealed class SourceBrowsingHeadlessTests
+         var setup = await CreateGrantedWorkspaceAsync(root, "two-document-source");
+         Directory.CreateDirectory(setup.SourcePath);
+         var browser = new BlockedFirstDocumentBrowser(setup.SourcePath);
+-        var modules = WorkspaceViewModelFixture.Create(sourceBrowser: browser);
++        var originalScheduler = RxApp.MainThreadScheduler;
++        var scheduler = new GatedOutputScheduler(originalScheduler);
++        (DocumentViewModel Document, SourceBrowserViewModel Browser, SearchViewModel Search, SourceManagerViewModel SourceManager, WorkspaceViewModel Workspace) modules;
++        try
++        {
++            RxApp.MainThreadScheduler = scheduler;
++            modules = WorkspaceViewModelFixture.Create(sourceBrowser: browser);
++        }
++        finally { RxApp.MainThreadScheduler = originalScheduler; }
++        using var state = modules.Browser.OpenDocumentCommand.IsExecuting.Subscribe(scheduler.Record);
+         var window = new MainWindow(modules.Workspace, modules.Search, modules.Document, modules.SourceManager);
+         var browserActivations = 0;
+         using var browserActivation = modules.Browser.Activator.Activated.Subscribe(_ => browserActivations++);
+@@ -670,6 +679,8 @@ public sealed class SourceBrowsingHeadlessTests
+         Assert.Null(modules.Browser.SelectedCandidate);
+         Assert.Equal(string.Empty, modules.Browser.OpeningStatus);
+         Assert.Equal(string.Empty, openingText.Text);
++        Assert.True(scheduler.Executing);
++        scheduler.Hold = true;
+         browser.ReleaseFirstOpen(new MarkdownDocument("first.md", "late deselected payload"));
+         await open.WaitAsync(TimeSpan.FromSeconds(5));
+         await WorkspaceWindowSmokeTests.WaitForDocumentIdleAsync(modules.Document);
+@@ -681,6 +692,15 @@ public sealed class SourceBrowsingHeadlessTests
+         list.SelectedItem = second;
+         Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+         Assert.Same(second, openButton.CommandParameter);
++        Assert.Same(second, modules.Browser.SelectedCandidate);
++        Assert.False(modules.Document.Operations.IsBusy);
++        Assert.True(scheduler.Executing);
++        Assert.False(openButton.Command.CanExecute(second));
++
++        scheduler.Resume();
++        Assert.True(await modules.Browser.OpenDocumentCommand.CanExecute.FirstAsync(can => can)
++            .ToTask().WaitAsync(TimeSpan.FromSeconds(5)));
++        Assert.False(scheduler.Executing);
+         Assert.True(openButton.Command.CanExecute(second));
+         await ((ReactiveCommand<MarkdownDocumentCandidate, Unit>)openButton.Command).Execute(second)
+             .ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+@@ -716,6 +736,51 @@ public sealed class SourceBrowsingHeadlessTests
+         await modules.SourceManager.DisposeWatchersAsync();
+     }
+ 
++    private sealed class GatedOutputScheduler(System.Reactive.Concurrency.IScheduler inner)
++        : System.Reactive.Concurrency.IScheduler
++    {
++        private readonly object _gate = new();
++        private readonly Queue<Action> _pending = new();
++        private bool _hold;
++        public bool Executing { get; private set; }
++        public void Record(bool value) => Executing = value;
++        public bool Hold { set { lock (_gate) _hold = value; } }
++        public DateTimeOffset Now => inner.Now;
++        public IDisposable Schedule<T>(T state, Func<System.Reactive.Concurrency.IScheduler,T,IDisposable> action)
++        {
++            lock (_gate)
++            {
++                if (_hold)
++                {
++                    var delayed = new System.Reactive.Disposables.SerialDisposable();
++                    _pending.Enqueue(() =>
++                    {
++                        if (!delayed.IsDisposed) delayed.Disposable = inner.Schedule(state, action);
++                    });
++                    return delayed;
++                }
++            }
++            return inner.Schedule(state, action);
++        }
++
++        public void Resume()
++        {
++            Action[] pending;
++            lock (_gate)
++            {
++                _hold = false;
++                pending = _pending.ToArray();
++                _pending.Clear();
++            }
++            foreach (var action in pending) action();
++        }
++
++        public IDisposable Schedule<T>(T state, TimeSpan dueTime, Func<System.Reactive.Concurrency.IScheduler,T,IDisposable> action)
++            => inner.Schedule(state, dueTime, action);
++        public IDisposable Schedule<T>(T state, DateTimeOffset dueTime, Func<System.Reactive.Concurrency.IScheduler,T,IDisposable> action)
++            => inner.Schedule(state, dueTime, action);
++    }
++
+     [AvaloniaFact, Trait("Suite", "Headless"), Trait("Suite", "Integration")]
+     public async Task UnavailableDeselectedAndRevokedSourceStatusesAreDistinctAndClearPreview()
+     {
