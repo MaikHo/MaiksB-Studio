@@ -15,6 +15,14 @@
         <TabItem Header="{Binding Copy.MarkdownTab}">
           <StackPanel Spacing="6">
             <views:SourceBrowserView x:Name="SourceBrowserView" />
+            <ListBox x:CompileBindings="False" x:Name="ScannedPreviewList"
+                     ItemsSource="{Binding ScannedPreviewDocuments}"
+                     SelectedItem="{Binding SelectedDocument, Mode=TwoWay}"
+                     IsVisible="{Binding CanChooseScannedDocument}">
+              <ListBox.ItemTemplate>
+                <DataTemplate><TextBlock Text="{Binding RelativePath}" TextWrapping="Wrap" /></DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
           </StackPanel>
         </TabItem>
         <TabItem x:CompileBindings="False" x:Name="SearchResultsTab"

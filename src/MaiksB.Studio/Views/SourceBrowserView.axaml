@@ -8,6 +8,7 @@
     <Button x:Name="BrowseSourceButton" Command="{Binding BrowseSourceCommand}"><TextBlock Text="{Binding BrowseLabel}" /></Button>
     <TextBlock x:Name="BrowseStatus" Text="{Binding ListingStatus}" TextWrapping="Wrap" />
     <ListBox x:Name="SourceDocumentList" x:CompileBindings="False" ItemsSource="{Binding Candidates}"
+             IsVisible="{Binding HasSource}"
              SelectedItem="{Binding SelectedCandidate, Mode=TwoWay}">
       <ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding RelativePath}" TextWrapping="Wrap" /></DataTemplate></ListBox.ItemTemplate>
     </ListBox>

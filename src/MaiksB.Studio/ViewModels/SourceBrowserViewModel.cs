@@ -86,7 +86,6 @@ public sealed class SourceBrowserViewModel : ReactiveObject, IActivatableViewMod
             VerifyUiThread();
             if (ReferenceEquals(_selectedCandidate, value)) return;
             _selectedCandidate = value;
-            _selectionGeneration++;
             _openingGeneration++;
             var cancellation = _openingCancellation;
             _openingCancellation = null;

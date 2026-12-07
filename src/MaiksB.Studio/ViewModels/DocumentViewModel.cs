@@ -133,6 +133,12 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
     public WorkspaceCopy Copy => _presentation.Copy;
     /// <summary>Latest bounded scan result presented as a document preview.</summary>
     public MarkdownScanResult? Scan { get => _scan; private set => SetScan(value, true); }
+    /// <summary>Documents from a complete, already-scanned preview when no workspace or grant is active.</summary>
+    public IReadOnlyList<MarkdownDocument> ScannedPreviewDocuments => CanChooseScannedDocument
+        ? _scan!.Documents : Array.Empty<MarkdownDocument>();
+    /// <summary>Whether the no-workspace import snapshot can be selected for read-only preview.</summary>
+    public bool CanChooseScannedDocument => _presentation.CaptureOwner().Session is null &&
+        _selectedSourceGrant is null && _scan is { Status: ScanStatus.Complete, SourcePath: not null, Documents.Count: > 0 };
     /// <summary>Last complete scan retained across incomplete attempts.</summary>
     public MarkdownScanResult? LastCompleteScan => _lastCompleteScan;
     /// <summary>Currently selected neutral Markdown document.</summary>
@@ -185,6 +191,11 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
         }
         if (scanChanged) Publish(nameof(Scan));
         Publish(nameof(ScanSummary));
+        if (scanChanged)
+        {
+            Publish(nameof(ScannedPreviewDocuments));
+            Publish(nameof(CanChooseScannedDocument));
+        }
         if (documentChanged) Publish(nameof(SelectedDocument));
         if (lastScanChanged) Publish(nameof(LastCompleteScan));
         if (errorChanged) { Publish(nameof(OperationError)); Publish(nameof(OperationErrorMessage)); }
@@ -409,6 +420,8 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
     {
         this.RaiseAndSetIfChanged(ref _scan, value, nameof(Scan));
         this.RaisePropertyChanged(nameof(ScanSummary));
+        this.RaisePropertyChanged(nameof(ScannedPreviewDocuments));
+        this.RaisePropertyChanged(nameof(CanChooseScannedDocument));
         if (selectFirstDocument && value?.Status == ScanStatus.Complete) SelectedDocument = value.Documents.FirstOrDefault();
     }
 
