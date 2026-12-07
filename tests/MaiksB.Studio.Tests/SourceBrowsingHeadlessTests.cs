@@ -1098,16 +1098,26 @@ public sealed class SourceBrowsingHeadlessTests
                 .ToTask();
 
     private static Task WaitForOperationIdleAfterBusyAsync(WorkspaceViewModel workspace)
-        => WaitForCommandIdleAfterBusyAsync(workspace.Operations.WhenAnyValue(owner => owner.IsBusy));
+    {
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var wasBusy = false;
+        IDisposable? subscription = null;
+        subscription = workspace.Operations.WhenAnyValue(owner => owner.IsBusy).Subscribe(isBusy =>
+        {
+            if (isBusy) wasBusy = true;
+            else if (wasBusy) completion.TrySetResult();
+        });
+        return DisposeWhenCompleteAsync(completion.Task, subscription);
+    }
 
     private static Task WaitForCommandIdleAfterBusyAsync(IObservable<bool> isExecuting)
     {
         var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var wasBusy = false;
         IDisposable? subscription = null;
-        subscription = isExecuting.Subscribe(isBusy =>
+        subscription = isExecuting.Subscribe(isExecutingNow =>
         {
-            if (isBusy) wasBusy = true;
+            if (isExecutingNow) wasBusy = true;
             else if (wasBusy) completion.TrySetResult();
         });
         return DisposeWhenCompleteAsync(completion.Task, subscription);
