@@ -93,10 +93,10 @@ public sealed class SourceBrowserViewModel : ReactiveObject, IActivatableViewMod
 
     /// <summary>The single bounded candidate projection for the selected source.</summary>
     public IReadOnlyList<MarkdownDocumentCandidate> Candidates => _candidates;
-    /// <summary>Exact candidate paths offered to the inert renderer for possible explicit navigation.</summary>
+    /// <summary>Presentation-bound navigation authority offered to the inert renderer.</summary>
     public PresentedDocumentLinkContext? ActiveLinkContext => _activeLinkContext;
     /// <summary>Whether a prior same-source candidate reference can be revalidated and reopened.</summary>
-    public bool CanGoBack => _backStack.Count > 0;
+    public bool CanGoBack => _backStack.Count > 0 && _activeLinkContext is not null;
 
     /// <summary>The candidate selected for explicit opening.</summary>
     public MarkdownDocumentCandidate? SelectedCandidate
@@ -305,14 +305,14 @@ public sealed class SourceBrowserViewModel : ReactiveObject, IActivatableViewMod
                 var capture = await _dispatcher.InvokeAsync(() => Capture(source));
                 if (!CanApply(capture, source, generation, selectionGeneration, operationSession, token) ||
                     !IsCurrentOpening(openingGeneration, candidate, fromLink || fromBack is not null) ||
-                    linkContext is not null && !ReferenceEquals(linkContext, _activeLinkContext)) return;
+                    !IsCurrentNavigationOwner(linkContext)) return;
                 var result = await _browse.OpenAsync(capture.Session!, capture.Session!.Id, source, capture.Scope,
                     candidate, token).ConfigureAwait(false);
                 await _dispatcher.InvokeAsync(() =>
                 {
                     if (!CanApply(capture, source, generation, selectionGeneration, operationSession, token) ||
                         !IsCurrentOpening(openingGeneration, candidate, fromLink || fromBack is not null) ||
-                        linkContext is not null && !ReferenceEquals(linkContext, _activeLinkContext)) return;
+                        !IsCurrentNavigationOwner(linkContext)) return;
                     switch (result.Disposition)
                     {
                         case BrowseSourceDisposition.Complete when result.Document is { } document:
@@ -350,7 +350,7 @@ public sealed class SourceBrowserViewModel : ReactiveObject, IActivatableViewMod
                 {
                     if (_operations.CanApply(operationSession, token) && IsCurrent(source, generation, selectionGeneration) &&
                         IsCurrentOpening(openingGeneration, candidate, fromLink || fromBack is not null) &&
-                        (linkContext is null || ReferenceEquals(linkContext, _activeLinkContext))) SetOpeningState(OpeningState.Failed);
+                        IsCurrentNavigationOwner(linkContext)) SetOpeningState(OpeningState.Failed);
                 });
             }, () => SetOpeningState(OpeningState.Loading)).ConfigureAwait(false);
         }
@@ -361,7 +361,7 @@ public sealed class SourceBrowserViewModel : ReactiveObject, IActivatableViewMod
                 if (ReferenceEquals(_openingCancellation, openCancellation)) _openingCancellation = null;
                 if (_operations.IsActive && (linked.IsCancellationRequested || operationToken.IsCancellationRequested) &&
                     IsCurrent(source, generation, selectionGeneration) && IsCurrentOpening(openingGeneration, candidate, fromLink || fromBack is not null) &&
-                    (linkContext is null || ReferenceEquals(linkContext, _activeLinkContext)) &&
+                    IsCurrentNavigationOwner(linkContext) &&
                     _openingState == OpeningState.Loading) SetOpeningState(OpeningState.Cancelled);
                 openCancellation.Dispose();
             }).ConfigureAwait(false);
@@ -387,7 +387,20 @@ public sealed class SourceBrowserViewModel : ReactiveObject, IActivatableViewMod
         this.RaisePropertyChanged(nameof(ActiveLinkContext));
     }
 
-    internal void InvalidateDocumentNavigation() => ClearLinkContext();
+    internal void InvalidateDocumentNavigation()
+    {
+        VerifyUiThread();
+        var openingCancellation = _openingCancellation;
+        _openingCancellation = null;
+        _openingGeneration++;
+        ClearLinkContext();
+        _backStack.Clear();
+        _lastOpenedPath = null;
+        this.RaisePropertyChanged(nameof(CanGoBack));
+        if (_openingState == OpeningState.Loading) SetOpeningState(OpeningState.Cancelled);
+        try { openingCancellation?.Cancel(); }
+        catch (ObjectDisposedException) { }
+    }
 
     private void ClearLinkContext()
     {
@@ -400,14 +413,14 @@ public sealed class SourceBrowserViewModel : ReactiveObject, IActivatableViewMod
     private async Task RunBackAsync(CancellationToken token)
     {
         VerifyUiThread();
-        if (_backStack.Count == 0 || _source is not { IsEnabled: true } source) return;
+        if (_backStack.Count == 0 || _activeLinkContext is not { } navigationOwner || _source is not { IsEnabled: true } source) return;
         var reference = _backStack[^1];
         var capture = Capture(source);
         if (capture.Session is null || reference.SourceId != source.SourceId ||
             reference.WorkspaceEpoch != capture.WorkspaceEpoch || reference.SourceEpoch != capture.SourceEpoch) return;
         var candidate = _candidates.SingleOrDefault(item => item.RelativePath == reference.RelativePath);
         if (candidate is null) return;
-        await RunOpenAsync(candidate, token, fromBack: reference).ConfigureAwait(false);
+        await RunOpenAsync(candidate, token, fromBack: reference, linkContext: navigationOwner).ConfigureAwait(false);
     }
 
     private (IWorkspaceSession? Session, IWorkspaceResources? Resources, int WorkspaceEpoch, int SourceEpoch,
@@ -433,6 +446,9 @@ public sealed class SourceBrowserViewModel : ReactiveObject, IActivatableViewMod
 
     private bool IsCurrentOpening(long openingGeneration, MarkdownDocumentCandidate candidate, bool allowUnselected = false) =>
         openingGeneration == _openingGeneration && (allowUnselected || ReferenceEquals(_selectedCandidate, candidate)) && _candidates.Contains(candidate);
+
+    private bool IsCurrentNavigationOwner(PresentedDocumentLinkContext? owner) => owner is null ||
+        ReferenceEquals(owner, _activeLinkContext) && owner.Generation == _presentationGeneration;
 
     private void TryStartPendingBrowse()
     {

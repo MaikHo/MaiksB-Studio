@@ -11,6 +11,10 @@
     <StackPanel Grid.Row="1" Spacing="8">
       <TextBlock x:Name="EmptyStateTitle" FontSize="18" FontWeight="SemiBold" Text="{Binding Copy.EmptyTitle}" />
       <TextBlock Text="{Binding Copy.EmptyDescription}" TextWrapping="Wrap" />
+      <Button x:CompileBindings="False" x:Name="BackDocumentButton" Command="{Binding Browser.BackCommand}"
+              IsEnabled="{Binding Browser.CanGoBack}" IsVisible="{Binding Browser.CanGoBack}">
+        <TextBlock Text="{Binding Browser.BackLabel}" />
+      </Button>
       <TabControl x:Name="WorkspaceTabs">
         <TabItem Header="{Binding Copy.MarkdownTab}">
           <StackPanel Spacing="6">
