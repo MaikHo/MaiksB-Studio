@@ -100,6 +100,54 @@ class PublishAttachmentTests(unittest.TestCase):
         ):
             attachments.verify_attachments(REPOSITORY_ROOT, self.staging)
 
+    def test_skia_harfbuzz_macos_license_matches_pinned_archive_bytes(self):
+        relative_path = "licenses/SkiaSharp-HarfBuzz-macOS-2.88.9-8.3.1.1-LICENSE.txt"
+        source_bytes = (REPOSITORY_ROOT / relative_path).read_bytes()
+        self.assertEqual(len(source_bytes), 1129)
+        self.assertEqual(source_bytes.count(b"\r\n"), 19)
+        self.assertEqual(source_bytes.count(b"\n"), 19)
+        self.assertEqual(
+            hashlib.sha256(source_bytes).hexdigest(),
+            "89101e35a8c66fd4d6dffc1763259161d35cb564c169714ec227a768c89f2938",
+        )
+        self.assertTrue(source_bytes.startswith(
+            b"Copyright (c) 2015-2016 Xamarin, Inc.\r\n"
+            b"Copyright (c) 2017-2018 Microsoft Corporation.\r\n"
+        ))
+        generic_mit = (REPOSITORY_ROOT / "licenses/MIT.txt").read_bytes()
+        self.assertIn(b"Copyright (c) <year> <copyright holders>", generic_mit)
+        self.assertNotEqual(source_bytes, generic_mit)
+        self.assertEqual(source_bytes, (self.staging / relative_path).read_bytes())
+
+    def test_rejects_missing_skia_harfbuzz_macos_license_attachment(self):
+        relative_path = "licenses/SkiaSharp-HarfBuzz-macOS-2.88.9-8.3.1.1-LICENSE.txt"
+        (self.staging / relative_path).unlink()
+        with self.assertRaisesRegex(
+            attachments.AttachmentError,
+            f"Staged attachment is missing: {relative_path}",
+        ):
+            attachments.verify_attachments(REPOSITORY_ROOT, self.staging)
+
+    def test_rejects_changed_skia_harfbuzz_macos_license_attachment(self):
+        relative_path = "licenses/SkiaSharp-HarfBuzz-macOS-2.88.9-8.3.1.1-LICENSE.txt"
+        (self.staging / relative_path).write_bytes(b"synthetic changed Skia/HarfBuzz license bytes")
+        with self.assertRaisesRegex(
+            attachments.AttachmentError,
+            f"Staged attachment bytes differ from source: {relative_path}",
+        ):
+            attachments.verify_attachments(REPOSITORY_ROOT, self.staging)
+
+    def test_rejects_misplaced_skia_harfbuzz_macos_license_attachment(self):
+        original = self.staging / "licenses/SkiaSharp-HarfBuzz-macOS-2.88.9-8.3.1.1-LICENSE.txt"
+        misplaced = self.staging / "elsewhere/SkiaSharp-HarfBuzz-macOS-2.88.9-8.3.1.1-LICENSE.txt"
+        misplaced.parent.mkdir()
+        original.replace(misplaced)
+        with self.assertRaisesRegex(
+            attachments.AttachmentError,
+            "misplaced: elsewhere/SkiaSharp-HarfBuzz-macOS-2.88.9-8.3.1.1-LICENSE.txt",
+        ):
+            attachments.verify_attachments(REPOSITORY_ROOT, self.staging)
+
     def test_rejects_missing_required_attachment(self):
         (self.staging / "LICENSE").unlink()
         with self.assertRaisesRegex(attachments.AttachmentError, "Staged attachment is missing: LICENSE"):
@@ -121,7 +169,7 @@ class PublishAttachmentTests(unittest.TestCase):
     def test_command_entrypoint_reports_only_bounded_success(self):
         completed = self.run_cli(REPOSITORY_ROOT, self.staging)
         self.assertEqual(completed.returncode, 0, completed.stderr)
-        self.assertEqual(completed.stdout, "Attachment verification passed (12 required files).\n")
+        self.assertEqual(completed.stdout, "Attachment verification passed (13 required files).\n")
         self.assertEqual(completed.stderr, "")
         self.assertNotIn("LICENSE", completed.stdout)
         self.assertNotIn("sha256", completed.stdout.lower())

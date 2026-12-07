@@ -22,6 +22,7 @@ REQUIRED_ATTACHMENTS = (
     "licenses/ModelContextProtocol-2.4.1-LICENSE.txt",
     "licenses/ModelContextProtocol-2.4.1-THIRD-PARTY-NOTICES.txt",
     "licenses/SQLite-Copyright.txt",
+    "licenses/SkiaSharp-HarfBuzz-macOS-2.88.9-8.3.1.1-LICENSE.txt",
     "licenses/SkiaSharp-HarfBuzz-Third-Party-Notices.txt",
 )
 
