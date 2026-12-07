@@ -65,6 +65,8 @@ public enum UiLanguage
 /// <param name="BrowseUnselected">Status when a workspace is open but no source is selected.</param>
 /// <param name="BrowseOpening">Status while the selected listed document is opened.</param>
 /// <param name="BrowseOpenUnavailable">Status when the selected candidate is no longer readable.</param>
+/// <param name="BackDocument">Action that returns to the previously opened document.</param>
+/// <param name="MarkdownLinkUnavailable">Status shown when a Markdown link cannot be safely opened.</param>
 public sealed record WorkspaceCopy(
     string AppTitle,
     string WorkspaceLabel,

@@ -294,7 +294,7 @@ internal sealed class MarkdownDocumentRenderer
             !segment.EndsWith('.') && !segment.EndsWith(' ') && !segment.Any(char.IsWhiteSpace));
     }
 
-    private static string PlainLabel(ContainerInline link)
+    private static string PlainLabel(LinkInline link)
     {
         var text = new StringBuilder();
         void Append(ContainerInline container, int depth)
