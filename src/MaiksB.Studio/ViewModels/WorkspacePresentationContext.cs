@@ -51,11 +51,12 @@ internal sealed class WorkspacePresentationContext : ReactiveObject
         var sourceSnapshot = Array.AsReadOnly(visible);
         var revoking = new HashSet<string>(StringComparer.Ordinal);
         var sourceEpochs = new Dictionary<string, int>(StringComparer.Ordinal);
+        WorkspaceAdoption adoption;
         lock (_gate)
         {
             var previous = _resources;
             var nextEpoch = checked(_workspaceEpoch + 1);
-            var adoption = new WorkspaceAdoption(previous);
+            adoption = new WorkspaceAdoption(previous);
             // Retirement is a nonblocking owner operation: it closes the old derived-index
             // admission before the new workspace identity can be observed.
             previous?.Retire();
@@ -67,8 +68,8 @@ internal sealed class WorkspacePresentationContext : ReactiveObject
             _revokingSourceIds = revoking;
             _sourceEpochs = sourceEpochs;
             _sources = sourceSnapshot;
-            return adoption;
         }
+        return adoption;
     }
 
     internal bool AddVisibleSource(SourceGrant source)
@@ -77,8 +78,9 @@ internal sealed class WorkspacePresentationContext : ReactiveObject
         {
             if (_sources.Any(item => item.SourceId == source.SourceId)) return false;
             _sources = Array.AsReadOnly(_sources.Append(source).ToArray());
-            return true;
         }
+        this.RaisePropertyChanged(nameof(Sources));
+        return true;
     }
 
     internal bool RemoveVisibleSource(string sourceId)
@@ -88,8 +90,9 @@ internal sealed class WorkspacePresentationContext : ReactiveObject
             var next = _sources.Where(item => item.SourceId != sourceId).ToArray();
             if (next.Length == _sources.Count) return false;
             _sources = Array.AsReadOnly(next);
-            return true;
         }
+        this.RaisePropertyChanged(nameof(Sources));
+        return true;
     }
 
     internal int CurrentWorkspaceEpoch => CaptureOwner().WorkspaceEpoch;
