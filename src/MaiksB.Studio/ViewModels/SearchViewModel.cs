@@ -28,6 +28,9 @@ public sealed class SearchViewModel : ReactiveObject, IActivatableViewModel
     private readonly WorkspacePresentationContext _workspace;
     private readonly WorkspaceOperationLifecycle _operations;
     private readonly IUiDispatcher _dispatcher;
+    private readonly ObservableCollection<SearchResultPresentation> _presentedResults = new();
+    private readonly ReadOnlyObservableCollection<SearchResultPresentation> _presentedResultsView;
+    private IReadOnlyDictionary<string, string>? _sourceContexts;
     private string _searchQuery = string.Empty;
     private SearchHit? _selectedHit;
     private bool _updatingPresentedResults;
@@ -41,6 +44,7 @@ public sealed class SearchViewModel : ReactiveObject, IActivatableViewModel
         _workspace = workspace ?? throw new ArgumentNullException(nameof(workspace));
         _operations = operations ?? throw new ArgumentNullException(nameof(operations));
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
+        _presentedResultsView = new ReadOnlyObservableCollection<SearchResultPresentation>(_presentedResults);
         Results.CollectionChanged += OnResultsChanged;
 
         var idle = _operations.WhenAnyValue(owner => owner.IsBusy).Select(busy => !busy);
@@ -57,7 +61,11 @@ public sealed class SearchViewModel : ReactiveObject, IActivatableViewModel
                 })
                 .DisposeWith(disposables);
             _workspace.WhenAnyValue(owner => owner.Sources)
-                .Subscribe(_ => RefreshSourceLabels())
+                .Subscribe(_ =>
+                {
+                    _sourceContexts = null;
+                    RefreshSourceLabels();
+                })
                 .DisposeWith(disposables);
         });
     }
@@ -72,7 +80,7 @@ public sealed class SearchViewModel : ReactiveObject, IActivatableViewModel
     public ObservableCollection<SearchHit> Results { get; } = new();
 
     /// <summary>UI-only result rows that retain each original SearchHit for selection and opening.</summary>
-    public ObservableCollection<SearchResultPresentation> PresentedResults { get; } = new();
+    public ReadOnlyObservableCollection<SearchResultPresentation> PresentedResults => _presentedResultsView;
 
     /// <summary>The currently selected hit, passed explicitly to the shell's document-opening boundary.</summary>
     public SearchHit? SelectedHit
@@ -280,14 +288,15 @@ public sealed class SearchViewModel : ReactiveObject, IActivatableViewModel
         var previousHit = _selectedHit;
         if (args.Action == NotifyCollectionChangedAction.Add && args.NewItems is not null)
         {
+            var contexts = GetSourceContexts();
             _updatingPresentedResults = true;
             try
             {
                 var index = args.NewStartingIndex;
                 foreach (SearchHit hit in args.NewItems)
                 {
-                    if (index < 0 || index > PresentedResults.Count) PresentedResults.Add(CreatePresentation(hit));
-                    else PresentedResults.Insert(index++, CreatePresentation(hit));
+                    if (index < 0 || index > PresentedResults.Count) _presentedResults.Add(CreatePresentation(hit, contexts));
+                    else _presentedResults.Insert(index++, CreatePresentation(hit, contexts));
                 }
             }
             finally { _updatingPresentedResults = false; }
@@ -297,8 +306,9 @@ public sealed class SearchViewModel : ReactiveObject, IActivatableViewModel
         _updatingPresentedResults = true;
         try
         {
-            PresentedResults.Clear();
-            foreach (var hit in Results) PresentedResults.Add(CreatePresentation(hit));
+            var contexts = GetSourceContexts();
+            _presentedResults.Clear();
+            foreach (var hit in Results) _presentedResults.Add(CreatePresentation(hit, contexts));
         }
         finally { _updatingPresentedResults = false; }
 
@@ -307,12 +317,15 @@ public sealed class SearchViewModel : ReactiveObject, IActivatableViewModel
         this.RaisePropertyChanged(nameof(SelectedResult));
     }
 
-    private SearchResultPresentation CreatePresentation(SearchHit hit) =>
-        new(hit, FormatSourceLabel(hit.SourceId, BuildSourceContexts()));
+    private SearchResultPresentation CreatePresentation(SearchHit hit, IReadOnlyDictionary<string, string> contexts) =>
+        new(hit, FormatSourceLabel(hit.SourceId, contexts));
+
+    private IReadOnlyDictionary<string, string> GetSourceContexts() =>
+        _sourceContexts ??= BuildSourceContexts();
 
     private void RefreshSourceLabels()
     {
-        var contexts = BuildSourceContexts();
+        var contexts = GetSourceContexts();
         foreach (var result in PresentedResults)
             result.UpdateSourceLabel(FormatSourceLabel(result.Hit.SourceId, contexts));
     }
@@ -351,7 +364,7 @@ public sealed class SearchViewModel : ReactiveObject, IActivatableViewModel
         {
             var order = duplicate.Select(pair => pair.Key).OrderBy(sourceId => sourceId, StringComparer.Ordinal).ToArray();
             for (var index = 0; index < order.Length; index++)
-                labels[order[index]] = $"{duplicate.Key} ({index + 1})";
+                labels[order[index]] = $"{duplicate.Key} [{index + 1}]";
         }
 
         return labels;
@@ -386,7 +399,12 @@ public sealed class SearchViewModel : ReactiveObject, IActivatableViewModel
 
     private static string JoinSuffix(string[] segments, int depth) => segments.Length == 0
         ? string.Empty
-        : string.Join("/", segments.TakeLast(Math.Min(depth, segments.Length)));
+        : string.Join("/", segments.TakeLast(Math.Min(depth, segments.Length)).Select(EscapeDisplaySegment));
+
+    private static string EscapeDisplaySegment(string segment) => segment
+        .Replace("%", "%25", StringComparison.Ordinal)
+        .Replace("[", "%5B", StringComparison.Ordinal)
+        .Replace("]", "%5D", StringComparison.Ordinal);
 
     private SearchResultPresentation? FindPresentation(SearchHit? hit)
     {
