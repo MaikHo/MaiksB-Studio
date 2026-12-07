@@ -2,7 +2,7 @@
 
 - Status: **Option A als Vertrauensgrenze für v1 durch den Product Owner akzeptiert**; keine technische Implementierungs- oder Releasefreigabe
 - Datum: 2026-12-07
-- Scope: Entscheidungsvorbereitung zu Issue #26; #11 bleibt ein separates Release-Gate
+- Scope: Einordnung der weiterhin offenen technischen Fragen aus Issue #26 unter der festgelegten v1-Nutzungsgrenze; #11 bleibt ein separates Release-Gate
 - Prüfstand: `0a3f1ea8328fac8368e1407342e2346b1bc051bf`
 
 ## Anlass
@@ -33,7 +33,7 @@ Diese Grenze erhält den bestehenden Use-Case-/Infrastructure-Schnitt und erford
 
 ### B. Optionaler strikt rootgebundener Native Reader in Infrastructure
 
-Falls der Product Owner die Baseline nicht akzeptiert, kann ein einzelner Infrastructure-Reader als möglicher nächster Schnitt untersucht werden. Sein noch zu spezifizierender Vertrag müsste einen vom gewährten Root aus aufgelösten, tatsächlich geöffneten regulären Gegenstand lesen, die bestehenden Größenlimits einhalten und Ablehnung/Unverfügbarkeit statt Bytes oder eines leeren vollständigen Scans zurückgeben. Core behielte Grant-, Workspace- und Scope-Autorität; Views und ViewModels bekämen keine Datei- oder Sicherheitslogik. Bestehende Core-Verträge wären zunächst weiterzuverwenden, soweit sie diesen Vertrag korrekt ausdrücken. Das wäre erst nach genauer Vertrags- und Plattformprüfung zu entscheiden.
+Nur falls die Schutzanforderung später ausdrücklich geändert wird, kann ein einzelner Infrastructure-Reader als möglicher nächster Schnitt untersucht werden. Sein noch zu spezifizierender Vertrag müsste einen vom gewährten Root aus aufgelösten, tatsächlich geöffneten regulären Gegenstand lesen, die bestehenden Größenlimits einhalten und Ablehnung/Unverfügbarkeit statt Bytes oder eines leeren vollständigen Scans zurückgeben. Core behielte Grant-, Workspace- und Scope-Autorität; Views und ViewModels bekämen keine Datei- oder Sicherheitslogik. Bestehende Core-Verträge wären zunächst weiterzuverwenden, soweit sie diesen Vertrag korrekt ausdrücken. Das wäre erst nach genauer Vertrags- und Plattformprüfung zu entscheiden.
 
 **Linux-Kandidat:** [`openat2(2)`](https://man7.org/linux/man-pages/man2/openat2.2.html) stellt Root-bezogene Auflösungsregeln wie `RESOLVE_BENEATH`/`RESOLVE_IN_ROOT` und Link-Regeln bereit. Die Linux man-pages nennen Linux 5.6 als Einführung. Der Aufruf ist ein Linux-Systemaufruf ohne glibc-Wrapper; ein Adapter müsste ABI, `syscall`-Übergabe, unterstützte Kernel, Root-Handle, Dateityp, Limits und Fehler wie `EAGAIN` auf den tatsächlich zugelassenen Dateisystemen belegen. Eine strengere Betriebsart darf bei fehlender Fähigkeit nicht still auf den aktuellen Pfad-Open zurückfallen.
 
