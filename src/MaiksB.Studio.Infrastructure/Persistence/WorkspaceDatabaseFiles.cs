@@ -173,13 +173,19 @@ internal sealed class WorkspaceDatabaseFiles
     }
 
     private void ValidateSnapshot(string path)
+        => ValidateWorkspaceSnapshotReadOnly(path, _workspaceId);
+
+    /// <summary>Read-only validation of one current workspace-role snapshot bound to its stored identity.</summary>
+    /// <remarks>This internal verifier supports the snapshot publication check and isolated persistence tests;
+    /// it does not open a workspace, create an index, or activate a resource owner.</remarks>
+    internal static void ValidateWorkspaceSnapshotReadOnly(string path, WorkspaceId workspaceId)
     {
         if (!File.Exists(path) || new FileInfo(path).Length == 0)
             throw new WorkspaceDatabaseException("Die Snapshot-Datei ist leer oder fehlt.");
         using var connection = Open(path, SqliteOpenMode.ReadOnly);
         var version = ReadSchemaVersion(connection);
         if (version != SchemaVersion) throw UnsupportedSchema(version);
-        ValidateCurrentSchema(connection, _workspaceId, DatabaseKind.Workspace);
+        ValidateCurrentSchema(connection, workspaceId, DatabaseKind.Workspace);
     }
 
     internal static void ValidateKey(string key)
