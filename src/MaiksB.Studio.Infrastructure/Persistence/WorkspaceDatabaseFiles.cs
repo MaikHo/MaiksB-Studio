@@ -13,12 +13,14 @@ internal sealed class WorkspaceDatabaseFiles
     private static readonly TimeSpan BusyTimeout = TimeSpan.FromSeconds(2);
     private readonly string _workspacePath;
     private readonly string _indexPath;
+    private readonly string _managedRoot;
     private readonly WorkspaceId _workspaceId;
 
-    private WorkspaceDatabaseFiles(string workspacePath, string indexPath, WorkspaceId workspaceId)
+    private WorkspaceDatabaseFiles(string workspacePath, string indexPath, string managedRoot, WorkspaceId workspaceId)
     {
         _workspacePath = workspacePath;
         _indexPath = indexPath;
+        _managedRoot = managedRoot;
         _workspaceId = workspaceId;
         Workspace = new WorkspaceRole(this);
         Index = new IndexRole(this);
@@ -44,7 +46,8 @@ internal sealed class WorkspaceDatabaseFiles
         ArgumentException.ThrowIfNullOrWhiteSpace(localDataRoot);
         if (string.IsNullOrEmpty(workspaceId.Value))
             throw new ArgumentException("Eine gültige Workspace-ID ist erforderlich.", nameof(workspaceId));
-        var directory = Path.Combine(Path.GetFullPath(localDataRoot), workspaceId.Value);
+        var managedRoot = Path.GetFullPath(localDataRoot);
+        var directory = Path.Combine(managedRoot, workspaceId.Value);
         Directory.CreateDirectory(directory);
         var workspacePath = Path.Combine(directory, "workspace.sqlite");
         var indexPath = Path.Combine(directory, "index.sqlite");
@@ -52,7 +55,7 @@ internal sealed class WorkspaceDatabaseFiles
         if (File.Exists(indexPath)) ValidateDatabase(indexPath, workspaceId, DatabaseKind.Index);
         Initialize(workspacePath, workspaceId, DatabaseKind.Workspace);
         Initialize(indexPath, workspaceId, DatabaseKind.Index);
-        return new WorkspaceDatabaseFiles(workspacePath, indexPath, workspaceId);
+        return new WorkspaceDatabaseFiles(workspacePath, indexPath, managedRoot, workspaceId);
     }
 
     internal string WorkspaceFilePath => _workspacePath;
@@ -69,14 +72,20 @@ internal sealed class WorkspaceDatabaseFiles
                 return new WorkspaceSnapshotResult(WorkspaceSnapshotStatus.Failed);
 
             var fullDestination = Path.GetFullPath(destinationPath);
+            if (IsInsideManagedRoot(_managedRoot, fullDestination))
+                return new WorkspaceSnapshotResult(WorkspaceSnapshotStatus.DestinationNotAllowed);
             if (File.Exists(fullDestination))
                 return new WorkspaceSnapshotResult(WorkspaceSnapshotStatus.DestinationExists);
             var directory = Path.GetDirectoryName(fullDestination);
             if (string.IsNullOrEmpty(directory) || !Directory.Exists(directory))
                 return new WorkspaceSnapshotResult(WorkspaceSnapshotStatus.Failed);
 
-            temporaryPath = Path.Combine(directory, $".maiksb-snapshot-{Guid.NewGuid():N}.tmp");
-            using (new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None)) { }
+            var stagingPath = Path.Combine(directory, $".maiksb-snapshot-{Guid.NewGuid():N}.tmp");
+            using (CreateSnapshotStagingFile(stagingPath))
+            {
+                // Only this successful CreateNew makes the path ours to remove in finally.
+                temporaryPath = stagingPath;
+            }
 
             using (var source = Workspace.Open())
             using (var destination = new SqliteConnection(new SqliteConnectionStringBuilder
@@ -92,7 +101,7 @@ internal sealed class WorkspaceDatabaseFiles
             }
 
             cancellationToken.ThrowIfCancellationRequested();
-            ValidateDatabase(temporaryPath, _workspaceId, DatabaseKind.Workspace);
+            ValidateSnapshot(temporaryPath);
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
@@ -110,7 +119,13 @@ internal sealed class WorkspaceDatabaseFiles
         {
             return new WorkspaceSnapshotResult(WorkspaceSnapshotStatus.Cancelled);
         }
-        catch (Exception exception) when (exception is not OutOfMemoryException and not StackOverflowException)
+        catch (ArgumentException exception) when (exception.ParamName is "path" or "destinationPath")
+        {
+            return new WorkspaceSnapshotResult(WorkspaceSnapshotStatus.Failed);
+        }
+        catch (Exception exception) when (exception is WorkspaceDatabaseException or SqliteException or
+                                               IOException or UnauthorizedAccessException or
+                                               NotSupportedException or System.Security.SecurityException)
         {
             // This boundary exposes only a safe status; adapter diagnostics never enter Core/UI results.
             return new WorkspaceSnapshotResult(WorkspaceSnapshotStatus.Failed);
@@ -128,7 +143,43 @@ internal sealed class WorkspaceDatabaseFiles
             try { if (File.Exists(candidate)) File.Delete(candidate); }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
+            catch (System.Security.SecurityException) { }
         }
+    }
+
+    private static FileStream CreateSnapshotStagingFile(string path)
+    {
+        var options = new FileStreamOptions
+        {
+            Mode = FileMode.CreateNew,
+            Access = FileAccess.ReadWrite,
+            Share = FileShare.None
+        };
+        if (!OperatingSystem.IsWindows())
+            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        return new FileStream(path, options);
+    }
+
+    private static bool IsInsideManagedRoot(string managedRoot, string targetPath)
+    {
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(managedRoot));
+        var target = Path.GetFullPath(targetPath);
+        var comparison = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+        if (string.Equals(root, target, comparison)) return true;
+        var prefix = Path.EndsInDirectorySeparator(root) ? root : root + Path.DirectorySeparatorChar;
+        return target.StartsWith(prefix, comparison);
+    }
+
+    private void ValidateSnapshot(string path)
+    {
+        if (!File.Exists(path) || new FileInfo(path).Length == 0)
+            throw new WorkspaceDatabaseException("Die Snapshot-Datei ist leer oder fehlt.");
+        using var connection = Open(path, SqliteOpenMode.ReadOnly);
+        var version = ReadSchemaVersion(connection);
+        if (version != SchemaVersion) throw UnsupportedSchema(version);
+        ValidateCurrentSchema(connection, _workspaceId, DatabaseKind.Workspace);
     }
 
     internal static void ValidateKey(string key)
@@ -189,7 +240,7 @@ internal sealed class WorkspaceDatabaseFiles
         }
     }
 
-    internal static void ValidateDatabase(string path, WorkspaceId id, DatabaseKind kind)
+    private static void ValidateDatabase(string path, WorkspaceId id, DatabaseKind kind)
     {
         // A zero-byte file is demonstrably empty. SQLite will initialize it after the pair preflight.
         if (new FileInfo(path).Length == 0) return;

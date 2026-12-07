@@ -66,6 +66,8 @@ public enum WorkspaceSnapshotStatus
     WorkspaceMismatch,
     /// <summary>The destination already existed and was left unchanged.</summary>
     DestinationExists,
+    /// <summary>The selected destination is inside the application's managed workspace persistence root.</summary>
+    DestinationNotAllowed,
     /// <summary>Cancellation was observed before publication.</summary>
     Cancelled,
     /// <summary>The snapshot could not be safely created or published.</summary>
