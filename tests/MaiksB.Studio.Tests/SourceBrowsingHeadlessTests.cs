@@ -33,8 +33,9 @@ public sealed class SourceBrowsingHeadlessTests
         using var root = new TemporaryDirectory();
         var setup = await CreateGrantedWorkspaceAsync(root, "link-source");
         var browser = new RelativeLinkBrowser(setup.SourcePath);
-        var publicationGate = new GatedUiDispatcher(new AvaloniaUiDispatcher());
-        var modules = WorkspaceViewModelFixture.Create(sourceBrowser: browser, uiDispatcher: publicationGate);
+        var documentPublicationGate = new GatedUiDispatcher(new AvaloniaUiDispatcher());
+        var candidatePublicationGate = new GatedUiDispatcher(documentPublicationGate);
+        var modules = WorkspaceViewModelFixture.Create(sourceBrowser: browser, uiDispatcher: candidatePublicationGate);
         var window = new MainWindow(modules.Workspace, modules.Search, modules.Document, modules.SourceManager);
         try
         {
@@ -47,28 +48,67 @@ public sealed class SourceBrowsingHeadlessTests
             Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
             await modules.Workspace.OpenWorkspaceAsync(setup.WorkspacePath);
             var sourceList = window.FindControl<SourceManagerView>("SourceManagerView")!.FindControl<ListBox>("SourceListBox")!;
+            candidatePublicationGate.HoldCandidatePublicationCompletion(modules.Browser, "docs/index.md");
             sourceList.SelectedItem = Assert.Single(modules.SourceManager.Sources);
             Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
-            await WaitForCandidateAsync(modules.Browser, "docs/index.md");
+            await candidatePublicationGate.PublicationApplied.WaitAsync(TimeSpan.FromSeconds(5));
             var browserView = documentView.FindControl<SourceBrowserView>("SourceBrowserView")!;
             var list = browserView.FindControl<ListBox>("SourceDocumentList")!;
-            var index = modules.Browser.Candidates.Single(item => item.RelativePath == "docs/index.md");
+            var openButton = browserView.FindControl<Button>("OpenDocumentButton")!;
+            var index = Assert.Single(modules.Browser.Candidates, item => item.RelativePath == "docs/index.md");
             list.SelectedItem = index;
             Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
-            await modules.Browser.OpenDocumentCommand.Execute(index).ToTask().WaitAsync(TimeSpan.FromSeconds(5));
-            Layout(window);
+            Assert.Same(modules.Browser.OpenDocumentCommand, openButton.Command);
+            Assert.Same(index, openButton.CommandParameter);
+            Assert.Same(index, modules.Browser.SelectedCandidate);
+            Assert.True(modules.Workspace.Operations.IsBusy);
+            Assert.False(openButton.IsEffectivelyEnabled);
+            Assert.False(openButton.Command!.CanExecute(openButton.CommandParameter));
+
+            var firstOpenCommandReady = modules.Browser.OpenDocumentCommand.CanExecute
+                .FirstAsync(canExecute => canExecute).ToTask();
+            var firstOpenButtonReady = WaitForButtonEffectivelyEnabledAsync(openButton);
+            candidatePublicationGate.ReleasePublication();
+            Assert.True(await firstOpenCommandReady.WaitAsync(TimeSpan.FromSeconds(5)));
+            await firstOpenButtonReady.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.False(modules.Workspace.Operations.IsBusy);
+            Assert.True(openButton.Command.CanExecute(openButton.CommandParameter));
+            var indexOpened = WaitForDocumentAsync(modules.Document, "docs/index.md", "[Root guide](../guide.md)");
+            var firstOpenFinished = WaitForCommandIdleAfterBusyAsync(modules.Browser.OpenDocumentCommand.IsExecuting);
+            await ((ReactiveCommand<MarkdownDocumentCandidate, Unit>)openButton.Command!)
+                .Execute(Assert.IsType<MarkdownDocumentCandidate>(openButton.CommandParameter)).ToTask()
+                .WaitAsync(TimeSpan.FromSeconds(5));
+            await indexOpened.WaitAsync(TimeSpan.FromSeconds(5));
+            await firstOpenFinished.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(new[] { "docs/index.md" }, browser.OpenedPaths);
+
             var presenter = documentView.FindControl<MarkdownDocumentPresenter>("MarkdownPreview")!;
-            var link = FindLinkButtons(presenter).Single();
+            var selectedIndexDocument = Assert.IsType<MarkdownDocument>(modules.Document.SelectedDocument);
+            await WaitForPresentedDocumentAsync(presenter, selectedIndexDocument).WaitAsync(TimeSpan.FromSeconds(5));
+            Layout(window);
+            var link = Assert.Single(FindLinkButtons(presenter));
             var proposal = Assert.IsType<MarkdownLinkProposal>(link.CommandParameter);
             Assert.Equal("guide.md", proposal.Candidate.RelativePath);
+            Assert.Same(modules.Browser.OpenLinkedDocumentCommand, link.Command);
+            Assert.Same(proposal, link.CommandParameter);
+            var linkCommandReady = modules.Browser.OpenLinkedDocumentCommand.CanExecute
+                .FirstAsync(canExecute => canExecute).ToTask();
+            var linkButtonReady = WaitForButtonEffectivelyEnabledAsync(link);
+            Assert.True(await linkCommandReady.WaitAsync(TimeSpan.FromSeconds(5)));
+            await linkButtonReady.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(link.IsEffectivelyEnabled);
+            Assert.True(link.Command!.CanExecute(link.CommandParameter));
+
             var rootOpened = WaitForDocumentAsync(modules.Document, "guide.md", "[Nested guide](docs/guide.md)");
-            publicationGate.HoldDocumentPublicationCompletion(modules.Document, "guide.md");
+            var linkedOpenFinished = WaitForCommandIdleAfterBusyAsync(modules.Browser.OpenLinkedDocumentCommand.IsExecuting);
+            documentPublicationGate.HoldDocumentPublicationCompletion(modules.Document, "guide.md");
             Click(window, link);
             await rootOpened.WaitAsync(TimeSpan.FromSeconds(5));
-            await publicationGate.PublicationApplied.WaitAsync(TimeSpan.FromSeconds(5));
+            await documentPublicationGate.PublicationApplied.WaitAsync(TimeSpan.FromSeconds(5));
             Assert.Equal("guide.md", modules.Document.SelectedDocument?.RelativePath);
             Assert.True(modules.Browser.CanGoBack);
 
+            workspaceTabs = documentView.FindControl<TabControl>("WorkspaceTabs")!;
             workspaceTabs.SelectedIndex = 0;
             Layout(window);
             var back = documentView.FindControl<Button>("BackDocumentButton")!;
@@ -87,9 +127,10 @@ public sealed class SourceBrowsingHeadlessTests
             var backCommandReady = modules.Browser.BackCommand.CanExecute
                 .FirstAsync(canExecute => canExecute).ToTask();
             var backButtonReady = WaitForButtonEffectivelyEnabledAsync(back);
-            publicationGate.ReleasePublication();
+            documentPublicationGate.ReleasePublication();
             Assert.True(await backCommandReady.WaitAsync(TimeSpan.FromSeconds(5)));
             await backButtonReady.WaitAsync(TimeSpan.FromSeconds(5));
+            await linkedOpenFinished.WaitAsync(TimeSpan.FromSeconds(5));
             Assert.False(modules.Workspace.Operations.IsBusy);
             Assert.True(back.IsEffectivelyEnabled);
             Assert.True(back.Command!.CanExecute(back.CommandParameter));
@@ -100,7 +141,11 @@ public sealed class SourceBrowsingHeadlessTests
             Assert.Equal(3, browser.OpenedPaths.Count);
             Assert.Equal(new[] { "docs/index.md", "guide.md", "docs/index.md" }, browser.OpenedPaths);
 
-            // The same path is presented again with a fresh identity; the first rendering's proposal is stale.
+            // The same path is presented again with a fresh identity; wait until rejection is meaningful.
+            var staleProposalCommandReady = modules.Browser.OpenLinkedDocumentCommand.CanExecute
+                .FirstAsync(canExecute => canExecute).ToTask();
+            Assert.True(await staleProposalCommandReady.WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.True(link.Command.CanExecute(proposal));
             await ((ReactiveCommand<MarkdownLinkProposal, Unit>)link.Command!).Execute(proposal).ToTask().WaitAsync(TimeSpan.FromSeconds(5));
             Assert.Equal(3, browser.OpenedPaths.Count);
             Assert.Equal("docs/index.md", modules.Document.SelectedDocument?.RelativePath);
@@ -110,6 +155,10 @@ public sealed class SourceBrowsingHeadlessTests
             Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
             Assert.Null(modules.Browser.ActiveLinkContext);
             Assert.Empty(FindLinkButtons(presenter));
+            var unscopedProposalCommandReady = modules.Browser.OpenLinkedDocumentCommand.CanExecute
+                .FirstAsync(canExecute => canExecute).ToTask();
+            Assert.True(await unscopedProposalCommandReady.WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.True(link.Command.CanExecute(proposal));
             await ((ReactiveCommand<MarkdownLinkProposal, Unit>)link.Command).Execute(proposal).ToTask().WaitAsync(TimeSpan.FromSeconds(5));
             Assert.Equal(3, browser.OpenedPaths.Count);
 
@@ -136,7 +185,8 @@ public sealed class SourceBrowsingHeadlessTests
         }
         finally
         {
-            publicationGate.ReleasePublication();
+            candidatePublicationGate.ReleasePublication();
+            documentPublicationGate.ReleasePublication();
             if (window.IsVisible) window.Close();
             Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
             await modules.SourceManager.DisposeWatchersAsync();
