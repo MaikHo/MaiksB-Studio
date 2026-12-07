@@ -82,8 +82,7 @@ def check_sdk_version(expected: str) -> None:
         raise InventoryError(f".NET SDK version mismatch: expected {expected}, got {completed.stdout.strip() or completed.stderr.strip()}")
 
 
-def lock_packages(lockfiles: list[Path], packages_root: Path,
-                  content_hash_provider: Callable[[list[Path]], dict[str, str]]) -> dict[tuple[str, str], dict]:
+def lock_packages(lockfiles: list[Path]) -> dict[tuple[str, str], dict]:
     locked: dict[tuple[str, str], dict] = {}
     for lockfile in lockfiles:
         data = json.loads(lockfile.read_text(encoding="utf-8"))
@@ -100,9 +99,18 @@ def lock_packages(lockfiles: list[Path], packages_root: Path,
                     raise InventoryError(f"Conflicting lock hashes for {package_id}/{version}")
                 locked[key] = {"id": package_id, "version": version, "lockedContentHash": content_hash}
 
+    return locked
+
+
+def load_package_data(locked: dict[tuple[str, str], dict], packages_root: Path,
+                      required: set[tuple[str, str]],
+                      content_hash_provider: Callable[[list[Path]], dict[str, str]]) -> dict[tuple[str, str], dict]:
     package_data = {}
     archives = []
-    for key, item in locked.items():
+    for key in sorted(required):
+        item = locked.get(key)
+        if item is None:
+            raise InventoryError(f"Selected publish asset is missing from the supplied lockfiles: {key[0]}/{key[1]}")
         package_dir = packages_root / item["id"].lower() / item["version"].lower()
         matches = sorted(package_dir.glob("*.nupkg"))
         if len(matches) != 1:
@@ -223,8 +231,8 @@ def create_inventory(publish_dir: Path, deps_path: Path, lockfiles: list[Path], 
     if content_hash_provider is None:
         check_sdk_version(dotnet_sdk_version)
         content_hash_provider = nuget_reader_hashes
-    package_data = lock_packages(lockfiles, packages_root, content_hash_provider)
-    package_assets, project_assets, target_name = deps_expected_files(deps_path, package_data)
+    locked_packages = lock_packages(lockfiles)
+    package_assets, project_assets, target_name = deps_expected_files(deps_path, locked_packages)
     expected_paths = set(package_assets) | set(project_assets)
     missing = sorted(expected_paths - set(files))
     unknown = sorted(set(files) - expected_paths)
@@ -233,6 +241,13 @@ def create_inventory(publish_dir: Path, deps_path: Path, lockfiles: list[Path], 
         missing_project = sorted(set(project_assets) - set(files))
         raise InventoryError(f"Publish file set mismatch: missing package assets={missing_package}; "
                              f"missing project outputs={missing_project}; unknown output files={unknown}")
+
+    selected_packages = set()
+    for assets in package_assets.values():
+        for asset in assets:
+            package_id, version = asset["library"].rsplit("/", 1)
+            selected_packages.add((package_id.lower(), version.lower()))
+    package_data = load_package_data(locked_packages, packages_root, selected_packages, content_hash_provider)
 
     records = []
     for relative_path in sorted(expected_paths):
