@@ -6,23 +6,25 @@
                          x:DataType="vm:SourceManagerViewModel">
   <Grid ClipToBounds="True" RowDefinitions="*,Auto,Auto" RowSpacing="4">
     <ScrollViewer x:Name="SourceManagerScrollViewer" VerticalScrollBarVisibility="Auto">
-      <StackPanel Spacing="8">
+      <StackPanel Spacing="4">
         <TextBlock x:Name="SourcesHeading" Text="{Binding SourcesLabel}" FontWeight="SemiBold" />
-        <ListBox x:Name="SourceListBox" x:CompileBindings="False" Height="64"
+        <ListBox x:Name="SourceListBox" x:CompileBindings="False" Height="56"
                  ScrollViewer.VerticalScrollBarVisibility="Auto"
                  ItemsSource="{Binding Sources}" SelectedItem="{Binding SelectedSource, Mode=TwoWay}">
           <ListBox.ItemTemplate>
             <DataTemplate><TextBlock Text="{Binding Root}" TextWrapping="Wrap" MaxHeight="48" /></DataTemplate>
           </ListBox.ItemTemplate>
         </ListBox>
+        <Grid ColumnDefinitions="*,*" ColumnSpacing="4">
+          <Button x:Name="ReindexButton" Command="{Binding ReindexCommand}"><TextBlock Text="{Binding ReindexLabel}" /></Button>
+          <Button Grid.Column="1" x:Name="RevokeButton" Command="{Binding RevokeCommand}"><TextBlock Text="{Binding RevokeLabel}" /></Button>
+        </Grid>
         <Button x:Name="CancelImportButton" Command="{Binding Operations.CancelOperationCommand}"><TextBlock Text="{Binding CancelLabel}" /></Button>
-        <Button x:Name="ReindexButton" Command="{Binding ReindexCommand}"><TextBlock Text="{Binding ReindexLabel}" /></Button>
-        <Button x:Name="RevokeButton" Command="{Binding RevokeCommand}"><TextBlock Text="{Binding RevokeLabel}" /></Button>
         <Button x:Name="RetryRevocationCleanupButton" Command="{Binding RetryRevocationCleanupCommand}"
-            IsVisible="{Binding HasPendingRevocationCleanup}"><TextBlock Text="{Binding RetryCleanupLabel}" /></Button>
+                IsVisible="{Binding HasPendingRevocationCleanup}"><TextBlock Text="{Binding RetryCleanupLabel}" /></Button>
         <TextBlock x:Name="SourceStatus" Text="{Binding Status}" TextWrapping="Wrap" />
         <TextBlock x:Name="OperationErrorMessage" Text="{Binding OperationErrorMessage}" TextWrapping="Wrap"
-               IsVisible="{Binding HasOperationError}" />
+                   IsVisible="{Binding HasOperationError}" />
       </StackPanel>
     </ScrollViewer>
     <TextBlock Grid.Row="1" x:Name="SourceTrustNotice" Text="{Binding SourceTrustNotice}" TextWrapping="Wrap" />
