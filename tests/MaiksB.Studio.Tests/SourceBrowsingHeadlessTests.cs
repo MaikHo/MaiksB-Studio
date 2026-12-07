@@ -14,6 +14,8 @@ using MaiksB.Studio.Persistence;
 using MaiksB.Studio.ViewModels;
 using MaiksB.Studio.Views;
 using ReactiveUI;
+using System.Reactive.Concurrency;
+using System.Reactive.Disposables;
 using System.Reactive;
 using System.ComponentModel;
 using System.Reactive.Linq;
@@ -621,7 +623,17 @@ public sealed class SourceBrowsingHeadlessTests
         var setup = await CreateGrantedWorkspaceAsync(root, "two-document-source");
         Directory.CreateDirectory(setup.SourcePath);
         var browser = new BlockedFirstDocumentBrowser(setup.SourcePath);
-        var modules = WorkspaceViewModelFixture.Create(sourceBrowser: browser);
+        var originalScheduler = RxApp.MainThreadScheduler;
+        var readinessScheduler = new GatedOutputScheduler(originalScheduler);
+        (DocumentViewModel Document, SourceBrowserViewModel Browser, SearchViewModel Search,
+            SourceManagerViewModel SourceManager, WorkspaceViewModel Workspace) modules;
+        try
+        {
+            RxApp.MainThreadScheduler = readinessScheduler;
+            modules = WorkspaceViewModelFixture.Create(sourceBrowser: browser);
+        }
+        finally { RxApp.MainThreadScheduler = originalScheduler; }
+        using var commandExecution = modules.Browser.OpenDocumentCommand.IsExecuting.Subscribe(readinessScheduler.RecordExecution);
         var window = new MainWindow(modules.Workspace, modules.Search, modules.Document, modules.SourceManager);
         var browserActivations = 0;
         using var browserActivation = modules.Browser.Activator.Activated.Subscribe(_ => browserActivations++);
@@ -670,6 +682,8 @@ public sealed class SourceBrowsingHeadlessTests
         Assert.Null(modules.Browser.SelectedCandidate);
         Assert.Equal(string.Empty, modules.Browser.OpeningStatus);
         Assert.Equal(string.Empty, openingText.Text);
+        Assert.True(readinessScheduler.IsExecuting);
+        readinessScheduler.Hold = true;
         browser.ReleaseFirstOpen(new MarkdownDocument("first.md", "late deselected payload"));
         await open.WaitAsync(TimeSpan.FromSeconds(5));
         await WorkspaceWindowSmokeTests.WaitForDocumentIdleAsync(modules.Document);
@@ -681,6 +695,15 @@ public sealed class SourceBrowsingHeadlessTests
         list.SelectedItem = second;
         Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
         Assert.Same(second, openButton.CommandParameter);
+        Assert.Same(second, modules.Browser.SelectedCandidate);
+        Assert.False(modules.Document.Operations.IsBusy);
+        Assert.True(readinessScheduler.IsExecuting);
+        Assert.False(openButton.Command.CanExecute(second));
+
+        readinessScheduler.Resume();
+        Assert.True(await modules.Browser.OpenDocumentCommand.CanExecute.FirstAsync(canExecute => canExecute)
+            .ToTask().WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.False(readinessScheduler.IsExecuting);
         Assert.True(openButton.Command.CanExecute(second));
         await ((ReactiveCommand<MarkdownDocumentCandidate, Unit>)openButton.Command).Execute(second)
             .ToTask().WaitAsync(TimeSpan.FromSeconds(5));
@@ -1158,6 +1181,63 @@ public sealed class SourceBrowsingHeadlessTests
         }
 
         public void ReleaseFirstOpen(MarkdownDocument document) => _firstOpen.TrySetResult(document);
+    }
+
+    private sealed class GatedOutputScheduler(IScheduler inner) : IScheduler
+    {
+        private readonly object _gate = new();
+        private readonly Queue<Action> _pending = new();
+        private bool _hold;
+        private int _executing;
+
+        public bool IsExecuting => Volatile.Read(ref _executing) != 0;
+        public DateTimeOffset Now => inner.Now;
+
+        public bool Hold
+        {
+            set { lock (_gate) _hold = value; }
+        }
+
+        public void RecordExecution(bool isExecuting) =>
+            Volatile.Write(ref _executing, isExecuting ? 1 : 0);
+
+        public IDisposable Schedule<TState>(TState state,
+            Func<IScheduler, TState, IDisposable> action)
+        {
+            lock (_gate)
+            {
+                if (_hold)
+                {
+                    var delayed = new SerialDisposable();
+                    _pending.Enqueue(() =>
+                    {
+                        if (!delayed.IsDisposed) delayed.Disposable = inner.Schedule(state, action);
+                    });
+                    return delayed;
+                }
+            }
+
+            return inner.Schedule(state, action);
+        }
+
+        public IDisposable Schedule<TState>(TState state, TimeSpan dueTime,
+            Func<IScheduler, TState, IDisposable> action) => inner.Schedule(state, dueTime, action);
+
+        public IDisposable Schedule<TState>(TState state, DateTimeOffset dueTime,
+            Func<IScheduler, TState, IDisposable> action) => inner.Schedule(state, dueTime, action);
+
+        public void Resume()
+        {
+            Action[] pending;
+            lock (_gate)
+            {
+                _hold = false;
+                pending = _pending.ToArray();
+                _pending.Clear();
+            }
+
+            foreach (var action in pending) action();
+        }
     }
 
     private sealed class SwitchableAvailabilityBrowser(string sourcePath) : IMarkdownSourceBrowser
