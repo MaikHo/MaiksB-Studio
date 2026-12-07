@@ -1,6 +1,6 @@
 # ADR 0025: Sichere relative Markdown-Navigation
 
-- Status: vorgeschlagen für unabhängige Abnahme
+- Status: technisch abgenommen und integriert ([PR #67](https://github.com/MaikHo/MaiksB-Studio/pull/67#issuecomment-7470422380)); keine Produkt- oder Releasefreigabe
 - Datum: 2026-12-07
 - Scope: Issue #24, relative interne Links und Zurück im vorhandenen BrowseSourceDocuments-Pfad
 

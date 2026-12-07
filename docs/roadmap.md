@@ -1,5 +1,7 @@
 # Produktroadmap nach Architektur-Endabnahme
 
+> **Status 07.12.2026:** Die freigegebene Etappe #63 → #24 ist technisch abgenommen und integriert. Der [versionierte Abnahmebericht](abnahme-offline-explorer-v1.md) hält Nachweise und Grenzen fest. Die Planung unten bleibt als Ausgangspunkt erhalten; Rang 2 und spätere Module sind nicht freigegeben.
+
 **Stand:** 06.12.2026 · technischer Planungsvorschlag zur gemeinsamen Prüfung. **Kein Implementierungsauftrag.** Die [Grundarchitektur](architektur-freigabe.md) ist freigegeben, nicht die nächste Produktstufe. [Produktvision](produktvision.md) bleibt maßgeblich; die [Bestandsaufnahme](produktbestand.md) legt Abweichungen offen.
 
 ## Empfohlener nächster Schnitt: Offline-Explorer, der nach Neustart sofort nutzbar ist

@@ -1,6 +1,6 @@
 # ADR 0024: Read-only browser for granted Markdown sources
 
-- Status: vorgeschlagen für unabhängige Abnahme
+- Status: technisch abgenommen und integriert ([PR #66](https://github.com/MaikHo/MaiksB-Studio/pull/66#issuecomment-7467809605)); keine Produkt- oder Releasefreigabe
 - Datum: 2026-12-06
 - Scope: Issue #63; keine internen Markdown-Links aus #24
 
