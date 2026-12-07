@@ -146,7 +146,7 @@ public sealed class SourceBrowsingHeadlessTests
 
             // Let the list result publish to the actual view, but hold the listing operation open
             // until the early, disabled-button state and the zero-open-call result are observed.
-            publicationGate.HoldNextPublicationCompletion();
+            publicationGate.HoldCandidatePublicationCompletion(modules.Browser, "docs/index.md");
             browser.ReleaseListing();
             await publicationGate.PublicationApplied.WaitAsync(TimeSpan.FromSeconds(5));
             var index = Assert.Single(modules.Browser.Candidates,
@@ -187,16 +187,38 @@ public sealed class SourceBrowsingHeadlessTests
             var selectedDocument = Assert.IsType<MarkdownDocument>(modules.Document.SelectedDocument);
             await WaitForPresentedDocumentAsync(presenter, selectedDocument).WaitAsync(TimeSpan.FromSeconds(5));
             Layout(window);
-            var proposal = Assert.IsType<MarkdownLinkProposal>(Assert.Single(FindLinkButtons(presenter)).CommandParameter);
+            var linkButton = Assert.Single(FindLinkButtons(presenter));
+            var proposal = Assert.IsType<MarkdownLinkProposal>(linkButton.CommandParameter);
+            Assert.Same(modules.Browser.OpenLinkedDocumentCommand, linkButton.Command);
+            Assert.Same(proposal, linkButton.CommandParameter);
+            var linkCommandReady = modules.Browser.OpenLinkedDocumentCommand.CanExecute
+                .FirstAsync(canExecute => canExecute).ToTask();
+            Assert.True(await linkCommandReady.WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.True(linkButton.Command!.CanExecute(linkButton.CommandParameter));
             browser.HideRootGuide = true;
-            await modules.Browser.OpenLinkedDocumentCommand.Execute(proposal).ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+            var unavailable = WaitForOpeningStatusAsync(modules.Browser, modules.Workspace.Copy.BrowseOpenUnavailable);
+            var linkFinished = WaitForCommandIdleAfterBusyAsync(modules.Browser.OpenLinkedDocumentCommand.IsExecuting);
+            linkButton.Command.Execute(linkButton.CommandParameter);
+            await unavailable;
+            await linkFinished.WaitAsync(TimeSpan.FromSeconds(5));
             Assert.True(modules.Browser.HasSource);
             Assert.Equal(modules.Workspace.Copy.BrowseOpenUnavailable, modules.Browser.OpeningStatus);
             Assert.NotEqual(modules.Workspace.Copy.BrowseRevoked, modules.Browser.ListingStatus);
             Assert.Equal("docs/index.md", modules.Document.SelectedDocument?.RelativePath);
             Assert.NotNull(modules.Browser.ActiveLinkContext);
 
-            await modules.SourceManager.RevokeCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+            var sourceManager = window.FindControl<SourceManagerView>("SourceManagerView")!;
+            var revokeButton = sourceManager.FindControl<Button>("RevokeButton")!;
+            Assert.Same(modules.SourceManager.RevokeCommand, revokeButton.Command);
+            var revokeCommandReady = modules.SourceManager.RevokeCommand.CanExecute
+                .FirstAsync(canExecute => canExecute).ToTask();
+            Assert.True(await revokeCommandReady.WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.True(revokeButton.Command!.CanExecute(revokeButton.CommandParameter));
+            var revoked = WaitForListingStatusAsync(modules.Browser, modules.Workspace.Copy.BrowseRevoked);
+            var revokeFinished = WaitForCommandIdleAfterBusyAsync(modules.SourceManager.RevokeCommand.IsExecuting);
+            revokeButton.Command.Execute(revokeButton.CommandParameter);
+            await revoked;
+            await revokeFinished.WaitAsync(TimeSpan.FromSeconds(5));
             Assert.False(modules.Browser.HasSource);
             Assert.Equal(modules.Workspace.Copy.BrowseRevoked, modules.Browser.ListingStatus);
             Assert.Null(modules.Document.SelectedDocument);
@@ -964,6 +986,19 @@ public sealed class SourceBrowsingHeadlessTests
         return AwaitAndDetachAsync(browser, ready, Changed);
     }
 
+    private static Task WaitForOpeningStatusAsync(SourceBrowserViewModel browser, string status)
+    {
+        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void Changed(object? sender, PropertyChangedEventArgs args)
+        {
+            if (args.PropertyName == nameof(SourceBrowserViewModel.OpeningStatus) && browser.OpeningStatus == status)
+                ready.TrySetResult();
+        }
+        browser.PropertyChanged += Changed;
+        if (browser.OpeningStatus == status) ready.TrySetResult();
+        return AwaitAndDetachAsync(browser, ready, Changed);
+    }
+
     private static async Task AwaitAndDetachAsync(SourceBrowserViewModel browser, TaskCompletionSource ready,
         PropertyChangedEventHandler handler)
     {
@@ -1063,11 +1098,14 @@ public sealed class SourceBrowsingHeadlessTests
                 .ToTask();
 
     private static Task WaitForOperationIdleAfterBusyAsync(WorkspaceViewModel workspace)
+        => WaitForCommandIdleAfterBusyAsync(workspace.Operations.WhenAnyValue(owner => owner.IsBusy));
+
+    private static Task WaitForCommandIdleAfterBusyAsync(IObservable<bool> isExecuting)
     {
         var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var wasBusy = false;
         IDisposable? subscription = null;
-        subscription = workspace.Operations.WhenAnyValue(owner => owner.IsBusy).Subscribe(isBusy =>
+        subscription = isExecuting.Subscribe(isBusy =>
         {
             if (isBusy) wasBusy = true;
             else if (wasBusy) completion.TrySetResult();
@@ -1308,7 +1346,9 @@ public sealed class SourceBrowsingHeadlessTests
     {
         private readonly TaskCompletionSource _publicationApplied = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly TaskCompletionSource _releasePublication = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private int _holdNextPublicationCompletion;
+        private SourceBrowserViewModel? _publicationBrowser;
+        private string? _publicationRelativePath;
+        private int _holdCandidatePublication;
 
         public Task PublicationApplied => _publicationApplied.Task;
         public bool CheckAccess() => inner.CheckAccess();
@@ -1316,18 +1356,39 @@ public sealed class SourceBrowsingHeadlessTests
         public Task<T> InvokeAsync<T>(Func<T> action) => inner.InvokeAsync(action);
 
         public Task InvokeAsync(Action action) =>
-            Interlocked.Exchange(ref _holdNextPublicationCompletion, 0) == 1
-                ? InvokeAndHoldPublicationCompletionAsync(action)
+            Volatile.Read(ref _holdCandidatePublication) == 1
+                ? InvokeAndHoldCandidatePublicationCompletionAsync(action)
                 : inner.InvokeAsync(action);
 
-        public void HoldNextPublicationCompletion() => Interlocked.Exchange(ref _holdNextPublicationCompletion, 1);
+        public void HoldCandidatePublicationCompletion(SourceBrowserViewModel browser, string expectedRelativePath)
+        {
+            _publicationBrowser = browser ?? throw new ArgumentNullException(nameof(browser));
+            _publicationRelativePath = expectedRelativePath ?? throw new ArgumentNullException(nameof(expectedRelativePath));
+            Interlocked.Exchange(ref _holdCandidatePublication, 1);
+        }
         public void ReleasePublication() => _releasePublication.TrySetResult();
 
-        private async Task InvokeAndHoldPublicationCompletionAsync(Action action)
+        private async Task InvokeAndHoldCandidatePublicationCompletionAsync(Action action)
         {
-            await inner.InvokeAsync(action);
-            _publicationApplied.TrySetResult();
-            await _releasePublication.Task;
+            var candidatePublishedByThisAction = 0;
+            PropertyChangedEventHandler handler = (_, args) =>
+            {
+                if (args.PropertyName == nameof(SourceBrowserViewModel.Candidates) &&
+                    _publicationBrowser!.Candidates.Any(candidate => candidate.RelativePath == _publicationRelativePath))
+                    Interlocked.Exchange(ref candidatePublishedByThisAction, 1);
+            };
+            await inner.InvokeAsync(() =>
+            {
+                _publicationBrowser!.PropertyChanged += handler;
+                try { action(); }
+                finally { _publicationBrowser.PropertyChanged -= handler; }
+            });
+            if (Interlocked.Exchange(ref candidatePublishedByThisAction, 0) == 1 &&
+                Interlocked.CompareExchange(ref _holdCandidatePublication, 0, 1) == 1)
+            {
+                _publicationApplied.TrySetResult();
+                await _releasePublication.Task;
+            }
         }
     }
 
