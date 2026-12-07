@@ -135,8 +135,10 @@ public sealed class SourceBrowsingHeadlessTests
         sourceBrowser.FindControl<ListBox>("SourceDocumentList")!.SelectedItem = index;
         Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
         await modules.Browser.OpenDocumentCommand.Execute(index).ToTask().WaitAsync(TimeSpan.FromSeconds(5));
-        Layout(window);
         var presenter = window.FindControl<DocumentView>("DocumentView")!.FindControl<MarkdownDocumentPresenter>("MarkdownPreview")!;
+        var selectedDocument = Assert.IsType<MarkdownDocument>(modules.Document.SelectedDocument);
+        await WaitForPresentedDocumentAsync(presenter, selectedDocument).WaitAsync(TimeSpan.FromSeconds(5));
+        Layout(window);
         var proposal = Assert.IsType<MarkdownLinkProposal>(Assert.Single(FindLinkButtons(presenter)).CommandParameter);
         browser.HideRootGuide = true;
         await modules.Browser.OpenLinkedDocumentCommand.Execute(proposal).ToTask().WaitAsync(TimeSpan.FromSeconds(5));
@@ -976,6 +978,14 @@ public sealed class SourceBrowsingHeadlessTests
         }
         return completion.Task;
     }
+
+    private static Task WaitForPresentedDocumentAsync(MarkdownDocumentPresenter presenter, MarkdownDocument expected) =>
+        ReferenceEquals(presenter.Document, expected)
+            ? Task.CompletedTask
+            : presenter.GetObservable(MarkdownDocumentPresenter.DocumentProperty)
+                .Where(document => ReferenceEquals(document, expected))
+                .FirstAsync()
+                .ToTask();
 
     private static Task WaitForOperationIdleAfterBusyAsync(WorkspaceViewModel workspace)
     {
