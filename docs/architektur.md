@@ -4,6 +4,8 @@ Entschiedene Ausgangsarchitektur. Umsetzung und noch offene Plattformnachweise s
 
 Der lokale SQLite-Persistenzadapter ist in [Lokale Workspace-Persistenz](persistenz.md) beschrieben.
 
+Issue #7 ergänzt derzeit ausschließlich eine isolierte synthetische Restoreprobe. Sie verwendet den internen read-only Schema-/Identitätsprüfer aus #6, kopiert in einen getrennten unmarkierten Testroot und nutzt weder `OpenWorkspace` noch `WorkspaceResourcesFactory`; kopierte Grants werden vor Indexarbeit deaktiviert. Ein neuer synthetischer Grant durchläuft den vorhandenen `ReconcileSource`-Use-Case. Es entsteht kein produktiver Restorepfad; Marker-/Workspace-ID-Politik und Live-Aktivierung bleiben offen.
+
 Der gemeinsame fenstergebundene Aktivierungs-, Operations- und Picker-Lifecycle ist in [ADR 0019](adr/0019-window-operation-lifecycle.md) dokumentiert; die zeitbegrenzte App-Shutdown-/Drainsemantik bleibt #47.
 
 Der geordnete Desktop-Shutdown aus #47 ist in [ADR 0020](adr/0020-ordered-desktop-shutdown.md) beschrieben. `App` koordiniert normalen Window-Close und Avalonia `ShutdownRequested`, wartet pro Versuch begrenzt auf alle noch nicht drainierten Sessiongenerationen, Picker und den Workspace-Ressourcen-Owner und entsorgt den Provider erst nach bestätigtem terminalem Dispose. Ein begonnenes Dispose wird über Wiederholungen genau einmal als dieselbe Task beobachtet. Die finale Phase wird nach dem synchronen nativen Event auf Avalonias Dispatcher eingereiht; `MainWindow` zeigt lokalisierte, sichere Timeout-/Fehlermeldungen. Das Fenster bleibt ein schmaler Event-Adapter; Shutdown verändert weder Core-Use-Cases noch Workspace-/Source-Epochen.
