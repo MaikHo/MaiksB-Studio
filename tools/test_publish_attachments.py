@@ -31,6 +31,15 @@ class PublishAttachmentTests(unittest.TestCase):
     def tearDown(self):
         self.temporary.cleanup()
 
+    def test_explicit_attachment_list_is_versioned_in_this_checkout(self):
+        completed = subprocess.run(
+            ["git", "-C", str(REPOSITORY_ROOT), "ls-files", "--error-unmatch", "--",
+             *attachments.REQUIRED_ATTACHMENTS],
+            check=False, capture_output=True, text=True,
+        )
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertEqual(set(completed.stdout.splitlines()), set(attachments.REQUIRED_ATTACHMENTS))
+
     def test_accepts_repository_attachments_copied_to_exact_paths(self):
         attachments.verify_attachments(REPOSITORY_ROOT, self.staging)
 
