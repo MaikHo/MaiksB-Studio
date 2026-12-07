@@ -21,6 +21,7 @@ public sealed class WorkspaceRestoreProbeTests
         var sourceRoot = Path.Combine(root, "fresh-synthetic-source");
         Directory.CreateDirectory(liveRoot);
         Directory.CreateDirectory(sourceRoot);
+        sourceRoot = ResolvePhysicalPath(sourceRoot);
 
         try
         {
@@ -190,6 +191,21 @@ public sealed class WorkspaceRestoreProbeTests
         var path = Path.Combine(Path.GetTempPath(), "maiksb-restore-probe-tests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(path);
         return path;
+    }
+
+    private static string ResolvePhysicalPath(string path)
+    {
+        var fullPath = Path.GetFullPath(path);
+        var current = Path.GetPathRoot(fullPath)!;
+        foreach (var component in Path.GetRelativePath(current, fullPath)
+                     .Split(new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar },
+                         StringSplitOptions.RemoveEmptyEntries))
+        {
+            var candidate = Path.Combine(current, component);
+            current = new DirectoryInfo(candidate).ResolveLinkTarget(returnFinalTarget: true)?.FullName ?? candidate;
+        }
+
+        return current;
     }
 
     private enum RestoreProbeDisposition
