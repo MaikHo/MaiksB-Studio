@@ -1,0 +1,52 @@
+# Issue #11: lokales Linux-Publish-Inventar
+
+Dieser begrenzte Test erstellt ein maschinenlesbares Inventar für den frameworkabhängigen lokalen Publish `linux-x64`. `create` bestimmt zuerst die erwarteten Dateien aus dem exakten linux-x64-Target in `.deps.json`, den ausgewählten NuGet-Assets und einer engen, projektspezifischen Aufzählung. Die Projektassets sind `MaiksB.Studio.dll`, `MaiksB.Studio.Core.dll`, `MaiksB.Studio.Infrastructure.dll` und `en/MaiksB.Studio.resources.dll`. Hinzu kommen PDB/XML für jede dieser drei Assemblies außer der Ressourcenassembly sowie `MaiksB.Studio.deps.json` und `MaiksB.Studio.runtimeconfig.json`. Andere Ausgaben werden als unbekannt abgewiesen. Fehlende Paketassets, fehlende Projektdateien, unbekannte Ausgaben und Paketdateien, deren Bytes nicht mit allen zugeordneten Archivassets übereinstimmen, schlagen die Erstellung fehl. Eine manipulierte Paketdatei kann so nicht als Projektausgabe einsortiert werden. `verify` bleibt ein eigener Mengen-/Hashvergleich gegen ein zuvor erstelltes sauberes Inventar. Das Inventar ersetzt keine artefaktbezogene SBOM.
+
+**Vertrauensgrenze:** `create` ist für einen frischen lokalen Build bestimmt, den der Betreiber aus dem vertrauten Checkout nach Locked Restore selbst ausführt. Das direkt dazugehörige `.deps.json` ist die Eingabe für die Paketasset-Auswahl. Der dokumentierte Ablauf erstellt den Publish unmittelbar vor `create` und übergibt dessen `.deps.json`. Das Werkzeug prüft diese Ausgabe gegen die gelockten Paketarchive, aber es beweist weder, dass ein beliebig übernommenes Verzeichnis frisch oder unverändert ist, noch attestiert es ein extern geliefertes oder anderweitig ungeprüftes Artefakt. `verify` vergleicht nur mit einem zuvor erzeugten Inventar und verleiht der Inventarquelle selbst kein Vertrauen.
+
+Der Lauf erzeugt weder ein NuGet-Paket noch ein Release-Archiv. Die Hashbegriffe sind getrennt:
+
+- `sha256` in jedem Dateieintrag bezeichnet exakt die Bytes dieser ausgelieferten Publish-Datei.
+- `computedNuGetContentHashSha512Base64` ist der von `NuGet.Packaging.PackageArchiveReader` aus dem installierten .NET SDK 10.0.404 direkt für das `.nupkg` berechnete Content-Hash. Der Test vergleicht diesen separat mit `packages.lock.json`.
+- `cacheMetadataContentHashSha512Base64` ist der gelesene Wert aus NuGets `.nupkg.metadata`; er wird zusätzlich gegen den berechneten Wert abgeglichen. Der Metadatenabgleich wird nicht als berechneter Archivhash ausgegeben.
+- `completePackageArchiveSha256` ist SHA-256 über sämtliche Bytes des vollständigen `.nupkg`-ZIP-Archivs einschließlich Signaturdaten, falls vorhanden.
+- `completePackageArchiveSha512Base64` ist SHA-512 über dieselben vollständigen Archivbytes. Der Cache-Sidecar `.nupkg.sha512` wird separat gegen diese Berechnung geprüft.
+- `wholeArchiveSha256` bleibt `null`: dieser Prüfschritt erstellt kein Archiv des Publish-Verzeichnisses. Er darf nicht als Hash eines solchen Archivs oder des NuGet-Pakets gelesen werden.
+
+Der Content-Hash wird absichtlich nicht mit SHA-512 der rohen Archivbytes verwechselt. Der gepinnte SDK-NuGet-Reader berechnet den Content-Hash; `.nupkg.metadata` und Lockfile werden separat als Werte abgeglichen. Der Sidecar `.nupkg.sha512` muss dem berechneten SHA-512 über die vollständigen Archivbytes entsprechen. NuGet-Content-Hash und vollständiger Archivhash sind verschieden. Die Paketzuordnung stützt sich auf die für `linux-x64` im RID-`.deps.json` ausgewählten Assetpfade und einen Bytevergleich mit demselben Eintrag im gelockten Paketarchiv; nicht übereinstimmende Assets blockieren die Erstellung.
+
+## Wiederholung
+
+Voraussetzung ist .NET SDK 10.0.404 und der bestehende NuGet-Cache. Der Restore erfolgt ohne RID-Override, weil ein eingeschränkter Restore mit nur `linux-x64` den vorhandenen Lock-Graphen verändert. In einem festen Checkout-Verzeichnis:
+
+```sh
+dotnet restore MaiksB.Studio.sln --locked-mode
+dotnet publish src/MaiksB.Studio/MaiksB.Studio.csproj \
+  -c Release -r linux-x64 --self-contained false --no-restore \
+  -p:ContinuousIntegrationBuild=true -p:UseAppHost=false \
+  -o /tmp/maiksb-issue11-publish
+python3 tools/publish_inventory.py create \
+  --publish-dir /tmp/maiksb-issue11-publish \
+  --deps /tmp/maiksb-issue11-publish/MaiksB.Studio.deps.json \
+  --lock src/MaiksB.Studio/packages.lock.json \
+  --lock src/MaiksB.Studio.Core/packages.lock.json \
+  --lock src/MaiksB.Studio.Infrastructure/packages.lock.json \
+  --packages-root "$HOME/.nuget/packages" \
+  --source-revision "$(git rev-parse HEAD)" \
+  --inventory-tool-revision "$(git rev-parse HEAD)" \
+  --dotnet-sdk-version "$(dotnet --version)" \
+  --output /tmp/maiksb-issue11-inventory.json
+python3 tools/publish_inventory.py verify \
+  --publish-dir /tmp/maiksb-issue11-publish \
+  --inventory /tmp/maiksb-issue11-inventory.json
+```
+
+`create` ruft den kleinen `tools/nuget-content-hash`-Helfer mit `NuGet.Packaging.PackageArchiveReader` aus genau diesem SDK auf. Der Helfer hat keine `PackageReference` und ändert keine Runtime-Abhängigkeit. Der unter [evidence](evidence/issue-11-linux-x64-publish-inventory.json) versionierte Laufdatensatz enthält die relative Zuordnung aller Dateien und die Quellrevision. Er ist ein Prüfbeleg für genau diesen Lauf, keine veröffentlichte App oder Paketdatei. `python3 -m unittest tools/test_publish_inventory.py -v` prüft für `create` den korrekten Fall, abweichende Content-Hash-/Metadatenwerte, veränderte und fehlende Paketassets, zusätzliche unbekannte Dateien und getrennt für `verify` eine manipulierte Datei. Die Fixtures sind synthetisch; Publish-Ausgaben und NuGet-Paketdateien werden durch die Tests nicht verändert.
+
+## Reproduzierbarkeits- und Freigabegrenzen
+
+Der aktuell versionierte Nachweis bezieht sich auf Checkout-/Projektstand `aa8cd13d4b2eaacd49a6176d3fee6e53db7a41b7` und Werkzeugstand `33003beb8042cb1ff408380466dd85a53c43cec1`; der Desktop- und Werkzeugcode ist zwischen diesen Revisionen unverändert. Auf Linux x64 mit .NET SDK 10.0.404 wurden am Checkout-Stand `aa8cd13` zweimal getrennte Release-Publishes ausgeführt, jeweils nach `dotnet clean`. Beide enthielten byteidentisch dieselben 51 Dateien: 39 Paketassets (36 verwaltete DLLs und drei native Bibliotheken) sowie zwölf explizit erlaubte Projekt-/Publish-Ausgaben. Das aus dem ersten Publish erzeugte Inventar verifizierte den zweiten Publish. Beide Builds zeigten die schon dokumentierte Avalonia-Warnung AVLN3001 für `MainWindow.axaml` und endeten erfolgreich. Der SDK-NuGet-Reader berechnete die Content-Hashes der 28 im ausgewählten `linux-x64`-Assetgraph verwendeten Pakete; diese stimmten jeweils mit dem Lockfile und, separat, den Cache-Metadaten überein. Reale Create-Kontrollen wiesen ein geändertes und ein fehlendes Paketasset sowie `unknown.bin` zurück. Das JSON nennt Projekt-/Checkout- und Werkzeugrevision getrennt.
+
+Das Orakel belegt die vollständige und unveränderte Dateimenge dieser lokalen Publishes sowie die Paketasset-Zuordnung, keine allgemeine Reproduzierbarkeit über beliebige Quellpfade, SDK-Patches, Umgebungen oder RIDs. Die unabhängig dokumentierte Kontrolle zu #11 zeigt insbesondere pfadabhängige DLL-/PDB-Abweichungen bei verschiedenen Checkout-Wurzeln und 51/51 Übereinstimmung bei zwei frischen Checkouts unter demselben kanonischen Pfad. Diese Prüfung setzt weder XAML-Kompilierung noch Symbole ab.
+
+Die Zuordnung ist kein vollständiger nativer Build-Provenienznachweis. Sie beweist nicht die Lizenzanwendbarkeit, erfüllt keine Notice-Pflicht und beurteilt keine statisch eingebundenen Bestandteile, dynamischen Systemabhängigkeiten, Signaturvertrauensketten, native Ausführung oder andere Plattformen. Es findet keine Veröffentlichung statt; Issue #11 und sein Binär-Release-Gate bleiben offen.
