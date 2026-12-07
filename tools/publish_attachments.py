@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import os
+import stat
 import sys
 from pathlib import Path
 
@@ -28,23 +30,57 @@ class AttachmentError(ValueError):
 
 
 def _read_regular_file(root: Path, relative_path: str, label: str) -> bytes:
-    path = root / relative_path
-    if path.is_symlink():
-        raise AttachmentError(f"{label} is not a regular file: {relative_path}")
+    path = root
     try:
-        if not path.is_file():
-            raise AttachmentError(f"{label} is missing: {relative_path}")
+        parts = Path(relative_path).parts
+        for index, part in enumerate(parts):
+            path /= part
+            mode = path.lstat().st_mode
+            if stat.S_ISLNK(mode):
+                raise AttachmentError(f"{label} traverses a link: {relative_path}")
+            is_final = index == len(parts) - 1
+            if is_final and not stat.S_ISREG(mode):
+                raise AttachmentError(f"{label} is not a regular file: {relative_path}")
+            if not is_final and not stat.S_ISDIR(mode):
+                raise AttachmentError(f"{label} has a non-directory parent: {relative_path}")
         return path.read_bytes()
+    except FileNotFoundError:
+        raise AttachmentError(f"{label} is missing: {relative_path}") from None
     except OSError as error:
         raise AttachmentError(f"{label} cannot be read: {relative_path}") from error
 
 
+def _canonical_directory(path: Path, label: str) -> Path:
+    try:
+        resolved = path.resolve(strict=True)
+    except (OSError, RuntimeError) as error:
+        raise AttachmentError(f"{label} cannot be resolved") from error
+    if not resolved.is_dir():
+        raise AttachmentError(f"{label} is not a directory")
+    return resolved
+
+
+def _reject_staging_links(staging_root: Path) -> None:
+    # This checks the observed local fixture tree; it is not an atomic TOCTOU guarantee.
+    for directory, child_directories, child_files in os.walk(staging_root, followlinks=False):
+        parent = Path(directory)
+        for name in (*child_directories, *child_files):
+            child = parent / name
+            if child.is_symlink():
+                relative_path = child.relative_to(staging_root).as_posix()
+                raise AttachmentError(f"Attachment staging contains a link: {relative_path}")
+
+
 def verify_attachments(source_root: Path, staging_root: Path) -> None:
     """Require the explicit files at exact relative paths with identical bytes."""
-    if not source_root.is_dir():
-        raise AttachmentError("Trusted source checkout is not a directory")
-    if not staging_root.is_dir():
-        raise AttachmentError("Attachment staging directory does not exist")
+    source_root = _canonical_directory(source_root, "Trusted source checkout")
+    staging_path = _canonical_directory(staging_root, "Attachment staging directory")
+    if source_root == staging_path:
+        raise AttachmentError("Source checkout and attachment staging directory must be distinct")
+    if staging_root.is_symlink():
+        raise AttachmentError("Attachment staging root must be a real directory")
+    staging_root = staging_path
+    _reject_staging_links(staging_root)
 
     required_by_name = {Path(path).name: path for path in REQUIRED_ATTACHMENTS}
     for candidate in sorted(staging_root.rglob("*")):

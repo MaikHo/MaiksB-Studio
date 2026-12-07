@@ -19,6 +19,8 @@ Der Content-Hash wird absichtlich nicht mit SHA-512 der rohen Archivbytes verwec
 
 `tools/publish_attachments.py` prüft einen eigenen, nur für Beilagen vorgesehenen lokalen Staging-Teilbaum (nicht das rohe Publish-Verzeichnis) gegen diese feste Positivliste aus versionierten Dateien: `LICENSE`, `THIRD-PARTY-NOTICES.md`, sowie `licenses/ANGLE-License.txt`, `licenses/Apache-2.0.txt`, `licenses/BSD-2-Clause.txt`, `licenses/BSD-3-Clause.txt`, `licenses/MIT.txt`, `licenses/ModelContextProtocol-2.4.1-LICENSE.txt`, `licenses/ModelContextProtocol-2.4.1-THIRD-PARTY-NOTICES.txt`, `licenses/SQLite-Copyright.txt` und `licenses/SkiaSharp-HarfBuzz-Third-Party-Notices.txt`. Jede muss am exakt gleichen relativen Pfad und byteidentisch zum angegebenen vertrauenswürdigen Checkout liegen. Die Prüfliste ist absichtlich explizit statt aus beliebigen Staging-Dateien dynamisch abgeleitet. Dateien mit einem Pflichtnamen an einem anderen Pfad werden als falsch platziert abgelehnt.
 
+Der CLI-Aufruf löst Quell- und Staging-Wurzel zuerst auf kanonische Verzeichnispfade auf und weist identische Ziele auch bei Symlink-Aliasen zurück. Ein Staging-Ordner unter dem Checkout ist zulässig, wenn er ein separates echtes Verzeichnis ist. Links innerhalb dieses Staging-Baums werden zurückgewiesen; Pflichtdateien müssen reguläre Dateien unter echten Verzeichnis-Eltern sein. Das sind statische lokale Integritätsprüfungen für dieses Fixture-Werkzeug, keine TOCTOU- oder Angreifer-Sicherheitsgarantie.
+
 Die Probe bleibt außerhalb von Produktcode, Publish-Inventar, CI und Release-Workflows. Ein Aufruf mit temporärer Kopie der versionierten Beilagen lautet:
 
 ```sh
@@ -45,13 +47,13 @@ python3 tools/publish_attachments.py \
   --staging-dir "$attachment_stage"
 ```
 
-Der Einstiegspunkt gibt bei Erfolg nur eine knappe Anzahl-/Statusmeldung aus; er schreibt weder vollständige Lizenztexte noch Dateihashes oder ein Lizenzmanifest. Gezielte synthetische Tests prüfen den unveränderten Positivfall, fehlende `LICENSE`, veränderte Bytes von `licenses/MIT.txt`, eine an den falschen relativen Pfad verschobene `licenses/SQLite-Copyright.txt` und die begrenzte CLI-Ausgabe:
+Der Einstiegspunkt gibt bei Erfolg nur eine knappe Anzahl-/Statusmeldung aus; er schreibt weder vollständige Lizenztexte noch Dateihashes oder ein Lizenzmanifest. Gezielte synthetische Tests prüfen den unveränderten Copy-Positivfall, den CLI-Positivfall unter einem echten Staging-Verzeichnis innerhalb des Checkouts, identische Quell-/Staging-Wurzeln einschließlich Aliasen, eine verlinkte `staging/licenses`-Position ohne kopierte Beilagen, fehlende `LICENSE`, veränderte Bytes von `licenses/MIT.txt`, eine an den falschen relativen Pfad verschobene `licenses/SQLite-Copyright.txt`, die versionierte Positivliste und die begrenzte CLI-Ausgabe:
 
 ```sh
 python3 -m unittest tools.test_publish_attachments -v
 ```
 
-Auf dem dokumentierten Arbeitsstand bestanden alle sechs Tests. Darunter wird geprüft, dass jeder Eintrag der festen Positivliste im Checkout versioniert ist. Zusätzlich wurde der echte CLI-Einstiegspunkt mit einer frischen temporären Staging-Kopie der elf versionierten Beilagen ausgeführt: Exitcode `0`, Ausgabe `Attachment verification passed (11 required files).` Drei separate CLI-Negativkontrollen mit temporären Kopien beendeten sich jeweils mit Exitcode `1`: fehlende `LICENSE`, veränderte `licenses/MIT.txt`-Bytes und falsch platzierte `licenses/SQLite-Copyright.txt`. Keine staging Datei wurde hochgeladen oder als Release-Artefakt archiviert.
+Auf dem korrigierten Arbeitsstand bestanden alle neun Tests. Die CLI-Regressionsfälle prüfen drei gleiche kanonische Wurzelpaare (direkt und je mit Alias), lehnen den Link `staging/licenses` mit Exitcode `1` ab und akzeptieren ein echtes innerhalb des Checkouts angelegtes Staging-Verzeichnis mit kopierten Dateien. Die bisherigen Negativkontrollen für fehlende, geänderte und falsch platzierte Dateien bleiben erhalten. Keine Staging-Datei wurde hochgeladen oder als Release-Artefakt archiviert.
 
 Diese Beilagenprobe bestätigt nur das Vorhandensein der festgelegten aktuellen Dateien und deren Bytes gegenüber dem Quellcheckout. Sie erstellt oder behauptet keinen vollständigen Lizenznachweis, entscheidet keine Lizenzanwendbarkeit und leitet aus Notices weder eine Lizenzrelevanz noch das Vorhandensein oder Fehlen statischer Bestandteile eines Upstream-Native-Builds ab. Das bestehende Publish-Inventar bleibt auf die rohe Publish-Ausgabe und ihre bisherigen `.deps.json`-/Paketasset-Verträge beschränkt.
 

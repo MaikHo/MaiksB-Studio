@@ -31,6 +31,19 @@ class PublishAttachmentTests(unittest.TestCase):
     def tearDown(self):
         self.temporary.cleanup()
 
+    def copy_attachments(self, destination):
+        for relative_path in attachments.REQUIRED_ATTACHMENTS:
+            target = destination / relative_path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(REPOSITORY_ROOT / relative_path, target)
+
+    def run_cli(self, source_root, staging_root):
+        return subprocess.run(
+            [sys.executable, str(TOOL), "--source-root", str(source_root),
+             "--staging-dir", str(staging_root)],
+            check=False, capture_output=True, text=True,
+        )
+
     def test_explicit_attachment_list_is_versioned_in_this_checkout(self):
         completed = subprocess.run(
             ["git", "-C", str(REPOSITORY_ROOT), "ls-files", "--error-unmatch", "--",
@@ -62,17 +75,44 @@ class PublishAttachmentTests(unittest.TestCase):
             attachments.verify_attachments(REPOSITORY_ROOT, self.staging)
 
     def test_command_entrypoint_reports_only_bounded_success(self):
-        completed = subprocess.run(
-            [sys.executable, str(TOOL), "--source-root", str(REPOSITORY_ROOT),
-             "--staging-dir", str(self.staging)],
-            check=False, capture_output=True, text=True,
-        )
+        completed = self.run_cli(REPOSITORY_ROOT, self.staging)
         self.assertEqual(completed.returncode, 0, completed.stderr)
         self.assertEqual(completed.stdout, "Attachment verification passed (11 required files).\n")
         self.assertEqual(completed.stderr, "")
         self.assertNotIn("LICENSE", completed.stdout)
         self.assertNotIn("sha256", completed.stdout.lower())
         self.assertNotIn("spdx", completed.stdout.lower())
+
+    def test_command_entrypoint_accepts_real_staging_directory_inside_checkout(self):
+        with tempfile.TemporaryDirectory(prefix=".maiksb-attachments-", dir=REPOSITORY_ROOT) as temporary:
+            staging = Path(temporary) / "package-attachments"
+            self.copy_attachments(staging)
+            completed = self.run_cli(REPOSITORY_ROOT, staging)
+            self.assertEqual(completed.returncode, 0, completed.stderr)
+
+    def test_command_entrypoint_rejects_identical_roots_and_symlink_aliases(self):
+        alias = self.root / "checkout-alias"
+        alias.symlink_to(REPOSITORY_ROOT, target_is_directory=True)
+        root_pairs = (
+            (REPOSITORY_ROOT, REPOSITORY_ROOT),
+            (alias, REPOSITORY_ROOT),
+            (REPOSITORY_ROOT, alias),
+        )
+        for source_root, staging_root in root_pairs:
+            with self.subTest(source_root=source_root, staging_root=staging_root):
+                completed = self.run_cli(source_root, staging_root)
+                self.assertEqual(completed.returncode, 1)
+                self.assertIn("must be distinct", completed.stderr)
+
+    def test_command_entrypoint_rejects_directory_link_with_no_copied_attachments(self):
+        staging = self.root / "linked-staging"
+        staging.mkdir()
+        shutil.copyfile(REPOSITORY_ROOT / "LICENSE", staging / "LICENSE")
+        shutil.copyfile(REPOSITORY_ROOT / "THIRD-PARTY-NOTICES.md", staging / "THIRD-PARTY-NOTICES.md")
+        (staging / "licenses").symlink_to(REPOSITORY_ROOT / "licenses", target_is_directory=True)
+        completed = self.run_cli(REPOSITORY_ROOT, staging)
+        self.assertEqual(completed.returncode, 1)
+        self.assertIn("Attachment staging contains a link: licenses", completed.stderr)
 
 
 if __name__ == "__main__":
