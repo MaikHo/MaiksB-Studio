@@ -6,6 +6,12 @@
 - **Provider/MCP:** lokale Stubs für Verträge und Fehler; Live-Integrationen separat und ohne Modellkosten. MCP-Berechtigungen positiv und negativ testen. Keine Private-Daten-Fixtures.
 - **CI:** GitHub-Standardrunner für Linux, macOS und Windows, minimale `contents: read`-Berechtigung, Actions auf vollständigen Commit-SHAs, Locked Restore. Build, Unit-Tests, Headless-Smoke und native Runs getrennt berichten; Distribution inkl. Paket-/Lizenzprüfung und SBOM.
 
+## Issue #72: lokaler MCP-STDIO-Forschungs-Host
+
+Der neue Host wird ausschließlich mit fiktiven In-Memory-Daten gestartet. Ein offizieller C#-MCP-Client startet den echten .NET-Kindprozess über STDIO, fordert fest Revision `2026-07-28` an, prüft die verhandelte Revision und das einzelne `search_documents`-Werkzeug. Ein zweiter Clientlauf mit dem älteren Handshake muss am Protokollgrenzfehler scheitern, ohne Downgrade. EOF beendet den echten Prozess sauber; eine syntaktisch gültige JSON-RPC-Zeile oberhalb des 16-KiB-Limits wird vor dem SDK-Parser geschlossen und erzeugt keine stdout-Antwort.
+
+In-Process-Integrationen rufen denselben Tool-Adapter und echten Core-Use-Case mit kontrolliertem `ISearchIndex` auf. Sie decken gleichnamige fremde Quelle, Scope-Übersteuerung durch fehlerhaften Adapter, leeren Scope, Widerruf während einer blockierten Suche, expliziten Abbruch, 5-Sekunden-Deadline, Query-/Limitgrenzen und 32-KiB-Ausgabegrenze ab. Erfolgsausgaben enthalten nur relative Pfade und Revisionen; Testdaten enthalten keine privaten Workspace-Pfade oder Dokumente. Keine Datenbank-, Datei-, GUI-, Provider- oder plattformspezifischen Tests werden für diesen Host beansprucht.
+
 ## Issue #2 Nachweis (Cloud, Debian 13, linux-x64)
 
 | Prüfschritt | Befehl | Ergebnis |

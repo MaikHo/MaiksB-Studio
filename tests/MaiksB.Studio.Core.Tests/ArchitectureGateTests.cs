@@ -21,10 +21,12 @@ public sealed class ArchitectureGateTests
         Assert.Equal(new[] { CoreProjectName, "MaiksB.Studio.Infrastructure" },
             projects["MaiksB.Studio"].ProjectReferences.Order(StringComparer.Ordinal).ToArray());
         Assert.Equal(new[] { CoreProjectName }, projects["MaiksB.Studio.Infrastructure"].ProjectReferences);
+        Assert.Equal(new[] { CoreProjectName }, projects["MaiksB.Studio.Mcp"].ProjectReferences);
         Assert.Equal(new[] { CoreProjectName }, projects[CoreTestProjectName].ProjectReferences);
         Assert.Equal(new[] { CoreProjectName, "MaiksB.Studio.Infrastructure" },
             projects["MaiksB.Studio"].ResolvedProjectReferences.Order(StringComparer.OrdinalIgnoreCase).ToArray());
         Assert.Equal(new[] { CoreProjectName }, projects["MaiksB.Studio.Infrastructure"].ResolvedProjectReferences);
+        Assert.Equal(new[] { CoreProjectName }, projects["MaiksB.Studio.Mcp"].ResolvedProjectReferences);
         Assert.Equal(new[] { CoreProjectName }, projects[CoreTestProjectName].ResolvedProjectReferences);
 
         Assert.Empty(GetCoreBoundaryViolations(projects[CoreProjectName]));
@@ -33,6 +35,9 @@ public sealed class ArchitectureGateTests
         AssertNoAvaloniaReferences(projects["MaiksB.Studio.Infrastructure"]);
         Assert.Contains("Microsoft.Data.Sqlite", projects["MaiksB.Studio.Infrastructure"].ResolvedPackages);
         Assert.DoesNotContain("Microsoft.Data.Sqlite", projects["MaiksB.Studio"].DirectPackageReferences);
+        Assert.Contains("ModelContextProtocol", projects["MaiksB.Studio.Mcp"].DirectPackageReferences);
+        Assert.DoesNotContain("MaiksB.Studio.Infrastructure", projects["MaiksB.Studio.Mcp"].ResolvedProjectReferences);
+        Assert.DoesNotContain("Microsoft.Data.Sqlite", projects["MaiksB.Studio.Mcp"].ResolvedPackages);
     }
 
     [Fact]

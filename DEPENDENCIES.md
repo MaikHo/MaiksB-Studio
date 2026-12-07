@@ -14,12 +14,16 @@ Die Projektlizenz ist MIT. Paketversionen stehen zentral in `Directory.Packages.
 | Desktop | Microsoft.Data.Sqlite | 10.0.15 | MIT |
 | Desktop | Markdig | 1.6.0 | BSD-2-Clause |
 | Desktop | Tmds.DBus.Protocol | 0.21.3 | MIT |
+| MCP | Microsoft.Extensions.DependencyInjection | 10.0.2 | MIT |
+| MCP | ModelContextProtocol | 2.4.1 | Apache-2.0; Legacy-MIT-Beiträge gemäß Tag-LICENSE |
 | Tests | Avalonia.Headless.XUnit | 11.3.9 | MIT |
 | Tests | Microsoft.NET.Test.Sdk | 18.0.1 | MIT |
 | Tests | xunit | 2.9.3 | Apache-2.0 |
 | Tests | xunit.runner.visualstudio | 3.1.5 | Apache-2.0 |
 
 `Tmds.DBus.Protocol` ist als direkte Abhängigkeitsüberschreibung gepinnt, weil Avalonia 11.3.9 sonst die anfällige Version 0.21.2 einzieht. Version 0.21.3 ist der vom Upstream veröffentlichte Rückport der Sicherheitskorrektur für GHSA-xrw6-gwf8-vvr9. Markdig 1.6.0 wurde anhand seines konkreten NuGet-Stands (BSD-2-Clause, keine zusätzlichen Dependencies für net10.0) und des Upstream-Repositories geprüft. Die Pipeline verwendet Markdigs AST, `DisableHtml` und ausschließlich die gezielte `UsePipeTables`-Erweiterung; keine HTML-Ausgabe, Diagrammverarbeitung oder Linkaktivierung.
+
+Für den isolierten MCP-Host wurde der offizielle C#-SDK-Release v2.4.1 vom 2026-12-04 geprüft. Die tatsächlich verwendeten Pakete sind `ModelContextProtocol` 2.4.1 direkt und `ModelContextProtocol.Core` 2.4.1 transitiv; `Microsoft.Extensions.DependencyInjection` 10.0.2 ist für den kleinen .NET-DI-Composition-Root nötig. Beide konkreten MCP-Nugets deklarieren im Nuspec `Apache-2.0`. Die inspizierten Nupkg-Archive enthalten weder `LICENSE` noch `NOTICE`/`THIRD-PARTY-NOTICES`; ihr README benennt Apache-2.0, ist aber nicht der Paketlizenznachweis. Das gleichversionierte Upstream-Tag [v2.4.1](https://github.com/modelcontextprotocol/csharp-sdk/tree/v2.4.1) enthält ein `LICENSE` mit der ausdrücklichen Lizenzübergangsregel: neue und umgelizenzierte Beiträge sind Apache-2.0, Beiträge ohne Zustimmung zur Umlizenzierung bleiben MIT. Das Tag enthält außerdem `THIRD-PARTY-NOTICES.txt`, unter anderem mit MIT-Hinweisen für mcpdotnet und Polyfills. Diese beiden Dateien wurden unverändert unter `licenses/ModelContextProtocol-2.4.1-*` übernommen. Daher dokumentiert dieses Projekt die SDK-Lieferung als Apache-2.0 **mit fortgeltenden Legacy-MIT-Beiträgen**, nicht als ausschließlich Apache-2.0. SPDX-`licenseDeclared` folgt weiterhin der Nuspec-Expression und wird durch diesen konkreten Tag-/Lieferinhalt-Nachweis ergänzt.
 
 ## Transitive Abhängigkeiten
 
@@ -45,9 +49,19 @@ Diese Liste vereinigt die gelockten Desktop- und Testgraphen; die Testabhängigk
 | HarfBuzzSharp.NativeAssets.Win32 | 8.3.1.1 | MIT |
 | MicroCom.Runtime | 0.11.0 | MIT |
 | Microsoft.CodeCoverage | 18.0.1 | MIT |
-| Microsoft.Extensions.DependencyInjection.Abstractions | 10.0.2 | MIT |
+| Microsoft.Extensions.AI.Abstractions | 10.11.0 | MIT |
+| Microsoft.Extensions.Caching.Abstractions | 10.0.14 | MIT |
+| Microsoft.Extensions.Configuration.Abstractions | 10.0.14 | MIT |
+| Microsoft.Extensions.DependencyInjection.Abstractions | 10.0.14 | MIT |
+| Microsoft.Extensions.Diagnostics.Abstractions | 10.0.14 | MIT |
+| Microsoft.Extensions.FileProviders.Abstractions | 10.0.14 | MIT |
+| Microsoft.Extensions.Hosting.Abstractions | 10.0.14 | MIT |
+| Microsoft.Extensions.Logging.Abstractions | 10.0.14 | MIT |
+| Microsoft.Extensions.Options | 10.0.14 | MIT |
+| Microsoft.Extensions.Primitives | 10.0.14 | MIT |
 | Microsoft.TestPlatform.ObjectModel | 18.0.1 | MIT |
 | Microsoft.TestPlatform.TestHost | 18.0.1 | MIT |
+| ModelContextProtocol.Core | 2.4.1 | Apache-2.0; Legacy-MIT-Beiträge gemäß Tag-LICENSE |
 | Newtonsoft.Json | 13.0.3 | MIT |
 | ReactiveUI | 20.1.1 | MIT |
 | SkiaSharp | 2.88.9 | MIT |
