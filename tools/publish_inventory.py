@@ -1,4 +1,4 @@
-"""Create and verify a file inventory for a local dotnet publish directory."""
+"""Create and verify a strict file inventory for this app's local linux-x64 publish."""
 
 from __future__ import annotations
 
@@ -6,9 +6,31 @@ import argparse
 import base64
 import hashlib
 import json
+import os
+import shutil
+import subprocess
 import sys
 import zipfile
 from pathlib import Path, PurePosixPath
+from typing import Callable
+
+
+EXPECTED_PROJECT_ASSETS = {
+    "MaiksB.Studio.dll",
+    "MaiksB.Studio.Core.dll",
+    "MaiksB.Studio.Infrastructure.dll",
+    "en/MaiksB.Studio.resources.dll",
+}
+EXPECTED_PROJECT_SIDE_OUTPUTS = {
+    "MaiksB.Studio.pdb": {"kind": "project-symbol", "assembly": "MaiksB.Studio.dll"},
+    "MaiksB.Studio.xml": {"kind": "project-documentation", "assembly": "MaiksB.Studio.dll"},
+    "MaiksB.Studio.Core.pdb": {"kind": "project-symbol", "assembly": "MaiksB.Studio.Core.dll"},
+    "MaiksB.Studio.Core.xml": {"kind": "project-documentation", "assembly": "MaiksB.Studio.Core.dll"},
+    "MaiksB.Studio.Infrastructure.pdb": {"kind": "project-symbol", "assembly": "MaiksB.Studio.Infrastructure.dll"},
+    "MaiksB.Studio.Infrastructure.xml": {"kind": "project-documentation", "assembly": "MaiksB.Studio.Infrastructure.dll"},
+    "MaiksB.Studio.deps.json": {"kind": "host-dependency-metadata"},
+    "MaiksB.Studio.runtimeconfig.json": {"kind": "host-runtime-metadata"},
+}
 
 
 class InventoryError(ValueError):
@@ -31,8 +53,38 @@ def relative_files(root: Path) -> dict[str, bytes]:
     return result
 
 
-def lock_packages(lockfiles: list[Path], packages_root: Path) -> dict[tuple[str, str], dict]:
-    packages = {}
+def nuget_reader_hashes(archives: list[Path]) -> dict[str, str]:
+    dotnet = os.environ.get("DOTNET") or os.environ.get("DOTNET_HOST_PATH") or shutil.which("dotnet")
+    if not dotnet:
+        raise InventoryError("dotnet was not found; set DOTNET to the .NET 10 SDK host")
+    helper = Path(__file__).with_name("nuget-content-hash") / "NuGetContentHash.csproj"
+    command = [dotnet, "run", "--project", str(helper), "--configuration", "Release", "--no-launch-profile", "--", *map(str, archives)]
+    completed = subprocess.run(command, check=False, capture_output=True, text=True)
+    if completed.returncode:
+        raise InventoryError(f"NuGet SDK content-hash reader failed: {completed.stderr.strip() or completed.stdout.strip()}")
+    marker = next((line.removeprefix("NUGET_HASHES:") for line in reversed(completed.stdout.splitlines())
+                   if line.startswith("NUGET_HASHES:")), None)
+    if marker is None:
+        raise InventoryError("NuGet SDK content-hash reader returned no result")
+    try:
+        values = json.loads(marker)
+    except json.JSONDecodeError as error:
+        raise InventoryError("NuGet SDK content-hash reader returned invalid JSON") from error
+    return {str(Path(item["archive"]).resolve()): item["contentHash"] for item in values}
+
+
+def check_sdk_version(expected: str) -> None:
+    dotnet = os.environ.get("DOTNET") or os.environ.get("DOTNET_HOST_PATH") or shutil.which("dotnet")
+    if not dotnet:
+        raise InventoryError("dotnet was not found; set DOTNET to the .NET 10 SDK host")
+    completed = subprocess.run([dotnet, "--version"], check=False, capture_output=True, text=True)
+    if completed.returncode or completed.stdout.strip() != expected:
+        raise InventoryError(f".NET SDK version mismatch: expected {expected}, got {completed.stdout.strip() or completed.stderr.strip()}")
+
+
+def lock_packages(lockfiles: list[Path], packages_root: Path,
+                  content_hash_provider: Callable[[list[Path]], dict[str, str]]) -> dict[tuple[str, str], dict]:
+    locked: dict[tuple[str, str], dict] = {}
     for lockfile in lockfiles:
         data = json.loads(lockfile.read_text(encoding="utf-8"))
         for target, entries in data.get("dependencies", {}).items():
@@ -44,98 +96,182 @@ def lock_packages(lockfiles: list[Path], packages_root: Path) -> dict[tuple[str,
                 if not version or not content_hash:
                     continue
                 key = (package_id.lower(), version.lower())
-                package_dir = packages_root / package_id.lower() / version.lower()
-                archives = sorted(package_dir.glob("*.nupkg"))
-                if len(archives) != 1:
-                    raise InventoryError(f"Expected one cached archive for {package_id}/{version}; found {len(archives)}")
-                archive = archives[0]
-                archive_bytes = archive.read_bytes()
-                metadata_path = package_dir / ".nupkg.metadata"
-                if not metadata_path.is_file():
-                    raise InventoryError(f"NuGet package metadata is missing: {metadata_path}")
-                nuget_content_hash = json.loads(metadata_path.read_text(encoding="utf-8")).get("contentHash")
-                if nuget_content_hash != content_hash:
-                    raise InventoryError(f"NuGet package content hash does not match lockfile: {package_id}/{version}")
-                raw_hash_path = archive.with_suffix(archive.suffix + ".sha512")
-                if not raw_hash_path.is_file():
-                    raise InventoryError(f"NuGet raw archive SHA-512 sidecar is missing: {raw_hash_path}")
-                raw_archive_sha512 = base64.b64encode(hashlib.sha512(archive_bytes).digest()).decode("ascii")
-                if raw_archive_sha512 != raw_hash_path.read_text(encoding="ascii").strip():
-                    raise InventoryError(f"NuGet raw archive SHA-512 sidecar does not match archive bytes: {package_id}/{version}")
-                packages[key] = {
-                    "id": package_id,
-                    "version": version,
-                    "lockedNuGetContentHashSha512Base64": content_hash,
-                    "nugetPackageContentHashSha512Base64": nuget_content_hash,
-                    "archiveSha256": sha256(archive_bytes),
-                    "archiveSha512Base64": raw_archive_sha512,
-                    "archivePath": str(archive),
-                    "entries": archive,
-                }
-    return packages
+                if key in locked and locked[key]["lockedContentHash"] != content_hash:
+                    raise InventoryError(f"Conflicting lock hashes for {package_id}/{version}")
+                locked[key] = {"id": package_id, "version": version, "lockedContentHash": content_hash}
+
+    package_data = {}
+    archives = []
+    for key, item in locked.items():
+        package_dir = packages_root / item["id"].lower() / item["version"].lower()
+        matches = sorted(package_dir.glob("*.nupkg"))
+        if len(matches) != 1:
+            raise InventoryError(f"Expected one cached archive for {item['id']}/{item['version']}; found {len(matches)}")
+        archive = matches[0]
+        archives.append(archive)
+        package_data[key] = {**item, "archive": archive}
+
+    computed_hashes = content_hash_provider(archives)
+    for key, item in package_data.items():
+        archive = item["archive"]
+        archive_bytes = archive.read_bytes()
+        computed_hash = computed_hashes.get(str(archive.resolve()))
+        if not computed_hash:
+            raise InventoryError(f"NuGet SDK content-hash reader omitted {item['id']}/{item['version']}")
+        if computed_hash != item["lockedContentHash"]:
+            raise InventoryError(f"Computed NuGet content hash does not match lockfile: {item['id']}/{item['version']}")
+
+        metadata_path = archive.parent / ".nupkg.metadata"
+        if not metadata_path.is_file():
+            raise InventoryError(f"NuGet package metadata is missing: {item['id']}/{item['version']}")
+        metadata_hash = json.loads(metadata_path.read_text(encoding="utf-8")).get("contentHash")
+        if metadata_hash != computed_hash:
+            raise InventoryError(f"NuGet cache metadata content hash differs from computed hash: {item['id']}/{item['version']}")
+
+        raw_hash_path = archive.with_suffix(archive.suffix + ".sha512")
+        if not raw_hash_path.is_file():
+            raise InventoryError(f"NuGet raw archive SHA-512 sidecar is missing: {item['id']}/{item['version']}")
+        raw_archive_sha512 = base64.b64encode(hashlib.sha512(archive_bytes).digest()).decode("ascii")
+        if raw_archive_sha512 != raw_hash_path.read_text(encoding="ascii").strip():
+            raise InventoryError(f"NuGet raw archive SHA-512 sidecar does not match archive bytes: {item['id']}/{item['version']}")
+        package_data[key] = {
+            **item,
+            "computedContentHash": computed_hash,
+            "cacheMetadataContentHash": metadata_hash,
+            "archiveSha256": sha256(archive_bytes),
+            "archiveSha512": raw_archive_sha512,
+        }
+    return package_data
 
 
-def deps_assets(deps_path: Path) -> dict[str, list[tuple[str, str, str]]]:
+def output_path(asset_path: str, asset_kind: str, metadata: dict) -> str:
+    asset = PurePosixPath(asset_path)
+    if asset.is_absolute() or ".." in asset.parts:
+        raise InventoryError(f"Unsafe asset path in .deps.json: {asset_path}")
+    if asset_kind == "resources":
+        locale = metadata.get("locale")
+        if not locale:
+            locale = asset.parent.name
+        if not locale:
+            raise InventoryError(f"Resource asset has no locale: {asset_path}")
+        return f"{locale}/{asset.name}"
+    return asset.name
+
+
+def deps_expected_files(deps_path: Path, package_data: dict) -> tuple[dict, dict, str]:
     data = json.loads(deps_path.read_text(encoding="utf-8"))
+    target_name = data.get("runtimeTarget", {}).get("name", "")
+    if not target_name.endswith("/linux-x64"):
+        raise InventoryError(f"Expected the exact linux-x64 RID target, found {target_name or 'none'}")
     targets = data.get("targets", {})
-    target_name = next((name for name in targets if "/linux-x64" in name), None)
-    if target_name is None:
-        raise InventoryError("The publish .deps.json has no linux-x64 target")
-    result: dict[str, list[tuple[str, str, str]]] = {}
-    for library, assets in targets[target_name].items():
-        if library not in data.get("libraries", {}):
-            continue
-        metadata = data["libraries"][library]
-        if metadata.get("type") != "package":
-            continue
-        package_id, version = library.rsplit("/", 1)
+    target = targets.get(target_name)
+    if target is None:
+        raise InventoryError(f"Selected RID target is missing from .deps.json: {target_name}")
+    libraries = data.get("libraries", {})
+    package_assets: dict[str, list[dict]] = {}
+    project_assets: dict[str, dict] = {}
+
+    for library, assets in target.items():
+        library_meta = libraries.get(library, {})
+        kind = library_meta.get("type")
+        if kind not in {"package", "project"}:
+            raise InventoryError(f"Unrecognized library type in selected .deps.json target: {library} ({kind})")
         for asset_kind in ("runtime", "native", "resources"):
-            for asset_path in assets.get(asset_kind, {}):
-                output_name = PurePosixPath(asset_path).name
-                if asset_kind == "resources":
-                    parts = PurePosixPath(asset_path).parts
-                    culture = next((p for p in parts if p.lower() in {"en", "de", "fr", "es", "ja", "zh-hans", "zh-hant"}), None)
-                    if culture:
-                        output_name = f"{culture}/{output_name}"
-                result.setdefault(output_name, []).append((package_id, version, asset_path))
-    return result
+            for archive_asset, metadata in assets.get(asset_kind, {}).items():
+                destination = output_path(archive_asset, asset_kind, metadata)
+                record = {"library": library, "archiveEntry": archive_asset, "assetKind": asset_kind}
+                if kind == "package":
+                    package_id, version = library.rsplit("/", 1)
+                    if (package_id.lower(), version.lower()) not in package_data:
+                        raise InventoryError(f"Selected package asset is not present in supplied lockfiles: {library}")
+                    package_assets.setdefault(destination, []).append(record)
+                else:
+                    project_assets[destination] = {"kind": "project-asset", "library": library,
+                                                   "assetKind": asset_kind, "archiveEntry": archive_asset}
+        for runtime_asset, runtime_meta in assets.get("runtimeTargets", {}).items():
+            rid = runtime_meta.get("rid", "")
+            runtime_kind = runtime_meta.get("assetType", "runtime")
+            if rid != "linux-x64" or runtime_kind not in {"runtime", "native", "resources"}:
+                continue
+            runtime_destination = output_path(runtime_asset, runtime_kind, runtime_meta)
+            record = {"library": library, "archiveEntry": runtime_asset, "assetKind": runtime_kind}
+            if kind == "package":
+                package_id, version = library.rsplit("/", 1)
+                if (package_id.lower(), version.lower()) not in package_data:
+                    raise InventoryError(f"Selected runtime package asset is not locked: {library}")
+                package_assets.setdefault(runtime_destination, []).append(record)
+            else:
+                project_assets[runtime_destination] = {"kind": "project-asset", "library": library,
+                                                       "assetKind": runtime_kind, "archiveEntry": runtime_asset}
+
+    if set(project_assets) != EXPECTED_PROJECT_ASSETS:
+        raise InventoryError(f"Project assets differ from the explicit publish contract: "
+                             f"missing={sorted(EXPECTED_PROJECT_ASSETS - set(project_assets))}; "
+                             f"unexpected={sorted(set(project_assets) - EXPECTED_PROJECT_ASSETS)}")
+    project_assets.update(EXPECTED_PROJECT_SIDE_OUTPUTS)
+
+    collisions = sorted(set(package_assets) & set(project_assets))
+    if collisions:
+        raise InventoryError(f"Package and project output paths collide: {collisions}")
+    return package_assets, project_assets, target_name
 
 
 def create_inventory(publish_dir: Path, deps_path: Path, lockfiles: list[Path], packages_root: Path,
-                     source_revision: str, dotnet_sdk_version: str) -> dict:
+                     source_revision: str, dotnet_sdk_version: str,
+                     content_hash_provider: Callable[[list[Path]], dict[str, str]] | None = None) -> dict:
     files = relative_files(publish_dir)
-    package_data = lock_packages(lockfiles, packages_root)
-    assets = deps_assets(deps_path)
+    if content_hash_provider is None:
+        check_sdk_version(dotnet_sdk_version)
+        content_hash_provider = nuget_reader_hashes
+    package_data = lock_packages(lockfiles, packages_root, content_hash_provider)
+    package_assets, project_assets, target_name = deps_expected_files(deps_path, package_data)
+    expected_paths = set(package_assets) | set(project_assets)
+    missing = sorted(expected_paths - set(files))
+    unknown = sorted(set(files) - expected_paths)
+    if missing or unknown:
+        missing_package = sorted(set(package_assets) - set(files))
+        missing_project = sorted(set(project_assets) - set(files))
+        raise InventoryError(f"Publish file set mismatch: missing package assets={missing_package}; "
+                             f"missing project outputs={missing_project}; unknown output files={unknown}")
+
     records = []
-    for relative_path, content in files.items():
-        candidates = []
-        for package_id, version, archive_asset in assets.get(relative_path, []):
-            package = package_data.get((package_id.lower(), version.lower()))
-            if package is None:
-                raise InventoryError(f"Publish dependency is absent from supplied lockfiles: {package_id}/{version}")
-            with zipfile.ZipFile(package["entries"]) as archive:
+    for relative_path in sorted(expected_paths):
+        content = files[relative_path]
+        if relative_path in package_assets:
+            matches = []
+            mismatches = []
+            for asset in package_assets[relative_path]:
+                package_id, version = asset["library"].rsplit("/", 1)
+                package = package_data[(package_id.lower(), version.lower())]
                 try:
-                    archived_bytes = archive.read(archive_asset)
-                except KeyError:
-                    raise InventoryError(f"Asset missing in locked archive: {package_id}/{version}:{archive_asset}") from None
-            if archived_bytes == content:
-                candidates.append({
-                    "packageId": package_id,
-                    "version": version,
-                    "archiveEntry": archive_asset,
-                    "nugetContentHashSha512Base64": package["nugetPackageContentHashSha512Base64"],
+                    with zipfile.ZipFile(package["archive"]) as archive:
+                        archived_bytes = archive.read(asset["archiveEntry"])
+                except (KeyError, zipfile.BadZipFile):
+                    raise InventoryError(f"Selected asset missing from locked package archive: {asset['library']}:{asset['archiveEntry']}") from None
+                if archived_bytes != content:
+                    mismatches.append(f"{asset['library']}:{asset['archiveEntry']}")
+                    continue
+                matches.append({
+                    "packageId": package["id"],
+                    "version": package["version"],
+                    "archiveEntry": asset["archiveEntry"],
+                    "computedNuGetContentHashSha512Base64": package["computedContentHash"],
+                    "cacheMetadataContentHashSha512Base64": package["cacheMetadataContentHash"],
                     "completePackageArchiveSha256": package["archiveSha256"],
-                    "completePackageArchiveSha512Base64": package["archiveSha512Base64"],
+                    "completePackageArchiveSha512Base64": package["archiveSha512"],
                 })
-        if candidates:
-            origin = {"kind": "nuget-package-asset", "matches": candidates}
+            if mismatches or not matches:
+                raise InventoryError(f"Publish bytes do not match every selected package asset at {relative_path}; mismatches={mismatches}")
+            origin = {"kind": "nuget-package-asset", "matches": matches}
         else:
-            origin = {"kind": "project-publish-output"}
+            origin = project_assets[relative_path]
         records.append({"path": relative_path, "sizeBytes": len(content), "sha256": sha256(content), "origin": origin})
+
     return {
-        "schemaVersion": 1,
+        "schemaVersion": 2,
         "artifact": {
             "rid": "linux-x64",
+            "runtimeTarget": target_name,
             "mode": "framework-dependent",
             "project": "src/MaiksB.Studio/MaiksB.Studio.csproj",
             "sourceRevision": source_revision,
@@ -187,7 +323,7 @@ def main() -> int:
             verify_inventory(args.publish_dir, args.inventory)
             print("Publish directory exactly matches the inventory")
         return 0
-    except (InventoryError, OSError, json.JSONDecodeError, zipfile.BadZipFile) as error:
+    except (InventoryError, OSError, json.JSONDecodeError, zipfile.BadZipFile, subprocess.SubprocessError) as error:
         print(f"publish inventory failed: {error}", file=sys.stderr)
         return 1
 
