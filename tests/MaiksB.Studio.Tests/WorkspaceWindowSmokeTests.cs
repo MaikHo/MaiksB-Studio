@@ -3,9 +3,11 @@ using MaiksB.Studio.Infrastructure.Workspaces;
 using MaiksB.Studio.Infrastructure.Sources;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Documents;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Avalonia.ReactiveUI;
@@ -106,6 +108,16 @@ public sealed class WorkspaceWindowSmokeTests
 
     private static void DeactivateWindowOperations(WorkspaceViewModel workspace) => workspace.Operations.Deactivate();
 
+    private static void LayoutWindow(Window window)
+    {
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        var size = new Size(window.Width, window.Height);
+        window.Measure(size);
+        window.Arrange(new Rect(0, 0, size.Width, size.Height));
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Render);
+    }
+
     private static void ExecuteBoundCommandDetached(System.Windows.Input.ICommand command)
     {
         void Execute() => ((ReactiveCommand<Unit, Unit>)command).Execute().Subscribe();
@@ -125,6 +137,141 @@ public sealed class WorkspaceWindowSmokeTests
             _avaloniaReady = true;
         }
     }
+
+    /// <summary>The source trust reminder is visible before the picker and follows the live language switch.</summary>
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public void SourceTrustNoticeAndImportRemainReachableAtMinimumWindowSizeWithLongSourceList()
+    {
+        SetupHeadless();
+        var modules = WorkspaceViewModelFixture.Create();
+        var window = new MainWindow(modules.Workspace, modules.Search, modules.Document, modules.SourceManager);
+        window.Width = 560;
+        window.Height = 400;
+        try
+        {
+            window.Show();
+            LayoutWindow(window);
+
+            var sourceView = window.FindControl<SourceManagerView>("SourceManagerView")!;
+            var sourceList = FindSourceControl<ListBox>(window, "SourceListBox");
+            var notice = FindSourceControl<TextBlock>(window, "SourceTrustNotice");
+            var importButton = FindSourceControl<Button>(window, "ImportButton");
+            var sourceManagerScrollViewer = FindSourceControl<ScrollViewer>(window, "SourceManagerScrollViewer");
+            var reindexButton = FindSourceControl<Button>(window, "ReindexButton");
+            var revokeButton = FindSourceControl<Button>(window, "RevokeButton");
+            sourceManagerScrollViewer.ApplyTemplate();
+            sourceList.ItemsSource = Enumerable.Range(1, 24)
+                .Select(index => new SyntheticSourceRow($"/synthetic/long-source-{index:00}"))
+                .ToArray();
+            LayoutWindow(window);
+
+            Assert.Equal(24, sourceList.ItemCount);
+            Assert.True(sourceList.Bounds.Height > 0,
+                $"window={window.Bounds}, client={window.ClientSize}, source={sourceView.Bounds}, list={sourceList.Bounds}, visible={sourceList.IsVisible}.");
+            Assert.True(sourceList.Bounds.Height <= 56);
+            Assert.Equal(ScrollBarVisibility.Auto, ScrollViewer.GetVerticalScrollBarVisibility(sourceList));
+            Assert.True(notice.IsVisible);
+            Assert.Equal(TextWrapping.Wrap, notice.TextWrapping);
+            Assert.True(notice.Bounds.Width > 0);
+            Assert.True(notice.Bounds.Height > 0);
+            Assert.True(sourceView.Content is Grid { ClipToBounds: true } sourceGrid &&
+                Grid.GetRow(sourceManagerScrollViewer) == 0 && Grid.GetRow(notice) == 1 && Grid.GetRow(importButton) == 2 &&
+                sourceManagerScrollViewer.Content is StackPanel sourceContent &&
+                sourceContent.Children.Contains(sourceList) && sourceContent.Children.Contains(FindSourceControl<Button>(window, "CancelImportButton")) &&
+                sourceContent.Children.Contains(FindSourceControl<Button>(window, "RetryRevocationCleanupButton")) &&
+                sourceContent.Children.Contains(FindSourceControl<TextBlock>(window, "SourceStatus")) &&
+                sourceContent.Children.Contains(FindSourceControl<TextBlock>(window, "OperationErrorMessage")) &&
+                sourceContent.Children.Any(child => child is Grid actionsGrid &&
+                    actionsGrid.Children.Contains(reindexButton) && actionsGrid.Children.Contains(revokeButton)));
+            Assert.Equal("Nur selbst kontrollierte Ordner. Parallele Schreibzugriffe Unvertrauenswürdiger werden weder erkannt noch verhindert.", notice.Text);
+            Assert.Equal(ScrollBarVisibility.Auto, sourceManagerScrollViewer.VerticalScrollBarVisibility);
+            Assert.Equal(0, sourceManagerScrollViewer.Offset.Y);
+            Assert.True(sourceManagerScrollViewer.Bounds.Height >= reindexButton.Bounds.Height &&
+                sourceManagerScrollViewer.Bounds.Height >= sourceList.Bounds.Height,
+                $"window={window.Bounds}, source={sourceView.Bounds}, scroller={sourceManagerScrollViewer.Bounds}, grid={((Grid)sourceView.Content).Bounds}, notice={notice.Bounds}, import={importButton.Bounds}, reindex={reindexButton.Bounds}, list={sourceList.Bounds}.");
+            AssertControlWithinContainer(notice, (Grid)sourceView.Content);
+            AssertControlWithinContainer(importButton, (Grid)sourceView.Content);
+            AssertControlWithinClient(notice, window);
+            AssertControlWithinClient(importButton, window);
+
+            BringIntoViewport(sourceList, window, sourceManagerScrollViewer);
+            Assert.Equal(24, sourceList.ItemCount);
+
+            BringIntoViewport(reindexButton, window, sourceManagerScrollViewer);
+            BringIntoViewport(revokeButton, window, sourceManagerScrollViewer);
+
+            window.FindControl<Button>("LanguageButton")!.Command!.Execute(null);
+            LayoutWindow(window);
+            Assert.True(notice.IsVisible);
+            Assert.Equal("Only folders you control. Untrusted concurrent writes are not detected or prevented.", notice.Text);
+            AssertControlWithinContainer(notice, (Grid)sourceView.Content);
+            AssertControlWithinContainer(importButton, (Grid)sourceView.Content);
+            AssertControlWithinClient(notice, window);
+            AssertControlWithinClient(importButton, window);
+            BringIntoViewport(sourceList, window, sourceManagerScrollViewer);
+            BringIntoViewport(reindexButton, window, sourceManagerScrollViewer);
+            BringIntoViewport(revokeButton, window, sourceManagerScrollViewer);
+
+            window.FindControl<Button>("LanguageButton")!.Command!.Execute(null);
+            LayoutWindow(window);
+            Assert.True(notice.IsVisible);
+            Assert.Equal("Nur selbst kontrollierte Ordner. Parallele Schreibzugriffe Unvertrauenswürdiger werden weder erkannt noch verhindert.", notice.Text);
+            AssertControlWithinContainer(notice, (Grid)sourceView.Content);
+            AssertControlWithinContainer(importButton, (Grid)sourceView.Content);
+            AssertControlWithinClient(notice, window);
+            AssertControlWithinClient(importButton, window);
+            BringIntoViewport(sourceList, window, sourceManagerScrollViewer);
+            BringIntoViewport(reindexButton, window, sourceManagerScrollViewer);
+            BringIntoViewport(revokeButton, window, sourceManagerScrollViewer);
+        }
+        finally
+        {
+            if (window.IsVisible) window.Close();
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            DeactivateWindowOperations(modules.Workspace);
+        }
+    }
+
+    private static void AssertControlWithinClient(Control control, Window window)
+    {
+        var topLeft = control.TranslatePoint(new Point(0, 0), window);
+        Assert.True(topLeft.HasValue);
+        Assert.True(topLeft.Value.X >= 0);
+        Assert.True(topLeft.Value.Y >= 0);
+        Assert.True(topLeft.Value.X + control.Bounds.Width <= window.ClientSize.Width);
+        Assert.True(topLeft.Value.Y + control.Bounds.Height <= window.ClientSize.Height,
+            $"{control.Name} bottom={topLeft.Value.Y + control.Bounds.Height}, clientHeight={window.ClientSize.Height}, bounds={control.Bounds}.");
+    }
+
+    private static void AssertControlWithinViewport(Control control, ScrollViewer scrollViewer)
+    {
+        var topLeft = control.TranslatePoint(new Point(0, 0), scrollViewer);
+        Assert.True(topLeft.HasValue);
+        Assert.True(topLeft.Value.Y >= 0);
+        Assert.True(topLeft.Value.Y + control.Bounds.Height <= scrollViewer.Bounds.Height,
+            $"{control.Name} bottom={topLeft.Value.Y + control.Bounds.Height}, viewportHeight={scrollViewer.Bounds.Height}, offset={scrollViewer.Offset.Y}, bounds={control.Bounds}.");
+    }
+
+    private static void AssertControlWithinContainer(Control control, Control container)
+    {
+        var topLeft = control.TranslatePoint(new Point(0, 0), container);
+        Assert.True(topLeft.HasValue);
+        Assert.True(topLeft.Value.Y >= 0);
+        Assert.True(topLeft.Value.Y + control.Bounds.Height <= container.Bounds.Height,
+            $"{control.Name} bottom={topLeft.Value.Y + control.Bounds.Height}, clipHeight={container.Bounds.Height}, bounds={control.Bounds}.");
+    }
+
+    private static void BringIntoViewport(Control control, Window window, ScrollViewer scrollViewer)
+    {
+        control.BringIntoView();
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        window.UpdateLayout();
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Render);
+        AssertControlWithinViewport(control, scrollViewer);
+    }
+
+    private sealed record SyntheticSourceRow(string Root);
 
     [AvaloniaFact]
     [Trait("Suite", "Headless")]
