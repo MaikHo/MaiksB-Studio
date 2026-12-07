@@ -59,4 +59,6 @@
   <data name="BrowseUnselected" xml:space="preserve"><value>Select a granted source to browse its documents.</value></data>
   <data name="BrowseOpening" xml:space="preserve"><value>Opening document …</value></data>
   <data name="BrowseOpenUnavailable" xml:space="preserve"><value>The selected document is no longer available.</value></data>
+  <data name="BackDocument" xml:space="preserve"><value>Back</value></data>
+  <data name="MarkdownLinkUnavailable" xml:space="preserve"><value>Internal link is not available in the current source list</value></data>
 </root>

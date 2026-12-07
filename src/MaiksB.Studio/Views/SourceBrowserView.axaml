@@ -5,6 +5,7 @@
                           x:Class="MaiksB.Studio.Views.SourceBrowserView"
                           x:DataType="vm:SourceBrowserViewModel">
   <StackPanel Spacing="6">
+    <Button x:Name="BackDocumentButton" Command="{Binding BackCommand}" IsEnabled="{Binding CanGoBack}"><TextBlock Text="{Binding BackLabel}" /></Button>
     <Button x:Name="BrowseSourceButton" Command="{Binding BrowseSourceCommand}"><TextBlock Text="{Binding BrowseLabel}" /></Button>
     <TextBlock x:Name="BrowseStatus" Text="{Binding ListingStatus}" TextWrapping="Wrap" />
     <ListBox x:Name="SourceDocumentList" x:CompileBindings="False" ItemsSource="{Binding Candidates}"

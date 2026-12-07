@@ -42,7 +42,10 @@
         <views:MarkdownDocumentPresenter x:Name="MarkdownPreview" Document="{Binding SelectedDocument}"
                                          UnsupportedContent="{Binding Copy.MarkdownUnsupported}"
                                          RenderLimitReached="{Binding Copy.MarkdownLimitReached}"
-                                         ImageNotLoaded="{Binding Copy.MarkdownImageNotLoaded}" />
+                                         ImageNotLoaded="{Binding Copy.MarkdownImageNotLoaded}"
+                                         LinkUnavailable="{Binding Copy.MarkdownLinkUnavailable}"
+                                         LinkCommand="{Binding Browser.OpenLinkedDocumentCommand}"
+                                         LinkTargets="{Binding Browser.LinkTargets}" />
       </StackPanel>
     </ScrollViewer>
   </Grid>

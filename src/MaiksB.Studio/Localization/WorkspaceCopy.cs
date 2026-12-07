@@ -120,7 +120,9 @@ public sealed record WorkspaceCopy(
     string BrowseRevoked,
     string BrowseUnselected,
     string BrowseOpening,
-    string BrowseOpenUnavailable)
+    string BrowseOpenUnavailable,
+    string BackDocument,
+    string MarkdownLinkUnavailable)
 {
     /// <summary>Returns the shell text from the localized resources for the requested language.</summary>
     /// <param name="language">The selected interface language.</param>
@@ -189,6 +191,8 @@ public sealed record WorkspaceCopy(
             WorkspaceResources.GetString(nameof(BrowseRevoked), culture),
             WorkspaceResources.GetString(nameof(BrowseUnselected), culture),
             WorkspaceResources.GetString(nameof(BrowseOpening), culture),
-            WorkspaceResources.GetString(nameof(BrowseOpenUnavailable), culture));
+            WorkspaceResources.GetString(nameof(BrowseOpenUnavailable), culture),
+            WorkspaceResources.GetString(nameof(BackDocument), culture),
+            WorkspaceResources.GetString(nameof(MarkdownLinkUnavailable), culture));
     }
 }
