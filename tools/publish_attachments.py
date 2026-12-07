@@ -15,6 +15,7 @@ REQUIRED_ATTACHMENTS = (
     "THIRD-PARTY-NOTICES.md",
     "licenses/ANGLE-License.txt",
     "licenses/Apache-2.0.txt",
+    "licenses/AvaloniaUI-Avalonia.Native-11.3.9-LICENSE.txt",
     "licenses/BSD-2-Clause.txt",
     "licenses/BSD-3-Clause.txt",
     "licenses/MIT.txt",

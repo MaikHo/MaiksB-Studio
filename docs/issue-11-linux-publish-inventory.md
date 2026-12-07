@@ -17,7 +17,11 @@ Der Content-Hash wird absichtlich nicht mit SHA-512 der rohen Archivbytes verwec
 
 ## Separate synthetische Beilagenprobe
 
-`tools/publish_attachments.py` prüft einen eigenen, nur für Beilagen vorgesehenen lokalen Staging-Teilbaum (nicht das rohe Publish-Verzeichnis) gegen diese feste Positivliste aus versionierten Dateien: `LICENSE`, `THIRD-PARTY-NOTICES.md`, sowie `licenses/ANGLE-License.txt`, `licenses/Apache-2.0.txt`, `licenses/BSD-2-Clause.txt`, `licenses/BSD-3-Clause.txt`, `licenses/MIT.txt`, `licenses/ModelContextProtocol-2.4.1-LICENSE.txt`, `licenses/ModelContextProtocol-2.4.1-THIRD-PARTY-NOTICES.txt`, `licenses/SQLite-Copyright.txt` und `licenses/SkiaSharp-HarfBuzz-Third-Party-Notices.txt`. Jede muss am exakt gleichen relativen Pfad und byteidentisch zum angegebenen vertrauenswürdigen Checkout liegen. Die Prüfliste ist absichtlich explizit statt aus beliebigen Staging-Dateien dynamisch abgeleitet. Dateien mit einem Pflichtnamen an einem anderen Pfad werden als falsch platziert abgelehnt.
+`tools/publish_attachments.py` prüft einen eigenen, nur für Beilagen vorgesehenen lokalen Staging-Teilbaum (nicht das rohe Publish-Verzeichnis) gegen diese feste Positivliste aus versionierten Dateien: `LICENSE`, `THIRD-PARTY-NOTICES.md`, sowie `licenses/ANGLE-License.txt`, `licenses/Apache-2.0.txt`, `licenses/AvaloniaUI-Avalonia.Native-11.3.9-LICENSE.txt`, `licenses/BSD-2-Clause.txt`, `licenses/BSD-3-Clause.txt`, `licenses/MIT.txt`, `licenses/ModelContextProtocol-2.4.1-LICENSE.txt`, `licenses/ModelContextProtocol-2.4.1-THIRD-PARTY-NOTICES.txt`, `licenses/SQLite-Copyright.txt` und `licenses/SkiaSharp-HarfBuzz-Third-Party-Notices.txt`. Jede muss am exakt gleichen relativen Pfad und byteidentisch zum angegebenen vertrauenswürdigen Checkout liegen. Die Prüfliste ist absichtlich explizit statt aus beliebigen Staging-Dateien dynamisch abgeleitet. Dateien mit einem Pflichtnamen an einem anderen Pfad werden als falsch platziert abgelehnt.
+
+Die zusätzliche Avalonia-Beilage kopiert unverändert [`licence.md` aus AvaloniaUI/Avalonia am Commit `4e302560fc9f84de1fe64360e29165574cf2ea65`](https://github.com/AvaloniaUI/Avalonia/blob/4e302560fc9f84de1fe64360e29165574cf2ea65/licence.md). Die Rohdatei und die versionierte Beilage haben jeweils 1.096 Bytes, SHA-256 `213814d306090074d234d760239ff0f67eb9b8d20eefb4d5631bb39dbe0b769b` und denselben Git-Blob-SHA `41951805ac6a5cdb91373db7725fbaa9c004d912`, der mit dem Blob-SHA der GitHub-API für diesen Pfad und Commit übereinstimmt. Der unveränderte Text enthält `Copyright (c) AvaloniaUI OÜ` und `All Rights Reserved`. Das belegt die Textquelle dieser separaten Beilage, keine vollständige Lizenzbewertung oder die Anwendbarkeit weiterer Lizenzen.
+
+Für genau diese Datei setzt `.gitattributes` `-text`, damit Git bei `core.autocrlf=true` keine Zeilenenden umwandelt. Die frische Materialisierung der zuvor entfernten Datei aus dem Index mit `git -c core.autocrlf=true checkout-index -f -- licenses/AvaloniaUI-Avalonia.Native-11.3.9-LICENSE.txt` wurde geprüft: 1.096 Bytes und derselbe SHA-256 wie oben.
 
 Der CLI-Aufruf löst Quell- und Staging-Wurzel zuerst auf kanonische Verzeichnispfade auf und weist identische Ziele auch bei Symlink-Aliasen zurück. Ein Staging-Ordner unter dem Checkout ist zulässig, wenn er ein separates echtes Verzeichnis ist. Links innerhalb dieses Staging-Baums werden zurückgewiesen; Pflichtdateien müssen reguläre Dateien unter echten Verzeichnis-Eltern sein. Das sind statische lokale Integritätsprüfungen für dieses Fixture-Werkzeug, keine TOCTOU- oder Angreifer-Sicherheitsgarantie.
 
@@ -34,6 +38,7 @@ LICENSE
 THIRD-PARTY-NOTICES.md
 licenses/ANGLE-License.txt
 licenses/Apache-2.0.txt
+licenses/AvaloniaUI-Avalonia.Native-11.3.9-LICENSE.txt
 licenses/BSD-2-Clause.txt
 licenses/BSD-3-Clause.txt
 licenses/MIT.txt
@@ -47,7 +52,7 @@ python3 tools/publish_attachments.py \
   --staging-dir "$attachment_stage"
 ```
 
-Der Einstiegspunkt gibt bei Erfolg nur eine knappe Anzahl-/Statusmeldung aus; er schreibt weder vollständige Lizenztexte noch Dateihashes oder ein Lizenzmanifest. Gezielte synthetische Tests prüfen den unveränderten Copy-Positivfall, den CLI-Positivfall unter einem echten Staging-Verzeichnis innerhalb des Checkouts, identische Quell-/Staging-Wurzeln einschließlich Aliasen, eine verlinkte `staging/licenses`-Position ohne kopierte Beilagen, fehlende `LICENSE`, veränderte Bytes von `licenses/MIT.txt`, eine an den falschen relativen Pfad verschobene `licenses/SQLite-Copyright.txt`, die versionierte Positivliste und die begrenzte CLI-Ausgabe:
+Der Einstiegspunkt gibt bei Erfolg nur eine knappe Anzahl-/Statusmeldung aus; er schreibt weder vollständige Lizenztexte noch Dateihashes oder ein Lizenzmanifest. Gezielte synthetische Tests prüfen den unveränderten Copy-Positivfall, den CLI-Positivfall unter einem echten Staging-Verzeichnis innerhalb des Checkouts, identische Quell-/Staging-Wurzeln einschließlich Aliasen, eine verlinkte `staging/licenses`-Position ohne kopierte Beilagen, fehlende `LICENSE`, veränderte Bytes von `licenses/MIT.txt`, eine an den falschen relativen Pfad verschobene `licenses/SQLite-Copyright.txt`, sowie für die Avalonia-Beilage den gepinnten Bytehash und Copyrightvermerk sowie fehlende, veränderte und falsch platzierte Staging-Kopien. Die versionierte Positivliste und begrenzte CLI-Ausgabe bleiben geprüft:
 
 ```sh
 python3 -m unittest tools.test_publish_attachments -v
