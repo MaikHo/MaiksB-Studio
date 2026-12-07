@@ -21,6 +21,114 @@ public sealed class SearchResultSourceContextHeadlessTests
 {
     [AvaloniaFact]
     [Trait("Suite", "Headless")]
+    public async Task ActivationRefreshesSourceLabelsAfterUnobservedSourceChanges()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        using var temporary = new TemporaryDirectory();
+        var workspaceRoot = Path.Combine(temporary.Path, "workspace");
+        Directory.CreateDirectory(workspaceRoot);
+        var modules = WorkspaceViewModelFixture.Create();
+        await modules.Workspace.OpenWorkspaceAsync(workspaceRoot);
+        var workspaceId = modules.Workspace.Presentation.CaptureOwner().Session!.Id;
+        var firstRoot = Path.Combine(workspaceRoot, "first", "docs");
+        var secondRoot = Path.Combine(workspaceRoot, "second", "docs");
+
+        modules.Workspace.Presentation.AddVisibleSource(new SourceGrant("preactivation-first", firstRoot, true));
+        var hit = new SearchHit(workspaceId, "preactivation-first", "same.md", "revision-a", "synthetic excerpt");
+        modules.Search.Results.Add(hit);
+        var row = Assert.Single(modules.Search.PresentedResults);
+        Assert.Empty(row.SourceLabel);
+
+        // Source changes while inactive do not refresh row state until the view is activated.
+        modules.Workspace.Presentation.AddVisibleSource(new SourceGrant("preactivation-second", secondRoot, true));
+        Assert.Empty(row.SourceLabel);
+
+        var window = await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            var searchView = new SearchView { DataContext = modules.Search };
+            var window = new Window { Content = searchView, Width = 900, Height = 400 };
+            window.Show();
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            return window;
+        });
+        await Dispatcher.UIThread.InvokeAsync(() => Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded));
+        Assert.Same(hit, row.Hit);
+        Assert.Equal("Quelle: first/docs", row.SourceLabel);
+
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            window.Close();
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        });
+        await modules.SourceManager.DisposeWatchersAsync();
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task ReturningToWorkspaceRebuildsSourceLabelsWithoutReimportingItsSources()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        using var temporary = new TemporaryDirectory();
+        var workspaceA = Path.Combine(temporary.Path, "workspace-a");
+        var workspaceB = Path.Combine(temporary.Path, "workspace-b");
+        var sourceA1 = Path.Combine(temporary.Path, "first", "docs");
+        var sourceA2 = Path.Combine(temporary.Path, "second", "docs");
+        var sourceB = Path.Combine(temporary.Path, "third", "docs");
+        foreach (var path in new[] { workspaceA, workspaceB, sourceA1, sourceA2, sourceB }) Directory.CreateDirectory(path);
+        await File.WriteAllTextAsync(Path.Combine(sourceA1, "same.md"), "shared workspace a phrase");
+        await File.WriteAllTextAsync(Path.Combine(sourceA2, "same.md"), "shared workspace a phrase");
+        await File.WriteAllTextAsync(Path.Combine(sourceB, "same.md"), "workspace b phrase");
+
+        var modules = WorkspaceViewModelFixture.Create();
+        var window = new MainWindow(modules.Workspace, modules.Search, modules.Document, modules.SourceManager);
+        window.Show();
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        await modules.Workspace.OpenWorkspaceAsync(workspaceA);
+        await modules.SourceManager.ImportFolderAsync(sourceA1);
+        await modules.SourceManager.ImportFolderAsync(sourceA2);
+        var aSourceIds = modules.SourceManager.Sources.Select(source => source.SourceId).Order(StringComparer.Ordinal).ToArray();
+
+        await SearchWorkspaceAsync(modules.Search, "shared workspace a phrase");
+        var aRows = modules.Search.PresentedResults.ToArray();
+        Assert.Equal(2, aRows.Length);
+        Assert.All(aRows, row => Assert.NotEmpty(row.SourceLabel));
+        Assert.Equal(2, aRows.Select(row => row.SourceLabel).Distinct(StringComparer.Ordinal).Count());
+        Assert.All(aRows, row => Assert.Equal("same.md", row.RelativePath));
+        Assert.All(aRows.Zip(modules.Search.Results), pair => Assert.Same(pair.Second, pair.First.Hit));
+
+        // Change A -> B, add B's source once, and verify that B's visible grant drives its label.
+        await modules.Workspace.OpenWorkspaceAsync(workspaceB);
+        await modules.SourceManager.ImportFolderAsync(sourceB);
+        await SearchWorkspaceAsync(modules.Search, "workspace b phrase");
+        var bRow = Assert.Single(modules.Search.PresentedResults);
+        Assert.NotEmpty(bRow.SourceLabel);
+        Assert.Equal("Quelle: docs", bRow.SourceLabel);
+
+        // Return to the persisted A grant list without importing either source again.
+        await modules.Workspace.OpenWorkspaceAsync(workspaceA);
+        Assert.Equal(aSourceIds, modules.SourceManager.Sources.Select(source => source.SourceId).Order(StringComparer.Ordinal));
+        await SearchWorkspaceAsync(modules.Search, "shared workspace a phrase");
+        var returnedRows = modules.Search.PresentedResults.ToArray();
+        Assert.Equal(2, returnedRows.Length);
+        Assert.All(returnedRows, row => Assert.NotEmpty(row.SourceLabel));
+        Assert.Equal(2, returnedRows.Select(row => row.SourceLabel).Distinct(StringComparer.Ordinal).Count());
+        Assert.All(returnedRows, row => Assert.Equal("same.md", row.RelativePath));
+        Assert.All(returnedRows.Zip(modules.Search.Results), pair => Assert.Same(pair.Second, pair.First.Hit));
+
+        var list = window.FindControl<DocumentView>("DocumentView")!
+            .FindControl<SearchResultsView>("EmbeddedSearchResultsView")!
+            .FindControl<ListBox>("SearchResultList")!;
+        var renderedText = await Dispatcher.UIThread.InvokeAsync(() => RenderRowWithXamlTemplate(list, returnedRows[0]));
+        Assert.Contains(returnedRows[0].SourceLabel, renderedText);
+        Assert.DoesNotContain(temporary.Path, string.Join(" ", returnedRows.Select(row => row.SourceLabel)), StringComparison.Ordinal);
+
+        window.Close();
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        await modules.SourceManager.DisposeWatchersAsync();
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
     public async Task CollidingSourceSuffixFallbackRemainsUniqueAndRendersTheSelectedOriginalHit()
     {
         WorkspaceWindowSmokeTests.SetupHeadless();
@@ -239,6 +347,12 @@ public sealed class SearchResultSourceContextHeadlessTests
         Assert.Same(hit, button.CommandParameter);
         Assert.True(button.Command!.CanExecute(hit));
         await command.Execute(hit).ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    private static async Task SearchWorkspaceAsync(SearchViewModel search, string query)
+    {
+        search.SearchQuery = query;
+        await search.SearchCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
     }
 
     private static string?[] RenderRowWithXamlTemplate(ListBox list, SearchResultPresentation row)

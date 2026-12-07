@@ -131,6 +131,8 @@ public sealed class SearchViewModel : ReactiveObject, IActivatableViewModel
 
     internal void ClearForWorkspaceChange()
     {
+        // Adoption publishes the new root and Sources snapshot atomically without a Sources property event.
+        _sourceContexts = null;
         var selectedChanged = _selectedHit is not null;
         var selectedResultChanged = FindPresentation(_selectedHit) is not null;
         var statusChanged = _status.Kind != SearchStatusKind.Empty;
