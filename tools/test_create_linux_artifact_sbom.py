@@ -158,6 +158,15 @@ class LinuxArtifactSbomTests(unittest.TestCase):
             text=True,
         )
 
+    def filesystem_is_case_sensitive(self):
+        upper = self.root / "CaseSensitivityProbe"
+        lower = self.root / "casesensitivityprobe"
+        upper.write_bytes(b"synthetic probe")
+        try:
+            return not lower.exists()
+        finally:
+            upper.unlink()
+
     def write_delivery_zip(self, archive_path, *, omitted=(), renamed=None, changed=None, extra=None):
         files = {
             path.relative_to(self.delivery_dir).as_posix(): path.read_bytes()
@@ -452,7 +461,7 @@ class LinuxArtifactSbomTests(unittest.TestCase):
 
         # Windows itself cannot materialize case-distinct files in one directory;
         # Linux runs the real legacy CLI path and verifies the actual assembled set.
-        if sys.platform == "win32":
+        if not self.filesystem_is_case_sensitive():
             self.assertFalse(self.delivery_dir.exists())
             return
         output_path = self.root / "linux-artifact.spdx.json"
