@@ -1,4 +1,4 @@
-"""Create a local, file-level SPDX record from a verified linux-x64 publish."""
+"""Create local file-level SPDX evidence from a verified supported RID publish."""
 
 from __future__ import annotations
 
@@ -21,7 +21,10 @@ from .publish_inventory import InventoryError, relative_files, verify_inventory
 
 
 PROJECT_PATH = "src/MaiksB.Studio/MaiksB.Studio.csproj"
-FRAMEWORK_TARGET = ".NETCoreApp,Version=v10.0/linux-x64"
+FRAMEWORK_TARGETS = {
+    "linux-x64": ".NETCoreApp,Version=v10.0/linux-x64",
+    "win-x64": ".NETCoreApp,Version=v10.0/win-x64",
+}
 ARTIFACT_PACKAGE_ID = "SPDXRef-Artifact"
 
 
@@ -99,6 +102,27 @@ def _overlaps(left: Path, right: Path) -> bool:
     return left == right or left in right.parents or right in left.parents
 
 
+def _validate_win_delivery_paths(paths: set[str]) -> None:
+    """Reject case-insensitive file collisions and file/directory prefixes conservatively."""
+    folded: dict[tuple[str, ...], str] = {}
+    for path in sorted(paths):
+        key = tuple(part.casefold() for part in PurePosixPath(path).parts)
+        previous = folded.get(key)
+        if previous is not None:
+            raise ArtifactSbomError(
+                f"Windows delivery paths collide ignoring case: {previous!r} and {path!r}"
+            )
+        folded[key] = path
+
+    for key, path in folded.items():
+        for length in range(1, len(key)):
+            parent = folded.get(key[:length])
+            if parent is not None:
+                raise ArtifactSbomError(
+                    f"Windows delivery file/directory prefix collision: {parent!r} and {path!r}"
+                )
+
+
 def _existing_directory(path: Path, label: str) -> Path:
     try:
         resolved = path.resolve(strict=True)
@@ -174,7 +198,10 @@ def _load_and_validate_inputs(
     attachments_dir: Path,
     delivery_dir: Path,
     packages_root: Path,
+    expected_rid: str,
 ) -> tuple[dict, dict[str, bytes], dict[str, bytes], dict[str, bytes]]:
+    if expected_rid not in FRAMEWORK_TARGETS:
+        raise ArtifactSbomError("Unsupported artifact RID")
     delivery_parent = _existing_directory(delivery_dir.parent, "Delivery parent")
     if delivery_dir.exists() or delivery_dir.is_symlink():
         raise ArtifactSbomError("Delivery directory must be a new path")
@@ -201,10 +228,10 @@ def _load_and_validate_inputs(
         raise ArtifactSbomError("Publish inventory cannot be read") from error
 
     artifact = inventory.get("artifact", {})
-    if (inventory.get("schemaVersion") != 2 or artifact.get("rid") != "linux-x64" or
-            artifact.get("runtimeTarget") != FRAMEWORK_TARGET or
+    if (inventory.get("schemaVersion") != 2 or artifact.get("rid") != expected_rid or
+            artifact.get("runtimeTarget") != FRAMEWORK_TARGETS[expected_rid] or
             artifact.get("mode") != "framework-dependent" or artifact.get("project") != PROJECT_PATH):
-        raise ArtifactSbomError("Inventory is not the expected framework-dependent linux-x64 publish")
+        raise ArtifactSbomError(f"Inventory is not the expected framework-dependent {expected_rid} publish")
 
     verify_inventory(publish_dir, inventory_path)
     publish_files = relative_files(publish_dir)
@@ -217,6 +244,8 @@ def _load_and_validate_inputs(
     if collisions:
         raise ArtifactSbomError(f"Publish and attachment paths collide: {collisions}")
     combined = {**publish_files, **attachment_paths}
+    if expected_rid == "win-x64":
+        _validate_win_delivery_paths(set(combined))
 
     inventory_paths = [record.get("path") for record in inventory.get("files", [])]
     if len(inventory_paths) != len(set(inventory_paths)):
@@ -309,6 +338,7 @@ def create_document(
     packages_root: Path,
     artifact_sbom_tool_revision: str,
     created: str,
+    expected_rid: str = "linux-x64",
 ) -> dict:
     try:
         timestamp = datetime.fromisoformat(created.replace("Z", "+00:00"))
@@ -318,7 +348,8 @@ def create_document(
         raise ArtifactSbomError("created must be an ISO-8601 timestamp") from error
 
     inventory, publish_files, attachment_files, delivery_files = _load_and_validate_inputs(
-        publish_dir, inventory_path, source_root, attachments_dir, delivery_dir, packages_root
+        publish_dir, inventory_path, source_root, attachments_dir, delivery_dir, packages_root,
+        expected_rid,
     )
     inventory_by_path = {record["path"]: record for record in inventory["files"]}
     files: list[dict] = []
@@ -329,15 +360,15 @@ def create_document(
 
     artifact_package = {
         "SPDXID": ARTIFACT_PACKAGE_ID,
-        "name": "MaiksB-Studio-linux-x64-publish-with-required-attachments",
-        "packageFileName": "./MaiksB-Studio-linux-x64-delivery-directory",
+        "name": f"MaiksB-Studio-{expected_rid}-publish-with-required-attachments",
+        "packageFileName": f"./MaiksB-Studio-{expected_rid}-delivery-directory",
         "downloadLocation": "NOASSERTION",
         "filesAnalyzed": True,
         "licenseConcluded": "NOASSERTION",
         "licenseDeclared": "NOASSERTION",
         "copyrightText": "NOASSERTION",
         "primaryPackagePurpose": "APPLICATION",
-        "comment": "Exact local framework-dependent linux-x64 publish plus the verified attachment set; not a release archive or clearance.",
+        "comment": f"Exact local framework-dependent {expected_rid} publish plus the verified attachment set; not a release archive or clearance.",
     }
 
     for path, content in sorted(delivery_files.items()):
@@ -390,8 +421,8 @@ def create_document(
         "spdxVersion": "SPDX-2.3",
         "dataLicense": "CC0-1.0",
         "SPDXID": "SPDXRef-DOCUMENT",
-        "name": "MaiksB-Studio-linux-x64-artifact-file-evidence",
-        "documentNamespace": "https://spdx.org/spdxdocs/maiksb-studio-linux-x64-placeholder",
+        "name": f"MaiksB-Studio-{expected_rid}-artifact-file-evidence",
+        "documentNamespace": f"https://spdx.org/spdxdocs/maiksb-studio-{expected_rid}-placeholder",
         "creationInfo": {
             "creators": ["Tool: tools/create_linux_artifact_sbom.py"],
             "created": created,
@@ -415,7 +446,7 @@ def create_document(
         f".NET SDK {source_metadata['dotnetSdkVersion']}."
     )
     namespace_hash = _sha256(json.dumps(document, sort_keys=True, separators=(",", ":")).encode("utf-8"))
-    document["documentNamespace"] = f"https://spdx.org/spdxdocs/maiksb-studio-linux-x64-artifact-{namespace_hash}"
+    document["documentNamespace"] = f"https://spdx.org/spdxdocs/maiksb-studio-{expected_rid}-artifact-{namespace_hash}"
 
     # All source inventory, attachment, archive, and member-byte checks finish before
     # the first delivery-tree side effect. A failed read-back is cleaned up best-effort.
@@ -442,6 +473,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--delivery-dir", type=Path, required=True)
     parser.add_argument("--packages-root", type=Path, required=True)
     parser.add_argument("--artifact-sbom-tool-revision", required=True)
+    parser.add_argument("--rid", choices=tuple(FRAMEWORK_TARGETS), default="linux-x64",
+                        help="Supported publish RID (default preserves the existing Linux CLI).")
     parser.add_argument("--created", required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args(argv)
@@ -461,6 +494,7 @@ def main(argv: list[str] | None = None) -> int:
             packages_root=args.packages_root,
             artifact_sbom_tool_revision=args.artifact_sbom_tool_revision,
             created=args.created,
+            expected_rid=args.rid,
         )
         delivery_created = True
         output_write_started = True
