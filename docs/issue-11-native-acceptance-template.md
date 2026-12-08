@@ -188,15 +188,15 @@ Die existierende [`offline-explorer-manuelle-abnahme.md`](offline-explorer-manue
    ```
 
    Damit ist die Diagnose kausal an die falsche RID-Auswahl gebunden: dieselben Eingaben erzeugen mit dem belegten RID tatsächlich das SPDX-JSON und Lieferverzeichnis, während nur der falsche RID die exakte Inventory-Diagnose ausgibt. Die falsche Probe startet kein anderes RID-Paket und ist kein Plattformtest.
-6. ZIP-Identität (äußere Bytes) und Dateibeleg separat protokollieren. Für `linux-x64` zusätzlich den bestehenden Prüfer gegen das bereits extrahierte Lieferverzeichnis und passende SPDX-Datei ausführen:
+6. ZIP-Identität (äußere Bytes) und Dateibeleg separat protokollieren. Den vorhandenen read-only Prüfer gegen das bereits extrahierte Lieferverzeichnis und das **exakte RID-/Inventar-/SPDX-Paar** aus [`issue-11-artifact-evidence-pairs.json`](evidence/issue-11-artifact-evidence-pairs.json) ausführen. Das Paar anhand des erwarteten RID wählen; nicht nach Dateinamen raten:
 
    ```sh
    python3 -m tools.verify_local_linux_artifact_zip \
      --archive "$ARCHIVE" --delivery-dir "$UNPACKED_DELIVERY_DIR" \
-     --spdx "$SPDX_PATH"
+     --rid "$EXPECTED_RID" --inventory "$INVENTORY_PATH" --spdx "$SPDX_PATH"
    ```
 
-   Der Prüfer vergleicht exakte Mitgliedspfade/-bytes und SPDX-SHA-1/SHA-256 und gibt die SHA-256 der äußeren ZIP-Bytes aus. Er ist dokumentiert und getestet **nur für das Linux-x64-SPDX-Lieferverzeichnis**. Nicht als Windows- oder macOS-ZIP-Prüfer ausgeben. Für die anderen drei Profile existiert am Vorlagenstand kein entsprechender versionsgebundener ZIP-zu-SPDX-Verifikator. Dort gilt ein fehlender solcher Beleg als `NICHT ABGENOMMEN`; eine erfolgreiche Hashanzeige oder manuelle Dateiliste ersetzt ihn nicht. Keine neue ZIP-Prüfsoftware im Rahmen dieser Checkliste voraussetzen.
+   Die Manifestpaare sind die vier historischen, versionierten RID-Zuordnungen. Ein neu gebautes ZIP passt nur, wenn sein vollständiger Lieferdateisatz mit den gepaarten Inventar-/SPDX-Dateien übereinstimmt; bei Abweichung muss ein neues Paar ausdrücklich erzeugt und versioniert werden. Für die drei anderen Profile sind `--rid`, Inventar und SPDX ebenfalls erforderlich; falsche oder gekreuzte Paare werden abgewiesen. Das explizite Verfahren akzeptiert nur die unterstützte Inventarschema-Version. Ohne `--rid` und `--inventory` bleibt der bisherige Linux-Aufruf kompatibel, weist bekannte anderslautende Desktop-SPDX-Identitäten ab, belegt aber keine vollständige Inventar-/RID-Paarbindung. Der Prüfer vergleicht exakte Mitgliedspfade/-bytes und SPDX-SHA-1/SHA-256 und gibt die SHA-256 der äußeren ZIP-Bytes aus. Windows-Pfade werden konservativ auf Groß-/Kleinschreibungs- und Datei/Verzeichnispräfix-Kollisionen geprüft; macOS zusätzlich auf kanonisch äquivalente Unicode-Pfade. Das bildet weder NTFS noch APFS vollständig nach. Diese Prüfung und die vier synthetischen Profile sind keine native Windows-/macOS-Ausführung und kein historischer Build-, Lizenz- oder Herkunftsnachweis. Eine erfolgreiche Hashanzeige oder manuelle Dateiliste ersetzt die Datei-Bindung nicht. Details und Grenzen stehen in [`issue-11-four-rid-zip-binding.md`](issue-11-four-rid-zip-binding.md).
    Die gemessene äußere ZIP-Prüfsumme aus Schritt 3 unverändert protokollieren; sie ist kein Signatur- oder Lieferkettenattest. ZIP-Mitgliederlisten (`unzip -Z1`, `tar -tf` oder Dateibrowser) sind nur Listen, kein Bytevergleich. Ein falscher erwarteter RID muss mit dem vorhandenen RID-Validator abgewiesen werden; ein „falscher RID“-Lauf ist eine Negativkontrolle, keine alternative Laufzeitprobe.
 
 ## Startparameter und synthetischer Rundlauf

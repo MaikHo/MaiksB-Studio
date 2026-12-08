@@ -33,6 +33,7 @@ EXPECTED_PROJECT_SIDE_OUTPUTS = {
 }
 SUPPORTED_RIDS = ("linux-x64", "win-x64", "osx-arm64", "osx-x64")
 EXPECTED_TFM = ".NETCoreApp,Version=v10.0"
+INVENTORY_SCHEMA_VERSION = 2
 
 
 class InventoryError(ValueError):
@@ -291,7 +292,7 @@ def create_inventory(publish_dir: Path, deps_path: Path, lockfiles: list[Path], 
         records.append({"path": relative_path, "sizeBytes": len(content), "sha256": sha256(content), "origin": origin})
 
     return {
-        "schemaVersion": 2,
+        "schemaVersion": INVENTORY_SCHEMA_VERSION,
         "artifact": {
             "rid": rid,
             "runtimeTarget": target_name,

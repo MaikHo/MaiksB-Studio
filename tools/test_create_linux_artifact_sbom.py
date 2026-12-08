@@ -280,6 +280,43 @@ class LinuxArtifactSbomTests(unittest.TestCase):
         self.write_delivery_zip(archive_path)
         return archive_path, spdx_path
 
+    def create_explicit_rid_pair(self, rid):
+        """Build one synthetic versioned pair for the explicit-RID verifier path."""
+        self.rid = rid
+        self.write_inventory()
+        if self.delivery_dir.exists():
+            shutil.rmtree(self.delivery_dir)
+        document = self.create(expected_rid=rid)
+        evidence_root = self.root / f"evidence-{rid}"
+        inventory_relative = f"docs/evidence/{rid}-inventory.json"
+        spdx_relative = f"docs/evidence/{rid}-artifact.spdx.json"
+        inventory_path = evidence_root / inventory_relative
+        spdx_path = evidence_root / spdx_relative
+        inventory_path.parent.mkdir(parents=True)
+        shutil.copyfile(self.inventory_path, inventory_path)
+        spdx_path.write_text(json.dumps(document), encoding="utf-8")
+        pairs = [{
+            "rid": other,
+            "inventory": (inventory_relative if other == rid else f"docs/evidence/{other}-inventory.json"),
+            "spdx": (spdx_relative if other == rid else f"docs/evidence/{other}-artifact.spdx.json"),
+        } for other in ("linux-x64", "win-x64", "osx-arm64", "osx-x64")]
+        (evidence_root / "docs/evidence/issue-11-artifact-evidence-pairs.json").write_text(
+            json.dumps({"schemaVersion": 1, "pairs": pairs}), encoding="utf-8",
+        )
+        archive_path = self.root / f"{rid}-delivery.zip"
+        self.write_delivery_zip(archive_path)
+        return archive_path, inventory_path, spdx_path, evidence_root
+
+    def verify_explicit_pair(self, archive_path, inventory_path, spdx_path, evidence_root, rid):
+        return verify_written_zip(
+            archive_path,
+            self.delivery_dir,
+            spdx_path,
+            expected_rid=rid,
+            inventory_path=inventory_path,
+            repository_root=evidence_root,
+        )
+
     def test_written_local_zip_matches_spdx_delivery_paths_and_bytes(self):
         archive_path, spdx_path = self.create_archive_binding_inputs()
         raw_archive = archive_path.read_bytes()
@@ -289,6 +326,148 @@ class LinuxArtifactSbomTests(unittest.TestCase):
             archive_paths = set(archive.namelist())
         self.assertEqual(archive_paths, set(self.publish_bytes) | set(self.attachments))
         self.assertNotIn(self.archive_entry, archive_paths)
+
+    def test_legacy_linux_zip_cli_invocation_remains_compatible(self):
+        archive_path, spdx_path = self.create_archive_binding_inputs()
+        result = subprocess.run(
+            [
+                sys.executable, "-m", "tools.verify_local_linux_artifact_zip",
+                "--archive", str(archive_path), "--delivery-dir", str(self.delivery_dir),
+                "--spdx", str(spdx_path),
+            ],
+            cwd=REPOSITORY_ROOT,
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("ZIP files match SPDX delivery set and bytes.", result.stdout)
+
+    def test_legacy_three_argument_cli_rejects_known_non_linux_artifact_identity(self):
+        archive_path, _inventory, spdx_path, _evidence_root = self.create_explicit_rid_pair("win-x64")
+        result = subprocess.run(
+            [
+                sys.executable, "-m", "tools.verify_local_linux_artifact_zip",
+                "--archive", str(archive_path), "--delivery-dir", str(self.delivery_dir),
+                "--spdx", str(spdx_path),
+            ],
+            cwd=REPOSITORY_ROOT,
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("known non-Linux artifact identity", result.stderr)
+
+    def test_explicit_rid_accepts_supported_inventory_schema(self):
+        archive, inventory, spdx, evidence_root = self.create_explicit_rid_pair("win-x64")
+        digest = self.verify_explicit_pair(archive, inventory, spdx, evidence_root, "win-x64")
+        self.assertEqual(digest, hashlib.sha256(archive.read_bytes()).hexdigest())
+
+    def test_explicit_rid_rejects_unknown_inventory_schema_version(self):
+        archive, inventory, spdx, evidence_root = self.create_explicit_rid_pair("win-x64")
+        document = json.loads(inventory.read_text(encoding="utf-8"))
+        document["schemaVersion"] = 999
+        inventory.write_text(json.dumps(document), encoding="utf-8")
+        with self.assertRaisesRegex(ArchiveBindingError, "schema version is not supported"):
+            self.verify_explicit_pair(archive, inventory, spdx, evidence_root, "win-x64")
+
+    def test_explicit_versioned_rid_pairs_verify_for_all_four_profiles(self):
+        for rid in ("linux-x64", "win-x64", "osx-arm64", "osx-x64"):
+            with self.subTest(rid=rid):
+                archive, inventory, spdx, evidence_root = self.create_explicit_rid_pair(rid)
+                expected = hashlib.sha256(archive.read_bytes()).hexdigest()
+                self.assertEqual(
+                    self.verify_explicit_pair(archive, inventory, spdx, evidence_root, rid),
+                    expected,
+                )
+
+    def test_explicit_rid_verifier_rejects_wrong_rid_and_crossed_pair(self):
+        archive, inventory, spdx, evidence_root = self.create_explicit_rid_pair("linux-x64")
+        with self.assertRaisesRegex(ArchiveBindingError, "evidence pair"):
+            self.verify_explicit_pair(archive, inventory, spdx, evidence_root, "win-x64")
+
+        crossed_spdx = evidence_root / "docs/evidence/win-x64-artifact.spdx.json"
+        crossed_spdx.write_bytes(spdx.read_bytes())
+        with self.assertRaisesRegex(ArchiveBindingError, "versioned pair"):
+            self.verify_explicit_pair(archive, inventory, crossed_spdx, evidence_root, "linux-x64")
+
+        crossed_inventory = evidence_root / "docs/evidence/win-x64-inventory.json"
+        crossed_inventory.write_bytes(inventory.read_bytes())
+        with self.assertRaisesRegex(ArchiveBindingError, "versioned pair"):
+            self.verify_explicit_pair(archive, crossed_inventory, spdx, evidence_root, "linux-x64")
+
+    def test_cli_explicit_rid_rejects_a_crossed_versioned_pair(self):
+        result = subprocess.run(
+            [
+                sys.executable, "-m", "tools.verify_local_linux_artifact_zip",
+                "--archive", str(self.root / "not-read.zip"),
+                "--delivery-dir", str(self.root / "not-read-delivery"),
+                "--rid", "linux-x64",
+                "--inventory", str(REPOSITORY_ROOT / "docs/evidence/issue-11-linux-x64-publish-inventory-b6062a5.json"),
+                "--spdx", str(REPOSITORY_ROOT / "docs/evidence/issue-11-win-x64-artifact.spdx.json"),
+            ],
+            cwd=REPOSITORY_ROOT,
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("not the versioned pair", result.stderr)
+        self.assertFalse((self.root / "not-read-delivery").exists())
+
+    def test_explicit_rid_verifier_rejects_inconsistent_inventory_or_spdx_identity(self):
+        archive, inventory, spdx, evidence_root = self.create_explicit_rid_pair("linux-x64")
+        original = inventory.read_text(encoding="utf-8")
+        wrong_inventory = json.loads(original)
+        wrong_inventory["artifact"]["rid"] = "win-x64"
+        inventory.write_text(json.dumps(wrong_inventory), encoding="utf-8")
+        with self.assertRaisesRegex(ArchiveBindingError, "Inventory identity"):
+            self.verify_explicit_pair(archive, inventory, spdx, evidence_root, "linux-x64")
+        inventory.write_text(original, encoding="utf-8")
+
+        document = json.loads(spdx.read_text(encoding="utf-8"))
+        document["name"] = "MaiksB-Studio-win-x64-artifact-file-evidence"
+        spdx.write_text(json.dumps(document), encoding="utf-8")
+        with self.assertRaisesRegex(ArchiveBindingError, "SPDX identity"):
+            self.verify_explicit_pair(archive, inventory, spdx, evidence_root, "linux-x64")
+
+    def test_explicit_rid_verifier_applies_windows_and_macos_path_collision_rules(self):
+        archive, inventory, spdx, evidence_root = self.create_explicit_rid_pair("win-x64")
+        self.write_delivery_zip(archive, extra={"good.dll": b"synthetic case collision"})
+        with self.assertRaisesRegex(ArchiveBindingError, "collide ignoring case"):
+            self.verify_explicit_pair(archive, inventory, spdx, evidence_root, "win-x64")
+
+        self.write_delivery_zip(archive, extra={
+            "collision": b"synthetic file", "collision/child.bin": b"synthetic descendant",
+        })
+        with self.assertRaisesRegex(ArchiveBindingError, "prefix collision"):
+            self.verify_explicit_pair(archive, inventory, spdx, evidence_root, "win-x64")
+
+        archive, inventory, spdx, evidence_root = self.create_explicit_rid_pair("osx-arm64")
+        self.write_delivery_zip(archive, extra={
+            "Å.txt": b"synthetic NFC", "A\u030a.txt": b"synthetic NFD",
+        })
+        with self.assertRaisesRegex(ArchiveBindingError, "collide ignoring case"):
+            self.verify_explicit_pair(archive, inventory, spdx, evidence_root, "osx-arm64")
+
+    def test_explicit_rid_verifier_rejects_missing_changed_and_duplicate_members(self):
+        archive, inventory, spdx, evidence_root = self.create_explicit_rid_pair("osx-x64")
+        self.write_delivery_zip(archive, omitted=("Good.dll",))
+        with self.assertRaises(ArchiveBindingError):
+            self.verify_explicit_pair(archive, inventory, spdx, evidence_root, "osx-x64")
+
+        self.write_delivery_zip(archive, changed="Good.dll")
+        with self.assertRaises(ArchiveBindingError):
+            self.verify_explicit_pair(archive, inventory, spdx, evidence_root, "osx-x64")
+
+        self.write_delivery_zip(archive)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", UserWarning)
+            with zipfile.ZipFile(archive, "a", compression=zipfile.ZIP_STORED) as output:
+                output.writestr("Good.dll", self.good_bytes)
+        with self.assertRaisesRegex(ArchiveBindingError, "duplicate file names"):
+            self.verify_explicit_pair(archive, inventory, spdx, evidence_root, "osx-x64")
 
     def test_written_local_zip_rejects_missing_extra_renamed_and_changed_members(self):
         archive_path, spdx_path = self.create_archive_binding_inputs()
