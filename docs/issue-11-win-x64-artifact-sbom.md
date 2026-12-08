@@ -74,7 +74,7 @@ python3 -m tools.create_linux_artifact_sbom \
   --rid win-x64 --created "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --output "$SPDX_PATH"
 ```
 
-`PUBLISH_DIR`, `ATTACHMENTS_DIR`, `DELIVERY_DIR`, `INVENTORY_PATH` and `SPDX_PATH` must be new, separate paths outside the checkout; the JSON output and delivery directory must not overlap inputs. Copy each path in `REQUIRED_ATTACHMENTS` from the checkout to the separate staging directory before its verification. The existing full Linux instructions remain the canonical source for the shared setup and the separate Linux-only ZIP probe. No ZIP probe is claimed for Windows-x64 here.
+`PUBLISH_DIR`, `ATTACHMENTS_DIR`, `DELIVERY_DIR`, `INVENTORY_PATH` und `SPDX_PATH` müssen neue, getrennte Pfade außerhalb des Checkouts sein; JSON-Ausgabe und Lieferverzeichnis dürfen sich nicht mit Eingaben überschneiden. Kopiere die Dateien unter den in `REQUIRED_ATTACHMENTS` aufgeführten Pfaden aus dem Checkout in das separate Staging-Verzeichnis, bevor du sie prüfst. Die vollständige Linux-Anleitung bleibt die maßgebliche Quelle für die gemeinsame Einrichtung und die separate ZIP-Prüfung, die nur für Linux gilt. Für Windows-x64 wird hier keine ZIP-Prüfung beansprucht.
 
 ## Tatsächlicher Lauf
 
