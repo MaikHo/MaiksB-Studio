@@ -26,6 +26,7 @@ FRAMEWORK_TARGETS = {
     "linux-x64": ".NETCoreApp,Version=v10.0/linux-x64",
     "win-x64": ".NETCoreApp,Version=v10.0/win-x64",
     "osx-arm64": ".NETCoreApp,Version=v10.0/osx-arm64",
+    "osx-x64": ".NETCoreApp,Version=v10.0/osx-x64",
 }
 ARTIFACT_PACKAGE_ID = "SPDXRef-Artifact"
 
@@ -257,10 +258,11 @@ def _load_and_validate_inputs(
     if collisions:
         raise ArtifactSbomError(f"Publish and attachment paths collide: {collisions}")
     combined = {**publish_files, **attachment_paths}
-    if expected_rid in {"win-x64", "osx-arm64"}:
+    if expected_rid in {"win-x64", "osx-arm64", "osx-x64"}:
         platform_name = "Windows" if expected_rid == "win-x64" else "macOS"
         _validate_case_insensitive_delivery_paths(
-            set(combined), platform_name, normalize_unicode=expected_rid == "osx-arm64"
+            set(combined), platform_name,
+            normalize_unicode=expected_rid in {"osx-arm64", "osx-x64"},
         )
 
     inventory_paths = [record.get("path") for record in inventory.get("files", [])]
