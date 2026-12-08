@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import base64
+from contextlib import redirect_stderr
 import hashlib
+from io import StringIO
 import json
 import shutil
 import struct
@@ -11,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 import warnings
 import zipfile
 import zlib
@@ -23,6 +26,7 @@ from tools.create_linux_artifact_sbom import (
     _validate_case_insensitive_delivery_paths,
     create_document,
 )
+from tools import create_linux_artifact_sbom as artifact_sbom
 from tools.publish_attachments import REQUIRED_ATTACHMENTS
 from tools.publish_inventory import InventoryError
 from tools.verify_local_linux_artifact_zip import ArchiveBindingError, verify_written_zip
@@ -174,6 +178,37 @@ class LinuxArtifactSbomTests(unittest.TestCase):
             capture_output=True,
             text=True,
         )
+
+    def run_cli_with_synthetic_publish_paths(self, output_path, rid):
+        original_relative_files = artifact_sbom.relative_files
+
+        def relative_files(root):
+            if root == self.publish_dir:
+                return dict(self.publish_bytes)
+            return original_relative_files(root)
+
+        args = [
+            "create_linux_artifact_sbom",
+            "--publish-dir", str(self.publish_dir),
+            "--inventory", str(self.inventory_path),
+            "--source-root", str(self.source_root),
+            "--attachments-dir", str(self.attachments_dir),
+            "--delivery-dir", str(self.delivery_dir),
+            "--packages-root", str(self.packages_root),
+            "--artifact-sbom-tool-revision", "c" * 40,
+            "--created", "2026-12-08T12:00:00Z",
+            "--rid", rid,
+            "--output", str(output_path),
+        ]
+        stderr = StringIO()
+        with (
+            patch.object(artifact_sbom, "relative_files", side_effect=relative_files),
+            patch.object(artifact_sbom, "verify_inventory"),
+            patch.object(sys, "argv", args),
+            redirect_stderr(stderr),
+        ):
+            exit_code = artifact_sbom.main()
+        return exit_code, stderr.getvalue()
 
     def filesystem_is_case_sensitive(self):
         upper = self.root / "CaseSensitivityProbe"
@@ -471,16 +506,12 @@ class LinuxArtifactSbomTests(unittest.TestCase):
         self.rid = "osx-arm64"
         self.publish_bytes["caf\u00e9.txt"] = b"synthetic NFC file"
         self.publish_bytes["cafe\u0301.txt"] = b"synthetic NFD file"
-        for path, content in self.publish_bytes.items():
-            target = self.publish_dir.joinpath(*Path(path).parts)
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(content)
         self.write_inventory()
 
         output_path = self.root / "osx-unicode-artifact.spdx.json"
-        result = self.run_cli(output_path, rid="osx-arm64")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("macOS delivery paths collide ignoring case", result.stderr)
+        exit_code, stderr = self.run_cli_with_synthetic_publish_paths(output_path, "osx-arm64")
+        self.assertNotEqual(exit_code, 0)
+        self.assertIn("macOS delivery paths collide ignoring case", stderr)
         self.assertFalse(self.delivery_dir.exists())
         self.assertFalse(output_path.exists())
 
@@ -488,16 +519,12 @@ class LinuxArtifactSbomTests(unittest.TestCase):
         self.rid = "osx-arm64"
         self.publish_bytes["caf\u00e9"] = b"synthetic NFC file prefix"
         self.publish_bytes["cafe\u0301/child.txt"] = b"synthetic NFD directory child"
-        for path, content in self.publish_bytes.items():
-            target = self.publish_dir.joinpath(*Path(path).parts)
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(content)
         self.write_inventory()
 
         output_path = self.root / "osx-unicode-prefix-artifact.spdx.json"
-        result = self.run_cli(output_path, rid="osx-arm64")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("macOS delivery file/directory prefix collision", result.stderr)
+        exit_code, stderr = self.run_cli_with_synthetic_publish_paths(output_path, "osx-arm64")
+        self.assertNotEqual(exit_code, 0)
+        self.assertIn("macOS delivery file/directory prefix collision", stderr)
         self.assertFalse(self.delivery_dir.exists())
         self.assertFalse(output_path.exists())
 
