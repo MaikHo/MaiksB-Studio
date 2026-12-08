@@ -31,7 +31,7 @@ EXPECTED_PROJECT_SIDE_OUTPUTS = {
     "MaiksB.Studio.deps.json": {"kind": "host-dependency-metadata"},
     "MaiksB.Studio.runtimeconfig.json": {"kind": "host-runtime-metadata"},
 }
-SUPPORTED_RIDS = ("linux-x64", "win-x64", "osx-arm64")
+SUPPORTED_RIDS = ("linux-x64", "win-x64", "osx-arm64", "osx-x64")
 EXPECTED_TFM = ".NETCoreApp,Version=v10.0"
 
 

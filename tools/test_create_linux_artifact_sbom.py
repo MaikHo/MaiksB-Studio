@@ -84,8 +84,10 @@ class LinuxArtifactSbomTests(unittest.TestCase):
     def write_archive(self, asset_bytes):
         with zipfile.ZipFile(self.archive_path, "w", compression=zipfile.ZIP_STORED) as archive:
             archive.writestr(self.archive_entry, asset_bytes)
-            if self.rid == "osx-arm64":
-                archive.writestr("runtimes/osx-arm64/native/libGoodNative.dylib", self.native_bytes)
+            if self.rid in {"osx-arm64", "osx-x64"}:
+                archive.writestr(
+                    f"runtimes/{self.rid}/native/libGoodNative.dylib", self.native_bytes
+                )
         raw = self.archive_path.read_bytes()
         self.archive_sha256 = hashlib.sha256(raw).hexdigest()
         self.archive_sha512 = base64.b64encode(hashlib.sha512(raw).digest()).decode("ascii")
@@ -107,12 +109,13 @@ class LinuxArtifactSbomTests(unittest.TestCase):
                     }],
                 }
             elif path == "libGoodNative.dylib":
+                native_rid = self.rid if self.rid in {"osx-arm64", "osx-x64"} else "osx-arm64"
                 origin = {
                     "kind": "nuget-package-asset",
                     "matches": [{
                         "packageId": self.package_id,
                         "version": self.version,
-                        "archiveEntry": "runtimes/osx-arm64/native/libGoodNative.dylib",
+                        "archiveEntry": f"runtimes/{native_rid}/native/libGoodNative.dylib",
                         "computedNuGetContentHashSha512Base64": "fixture-content-hash",
                         "cacheMetadataContentHashSha512Base64": "fixture-content-hash",
                         "completePackageArchiveSha256": self.archive_sha256,
@@ -487,6 +490,72 @@ class LinuxArtifactSbomTests(unittest.TestCase):
         with self.assertRaises((ArtifactSbomError, InventoryError)):
             self.create(expected_rid="osx-arm64")
         self.assertFalse(self.delivery_dir.exists())
+
+    def test_osx_x64_profile_accepts_package_mapped_native_asset(self):
+        self.rid = "osx-x64"
+        self.native_bytes = b"synthetic macOS x64 native package asset"
+        self.publish_bytes["libGoodNative.dylib"] = self.native_bytes
+        (self.publish_dir / "libGoodNative.dylib").write_bytes(self.native_bytes)
+        self.write_archive(self.good_bytes)
+        self.write_inventory()
+        document = self.create(expected_rid="osx-x64")
+        self.assertEqual(document["name"], "MaiksB-Studio-osx-x64-artifact-file-evidence")
+        native_source = next(
+            entry for entry in document["files"]
+            if entry["fileName"] == "./runtimes/osx-x64/native/libGoodNative.dylib"
+        )
+        native_output = next(
+            entry for entry in document["files"]
+            if entry["fileName"] == "./libGoodNative.dylib"
+        )
+        self.assertIn({
+            "spdxElementId": native_output["SPDXID"],
+            "relationshipType": "COPY_OF",
+            "relatedSpdxElement": native_source["SPDXID"],
+        }, document["relationships"])
+        self.assertTrue(self.delivery_dir.is_dir())
+
+    def test_osx_x64_profile_rejects_wrong_rid_and_changed_publish_bytes_before_delivery(self):
+        self.rid = "osx-x64"
+        self.native_bytes = b"synthetic macOS x64 native package asset"
+        self.publish_bytes["libGoodNative.dylib"] = self.native_bytes
+        (self.publish_dir / "libGoodNative.dylib").write_bytes(self.native_bytes)
+        self.write_archive(self.good_bytes)
+        self.write_inventory()
+        with self.assertRaisesRegex(ArtifactSbomError, "expected framework-dependent osx-arm64"):
+            self.create(expected_rid="osx-arm64")
+        self.assertFalse(self.delivery_dir.exists())
+
+        (self.publish_dir / "libGoodNative.dylib").write_bytes(b"changed synthetic macOS x64 bytes")
+        with self.assertRaises((ArtifactSbomError, InventoryError)):
+            self.create(expected_rid="osx-x64")
+        self.assertFalse(self.delivery_dir.exists())
+
+    def test_osx_x64_cli_rejects_canonical_unicode_name_collision_before_outputs(self):
+        self.rid = "osx-x64"
+        self.publish_bytes["caf\u00e9.txt"] = b"synthetic NFC file"
+        self.publish_bytes["cafe\u0301.txt"] = b"synthetic NFD file"
+        self.write_inventory()
+
+        output_path = self.root / "osx-x64-unicode-artifact.spdx.json"
+        exit_code, stderr = self.run_cli_with_synthetic_publish_paths(output_path, "osx-x64")
+        self.assertNotEqual(exit_code, 0)
+        self.assertIn("macOS delivery paths collide ignoring case", stderr)
+        self.assertFalse(self.delivery_dir.exists())
+        self.assertFalse(output_path.exists())
+
+    def test_osx_x64_cli_rejects_canonical_unicode_file_prefix_before_outputs(self):
+        self.rid = "osx-x64"
+        self.publish_bytes["caf\u00e9"] = b"synthetic NFC file prefix"
+        self.publish_bytes["cafe\u0301/child.txt"] = b"synthetic NFD directory child"
+        self.write_inventory()
+
+        output_path = self.root / "osx-x64-unicode-prefix-artifact.spdx.json"
+        exit_code, stderr = self.run_cli_with_synthetic_publish_paths(output_path, "osx-x64")
+        self.assertNotEqual(exit_code, 0)
+        self.assertIn("macOS delivery file/directory prefix collision", stderr)
+        self.assertFalse(self.delivery_dir.exists())
+        self.assertFalse(output_path.exists())
 
     def test_osx_arm64_path_model_rejects_canonical_unicode_name_collision(self):
         nfc = "caf\u00e9.txt"
