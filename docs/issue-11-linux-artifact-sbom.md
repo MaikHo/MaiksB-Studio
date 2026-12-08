@@ -16,48 +16,92 @@ Die SPDX-Lizenzfelder lauten `NOASSERTION`. Die bekannte Beilagenliste belegt le
 
 ## Reproduzieren
 
-Die versionierte Inventar- und SPDX-Datei in `docs/evidence/` zeichnet den tatsächlich lokal geprüften Lauf auf. Es wurden keine Binärdateien oder Actions-Artefakte veröffentlicht. Für einen neuen Lauf muss zuerst ein frischer vertrauenswürdiger Checkout auf den gewünschten Commit erzeugt und ein neuer Release-Publish erstellt werden. `create` inventarisiert den frisch erzeugten Publish und dessen direkte `.deps.json`; es attestiert keine übernommenen fremden Artefakte.
+Die versionierte Inventar- und SPDX-Datei in `docs/evidence/` zeichnet den tatsächlich lokal geprüften Lauf auf. Es wurden keine Binärdateien oder Actions-Artefakte veröffentlicht. Die Folge unten ist für einen frischen, vertrauenswürdigen Checkout ausführbar. Sie verwendet die tatsächlich versionierte `MaiksB.Studio.sln`, setzt eindeutige Variablen und legt alle neuen Ausgaben in einem separaten temporären Verzeichnis neben dem Checkout ab. Das Elternverzeichnis muss außerhalb des Checkouts liegen; Inventar, SPDX-Ausgabe und Lieferbaum sind getrennte neue Pfade. Der Trap entfernt nur dieses temporäre Verzeichnis. `create` inventarisiert den frisch erzeugten Publish und dessen direkte `.deps.json`; es attestiert keine übernommenen fremden Artefakte.
 
-Vor jedem .NET-Prozess ist der Avalonia-Telemetrie-Opt-out zu setzen. Die folgenden Namen für temporäre Pfade sind Beispiele; sie werden nicht in der Evidenz gespeichert:
+Vor jedem .NET-Prozess werden sowohl Avalonia- als auch .NET-CLI-Telemetrie abgeschaltet. Der Restore hält Locked Mode und NuGet-Audit bei und verwendet eine MSBuild-Instanz ohne Node-Reuse; Publish nutzt ebenfalls eine einzelne MSBuild-Instanz.
 
 ```sh
+set -euo pipefail
+
+ROOT="$(git rev-parse --show-toplevel)"
+SOURCE_REV="$(git rev-parse HEAD)"
+INVENTORY_TOOL_REV="$(git log -1 --format=%H -- tools/publish_inventory.py)"
+ARTIFACT_SBOM_TOOL_REV="$(git log -1 --format=%H -- tools/create_linux_artifact_sbom.py)"
+NUGET_PACKAGES="${NUGET_PACKAGES:-$HOME/.nuget/packages}"
 export AVALONIA_TELEMETRY_OPTOUT=1
 export DOTNET_CLI_TELEMETRY_OPTOUT=1
-export PATH="/path/to/dotnet-10.0.404:$PATH"
-export NUGET_PACKAGES="/path/to/nuget-cache"
-dotnet restore MaiksB-Studio.sln --locked-mode --disable-parallel -p:NuGetAudit=true
+export NUGET_PACKAGES
+
+WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/maiksb-issue11.XXXXXX")"
+case "$WORK_DIR/" in
+  "$ROOT/"*) printf '%s\n' 'Temporary outputs must be outside the checkout.' >&2; exit 2 ;;
+esac
+trap 'rm -rf -- "$WORK_DIR"' EXIT
+
+PUBLISH_DIR="$WORK_DIR/publish"
+ATTACHMENTS_DIR="$WORK_DIR/attachments"
+DELIVERY_DIR="$WORK_DIR/delivery"
+INVENTORY_PATH="$WORK_DIR/publish-inventory.json"
+SPDX_PATH="$WORK_DIR/artifact.spdx.json"
+mkdir -p "$ATTACHMENTS_DIR"
+
+cd "$ROOT"
+SDK_VERSION="$(dotnet --version)"
+test "$SDK_VERSION" = "10.0.404"
+dotnet restore MaiksB.Studio.sln --locked-mode --disable-parallel -m:1 -nr:false -p:NuGetAudit=true
 dotnet publish src/MaiksB.Studio/MaiksB.Studio.csproj \
   --configuration Release --framework net10.0 --runtime linux-x64 \
-  --self-contained false --no-restore -m:1 -p:UseAppHost=false \
-  -p:ContinuousIntegrationBuild=true -o /tmp/maiksb-linux-publish
-```
+  --self-contained false --no-restore -m:1 -nr:false \
+  -p:UseAppHost=false -p:ContinuousIntegrationBuild=true \
+  --output "$PUBLISH_DIR"
 
-Der Repository-Lock-/Auditvertrag bleibt maßgeblich. Danach wird das rohe Inventar über den vorhandenen CLI-Einstieg erstellt (SDK-Version und Quell-/Toolrevisionen müssen den tatsächlichen Lauf nennen):
+python3 - "$ROOT" "$ATTACHMENTS_DIR" <<'PY'
+import shutil
+import sys
+from pathlib import Path
+from tools.publish_attachments import REQUIRED_ATTACHMENTS
 
-```sh
+source_root, attachment_root = map(Path, sys.argv[1:])
+for relative in REQUIRED_ATTACHMENTS:
+    source = source_root / relative
+    target = attachment_root / relative
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source, target)
+PY
+python3 -m tools.publish_attachments \
+  --source-root "$ROOT" --staging-dir "$ATTACHMENTS_DIR"
+
 python3 -m tools.publish_inventory create \
-  --publish-dir /tmp/maiksb-linux-publish \
-  --deps /tmp/maiksb-linux-publish/MaiksB.Studio.deps.json \
+  --publish-dir "$PUBLISH_DIR" \
+  --deps "$PUBLISH_DIR/MaiksB.Studio.deps.json" \
   --lock src/MaiksB.Studio/packages.lock.json \
   --lock src/MaiksB.Studio.Core/packages.lock.json \
   --lock src/MaiksB.Studio.Infrastructure/packages.lock.json \
   --packages-root "$NUGET_PACKAGES" \
-  --source-revision <source-commit> --inventory-tool-revision <publish_inventory-commit> \
-  --dotnet-sdk-version 10.0.404 --output /tmp/publish-inventory.json
-```
+  --source-revision "$SOURCE_REV" \
+  --inventory-tool-revision "$INVENTORY_TOOL_REV" \
+  --dotnet-sdk-version "$SDK_VERSION" --output "$INVENTORY_PATH"
+python3 -m tools.publish_inventory verify \
+  --publish-dir "$PUBLISH_DIR" --inventory "$INVENTORY_PATH"
 
-Stelle die Dateien aus `REQUIRED_ATTACHMENTS` in `publish_attachments.py` mit exakten relativen Pfaden in ein eigenes lokales Verzeichnis und prüfe sie separat mit `tools/publish_attachments.py`. Erzeuge dann die lokale Lieferkopie und den Beleg:
-
-```sh
 python3 -m tools.create_linux_artifact_sbom \
-  --publish-dir /tmp/maiksb-linux-publish \
-  --inventory /tmp/publish-inventory.json \
-  --source-root /path/to/fresh-checkout \
-  --attachments-dir /tmp/maiksb-attachments \
-  --delivery-dir /tmp/maiksb-linux-delivery \
-  --packages-root "$NUGET_PACKAGES" \
-  --artifact-sbom-tool-revision <commit> \
-  --created <UTC-ISO-8601> --output /tmp/artifact.spdx.json
+  --publish-dir "$PUBLISH_DIR" --inventory "$INVENTORY_PATH" \
+  --source-root "$ROOT" --attachments-dir "$ATTACHMENTS_DIR" \
+  --delivery-dir "$DELIVERY_DIR" --packages-root "$NUGET_PACKAGES" \
+  --artifact-sbom-tool-revision "$ARTIFACT_SBOM_TOOL_REV" \
+  --created "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --output "$SPDX_PATH"
+
+python3 - "$PUBLISH_DIR" "$ATTACHMENTS_DIR" "$DELIVERY_DIR" <<'PY'
+import sys
+from pathlib import Path
+
+publish, attachments, delivery = map(Path, sys.argv[1:])
+count = lambda root: sum(path.is_file() for path in root.rglob('*'))
+publish_count, attachment_count, delivery_count = map(count, (publish, attachments, delivery))
+assert attachment_count == 14, attachment_count
+assert delivery_count == publish_count + attachment_count
+print(f'Publish files: {publish_count}; required attachments: {attachment_count}; delivery files: {delivery_count}')
+PY
 ```
 
 Die versionierte Evidenz lautet `docs/evidence/issue-11-linux-x64-publish-inventory-b6062a5.json` und `docs/evidence/issue-11-linux-x64-artifact.spdx.json`. Der frische Lauf am Quell-/SPDX-Werkzeugstand `b6062a539c4ebaf68f087b9365bee7970982ff1c` nutzte .NET SDK `10.0.404`, `AVALONIA_TELEMETRY_OPTOUT=1`, `DOTNET_CLI_TELEMETRY_OPTOUT=1`, locked Restore mit NuGet-Audit und seriellen Release-Publish. Das Inventar nennt die tatsächliche `publish_inventory.py`-Revision `784834784c814beee7fb35a0795ba773a59de4c6`. `publish_inventory create` erfasste 51 Publish-Dateien, darunter 39 paketgemappte Assets; `verify` und der 14-Datei-Beilagenprüfer bestanden. Der SPDX-Beleg enthält 65 Lieferdateien (51 Publish-Ausgaben plus 14 Beilagen), 39 getrennte Quellmitglieder, 28 NuGet-Paketdatensätze plus das Lieferpaket und 104 Datei-Datensätze insgesamt. Alle 65 Lieferdateien stimmen exakt mit der lokal assemblierten Lieferkopie überein. Die JSON-Dateien wurden auf absolute Arbeitsplatz-, temporäre und Home-Pfade geprüft und enthalten keine solchen Pfade.
