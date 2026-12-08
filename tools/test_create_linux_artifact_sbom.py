@@ -20,6 +20,7 @@ from tools.create_linux_artifact_sbom import (
     ARTIFACT_PACKAGE_ID,
     ArtifactSbomError,
     _load_and_validate_inputs,
+    _validate_case_insensitive_delivery_paths,
     create_document,
 )
 from tools.publish_attachments import REQUIRED_ATTACHMENTS
@@ -451,6 +452,25 @@ class LinuxArtifactSbomTests(unittest.TestCase):
         with self.assertRaises((ArtifactSbomError, InventoryError)):
             self.create(expected_rid="osx-arm64")
         self.assertFalse(self.delivery_dir.exists())
+
+    def test_osx_arm64_path_model_rejects_canonical_unicode_name_collision(self):
+        nfc = "caf\u00e9.txt"
+        nfd = "cafe\u0301.txt"
+        with self.assertRaisesRegex(ArtifactSbomError, "macOS delivery paths collide ignoring case"):
+            _validate_case_insensitive_delivery_paths({nfc, nfd}, "macOS", normalize_unicode=True)
+
+    def test_osx_arm64_path_model_rejects_canonical_unicode_file_prefix_collision(self):
+        nfc_file = "caf\u00e9"
+        nfd_directory_child = "cafe\u0301/child.txt"
+        with self.assertRaisesRegex(ArtifactSbomError, "macOS delivery file/directory prefix collision"):
+            _validate_case_insensitive_delivery_paths(
+                {nfc_file, nfd_directory_child}, "macOS", normalize_unicode=True
+            )
+
+    def test_windows_casefold_path_model_does_not_add_unicode_normalization(self):
+        _validate_case_insensitive_delivery_paths(
+            {"caf\u00e9.txt", "cafe\u0301.txt"}, "Windows"
+        )
 
     def test_osx_arm64_cli_rejects_casefold_path_collisions_before_outputs(self):
         self.rid = "osx-arm64"

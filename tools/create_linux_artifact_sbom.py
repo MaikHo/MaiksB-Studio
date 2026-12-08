@@ -8,6 +8,7 @@ import hashlib
 import json
 import shutil
 import sys
+import unicodedata
 import zipfile
 from datetime import datetime
 from pathlib import Path, PurePosixPath
@@ -103,11 +104,21 @@ def _overlaps(left: Path, right: Path) -> bool:
     return left == right or left in right.parents or right in left.parents
 
 
-def _validate_case_insensitive_delivery_paths(paths: set[str], platform_name: str) -> None:
-    """Reject case-insensitive file collisions and file/directory prefixes conservatively."""
+def _validate_case_insensitive_delivery_paths(
+    paths: set[str], platform_name: str, *, normalize_unicode: bool = False
+) -> None:
+    """Reject conservative case-insensitive collisions and file/directory prefixes."""
     folded: dict[tuple[str, ...], str] = {}
     for path in sorted(paths):
-        key = tuple(part.casefold() for part in PurePosixPath(path).parts)
+        key_parts = []
+        for part in PurePosixPath(path).parts:
+            folded_part = part.casefold()
+            if normalize_unicode:
+                folded_part = unicodedata.normalize(
+                    "NFD", unicodedata.normalize("NFD", part).casefold()
+                )
+            key_parts.append(folded_part)
+        key = tuple(key_parts)
         previous = folded.get(key)
         if previous is not None:
             raise ArtifactSbomError(
@@ -247,7 +258,9 @@ def _load_and_validate_inputs(
     combined = {**publish_files, **attachment_paths}
     if expected_rid in {"win-x64", "osx-arm64"}:
         platform_name = "Windows" if expected_rid == "win-x64" else "macOS"
-        _validate_case_insensitive_delivery_paths(set(combined), platform_name)
+        _validate_case_insensitive_delivery_paths(
+            set(combined), platform_name, normalize_unicode=expected_rid == "osx-arm64"
+        )
 
     inventory_paths = [record.get("path") for record in inventory.get("files", [])]
     if len(inventory_paths) != len(set(inventory_paths)):
