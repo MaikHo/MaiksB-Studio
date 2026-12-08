@@ -5,6 +5,8 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import subprocess
+import sys
 import tempfile
 import unittest
 import zipfile
@@ -17,6 +19,8 @@ from tools.create_linux_artifact_sbom import (
 )
 from tools.publish_attachments import REQUIRED_ATTACHMENTS
 from tools.publish_inventory import InventoryError
+
+REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 
 
 class LinuxArtifactSbomTests(unittest.TestCase):
@@ -124,6 +128,26 @@ class LinuxArtifactSbomTests(unittest.TestCase):
             created="2026-12-08T12:00:00Z",
         )
 
+    def run_cli(self, output_path):
+        return subprocess.run(
+            [
+                sys.executable, "-m", "tools.create_linux_artifact_sbom",
+                "--publish-dir", str(self.publish_dir),
+                "--inventory", str(self.inventory_path),
+                "--source-root", str(self.source_root),
+                "--attachments-dir", str(self.attachments_dir),
+                "--delivery-dir", str(self.delivery_dir),
+                "--packages-root", str(self.packages_root),
+                "--artifact-sbom-tool-revision", "c" * 40,
+                "--created", "2026-12-08T12:00:00Z",
+                "--output", str(output_path),
+            ],
+            cwd=REPOSITORY_ROOT,
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+
     def test_exact_delivery_files_and_package_copy_have_sha1_and_sha256(self):
         document = self.create()
         by_id = {item["SPDXID"]: item for item in document["files"]}
@@ -190,6 +214,7 @@ class LinuxArtifactSbomTests(unittest.TestCase):
         self.write_inventory()
         with self.assertRaisesRegex(ArtifactSbomError, "does not byte-match selected NuGet member"):
             self.create()
+        self.assertFalse(self.delivery_dir.exists())
 
     def test_attachment_path_collision_with_publish_is_rejected(self):
         license_bytes = b"publish collision"
@@ -204,6 +229,56 @@ class LinuxArtifactSbomTests(unittest.TestCase):
         (self.attachments_dir / "unlisted.txt").write_text("extra", encoding="utf-8")
         with self.assertRaisesRegex(ArtifactSbomError, "missing or extra paths"):
             self.create()
+
+    def test_cli_positive_output_is_separate_and_delivery_matches_the_file_set(self):
+        output_path = self.root / "artifact.spdx.json"
+        result = self.run_cli(output_path)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(output_path.is_file())
+        delivered_paths = {
+            path.relative_to(self.delivery_dir).as_posix()
+            for path in self.delivery_dir.rglob("*") if path.is_file()
+        }
+        self.assertEqual(delivered_paths, set(self.publish_bytes) | set(self.attachments))
+        document = json.loads(output_path.read_text(encoding="utf-8"))
+        self.assertEqual(sum(
+            relation["spdxElementId"] == ARTIFACT_PACKAGE_ID and relation["relationshipType"] == "CONTAINS"
+            for relation in document["relationships"]
+        ), len(delivered_paths))
+
+    def test_cli_rejects_json_output_inside_delivery_before_side_effects(self):
+        output_path = self.delivery_dir / "artifact.spdx.json"
+        result = self.run_cli(output_path)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("overlaps the delivery directory", result.stderr)
+        self.assertFalse(self.delivery_dir.exists())
+        self.assertFalse(output_path.exists())
+
+    def test_cli_rejects_json_output_inside_publish_before_side_effects(self):
+        output_path = self.publish_dir / "artifact.spdx.json"
+        result = self.run_cli(output_path)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("overlaps an input directory", result.stderr)
+        self.assertFalse(self.delivery_dir.exists())
+        self.assertFalse(output_path.exists())
+
+    def test_cli_rejects_json_output_inside_package_cache_before_side_effects(self):
+        output_path = self.packages_root / "artifact.spdx.json"
+        result = self.run_cli(output_path)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("overlaps an input directory", result.stderr)
+        self.assertFalse(self.delivery_dir.exists())
+        self.assertFalse(output_path.exists())
+
+    def test_cli_rejects_same_named_package_member_with_different_bytes_without_outputs(self):
+        self.write_archive(b"different bytes at the same member path")
+        self.write_inventory()
+        output_path = self.root / "artifact.spdx.json"
+        result = self.run_cli(output_path)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("does not byte-match selected NuGet member", result.stderr)
+        self.assertFalse(self.delivery_dir.exists())
+        self.assertFalse(output_path.exists())
 
 
 if __name__ == "__main__":
