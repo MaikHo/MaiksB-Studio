@@ -1,4 +1,4 @@
-"""Create and verify a strict file inventory for this app's local linux-x64 publish."""
+"""Create and verify a strict file inventory for this app's local linux-x64 or win-x64 publish."""
 
 from __future__ import annotations
 
@@ -31,6 +31,7 @@ EXPECTED_PROJECT_SIDE_OUTPUTS = {
     "MaiksB.Studio.deps.json": {"kind": "host-dependency-metadata"},
     "MaiksB.Studio.runtimeconfig.json": {"kind": "host-runtime-metadata"},
 }
+SUPPORTED_RIDS = ("linux-x64", "win-x64")
 
 
 class InventoryError(ValueError):
@@ -166,11 +167,13 @@ def output_path(asset_path: str, asset_kind: str, metadata: dict) -> str:
     return asset.name
 
 
-def deps_expected_files(deps_path: Path, package_data: dict) -> tuple[dict, dict, str]:
+def deps_expected_files(deps_path: Path, package_data: dict, rid: str = "linux-x64") -> tuple[dict, dict, str]:
     data = json.loads(deps_path.read_text(encoding="utf-8"))
     target_name = data.get("runtimeTarget", {}).get("name", "")
-    if not target_name.endswith("/linux-x64"):
-        raise InventoryError(f"Expected the exact linux-x64 RID target, found {target_name or 'none'}")
+    if rid not in SUPPORTED_RIDS:
+        raise InventoryError(f"Unsupported RID: {rid}")
+    if not target_name.endswith(f"/{rid}"):
+        raise InventoryError(f"Expected the exact {rid} RID target, found {target_name or 'none'}")
     targets = data.get("targets", {})
     target = targets.get(target_name)
     if target is None:
@@ -197,9 +200,9 @@ def deps_expected_files(deps_path: Path, package_data: dict) -> tuple[dict, dict
                     project_assets[destination] = {"kind": "project-asset", "library": library,
                                                    "assetKind": asset_kind, "archiveEntry": archive_asset}
         for runtime_asset, runtime_meta in assets.get("runtimeTargets", {}).items():
-            rid = runtime_meta.get("rid", "")
+            asset_rid = runtime_meta.get("rid", "")
             runtime_kind = runtime_meta.get("assetType", "runtime")
-            if rid != "linux-x64" or runtime_kind not in {"runtime", "native", "resources"}:
+            if asset_rid != rid or runtime_kind not in {"runtime", "native", "resources"}:
                 continue
             runtime_destination = output_path(runtime_asset, runtime_kind, runtime_meta)
             record = {"library": library, "archiveEntry": runtime_asset, "assetKind": runtime_kind}
@@ -226,13 +229,16 @@ def deps_expected_files(deps_path: Path, package_data: dict) -> tuple[dict, dict
 
 def create_inventory(publish_dir: Path, deps_path: Path, lockfiles: list[Path], packages_root: Path,
                      source_revision: str, inventory_tool_revision: str, dotnet_sdk_version: str,
-                     content_hash_provider: Callable[[list[Path]], dict[str, str]] | None = None) -> dict:
+                     content_hash_provider: Callable[[list[Path]], dict[str, str]] | None = None,
+                     rid: str = "linux-x64") -> dict:
+    if rid not in SUPPORTED_RIDS:
+        raise InventoryError(f"Unsupported RID: {rid}")
     files = relative_files(publish_dir)
     if content_hash_provider is None:
         check_sdk_version(dotnet_sdk_version)
         content_hash_provider = nuget_reader_hashes
     locked_packages = lock_packages(lockfiles)
-    package_assets, project_assets, target_name = deps_expected_files(deps_path, locked_packages)
+    package_assets, project_assets, target_name = deps_expected_files(deps_path, locked_packages, rid)
     expected_paths = set(package_assets) | set(project_assets)
     missing = sorted(expected_paths - set(files))
     unknown = sorted(set(files) - expected_paths)
@@ -285,7 +291,7 @@ def create_inventory(publish_dir: Path, deps_path: Path, lockfiles: list[Path], 
     return {
         "schemaVersion": 2,
         "artifact": {
-            "rid": "linux-x64",
+            "rid": rid,
             "runtimeTarget": target_name,
             "mode": "framework-dependent",
             "project": "src/MaiksB.Studio/MaiksB.Studio.csproj",
@@ -325,6 +331,7 @@ def main() -> int:
     create.add_argument("--source-revision", required=True)
     create.add_argument("--inventory-tool-revision", required=True)
     create.add_argument("--dotnet-sdk-version", required=True)
+    create.add_argument("--rid", choices=SUPPORTED_RIDS, default="linux-x64")
     create.add_argument("--output", type=Path, required=True)
     verify = commands.add_parser("verify")
     verify.add_argument("--publish-dir", type=Path, required=True)
@@ -333,7 +340,8 @@ def main() -> int:
     try:
         if args.command == "create":
             inventory = create_inventory(args.publish_dir, args.deps, args.lock, args.packages_root,
-                                         args.source_revision, args.inventory_tool_revision, args.dotnet_sdk_version)
+                                         args.source_revision, args.inventory_tool_revision, args.dotnet_sdk_version,
+                                         rid=args.rid)
             args.output.write_text(json.dumps(inventory, indent=2, sort_keys=True) + "\n", encoding="utf-8")
             print(f"Inventoried {len(inventory['files'])} files: {args.output}")
         else:
