@@ -22,12 +22,13 @@ Vor jedem .NET-Prozess ist der Avalonia-Telemetrie-Opt-out zu setzen. Die folgen
 
 ```sh
 export AVALONIA_TELEMETRY_OPTOUT=1
+export DOTNET_CLI_TELEMETRY_OPTOUT=1
 export PATH="/path/to/dotnet-10.0.404:$PATH"
 export NUGET_PACKAGES="/path/to/nuget-cache"
-dotnet restore MaiksB-Studio.sln --locked-mode
+dotnet restore MaiksB-Studio.sln --locked-mode --disable-parallel -p:NuGetAudit=true
 dotnet publish src/MaiksB.Studio/MaiksB.Studio.csproj \
   --configuration Release --framework net10.0 --runtime linux-x64 \
-  --self-contained false --no-restore -p:UseAppHost=false \
+  --self-contained false --no-restore -m:1 -p:UseAppHost=false \
   -p:ContinuousIntegrationBuild=true -o /tmp/maiksb-linux-publish
 ```
 
