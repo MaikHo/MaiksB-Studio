@@ -5,11 +5,14 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import struct
 import subprocess
 import sys
 import tempfile
 import unittest
+import warnings
 import zipfile
+import zlib
 from pathlib import Path
 
 from tools.create_linux_artifact_sbom import (
@@ -167,6 +170,38 @@ class LinuxArtifactSbomTests(unittest.TestCase):
             for name, content in sorted(files.items()):
                 archive.writestr(name, content)
 
+    def write_zip_with_noncanonical_original_name(self, archive_path):
+        """Write a small stored ZIP with a NUL-suffixed original Good.dll name."""
+        files = {
+            path.relative_to(self.delivery_dir).as_posix(): path.read_bytes()
+            for path in self.delivery_dir.rglob("*") if path.is_file()
+        }
+        local_data = bytearray()
+        central_data = bytearray()
+        for name, content in sorted(files.items()):
+            original_name = (name + "\0extra" if name == "Good.dll" else name).encode("utf-8")
+            checksum = zlib.crc32(content) & 0xFFFFFFFF
+            local_offset = len(local_data)
+            local_data.extend(struct.pack(
+                "<IHHHHHIIIHH", 0x04034B50, 20, 0, 0, 0, 0, checksum,
+                len(content), len(content), len(original_name), 0,
+            ))
+            local_data.extend(original_name)
+            local_data.extend(content)
+            central_data.extend(struct.pack(
+                "<IHHHHHHIIIHHHHHII", 0x02014B50, 20, 20, 0, 0, 0, 0, checksum,
+                len(content), len(content), len(original_name), 0, 0, 0, 0, 0, local_offset,
+            ))
+            central_data.extend(original_name)
+
+        central_offset = len(local_data)
+        local_data.extend(central_data)
+        local_data.extend(struct.pack(
+            "<IHHHHIIH", 0x06054B50, 0, 0, len(files), len(files),
+            len(central_data), central_offset, 0,
+        ))
+        archive_path.write_bytes(local_data)
+
     def create_archive_binding_inputs(self):
         document = self.create()
         spdx_path = self.root / "artifact.spdx.json"
@@ -190,6 +225,7 @@ class LinuxArtifactSbomTests(unittest.TestCase):
         cases = (
             ("missing", {"omitted": ("Good.dll",)}),
             ("extra", {"extra": {"unexpected.bin": b"synthetic"}}),
+            ("separate NuGet source member", {"extra": {self.archive_entry: self.good_bytes}}),
             ("renamed", {"renamed": ("Good.dll", "Renamed.dll")}),
             ("changed", {"changed": "Good.dll"}),
         )
@@ -199,6 +235,36 @@ class LinuxArtifactSbomTests(unittest.TestCase):
                 self.write_delivery_zip(archive_path, **options)
                 with self.assertRaises(ArchiveBindingError):
                     verify_written_zip(archive_path, self.delivery_dir, spdx_path)
+
+    def test_written_local_zip_rejects_original_name_changed_by_zipfile_normalization(self):
+        archive_path, spdx_path = self.create_archive_binding_inputs()
+        self.write_zip_with_noncanonical_original_name(archive_path)
+        with zipfile.ZipFile(archive_path) as archive:
+            infos = archive.infolist()
+            info = next(item for item in infos if item.filename == "Good.dll")
+            self.assertEqual(info.filename, "Good.dll")
+            self.assertNotEqual(info.orig_filename, info.filename)
+            self.assertEqual(info.orig_filename, "Good.dll\0extra")
+            old_names = [item.filename for item in infos]
+            delivery_files = {
+                path.relative_to(self.delivery_dir).as_posix(): path.read_bytes()
+                for path in self.delivery_dir.rglob("*") if path.is_file()
+            }
+            self.assertEqual(len(old_names), len(set(old_names)))
+            self.assertEqual(set(old_names), set(delivery_files))
+            for name in old_names:
+                self.assertEqual(archive.read(name), delivery_files[name])
+        with self.assertRaisesRegex(ArchiveBindingError, "normalization"):
+            verify_written_zip(archive_path, self.delivery_dir, spdx_path)
+
+    def test_written_local_zip_rejects_duplicate_original_member_paths(self):
+        archive_path, spdx_path = self.create_archive_binding_inputs()
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", UserWarning)
+            with zipfile.ZipFile(archive_path, "a", compression=zipfile.ZIP_STORED) as archive:
+                archive.writestr("Good.dll", self.good_bytes)
+        with self.assertRaisesRegex(ArchiveBindingError, "duplicate file names"):
+            verify_written_zip(archive_path, self.delivery_dir, spdx_path)
 
     def test_exact_delivery_files_and_package_copy_have_sha1_and_sha256(self):
         document = self.create()

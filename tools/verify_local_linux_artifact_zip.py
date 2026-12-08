@@ -88,9 +88,16 @@ def verify_written_zip(archive_path: Path, delivery_dir: Path, spdx_path: Path) 
     try:
         with zipfile.ZipFile(io.BytesIO(archive_bytes), "r") as archive:
             infos = archive.infolist()
-            names = [_safe_member_name(info.filename) for info in infos if not info.is_dir()]
-            if len(names) != len(infos) or len(names) != len(set(names)):
-                raise ArchiveBindingError("Archive contains directories or duplicate file names")
+            names = []
+            for info in infos:
+                original_name = info.orig_filename
+                if original_name != info.filename:
+                    raise ArchiveBindingError("Archive member name changed during ZIP filename normalization")
+                if info.is_dir():
+                    raise ArchiveBindingError("Archive contains directories, not only delivery files")
+                names.append(_safe_member_name(original_name))
+            if len(names) != len(set(names)):
+                raise ArchiveBindingError("Archive contains duplicate file names")
             if set(names) != set(spdx_files):
                 raise ArchiveBindingError("Archive file set differs from SPDX delivery set")
             for name in names:
