@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 import unittest
 
+from tools.verify_local_linux_artifact_zip import _validate_evidence_binding
 
 ROOT = Path(__file__).resolve().parents[1]
 PAIR_MAP = "docs/evidence/issue-11-artifact-evidence-pairs.json"
@@ -157,6 +158,13 @@ class ArtifactEvidencePairTests(unittest.TestCase):
             inventory, spdx, file_count, copy_count = EXPECTED[pair["rid"]]
             self.assertEqual((pair["inventory"], pair["spdx"]), (inventory, spdx))
             self.assertEqual(validate_pair(pair), (file_count, copy_count))
+
+    def test_zip_verifier_accepts_only_each_versioned_rid_inventory_spdx_identity(self):
+        for pair in self.pair_map["pairs"]:
+            with self.subTest(rid=pair["rid"]):
+                _validate_evidence_binding(
+                    pair["rid"], ROOT / pair["inventory"], ROOT / pair["spdx"],
+                )
 
     def test_old_generic_linux_inventory_is_rejected(self):
         linux = next(p for p in self.pair_map["pairs"] if p["rid"] == "linux-x64")
