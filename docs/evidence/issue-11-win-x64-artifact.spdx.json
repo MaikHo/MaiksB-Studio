@@ -1,14 +1,14 @@
 {
   "SPDXID": "SPDXRef-DOCUMENT",
-  "comment": "Limited file-level evidence for one verified local delivery directory. The source NuGet package members are listed separately from delivered files. This does not resolve static native components, license applicability, or release readiness. Source revision 271ceb496555776b3c76073de22b9292d967c0e8; inventory tool revision 784834784c814beee7fb35a0795ba773a59de4c6; artifact SBOM tool revision 271ceb496555776b3c76073de22b9292d967c0e8; .NET SDK 10.0.404.",
+  "comment": "Limited file-level evidence for one verified local delivery directory. The source NuGet package members are listed separately from delivered files. This does not resolve static native components, license applicability, or release readiness. Source revision ef3118fdd45e291f65b9b198ad5bee236321fa68; inventory tool revision 784834784c814beee7fb35a0795ba773a59de4c6; artifact SBOM tool revision ef3118fdd45e291f65b9b198ad5bee236321fa68; .NET SDK 10.0.404.",
   "creationInfo": {
-    "created": "2026-12-08T13:25:43Z",
+    "created": "2026-12-08T13:40:59Z",
     "creators": [
       "Tool: tools/create_linux_artifact_sbom.py"
     ]
   },
   "dataLicense": "CC0-1.0",
-  "documentNamespace": "https://spdx.org/spdxdocs/maiksb-studio-win-x64-artifact-f8909e074145ffab12f879dc5defba24ec51117b359abbbd919fffdd13bfec01",
+  "documentNamespace": "https://spdx.org/spdxdocs/maiksb-studio-win-x64-artifact-88895f4f05ce924425678226b0d5e7225f79b5b61e255f5a1de30b056d627c91",
   "files": [
     {
       "SPDXID": "SPDXRef-DeliveredFile-00facaf062b765570d27",
@@ -295,11 +295,11 @@
       "checksums": [
         {
           "algorithm": "SHA1",
-          "checksumValue": "a74742fd278b786704026ed23d398d49340751a6"
+          "checksumValue": "84462d579bd2b9d4f1c4f803e70a42f1520c0b35"
         },
         {
           "algorithm": "SHA256",
-          "checksumValue": "d0a22750fe1518485a80af6f8d8a5ef2722afb32557f27d02d6e0f3cf9680600"
+          "checksumValue": "399e670738bc99ece0a8967c44034fbcd62e0424bc54046ff339d253f1d8a4fd"
         }
       ],
       "fileComment": "Delivered project/host output classified by inventory as project-asset; no NuGet origin asserted.",
@@ -455,11 +455,11 @@
       "checksums": [
         {
           "algorithm": "SHA1",
-          "checksumValue": "d89547eb76cba784869bd35c610b279b7dd4add4"
+          "checksumValue": "4764f7c3661cf74d32ed69e5bcdeaf2fc3a8eec1"
         },
         {
           "algorithm": "SHA256",
-          "checksumValue": "1b8c65625d1192f304f5f60c666ac4050195ecdb99e33c144bbfeb50abeae891"
+          "checksumValue": "2dac6af33cb13c606f3194f9893bf516ad768cc5ae6290adcdced63c88b99fa8"
         }
       ],
       "fileComment": "Delivered project/host output classified by inventory as project-asset; no NuGet origin asserted.",
@@ -595,11 +595,11 @@
       "checksums": [
         {
           "algorithm": "SHA1",
-          "checksumValue": "433573a36f9f4c97528ca4f1f092644277bb25e8"
+          "checksumValue": "64e7d3a6a3134cc53a57f9f566aaf79052be8739"
         },
         {
           "algorithm": "SHA256",
-          "checksumValue": "57c66e21209322635ee2cc659cad398caf0335138b609e84ced9d6e2000e614a"
+          "checksumValue": "75d382b1409d3b44a57abb3247a6d803d51e38b1d0972ff99aa923c5b4a982d5"
         }
       ],
       "fileComment": "Delivered project/host output classified by inventory as project-symbol; no NuGet origin asserted.",
@@ -655,11 +655,11 @@
       "checksums": [
         {
           "algorithm": "SHA1",
-          "checksumValue": "80695499a82a16f77ecd2de507e1a248837a7f1d"
+          "checksumValue": "be2f4d75bd66e28be0fcab2489127b1c69ee3349"
         },
         {
           "algorithm": "SHA256",
-          "checksumValue": "1081d15ac1b1425ce1c14088fdc3b37f63b9f2eaa52cfded94f8ead6ef160e48"
+          "checksumValue": "f0862a73148df240ae3942e3408c7e1d34b7f6d831340d2de3ccb6d68d07fdee"
         }
       ],
       "fileComment": "Delivered project/host output classified by inventory as project-asset; no NuGet origin asserted.",
@@ -715,11 +715,11 @@
       "checksums": [
         {
           "algorithm": "SHA1",
-          "checksumValue": "ff67901b60118074da6d9e9272d2ce6b9723eacf"
+          "checksumValue": "ea2a1031c842e8e3eebf0a6e32a50ee6b144beb7"
         },
         {
           "algorithm": "SHA256",
-          "checksumValue": "3e275d40eb9bcf70c968f1c8e5f7d71af6c3597a83dd82c8acde5307cdbaf75f"
+          "checksumValue": "eb1d0323af16bfd49ecb0bdfecc3749b8f65cb980fa2d34ee81179d910d835dc"
         }
       ],
       "fileComment": "Delivered project/host output classified by inventory as project-symbol; no NuGet origin asserted.",
@@ -915,11 +915,11 @@
       "checksums": [
         {
           "algorithm": "SHA1",
-          "checksumValue": "6b96b0cd09e181ac11ac416c3092275567e45d70"
+          "checksumValue": "4bc87cc14101498b8bf14406c15df98da1376c3b"
         },
         {
           "algorithm": "SHA256",
-          "checksumValue": "27fbdcc8d83f1da41cc83013d4c84453b0fb4a217cad8e30a28e93a40b99c6c1"
+          "checksumValue": "bdbecf322efd67adb539269ca58558a26b3ffb1dcfe8c6ff076ceb9d98ca13bc"
         }
       ],
       "fileComment": "Delivered project/host output classified by inventory as project-symbol; no NuGet origin asserted.",
@@ -1295,11 +1295,11 @@
       "checksums": [
         {
           "algorithm": "SHA1",
-          "checksumValue": "141244aacd830f3269403996b147ba8f6fe95498"
+          "checksumValue": "14ad7eae616a2d0c4c394130f3b47f48713030e8"
         },
         {
           "algorithm": "SHA256",
-          "checksumValue": "06d650134e895dba2decc16886db28fdd0fce7782a31764eb98c75467378dd10"
+          "checksumValue": "a4ee5e6fe98d83e8b273902db6507a6638501fe3a8df2fcb71bba922a8b3c0c1"
         }
       ],
       "fileComment": "Delivered project/host output classified by inventory as project-asset; no NuGet origin asserted.",
