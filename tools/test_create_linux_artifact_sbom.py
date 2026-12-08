@@ -388,6 +388,70 @@ class LinuxArtifactSbomTests(unittest.TestCase):
             self.create(expected_rid="win-x64")
         self.assertFalse(self.delivery_dir.exists())
 
+    def test_win_x64_cli_rejects_case_insensitive_attachment_collision_before_outputs(self):
+        self.rid = "win-x64"
+        lower_path = self.publish_dir / "license"
+        lower_path.write_bytes(b"synthetic lower-case license")
+        self.publish_bytes["license"] = lower_path.read_bytes()
+        self.write_inventory()
+
+        output_path = self.root / "win-artifact.spdx.json"
+        result = self.run_cli(output_path, rid="win-x64")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Windows delivery paths collide ignoring case", result.stderr)
+        self.assertFalse(self.delivery_dir.exists())
+        self.assertFalse(output_path.exists())
+
+    def test_win_x64_cli_rejects_case_insensitive_file_directory_prefix_before_outputs(self):
+        self.rid = "win-x64"
+        prefix_path = self.publish_dir / "Licenses"
+        prefix_path.write_bytes(b"synthetic file colliding with licenses directory")
+        self.publish_bytes["Licenses"] = prefix_path.read_bytes()
+        self.write_inventory()
+
+        output_path = self.root / "win-artifact.spdx.json"
+        result = self.run_cli(output_path, rid="win-x64")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Windows delivery file/directory prefix collision", result.stderr)
+        self.assertFalse(self.delivery_dir.exists())
+        self.assertFalse(output_path.exists())
+
+    def test_win_x64_cli_rejects_attachment_file_prefix_over_publish_subtree(self):
+        self.rid = "win-x64"
+        child = self.publish_dir / "license" / "child.txt"
+        child.parent.mkdir()
+        child.write_bytes(b"synthetic child below colliding file")
+        self.publish_bytes["license/child.txt"] = child.read_bytes()
+        self.write_inventory()
+
+        output_path = self.root / "win-artifact.spdx.json"
+        result = self.run_cli(output_path, rid="win-x64")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Windows delivery file/directory prefix collision", result.stderr)
+        self.assertFalse(self.delivery_dir.exists())
+        self.assertFalse(output_path.exists())
+
+    def test_linux_profile_preserves_case_distinct_and_case_distinct_prefix_paths(self):
+        lower_path = self.publish_dir / "license"
+        lower_path.write_bytes(b"synthetic lower-case license")
+        self.publish_bytes["license"] = lower_path.read_bytes()
+        prefix_path = self.publish_dir / "Licenses"
+        prefix_path.write_bytes(b"synthetic case-distinct directory prefix")
+        self.publish_bytes["Licenses"] = prefix_path.read_bytes()
+        self.write_inventory()
+
+        document = self.create()
+        self.assertIn("linux-x64", document["name"])
+        delivered = {
+            path.relative_to(self.delivery_dir).as_posix()
+            for path in self.delivery_dir.rglob("*") if path.is_file()
+        }
+        self.assertIn("license", delivered)
+        self.assertIn("LICENSE", delivered)
+        self.assertIn("Licenses", delivered)
+        self.assertIn("licenses/ANGLE-License.txt", delivered)
+        self.assertEqual(len(delivered), len(self.publish_bytes) + len(self.attachments))
+
     def test_extra_attachment_is_rejected(self):
         (self.attachments_dir / "unlisted.txt").write_text("extra", encoding="utf-8")
         with self.assertRaisesRegex(ArtifactSbomError, "missing or extra paths"):

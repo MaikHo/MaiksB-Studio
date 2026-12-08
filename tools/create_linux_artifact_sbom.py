@@ -102,6 +102,27 @@ def _overlaps(left: Path, right: Path) -> bool:
     return left == right or left in right.parents or right in left.parents
 
 
+def _validate_win_delivery_paths(paths: set[str]) -> None:
+    """Reject case-insensitive file collisions and file/directory prefixes conservatively."""
+    folded: dict[tuple[str, ...], str] = {}
+    for path in sorted(paths):
+        key = tuple(part.casefold() for part in PurePosixPath(path).parts)
+        previous = folded.get(key)
+        if previous is not None:
+            raise ArtifactSbomError(
+                f"Windows delivery paths collide ignoring case: {previous!r} and {path!r}"
+            )
+        folded[key] = path
+
+    for key, path in folded.items():
+        for length in range(1, len(key)):
+            parent = folded.get(key[:length])
+            if parent is not None:
+                raise ArtifactSbomError(
+                    f"Windows delivery file/directory prefix collision: {parent!r} and {path!r}"
+                )
+
+
 def _existing_directory(path: Path, label: str) -> Path:
     try:
         resolved = path.resolve(strict=True)
@@ -223,6 +244,8 @@ def _load_and_validate_inputs(
     if collisions:
         raise ArtifactSbomError(f"Publish and attachment paths collide: {collisions}")
     combined = {**publish_files, **attachment_paths}
+    if expected_rid == "win-x64":
+        _validate_win_delivery_paths(set(combined))
 
     inventory_paths = [record.get("path") for record in inventory.get("files", [])]
     if len(inventory_paths) != len(set(inventory_paths)):
