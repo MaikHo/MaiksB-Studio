@@ -1,6 +1,6 @@
 # Konsistenz der historischen Artefaktbelege für Issue #11
 
-Die kompakte Zuordnung [`issue-11-artifact-evidence-pairs.json`](evidence/issue-11-artifact-evidence-pairs.json) bindet je Desktop-RID das historische Publish-Inventar an den zugehörigen SPDX-Dateinachweis. Der Test liest diese vorhandenen JSON-Dateien; er erzeugt oder verändert keine Belege.
+Die kompakte Zuordnung [`issue-11-artifact-evidence-pairs.json`](evidence/issue-11-artifact-evidence-pairs.json) bindet je Desktop-RID das historische Publish-Inventar an den zugehörigen SPDX-Dateinachweis. Dies sind historische, versionierte Pfad-/Dateiidentitäten, keine implizite Zuordnung für später abweichende Builds. Ein neues ZIP passt nur, wenn seine Lieferpfade und Bytes denselben Inventar- und SPDX-Dateisatz erfüllen; andernfalls braucht es ein bewusst erzeugtes und versioniertes neues Evidenzpaar. Der Test liest diese vorhandenen JSON-Dateien; er erzeugt oder verändert keine Belege.
 
 `python3 -m unittest tools.test_artifact_evidence_pairs -v` prüft für alle vier Paare:
 

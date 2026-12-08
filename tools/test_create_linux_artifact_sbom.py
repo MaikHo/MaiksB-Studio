@@ -343,6 +343,35 @@ class LinuxArtifactSbomTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("ZIP files match SPDX delivery set and bytes.", result.stdout)
 
+    def test_legacy_three_argument_cli_rejects_known_non_linux_artifact_identity(self):
+        archive_path, _inventory, spdx_path, _evidence_root = self.create_explicit_rid_pair("win-x64")
+        result = subprocess.run(
+            [
+                sys.executable, "-m", "tools.verify_local_linux_artifact_zip",
+                "--archive", str(archive_path), "--delivery-dir", str(self.delivery_dir),
+                "--spdx", str(spdx_path),
+            ],
+            cwd=REPOSITORY_ROOT,
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("known non-Linux artifact identity", result.stderr)
+
+    def test_explicit_rid_accepts_supported_inventory_schema(self):
+        archive, inventory, spdx, evidence_root = self.create_explicit_rid_pair("win-x64")
+        digest = self.verify_explicit_pair(archive, inventory, spdx, evidence_root, "win-x64")
+        self.assertEqual(digest, hashlib.sha256(archive.read_bytes()).hexdigest())
+
+    def test_explicit_rid_rejects_unknown_inventory_schema_version(self):
+        archive, inventory, spdx, evidence_root = self.create_explicit_rid_pair("win-x64")
+        document = json.loads(inventory.read_text(encoding="utf-8"))
+        document["schemaVersion"] = 999
+        inventory.write_text(json.dumps(document), encoding="utf-8")
+        with self.assertRaisesRegex(ArchiveBindingError, "schema version is not supported"):
+            self.verify_explicit_pair(archive, inventory, spdx, evidence_root, "win-x64")
+
     def test_explicit_versioned_rid_pairs_verify_for_all_four_profiles(self):
         for rid in ("linux-x64", "win-x64", "osx-arm64", "osx-x64"):
             with self.subTest(rid=rid):

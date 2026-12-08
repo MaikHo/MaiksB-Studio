@@ -1,6 +1,6 @@
 # Lokale ZIP-zu-SPDX-Dateibindung für vier Desktop-RIDs
 
-Der bestehende read-only ZIP-Prüfer unterstützt mit expliziter Auswahl die vier bereits versionierten Desktop-Profile `linux-x64`, `win-x64`, `osx-arm64` und `osx-x64`. Maßgeblich ist ausschließlich das passende Paar aus [`issue-11-artifact-evidence-pairs.json`](evidence/issue-11-artifact-evidence-pairs.json). Der Prüfer nimmt weder eine RID aus dem ZIP-Namen an, noch leitet er Paket-Herkunft aus ZIP-Metadaten ab.
+Der bestehende read-only ZIP-Prüfer unterstützt mit expliziter Auswahl die vier bereits versionierten Desktop-Profile `linux-x64`, `win-x64`, `osx-arm64` und `osx-x64`. Maßgeblich ist ausschließlich das passende Paar aus [`issue-11-artifact-evidence-pairs.json`](evidence/issue-11-artifact-evidence-pairs.json). Diese vier Einträge sind historische Pfadzuordnungen, keine automatisch aktualisierten Ergebnisse eines neuen Builds. Ein neues ZIP kann mit einem vorhandenen Paar nur geprüft werden, wenn Lieferdateipfade und -bytes zum Inventar und zur SPDX-Liefermenge dieses Paars passen. Bei abweichender neuer Liefermenge muss ein eigenes Evidenzpaar bewusst erzeugt und versioniert werden, bevor es dieser Prüfung als Paar dient. Der Prüfer nimmt weder eine RID aus dem ZIP-Namen an, noch leitet er Paket-Herkunft aus ZIP-Metadaten ab.
 
 ## Aufruf
 
@@ -15,9 +15,9 @@ python3 -m tools.verify_local_linux_artifact_zip \
   --spdx "$SPDX_PATH"
 ```
 
-`EXPECTED_RID` muss exakt einer der vier unterstützten Werte sein. `INVENTORY_PATH` und `SPDX_PATH` müssen genau die beiden versionierten Pfade sein, die dem RID im Paarmanifest zugeordnet sind. Der Prüfer kontrolliert zusätzlich Inventar-RID, .NET 10.0 Runtime-Target, frameworkabhängigen Modus, Projektpfad, SPDX-Dokumentnamen und die SHA-256-Werte der Inventardateien gegen die durch `SPDXRef-Artifact CONTAINS` ausgewiesene SPDX-Liefermenge. Die vollständigen historischen Paarbeziehungen einschließlich Paketmitgliedszuordnung prüft weiterhin `python3 -m unittest tools.test_artifact_evidence_pairs -v`.
+`EXPECTED_RID` muss exakt einer der vier unterstützten Werte sein. `INVENTORY_PATH` und `SPDX_PATH` müssen genau die beiden versionierten Pfade sein, die dem RID im Paarmanifest zugeordnet sind. Der Prüfer kontrolliert zusätzlich die Inventarschema-Version 2, Inventar-RID, .NET 10.0 Runtime-Target, frameworkabhängigen Modus, Projektpfad, SPDX-Dokumentnamen und die SHA-256-Werte der Inventardateien gegen die durch `SPDXRef-Artifact CONTAINS` ausgewiesene SPDX-Liefermenge. Die vollständigen historischen Paarbeziehungen einschließlich Paketmitgliedszuordnung prüft weiterhin `python3 -m unittest tools.test_artifact_evidence_pairs -v`.
 
-Der frühere Aufruf ohne `--rid` und `--inventory` bleibt für Linux kompatibel und führt den bisherigen Dateipfad-/Bytevergleich fort. Neue Verwendung soll immer alle drei Belege explizit angeben; das Weglassen von Inventar und RID ist keine gleichwertige Evidenzzuordnung.
+Der frühere Aufruf ohne `--rid` und `--inventory` bleibt für Linux kompatibel und führt den bisherigen Dateipfad-/Bytevergleich fort. Ein erkennbarer SPDX-Dokumentname für ein anderes bekanntes Desktop-RID wird in diesem Modus abgewiesen. Ohne Inventar und explizite RID-Auswahl ist dies trotzdem **keine vollständige RID-/Evidenzbindung**; neue Verwendung soll alle drei Belege explizit angeben.
 
 ## Prüfumfang
 
@@ -34,7 +34,7 @@ python3 -m unittest tools.test_create_linux_artifact_sbom tools.test_artifact_ev
 python3 -m unittest discover -s tools -p 'test_*.py'
 ```
 
-Gezielte ZIP-/RID- und Paarprüfungen bestanden mit 50/50 Tests; die gesamte Python-Werkzeugsuite mit 138/138. Ein CLI-Negativfall führt den echten Modulaufruf mit falschem SPDX-Paar aus und weist ihn vor Lesen des ZIP ab. Ein bestehender Drei-Argumente-Linux-CLI-Positivfall besteht weiterhin. Alle vier neuen RID-Positivfälle verwenden synthetische Fixtures.
+Gezielte ZIP-/RID- und Paarprüfungen bestanden mit 53/53 Tests; die gesamte Python-Werkzeugsuite mit 144/144. CLI-Proben führen den echten Modulaufruf aus: das falsche SPDX-Paar und eine bekannte Windows-SPDX-Identität im alten Drei-Argumente-Linuxmodus werden abgewiesen; der gültige alte Linux-Aufruf besteht. Der explizite Modus akzeptiert die unterstützte Inventarschema-Version als Positivkontrolle und lehnt isoliert `schemaVersion: 999` ab. Alle vier neuen RID-Positivfälle verwenden synthetische Fixtures.
 
 ## Grenzen
 

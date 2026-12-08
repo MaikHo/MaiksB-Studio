@@ -17,7 +17,7 @@ from .create_linux_artifact_sbom import (
     PROJECT_PATH,
     _validate_case_insensitive_delivery_paths,
 )
-from .publish_inventory import relative_files
+from .publish_inventory import INVENTORY_SCHEMA_VERSION, relative_files
 
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
@@ -136,6 +136,8 @@ def _validate_evidence_binding(
 
     if not isinstance(inventory, dict) or not isinstance(document, dict):
         raise ArchiveBindingError("Inventory or SPDX evidence has an invalid root value")
+    if inventory.get("schemaVersion") != INVENTORY_SCHEMA_VERSION:
+        raise ArchiveBindingError("Inventory schema version is not supported")
     artifact = inventory.get("artifact", {})
     if not isinstance(artifact, dict):
         raise ArchiveBindingError("Inventory artifact identity is invalid")
@@ -195,6 +197,18 @@ def verify_written_zip(
         expected_rid = "linux-x64"
         if inventory_path is not None:
             raise ArchiveBindingError("An inventory requires an explicit expected RID")
+        try:
+            document = json.loads(spdx_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as error:
+            raise ArchiveBindingError("SPDX document cannot be read") from error
+        if not isinstance(document, dict):
+            raise ArchiveBindingError("SPDX document has an invalid root value")
+        known_rid = next((rid for rid in FRAMEWORK_TARGETS
+                          if document.get("name") == f"MaiksB-Studio-{rid}-artifact-file-evidence"), None)
+        if known_rid is not None and known_rid != "linux-x64":
+            raise ArchiveBindingError(
+                "Legacy three-argument mode refuses a known non-Linux artifact identity"
+            )
     else:
         if inventory_path is None:
             raise ArchiveBindingError("Explicit RID verification requires its paired inventory")
