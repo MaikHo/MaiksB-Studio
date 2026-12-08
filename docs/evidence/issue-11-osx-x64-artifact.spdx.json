@@ -2,13 +2,13 @@
   "SPDXID": "SPDXRef-DOCUMENT",
   "comment": "Limited file-level evidence for one verified local delivery directory. The source NuGet package members are listed separately from delivered files. This does not resolve static native components, license applicability, or release readiness. Source revision f8f62e3ae61f5cf124b4400b8bf35f24a7a2109b; inventory tool revision cfa0eeb5a276b57f3f9f3a0c7526f88231c75110; artifact SBOM tool revision cfa0eeb5a276b57f3f9f3a0c7526f88231c75110; .NET SDK 10.0.404.",
   "creationInfo": {
-    "created": "2026-12-08T00:00:00Z",
+    "created": "2026-12-08T18:14:17Z",
     "creators": [
       "Tool: tools/create_linux_artifact_sbom.py"
     ]
   },
   "dataLicense": "CC0-1.0",
-  "documentNamespace": "https://spdx.org/spdxdocs/maiksb-studio-osx-x64-artifact-9cfe505532243bdbac5fdcb35c23abe58d472bfa57cd372e210de3158ad59617",
+  "documentNamespace": "https://spdx.org/spdxdocs/maiksb-studio-osx-x64-artifact-5dc247f75d28b930263fea0234408c2a50da17e12b02534ace894246a6cc213b",
   "files": [
     {
       "SPDXID": "SPDXRef-DeliveredFile-00facaf062b765570d27",
