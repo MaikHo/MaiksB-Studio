@@ -19,6 +19,7 @@ from pathlib import Path
 from tools.create_linux_artifact_sbom import (
     ARTIFACT_PACKAGE_ID,
     ArtifactSbomError,
+    _load_and_validate_inputs,
     create_document,
 )
 from tools.publish_attachments import REQUIRED_ATTACHMENTS
@@ -440,17 +441,30 @@ class LinuxArtifactSbomTests(unittest.TestCase):
         self.publish_bytes["Licenses"] = prefix_path.read_bytes()
         self.write_inventory()
 
-        document = self.create()
-        self.assertIn("linux-x64", document["name"])
+        _, publish_files, attachment_files, combined = _load_and_validate_inputs(
+            self.publish_dir, self.inventory_path, self.source_root, self.attachments_dir,
+            self.delivery_dir, self.packages_root, "linux-x64",
+        )
+        self.assertIn("license", publish_files)
+        self.assertIn("LICENSE", attachment_files)
+        self.assertIn("Licenses", combined)
+        self.assertIn("licenses/ANGLE-License.txt", combined)
+
+        # Windows itself cannot materialize case-distinct files in one directory;
+        # Linux runs the real legacy CLI path and verifies the actual assembled set.
+        if sys.platform == "win32":
+            self.assertFalse(self.delivery_dir.exists())
+            return
+        output_path = self.root / "linux-artifact.spdx.json"
+        result = self.run_cli(output_path)
+        self.assertEqual(result.returncode, 0, result.stderr)
         delivered = {
             path.relative_to(self.delivery_dir).as_posix()
             for path in self.delivery_dir.rglob("*") if path.is_file()
         }
-        self.assertIn("license", delivered)
-        self.assertIn("LICENSE", delivered)
-        self.assertIn("Licenses", delivered)
-        self.assertIn("licenses/ANGLE-License.txt", delivered)
-        self.assertEqual(len(delivered), len(self.publish_bytes) + len(self.attachments))
+        self.assertEqual(delivered, set(combined))
+        self.assertEqual(json.loads(output_path.read_text(encoding="utf-8"))["name"],
+                         "MaiksB-Studio-linux-x64-artifact-file-evidence")
 
     def test_extra_attachment_is_rejected(self):
         (self.attachments_dir / "unlisted.txt").write_text("extra", encoding="utf-8")
