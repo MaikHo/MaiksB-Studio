@@ -166,6 +166,8 @@ class LinuxArtifactSbomTests(unittest.TestCase):
         self.assertEqual(nuget_package["checksums"], [
             {"algorithm": "SHA256", "checksumValue": self.archive_sha256}
         ])
+        self.assertIn("fixture-content-hash", nuget_package["comment"])
+        self.assertIn("complete raw .nupkg archive bytes", nuget_package["comment"])
 
     def test_missing_publish_file_is_rejected(self):
         (self.publish_dir / "Good.dll").unlink()

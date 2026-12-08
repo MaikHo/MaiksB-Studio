@@ -146,13 +146,17 @@ def _package_archive(packages_root: Path, package_id: str, version: str) -> Path
 def _package_file_data(
     packages_root: Path,
     match: dict,
-    package_cache: dict[tuple[str, str], tuple[dict, bytes]],
+    package_cache: dict[tuple[str, str], tuple[dict, bytes, str]],
 ) -> tuple[dict, bytes]:
     package_id = match.get("packageId")
     version = match.get("version")
     entry = _safe_relative(match.get("archiveEntry", ""), "NuGet archive entry")
     if not isinstance(package_id, str) or not package_id or not isinstance(version, str) or not version:
         raise ArtifactSbomError("NuGet source identity is missing from inventory")
+    content_hash = match.get("computedNuGetContentHashSha512Base64")
+    if (not isinstance(content_hash, str) or not content_hash or
+            content_hash != match.get("cacheMetadataContentHashSha512Base64")):
+        raise ArtifactSbomError(f"NuGet content hash evidence differs for {package_id}/{version}")
     key = (package_id.lower(), version.lower())
     cached = package_cache.get(key)
     if cached is None:
@@ -182,12 +186,16 @@ def _package_file_data(
             }],
             "comment": (
                 "Only archive members mapped to delivered runtime assets are listed below; "
-                "this is not a complete .nupkg file inventory or license analysis."
+                f"this is not a complete .nupkg file inventory or license analysis. "
+                f"NuGet contentHash SHA-512 (base64), from the verified publish inventory: {content_hash}. "
+                "The package SHA256 checksum above is over the complete raw .nupkg archive bytes."
             ),
         }
-        cached = (package, archive_bytes)
+        cached = (package, archive_bytes, content_hash)
         package_cache[key] = cached
-    package, _ = cached
+    package, _, cached_content_hash = cached
+    if cached_content_hash != content_hash:
+        raise ArtifactSbomError(f"Conflicting NuGet content hash evidence for {package_id}/{version}")
     archive_path = _package_archive(packages_root, package_id, version)
     try:
         with zipfile.ZipFile(archive_path) as archive:
@@ -223,7 +231,7 @@ def create_document(
     files: list[dict] = []
     packages: dict[str, dict] = {}
     relationships = [_relationship("SPDXRef-DOCUMENT", "DESCRIBES", ARTIFACT_PACKAGE_ID)]
-    package_cache: dict[tuple[str, str], tuple[dict, bytes]] = {}
+    package_cache: dict[tuple[str, str], tuple[dict, bytes, str]] = {}
     source_file_ids: dict[tuple[str, str, str], str] = {}
 
     artifact_package = {
