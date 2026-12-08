@@ -1,10 +1,11 @@
-"""Synthetic acceptance tests for the bounded linux-x64 artifact SPDX tool."""
+"""Synthetic acceptance tests for the bounded artifact SPDX tool profiles."""
 
 from __future__ import annotations
 
 import base64
 import hashlib
 import json
+import shutil
 import struct
 import subprocess
 import sys
@@ -61,6 +62,7 @@ class LinuxArtifactSbomTests(unittest.TestCase):
 
         self.package_id = "GoodPkg"
         self.version = "1.2.3"
+        self.rid = "linux-x64"
         self.archive_entry = "lib/net10.0/Good.dll"
         package_dir = self.packages_root / "goodpkg" / "1.2.3"
         package_dir.mkdir(parents=True)
@@ -108,8 +110,8 @@ class LinuxArtifactSbomTests(unittest.TestCase):
         inventory = {
             "schemaVersion": 2,
             "artifact": {
-                "rid": "linux-x64",
-                "runtimeTarget": ".NETCoreApp,Version=v10.0/linux-x64",
+                "rid": self.rid,
+                "runtimeTarget": f".NETCoreApp,Version=v10.0/{self.rid}",
                 "mode": "framework-dependent",
                 "project": "src/MaiksB.Studio/MaiksB.Studio.csproj",
                 "sourceRevision": "a" * 40,
@@ -120,7 +122,7 @@ class LinuxArtifactSbomTests(unittest.TestCase):
         }
         self.inventory_path.write_text(json.dumps(inventory), encoding="utf-8")
 
-    def create(self):
+    def create(self, expected_rid="linux-x64"):
         return create_document(
             publish_dir=self.publish_dir,
             inventory_path=self.inventory_path,
@@ -130,9 +132,11 @@ class LinuxArtifactSbomTests(unittest.TestCase):
             packages_root=self.packages_root,
             artifact_sbom_tool_revision="c" * 40,
             created="2026-12-08T12:00:00Z",
+            expected_rid=expected_rid,
         )
 
-    def run_cli(self, output_path):
+    def run_cli(self, output_path, rid=None):
+        rid_args = ["--rid", rid] if rid is not None else []
         return subprocess.run(
             [
                 sys.executable, "-m", "tools.create_linux_artifact_sbom",
@@ -144,6 +148,7 @@ class LinuxArtifactSbomTests(unittest.TestCase):
                 "--packages-root", str(self.packages_root),
                 "--artifact-sbom-tool-revision", "c" * 40,
                 "--created", "2026-12-08T12:00:00Z",
+                *rid_args,
                 "--output", str(output_path),
             ],
             cwd=REPOSITORY_ROOT,
@@ -343,6 +348,46 @@ class LinuxArtifactSbomTests(unittest.TestCase):
             self.create()
         self.assertFalse(self.delivery_dir.exists())
 
+    def test_win_x64_profile_accepts_exact_framework_dependent_publish(self):
+        self.rid = "win-x64"
+        self.write_inventory()
+        document = self.create(expected_rid="win-x64")
+        self.assertEqual(document["name"], "MaiksB-Studio-win-x64-artifact-file-evidence")
+        self.assertIn("GoodPkg", {package["name"] for package in document["packages"]})
+        self.assertTrue(self.delivery_dir.is_dir())
+
+    def test_win_x64_profile_rejects_wrong_rid_or_runtime_target_before_delivery(self):
+        self.rid = "linux-x64"
+        self.write_inventory()
+        with self.assertRaisesRegex(ArtifactSbomError, "expected framework-dependent win-x64"):
+            self.create(expected_rid="win-x64")
+        self.assertFalse(self.delivery_dir.exists())
+
+        self.rid = "win-x64"
+        self.write_inventory()
+        inventory = json.loads(self.inventory_path.read_text(encoding="utf-8"))
+        inventory["artifact"]["runtimeTarget"] = ".NETCoreApp,Version=v10.0/linux-x64"
+        self.inventory_path.write_text(json.dumps(inventory), encoding="utf-8")
+        with self.assertRaisesRegex(ArtifactSbomError, "expected framework-dependent win-x64"):
+            self.create(expected_rid="win-x64")
+        self.assertFalse(self.delivery_dir.exists())
+
+    def test_win_x64_profile_rejects_changed_asset_and_attachment_collision(self):
+        self.rid = "win-x64"
+        self.write_inventory()
+        (self.publish_dir / "Good.dll").write_bytes(b"changed Windows asset")
+        with self.assertRaises((ArtifactSbomError, InventoryError)):
+            self.create(expected_rid="win-x64")
+        self.assertFalse(self.delivery_dir.exists())
+
+        (self.publish_dir / "Good.dll").write_bytes(self.good_bytes)
+        (self.publish_dir / "LICENSE").write_bytes(b"synthetic collision")
+        self.publish_bytes["LICENSE"] = b"synthetic collision"
+        self.write_inventory()
+        with self.assertRaisesRegex(ArtifactSbomError, "paths collide"):
+            self.create(expected_rid="win-x64")
+        self.assertFalse(self.delivery_dir.exists())
+
     def test_extra_attachment_is_rejected(self):
         (self.attachments_dir / "unlisted.txt").write_text("extra", encoding="utf-8")
         with self.assertRaisesRegex(ArtifactSbomError, "missing or extra paths"):
@@ -363,6 +408,21 @@ class LinuxArtifactSbomTests(unittest.TestCase):
             relation["spdxElementId"] == ARTIFACT_PACKAGE_ID and relation["relationshipType"] == "CONTAINS"
             for relation in document["relationships"]
         ), len(delivered_paths))
+
+    def test_cli_win_x64_requires_explicit_profile_and_accepts_matching_inventory(self):
+        self.rid = "win-x64"
+        self.write_inventory()
+        output_path = self.root / "win-artifact.spdx.json"
+        result = self.run_cli(output_path, rid="win-x64")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(output_path.read_text(encoding="utf-8"))["name"],
+                         "MaiksB-Studio-win-x64-artifact-file-evidence")
+        shutil.rmtree(self.delivery_dir)
+        output_path.unlink()
+        result = self.run_cli(output_path, rid="linux-x64")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(self.delivery_dir.exists())
+        self.assertFalse(output_path.exists())
 
     def test_cli_rejects_json_output_inside_delivery_before_side_effects(self):
         output_path = self.delivery_dir / "artifact.spdx.json"
