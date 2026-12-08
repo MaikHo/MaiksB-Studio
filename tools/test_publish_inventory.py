@@ -105,6 +105,15 @@ class PublishInventoryTests(unittest.TestCase):
         data["targets"][new_target] = data["targets"].pop(old_target)
         self.deps.write_text(json.dumps(data), encoding="utf-8")
 
+    def set_deps_framework(self, framework):
+        data = json.loads(self.deps.read_text(encoding="utf-8"))
+        old_target = data["runtimeTarget"]["name"]
+        rid = old_target.rsplit("/", 1)[1]
+        new_target = f"{framework}/{rid}"
+        data["runtimeTarget"]["name"] = new_target
+        data["targets"][new_target] = data["targets"].pop(old_target)
+        self.deps.write_text(json.dumps(data), encoding="utf-8")
+
     def test_create_accepts_expected_package_and_explicit_project_files(self):
         result = self.create()
         records = {entry["path"]: entry for entry in result["files"]}
@@ -130,7 +139,15 @@ class PublishInventoryTests(unittest.TestCase):
         self.assertEqual(native["matches"][0]["archiveEntry"], "runtimes/win-x64/native/GoodNative.dll")
 
     def test_create_rejects_win_rid_when_deps_select_linux(self):
-        with self.assertRaisesRegex(inventory.InventoryError, "Expected the exact win-x64 RID target"):
+        expected = r"Expected the exact \.NETCoreApp,Version=v10\.0/win-x64 runtime target"
+        with self.assertRaisesRegex(inventory.InventoryError, expected):
+            self.create(rid="win-x64")
+
+    def test_create_rejects_wrong_framework_with_correct_win_rid(self):
+        self.set_deps_rid("win-x64")
+        self.set_deps_framework(".NETCoreApp,Version=v9.0")
+        expected = r"Expected the exact \.NETCoreApp,Version=v10\.0/win-x64 runtime target"
+        with self.assertRaisesRegex(inventory.InventoryError, expected):
             self.create(rid="win-x64")
 
     def test_create_rejects_unsupported_rid(self):

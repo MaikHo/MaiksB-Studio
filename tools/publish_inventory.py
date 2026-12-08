@@ -32,6 +32,7 @@ EXPECTED_PROJECT_SIDE_OUTPUTS = {
     "MaiksB.Studio.runtimeconfig.json": {"kind": "host-runtime-metadata"},
 }
 SUPPORTED_RIDS = ("linux-x64", "win-x64")
+EXPECTED_TFM = ".NETCoreApp,Version=v10.0"
 
 
 class InventoryError(ValueError):
@@ -172,8 +173,9 @@ def deps_expected_files(deps_path: Path, package_data: dict, rid: str = "linux-x
     target_name = data.get("runtimeTarget", {}).get("name", "")
     if rid not in SUPPORTED_RIDS:
         raise InventoryError(f"Unsupported RID: {rid}")
-    if not target_name.endswith(f"/{rid}"):
-        raise InventoryError(f"Expected the exact {rid} RID target, found {target_name or 'none'}")
+    expected_target = f"{EXPECTED_TFM}/{rid}"
+    if target_name != expected_target:
+        raise InventoryError(f"Expected the exact {expected_target} runtime target, found {target_name or 'none'}")
     targets = data.get("targets", {})
     target = targets.get(target_name)
     if target is None:
