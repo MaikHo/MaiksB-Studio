@@ -19,6 +19,7 @@ from tools.create_linux_artifact_sbom import (
 )
 from tools.publish_attachments import REQUIRED_ATTACHMENTS
 from tools.publish_inventory import InventoryError
+from tools.verify_local_linux_artifact_zip import ArchiveBindingError, verify_written_zip
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 
@@ -147,6 +148,57 @@ class LinuxArtifactSbomTests(unittest.TestCase):
             capture_output=True,
             text=True,
         )
+
+    def write_delivery_zip(self, archive_path, *, omitted=(), renamed=None, changed=None, extra=None):
+        files = {
+            path.relative_to(self.delivery_dir).as_posix(): path.read_bytes()
+            for path in self.delivery_dir.rglob("*") if path.is_file()
+        }
+        for name in omitted:
+            files.pop(name)
+        if renamed:
+            old_name, new_name = renamed
+            files[new_name] = files.pop(old_name)
+        if changed:
+            files[changed] = files[changed] + b" harmless synthetic mutation"
+        if extra:
+            files.update(extra)
+        with zipfile.ZipFile(archive_path, "w", compression=zipfile.ZIP_STORED) as archive:
+            for name, content in sorted(files.items()):
+                archive.writestr(name, content)
+
+    def create_archive_binding_inputs(self):
+        document = self.create()
+        spdx_path = self.root / "artifact.spdx.json"
+        spdx_path.write_text(json.dumps(document), encoding="utf-8")
+        archive_path = self.root / "delivery-test.zip"
+        self.write_delivery_zip(archive_path)
+        return archive_path, spdx_path
+
+    def test_written_local_zip_matches_spdx_delivery_paths_and_bytes(self):
+        archive_path, spdx_path = self.create_archive_binding_inputs()
+        raw_archive = archive_path.read_bytes()
+        digest = verify_written_zip(archive_path, self.delivery_dir, spdx_path)
+        self.assertEqual(digest, hashlib.sha256(raw_archive).hexdigest())
+        with zipfile.ZipFile(archive_path) as archive:
+            archive_paths = set(archive.namelist())
+        self.assertEqual(archive_paths, set(self.publish_bytes) | set(self.attachments))
+        self.assertNotIn(self.archive_entry, archive_paths)
+
+    def test_written_local_zip_rejects_missing_extra_renamed_and_changed_members(self):
+        archive_path, spdx_path = self.create_archive_binding_inputs()
+        cases = (
+            ("missing", {"omitted": ("Good.dll",)}),
+            ("extra", {"extra": {"unexpected.bin": b"synthetic"}}),
+            ("renamed", {"renamed": ("Good.dll", "Renamed.dll")}),
+            ("changed", {"changed": "Good.dll"}),
+        )
+        for label, options in cases:
+            with self.subTest(label=label):
+                archive_path.unlink(missing_ok=True)
+                self.write_delivery_zip(archive_path, **options)
+                with self.assertRaises(ArchiveBindingError):
+                    verify_written_zip(archive_path, self.delivery_dir, spdx_path)
 
     def test_exact_delivery_files_and_package_copy_have_sha1_and_sha256(self):
         document = self.create()

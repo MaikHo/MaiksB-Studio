@@ -46,6 +46,7 @@ ATTACHMENTS_DIR="$WORK_DIR/attachments"
 DELIVERY_DIR="$WORK_DIR/delivery"
 INVENTORY_PATH="$WORK_DIR/publish-inventory.json"
 SPDX_PATH="$WORK_DIR/artifact.spdx.json"
+ARCHIVE_PATH="$WORK_DIR/delivery-test.zip"
 mkdir -p "$ATTACHMENTS_DIR"
 
 cd "$ROOT"
@@ -94,6 +95,21 @@ python3 -m tools.create_linux_artifact_sbom \
   --artifact-sbom-tool-revision "$ARTIFACT_SBOM_TOOL_REV" \
   --created "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --output "$SPDX_PATH"
 
+# Disposable local ZIP probe only: it is made from the already verified delivery tree.
+python3 - "$DELIVERY_DIR" "$ARCHIVE_PATH" <<'PY'
+import sys
+import zipfile
+from pathlib import Path
+
+delivery, archive_path = map(Path, sys.argv[1:])
+with zipfile.ZipFile(archive_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+    for path in sorted(delivery.rglob("*")):
+        if path.is_file():
+            archive.write(path, path.relative_to(delivery).as_posix())
+PY
+python3 -m tools.verify_local_linux_artifact_zip \
+  --archive "$ARCHIVE_PATH" --delivery-dir "$DELIVERY_DIR" --spdx "$SPDX_PATH"
+
 python3 - "$PUBLISH_DIR" "$ATTACHMENTS_DIR" "$DELIVERY_DIR" <<'PY'
 import sys
 from pathlib import Path
@@ -105,6 +121,14 @@ assert attachment_count == 14, attachment_count
 assert delivery_count == publish_count + attachment_count
 print(f'Publish files: {publish_count}; required attachments: {attachment_count}; delivery files: {delivery_count}')
 PY
+```
+
+Das zusätzliche ZIP ist ausschließlich eine lokale, temporäre Testkopie aus dem bereits geprüften Lieferverzeichnis. `verify_local_linux_artifact_zip` öffnet die geschriebenen Archivbytes nur lesend, berechnet SHA-256 über genau diese äußeren ZIP-Bytes und liest die Mitglieder ohne Entpacken. Es vergleicht die kanonische Pfadmenge zuerst mit dem Lieferverzeichnis und den durch `SPDXRef-Artifact CONTAINS` bezeichneten SPDX-Dateien; danach vergleicht es jedes Mitglied bytegenau mit der Lieferdatei und prüft deren SHA-1/SHA-256-Angaben. Separat aufgeführte NuGet-Quellmitglieder gehören nicht zur Liefermenge und werden abgelehnt, falls sie zusätzlich im ZIP liegen. Die synthetischen Regressionen decken fehlende, zusätzliche, umbenannte und byteveränderte Mitglieder sowie den positiven Fall ab. Dies ist kein allgemeiner Archivprüfer: nur ZIP, keine Extraktion, keine Signatur-, Metadaten-, Kompressions-, Berechtigungs- oder Plattformsemantik. Das äußere Archiv-SHA-256 ist ein Laufwert, kein SPDX-Dateihash und keine reproduzierbare Build-/Signaturbehauptung. Die Probe erzeugt weder Release- noch Installerdateien; das temporäre ZIP wird mit dem Arbeitsverzeichnis gelöscht und nicht veröffentlicht.
+
+Gezielter Test:
+
+```sh
+python3 -m unittest tools.test_create_linux_artifact_sbom -v
 ```
 
 Die versionierte Evidenz lautet `docs/evidence/issue-11-linux-x64-publish-inventory-b6062a5.json` und `docs/evidence/issue-11-linux-x64-artifact.spdx.json`. Der frische Lauf am Quell-/SPDX-Werkzeugstand `b6062a539c4ebaf68f087b9365bee7970982ff1c` nutzte .NET SDK `10.0.404`, `AVALONIA_TELEMETRY_OPTOUT=1`, `DOTNET_CLI_TELEMETRY_OPTOUT=1`, locked Restore mit NuGet-Audit und seriellen Release-Publish. Das Inventar nennt die tatsächliche `publish_inventory.py`-Revision `784834784c814beee7fb35a0795ba773a59de4c6`. `publish_inventory create` erfasste 51 Publish-Dateien, darunter 39 paketgemappte Assets; `verify` und der 14-Datei-Beilagenprüfer bestanden. Der SPDX-Beleg enthält 65 Lieferdateien (51 Publish-Ausgaben plus 14 Beilagen), 39 getrennte Quellmitglieder, 28 NuGet-Paketdatensätze plus das Lieferpaket und 104 Datei-Datensätze insgesamt. Alle 65 Lieferdateien stimmen exakt mit der lokal assemblierten Lieferkopie überein. Die JSON-Dateien wurden auf absolute Arbeitsplatz-, temporäre und Home-Pfade geprüft und enthalten keine solchen Pfade.
