@@ -270,6 +270,16 @@ class LinuxArtifactSbomTests(unittest.TestCase):
         self.assertFalse(self.delivery_dir.exists())
         self.assertFalse(output_path.exists())
 
+    def test_cli_preserves_existing_output_and_creates_no_delivery(self):
+        output_path = self.root / "artifact.spdx.json"
+        original = b"pre-existing output"
+        output_path.write_bytes(original)
+        result = self.run_cli(output_path)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("must be a new file path", result.stderr)
+        self.assertEqual(output_path.read_bytes(), original)
+        self.assertFalse(self.delivery_dir.exists())
+
     def test_cli_rejects_same_named_package_member_with_different_bytes_without_outputs(self):
         self.write_archive(b"different bytes at the same member path")
         self.write_inventory()

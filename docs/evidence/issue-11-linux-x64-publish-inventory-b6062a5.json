@@ -1,12 +1,12 @@
 {
   "artifact": {
     "dotnetSdkVersion": "10.0.404",
-    "inventoryToolRevision": "93c9d030ee4a2e3d9e3b1c574c01492844376c69",
+    "inventoryToolRevision": "784834784c814beee7fb35a0795ba773a59de4c6",
     "mode": "framework-dependent",
     "project": "src/MaiksB.Studio/MaiksB.Studio.csproj",
     "rid": "linux-x64",
     "runtimeTarget": ".NETCoreApp,Version=v10.0/linux-x64",
-    "sourceRevision": "93c9d030ee4a2e3d9e3b1c574c01492844376c69",
+    "sourceRevision": "b6062a539c4ebaf68f087b9365bee7970982ff1c",
     "wholeArchiveSha256": null,
     "wholeArchiveSha256Note": "No archive is created by this local publish check; this is not the NuGet package archive hash."
   },
@@ -456,7 +456,7 @@
         "library": "MaiksB.Studio.Core/0.1.0"
       },
       "path": "MaiksB.Studio.Core.dll",
-      "sha256": "a09a727c91c3bd79aa77566e12a835110bc52e7a3870366d8cdc40c53c9e8d5f",
+      "sha256": "e8ce24ca1b4a5f8b756eed75cb56bb43a9a7ad38ff79e8d4cd93a9ac5e7531d6",
       "sizeBytes": 79360
     },
     {
@@ -465,8 +465,8 @@
         "kind": "project-symbol"
       },
       "path": "MaiksB.Studio.Core.pdb",
-      "sha256": "c9eb4ccb9fc8fe10a529d1c2dc58a9706b6e4191889500c62636a60dcaf316e3",
-      "sizeBytes": 25292
+      "sha256": "34c341b5d68060f23fa59b84334cea5f32df1594b038aeffb0ad94b570ca715a",
+      "sizeBytes": 25300
     },
     {
       "origin": {
@@ -485,7 +485,7 @@
         "library": "MaiksB.Studio.Infrastructure/0.1.0"
       },
       "path": "MaiksB.Studio.Infrastructure.dll",
-      "sha256": "dd329c977dd9e668eae736802972064b36949a1ab82a65cc2550742ccbe48b8a",
+      "sha256": "84007ed92b89bb49a7284aedc31b50abd0d7b691e9e060438c1dd08b0b6980ce",
       "sizeBytes": 87040
     },
     {
@@ -494,8 +494,8 @@
         "kind": "project-symbol"
       },
       "path": "MaiksB.Studio.Infrastructure.pdb",
-      "sha256": "448f45686b6e5c65a7442271cb8fc3c64a022508e92fef2b457c1321c6167547",
-      "sizeBytes": 30392
+      "sha256": "ae00c8c856b163175e71826748467f7ea10e75b590498c805b62c77dbf722301",
+      "sizeBytes": 30400
     },
     {
       "origin": {
@@ -522,7 +522,7 @@
         "library": "MaiksB.Studio/0.1.0"
       },
       "path": "MaiksB.Studio.dll",
-      "sha256": "e5745252400bb148e66e7d001a0eea80242acb6b75590a526d3c10f55fadde7c",
+      "sha256": "fe7661adba64be6f499b515874aec39275e0ef4ba61416e40d3eb0070ce2eec8",
       "sizeBytes": 272896
     },
     {
@@ -531,8 +531,8 @@
         "kind": "project-symbol"
       },
       "path": "MaiksB.Studio.pdb",
-      "sha256": "e4d12c63b0bd94414c7b0430bc34aad9d959e5cf6b2290ca65e5f131801b781a",
-      "sizeBytes": 64052
+      "sha256": "641df0c3d9b0fd05293fdcc8160278826a628836384bc02bafb672bd09c91f20",
+      "sizeBytes": 64060
     },
     {
       "origin": {
