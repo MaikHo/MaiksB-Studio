@@ -13,6 +13,7 @@ from pathlib import Path
 REQUIRED_ATTACHMENTS = (
     "LICENSE",
     "THIRD-PARTY-NOTICES.md",
+    "DEPENDENCIES.md",
     "licenses/ANGLE-License.txt",
     "licenses/Apache-2.0.txt",
     "licenses/AvaloniaUI-Avalonia.Native-11.3.9-LICENSE.txt",
