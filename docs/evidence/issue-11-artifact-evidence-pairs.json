@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "pairs": [
+    {
+      "rid": "linux-x64",
+      "inventory": "docs/evidence/issue-11-linux-x64-publish-inventory-b6062a5.json",
+      "spdx": "docs/evidence/issue-11-linux-x64-artifact.spdx.json"
+    },
+    {
+      "rid": "win-x64",
+      "inventory": "docs/evidence/issue-11-win-x64-publish-inventory.json",
+      "spdx": "docs/evidence/issue-11-win-x64-artifact.spdx.json"
+    },
+    {
+      "rid": "osx-arm64",
+      "inventory": "docs/evidence/issue-11-osx-arm64-publish-inventory.json",
+      "spdx": "docs/evidence/issue-11-osx-arm64-artifact.spdx.json"
+    },
+    {
+      "rid": "osx-x64",
+      "inventory": "docs/evidence/issue-11-osx-x64-publish-inventory.json",
+      "spdx": "docs/evidence/issue-11-osx-x64-artifact.spdx.json"
+    }
+  ]
+}
