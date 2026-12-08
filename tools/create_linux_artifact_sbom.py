@@ -24,6 +24,7 @@ PROJECT_PATH = "src/MaiksB.Studio/MaiksB.Studio.csproj"
 FRAMEWORK_TARGETS = {
     "linux-x64": ".NETCoreApp,Version=v10.0/linux-x64",
     "win-x64": ".NETCoreApp,Version=v10.0/win-x64",
+    "osx-arm64": ".NETCoreApp,Version=v10.0/osx-arm64",
 }
 ARTIFACT_PACKAGE_ID = "SPDXRef-Artifact"
 
@@ -102,7 +103,7 @@ def _overlaps(left: Path, right: Path) -> bool:
     return left == right or left in right.parents or right in left.parents
 
 
-def _validate_win_delivery_paths(paths: set[str]) -> None:
+def _validate_case_insensitive_delivery_paths(paths: set[str], platform_name: str) -> None:
     """Reject case-insensitive file collisions and file/directory prefixes conservatively."""
     folded: dict[tuple[str, ...], str] = {}
     for path in sorted(paths):
@@ -110,7 +111,7 @@ def _validate_win_delivery_paths(paths: set[str]) -> None:
         previous = folded.get(key)
         if previous is not None:
             raise ArtifactSbomError(
-                f"Windows delivery paths collide ignoring case: {previous!r} and {path!r}"
+                f"{platform_name} delivery paths collide ignoring case: {previous!r} and {path!r}"
             )
         folded[key] = path
 
@@ -119,7 +120,7 @@ def _validate_win_delivery_paths(paths: set[str]) -> None:
             parent = folded.get(key[:length])
             if parent is not None:
                 raise ArtifactSbomError(
-                    f"Windows delivery file/directory prefix collision: {parent!r} and {path!r}"
+                    f"{platform_name} delivery file/directory prefix collision: {parent!r} and {path!r}"
                 )
 
 
@@ -244,8 +245,9 @@ def _load_and_validate_inputs(
     if collisions:
         raise ArtifactSbomError(f"Publish and attachment paths collide: {collisions}")
     combined = {**publish_files, **attachment_paths}
-    if expected_rid == "win-x64":
-        _validate_win_delivery_paths(set(combined))
+    if expected_rid in {"win-x64", "osx-arm64"}:
+        platform_name = "Windows" if expected_rid == "win-x64" else "macOS"
+        _validate_case_insensitive_delivery_paths(set(combined), platform_name)
 
     inventory_paths = [record.get("path") for record in inventory.get("files", [])]
     if len(inventory_paths) != len(set(inventory_paths)):

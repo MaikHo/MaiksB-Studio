@@ -42,6 +42,7 @@ class LinuxArtifactSbomTests(unittest.TestCase):
             directory.mkdir()
 
         self.good_bytes = b"synthetic verified package asset"
+        self.native_bytes = b"synthetic macOS arm64 native package asset"
         self.publish_bytes = {
             "Good.dll": self.good_bytes,
             "MaiksB.Studio.dll": b"synthetic project output",
@@ -78,6 +79,8 @@ class LinuxArtifactSbomTests(unittest.TestCase):
     def write_archive(self, asset_bytes):
         with zipfile.ZipFile(self.archive_path, "w", compression=zipfile.ZIP_STORED) as archive:
             archive.writestr(self.archive_entry, asset_bytes)
+            if self.rid == "osx-arm64":
+                archive.writestr("runtimes/osx-arm64/native/libGoodNative.dylib", self.native_bytes)
         raw = self.archive_path.read_bytes()
         self.archive_sha256 = hashlib.sha256(raw).hexdigest()
         self.archive_sha512 = base64.b64encode(hashlib.sha512(raw).digest()).decode("ascii")
@@ -92,6 +95,19 @@ class LinuxArtifactSbomTests(unittest.TestCase):
                         "packageId": self.package_id,
                         "version": self.version,
                         "archiveEntry": self.archive_entry,
+                        "computedNuGetContentHashSha512Base64": "fixture-content-hash",
+                        "cacheMetadataContentHashSha512Base64": "fixture-content-hash",
+                        "completePackageArchiveSha256": self.archive_sha256,
+                        "completePackageArchiveSha512Base64": self.archive_sha512,
+                    }],
+                }
+            elif path == "libGoodNative.dylib":
+                origin = {
+                    "kind": "nuget-package-asset",
+                    "matches": [{
+                        "packageId": self.package_id,
+                        "version": self.version,
+                        "archiveEntry": "runtimes/osx-arm64/native/libGoodNative.dylib",
                         "computedNuGetContentHashSha512Base64": "fixture-content-hash",
                         "cacheMetadataContentHashSha512Base64": "fixture-content-hash",
                         "completePackageArchiveSha256": self.archive_sha256,
@@ -397,6 +413,68 @@ class LinuxArtifactSbomTests(unittest.TestCase):
         with self.assertRaisesRegex(ArtifactSbomError, "paths collide"):
             self.create(expected_rid="win-x64")
         self.assertFalse(self.delivery_dir.exists())
+
+    def test_osx_arm64_profile_accepts_package_mapped_native_asset(self):
+        self.rid = "osx-arm64"
+        self.publish_bytes["libGoodNative.dylib"] = self.native_bytes
+        (self.publish_dir / "libGoodNative.dylib").write_bytes(self.native_bytes)
+        self.write_archive(self.good_bytes)
+        self.write_inventory()
+        document = self.create(expected_rid="osx-arm64")
+        self.assertEqual(document["name"], "MaiksB-Studio-osx-arm64-artifact-file-evidence")
+        native_source = next(
+            entry for entry in document["files"]
+            if entry["fileName"] == "./runtimes/osx-arm64/native/libGoodNative.dylib"
+        )
+        native_output = next(
+            entry for entry in document["files"]
+            if entry["fileName"] == "./libGoodNative.dylib"
+        )
+        self.assertIn({
+            "spdxElementId": native_output["SPDXID"],
+            "relationshipType": "COPY_OF",
+            "relatedSpdxElement": native_source["SPDXID"],
+        }, document["relationships"])
+        self.assertTrue(self.delivery_dir.is_dir())
+
+    def test_osx_arm64_profile_rejects_wrong_rid_and_changed_publish_bytes_before_delivery(self):
+        self.rid = "osx-arm64"
+        self.publish_bytes["libGoodNative.dylib"] = self.native_bytes
+        (self.publish_dir / "libGoodNative.dylib").write_bytes(self.native_bytes)
+        self.write_archive(self.good_bytes)
+        self.write_inventory()
+        with self.assertRaisesRegex(ArtifactSbomError, "expected framework-dependent win-x64"):
+            self.create(expected_rid="win-x64")
+        self.assertFalse(self.delivery_dir.exists())
+
+        (self.publish_dir / "libGoodNative.dylib").write_bytes(b"changed synthetic macOS bytes")
+        with self.assertRaises((ArtifactSbomError, InventoryError)):
+            self.create(expected_rid="osx-arm64")
+        self.assertFalse(self.delivery_dir.exists())
+
+    def test_osx_arm64_cli_rejects_casefold_path_collisions_before_outputs(self):
+        self.rid = "osx-arm64"
+        self.publish_bytes["license"] = b"synthetic lowercase collision"
+        (self.publish_dir / "license").write_bytes(self.publish_bytes["license"])
+        self.write_inventory()
+        output_path = self.root / "osx-artifact.spdx.json"
+        result = self.run_cli(output_path, rid="osx-arm64")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("macOS delivery paths collide ignoring case", result.stderr)
+        self.assertFalse(self.delivery_dir.exists())
+        self.assertFalse(output_path.exists())
+
+    def test_osx_arm64_cli_rejects_casefold_file_directory_prefix_before_outputs(self):
+        self.rid = "osx-arm64"
+        self.publish_bytes["Licenses"] = b"synthetic file prefix collision"
+        (self.publish_dir / "Licenses").write_bytes(self.publish_bytes["Licenses"])
+        self.write_inventory()
+        output_path = self.root / "osx-prefix-artifact.spdx.json"
+        result = self.run_cli(output_path, rid="osx-arm64")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("macOS delivery file/directory prefix collision", result.stderr)
+        self.assertFalse(self.delivery_dir.exists())
+        self.assertFalse(output_path.exists())
 
     def test_win_x64_cli_rejects_case_insensitive_attachment_collision_before_outputs(self):
         self.rid = "win-x64"
