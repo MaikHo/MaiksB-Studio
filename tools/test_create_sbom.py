@@ -52,5 +52,9 @@ class CreateSbomTests(unittest.TestCase):
             self.assertEqual(project_edges, {ids[("Widget", "1.2.0")], ids[("Widget", "2.1.0")]})
 
 
+# Keep the existing CI entry point running the bounded artifact-file regressions too.
+from tools.test_create_linux_artifact_sbom import LinuxArtifactSbomTests  # noqa: E402,F401
+
+
 if __name__ == "__main__":
     unittest.main()
