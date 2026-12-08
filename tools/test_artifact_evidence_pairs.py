@@ -56,12 +56,19 @@ def validate_pair(pair: dict) -> tuple[int, int]:
 
     artifact = next(p for p in document["packages"] if p["SPDXID"] == "SPDXRef-Artifact")
     files = {f["SPDXID"]: f for f in document["files"]}
-    contained_ids = {
+    contains = [
         r["relatedSpdxElement"] for r in document["relationships"]
         if r["relationshipType"] == "CONTAINS" and r["spdxElementId"] == artifact["SPDXID"]
-    }
-    delivered = {files[item]["fileName"][2:]: files[item] for item in contained_ids}
-    published = {f["path"]: f["sha256"] for f in inventory["files"]}
+    ]
+    contained_ids = set(contains)
+    if len(contained_ids) != len(contains):
+        raise EvidencePairError(f"CONTAINS-Dateireferenz doppelt für {rid}")
+    delivery_records = [files[item] for item in contains]
+    delivered = {f["fileName"][2:]: f for f in delivery_records}
+    inventory_records = inventory["files"]
+    published = {f["path"]: f["sha256"] for f in inventory_records}
+    if len(published) != len(inventory_records) or len(delivered) != len(delivery_records):
+        raise EvidencePairError(f"Dateipfad doppelt in Evidenz für {rid}")
     if not set(published).issubset(delivered):
         raise EvidencePairError(f"Publishpfad fehlt in der SPDX-Liefermenge für {rid}")
     if len(delivered) - len(published) != 14:
@@ -74,6 +81,9 @@ def validate_pair(pair: dict) -> tuple[int, int]:
     copies = [r for r in document["relationships"] if r["relationshipType"] == "COPY_OF"]
     if len(copies) != EXPECTED[rid][3]:
         raise EvidencePairError(f"COPY_OF-Anzahl stimmt nicht für {rid}")
+    copy_pairs = {(r["spdxElementId"], r["relatedSpdxElement"]) for r in copies}
+    if len(copy_pairs) != len(copies):
+        raise EvidencePairError(f"COPY_OF-Beziehung doppelt für {rid}")
     for copy in copies:
         delivered_id, source_id = copy["spdxElementId"], copy["relatedSpdxElement"]
         if delivered_id not in contained_ids or source_id not in source_ids:
