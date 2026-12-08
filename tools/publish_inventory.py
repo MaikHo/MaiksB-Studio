@@ -1,4 +1,4 @@
-"""Create and verify a strict file inventory for this app's local linux-x64 or win-x64 publish."""
+"""Create and verify a strict file inventory for supported local framework-dependent publishes."""
 
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ EXPECTED_PROJECT_SIDE_OUTPUTS = {
     "MaiksB.Studio.deps.json": {"kind": "host-dependency-metadata"},
     "MaiksB.Studio.runtimeconfig.json": {"kind": "host-runtime-metadata"},
 }
-SUPPORTED_RIDS = ("linux-x64", "win-x64")
+SUPPORTED_RIDS = ("linux-x64", "win-x64", "osx-arm64")
 EXPECTED_TFM = ".NETCoreApp,Version=v10.0"
 
 

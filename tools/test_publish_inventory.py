@@ -30,6 +30,7 @@ class PublishInventoryTests(unittest.TestCase):
         with zipfile.ZipFile(self.archive, "w") as package:
             package.writestr("lib/net10.0/Good.dll", b"package asset")
             package.writestr("runtimes/win-x64/native/GoodNative.dll", b"windows native asset")
+            package.writestr("runtimes/osx-arm64/native/libGoodNative.dylib", b"macOS arm64 native asset")
         archive_bytes = self.archive.read_bytes()
         content_hash = "computed-nuget-content-hash-for-test"
         (package_dir / ".nupkg.metadata").write_text(json.dumps({"contentHash": content_hash}), encoding="utf-8")
@@ -48,6 +49,9 @@ class PublishInventoryTests(unittest.TestCase):
                     "runtimeTargets": {
                         "runtimes/win-x64/native/GoodNative.dll": {
                             "rid": "win-x64", "assetType": "native",
+                        },
+                        "runtimes/osx-arm64/native/libGoodNative.dylib": {
+                            "rid": "osx-arm64", "assetType": "native",
                         },
                     },
                 },
@@ -150,6 +154,36 @@ class PublishInventoryTests(unittest.TestCase):
         with self.assertRaisesRegex(inventory.InventoryError, expected):
             self.create(rid="win-x64")
 
+    def test_create_accepts_explicit_osx_arm64_target_and_native_asset(self):
+        self.set_deps_rid("osx-arm64")
+        (self.output / "libGoodNative.dylib").write_bytes(b"macOS arm64 native asset")
+        result = self.create(rid="osx-arm64")
+        records = {entry["path"]: entry for entry in result["files"]}
+        self.assertEqual(result["artifact"]["rid"], "osx-arm64")
+        self.assertEqual(len(records), 14)
+        native = records["libGoodNative.dylib"]["origin"]
+        self.assertEqual(native["kind"], "nuget-package-asset")
+        self.assertEqual(native["matches"][0]["archiveEntry"], "runtimes/osx-arm64/native/libGoodNative.dylib")
+
+    def test_create_rejects_osx_arm64_when_deps_select_another_rid_or_framework(self):
+        expected = r"Expected the exact \.NETCoreApp,Version=v10\.0/osx-arm64 runtime target"
+        with self.assertRaisesRegex(inventory.InventoryError, expected):
+            self.create(rid="osx-arm64")
+
+        self.set_deps_rid("osx-arm64")
+        self.set_deps_framework(".NETCoreApp,Version=v9.0")
+        with self.assertRaisesRegex(inventory.InventoryError, expected):
+            self.create(rid="osx-arm64")
+
+    def test_osx_arm64_rejects_missing_or_changed_native_asset(self):
+        self.set_deps_rid("osx-arm64")
+        with self.assertRaisesRegex(inventory.InventoryError, r"missing package assets=\['libGoodNative.dylib'\]"):
+            self.create(rid="osx-arm64")
+
+        (self.output / "libGoodNative.dylib").write_bytes(b"changed macOS arm64 asset")
+        with self.assertRaisesRegex(inventory.InventoryError, "Publish bytes do not match every selected package asset"):
+            self.create(rid="osx-arm64")
+
     def test_create_rejects_unsupported_rid(self):
         with self.assertRaisesRegex(inventory.InventoryError, "Unsupported RID: linux-arm64"):
             self.create(rid="linux-arm64")
@@ -169,7 +203,7 @@ class PublishInventoryTests(unittest.TestCase):
         )
         self.assertEqual(completed.returncode, 2)
         self.assertIn("invalid choice: 'linux-arm64'", completed.stderr)
-        self.assertIn("{linux-x64,win-x64}", completed.stderr)
+        self.assertIn("{linux-x64,win-x64,osx-arm64}", completed.stderr)
 
     def test_win_x64_rejects_missing_windows_native_asset(self):
         self.set_deps_rid("win-x64")
