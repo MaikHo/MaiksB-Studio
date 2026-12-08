@@ -37,6 +37,9 @@ case "$WORK_DIR/" in
   "$ROOT/"*) printf '%s\n' 'Temporary outputs must be outside the checkout.' >&2; exit 2 ;;
 esac
 trap 'rm -rf -- "$WORK_DIR"' EXIT
+DOTNET_CLI_HOME="$WORK_DIR/dotnet-cli-home"
+export DOTNET_CLI_HOME
+mkdir -p "$DOTNET_CLI_HOME"
 
 PUBLISH_DIR="$WORK_DIR/publish"
 ATTACHMENTS_DIR="$WORK_DIR/attachments"
