@@ -10,6 +10,9 @@ on:
 permissions:
   contents: read
 
+env:
+  AVALONIA_TELEMETRY_OPTOUT: '1'
+
 concurrency:
   group: desktop-ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true

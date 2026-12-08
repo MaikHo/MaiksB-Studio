@@ -4,6 +4,8 @@ import base64
 import hashlib
 import importlib.util
 import json
+import subprocess
+import sys
 import tempfile
 import unittest
 import zipfile
@@ -27,6 +29,7 @@ class PublishInventoryTests(unittest.TestCase):
         self.archive = package_dir / "goodpkg.1.2.3.nupkg"
         with zipfile.ZipFile(self.archive, "w") as package:
             package.writestr("lib/net10.0/Good.dll", b"package asset")
+            package.writestr("runtimes/win-x64/native/GoodNative.dll", b"windows native asset")
         archive_bytes = self.archive.read_bytes()
         content_hash = "computed-nuget-content-hash-for-test"
         (package_dir / ".nupkg.metadata").write_text(json.dumps({"contentHash": content_hash}), encoding="utf-8")
@@ -40,7 +43,14 @@ class PublishInventoryTests(unittest.TestCase):
         self.deps.write_text(json.dumps({
             "runtimeTarget": {"name": ".NETCoreApp,Version=v10.0/linux-x64"},
             "targets": {".NETCoreApp,Version=v10.0/linux-x64": {
-                "GoodPkg/1.2.3": {"runtime": {"lib/net10.0/Good.dll": {}}},
+                "GoodPkg/1.2.3": {
+                    "runtime": {"lib/net10.0/Good.dll": {}},
+                    "runtimeTargets": {
+                        "runtimes/win-x64/native/GoodNative.dll": {
+                            "rid": "win-x64", "assetType": "native",
+                        },
+                    },
+                },
                 "MaiksB.Studio/0.1.0": {
                     "runtime": {"MaiksB.Studio.dll": {}},
                     "resources": {"en/MaiksB.Studio.resources.dll": {"locale": "en"}},
@@ -79,12 +89,30 @@ class PublishInventoryTests(unittest.TestCase):
     def tearDown(self):
         self.temporary.cleanup()
 
-    def create(self):
+    def create(self, rid="linux-x64"):
         return inventory.create_inventory(
             self.output, self.deps, [self.lock], self.package_root, "synthetic-revision",
             "synthetic-tool-revision", "10.0.404",
             content_hash_provider=self.provider,
+            rid=rid,
         )
+
+    def set_deps_rid(self, rid):
+        data = json.loads(self.deps.read_text(encoding="utf-8"))
+        old_target = data["runtimeTarget"]["name"]
+        new_target = f".NETCoreApp,Version=v10.0/{rid}"
+        data["runtimeTarget"]["name"] = new_target
+        data["targets"][new_target] = data["targets"].pop(old_target)
+        self.deps.write_text(json.dumps(data), encoding="utf-8")
+
+    def set_deps_framework(self, framework):
+        data = json.loads(self.deps.read_text(encoding="utf-8"))
+        old_target = data["runtimeTarget"]["name"]
+        rid = old_target.rsplit("/", 1)[1]
+        new_target = f"{framework}/{rid}"
+        data["runtimeTarget"]["name"] = new_target
+        data["targets"][new_target] = data["targets"].pop(old_target)
+        self.deps.write_text(json.dumps(data), encoding="utf-8")
 
     def test_create_accepts_expected_package_and_explicit_project_files(self):
         result = self.create()
@@ -93,9 +121,66 @@ class PublishInventoryTests(unittest.TestCase):
         self.assertEqual(origins["Good.dll"], "nuget-package-asset")
         self.assertEqual(origins["MaiksB.Studio.dll"], "project-asset")
         self.assertEqual(len(result["files"]), 13)
+        self.assertEqual(result["artifact"]["rid"], "linux-x64")
+        self.assertNotIn("GoodNative.dll", {entry["path"] for entry in result["files"]})
         package = records["Good.dll"]["origin"]["matches"][0]
         self.assertEqual(package["computedNuGetContentHashSha512Base64"], package["cacheMetadataContentHashSha512Base64"])
         self.assertIn("completePackageArchiveSha256", package)
+
+    def test_create_accepts_explicit_win_x64_target_and_native_asset(self):
+        self.set_deps_rid("win-x64")
+        (self.output / "GoodNative.dll").write_bytes(b"windows native asset")
+        result = self.create(rid="win-x64")
+        records = {entry["path"]: entry for entry in result["files"]}
+        self.assertEqual(result["artifact"]["rid"], "win-x64")
+        self.assertEqual(len(records), 14)
+        native = records["GoodNative.dll"]["origin"]
+        self.assertEqual(native["kind"], "nuget-package-asset")
+        self.assertEqual(native["matches"][0]["archiveEntry"], "runtimes/win-x64/native/GoodNative.dll")
+
+    def test_create_rejects_win_rid_when_deps_select_linux(self):
+        expected = r"Expected the exact \.NETCoreApp,Version=v10\.0/win-x64 runtime target"
+        with self.assertRaisesRegex(inventory.InventoryError, expected):
+            self.create(rid="win-x64")
+
+    def test_create_rejects_wrong_framework_with_correct_win_rid(self):
+        self.set_deps_rid("win-x64")
+        self.set_deps_framework(".NETCoreApp,Version=v9.0")
+        expected = r"Expected the exact \.NETCoreApp,Version=v10\.0/win-x64 runtime target"
+        with self.assertRaisesRegex(inventory.InventoryError, expected):
+            self.create(rid="win-x64")
+
+    def test_create_rejects_unsupported_rid(self):
+        with self.assertRaisesRegex(inventory.InventoryError, "Unsupported RID: linux-arm64"):
+            self.create(rid="linux-arm64")
+
+    def test_cli_rejects_rid_outside_explicit_supported_set(self):
+        completed = subprocess.run(
+            [
+                sys.executable, str(Path(inventory.__file__)), "create",
+                "--publish-dir", str(self.output), "--deps", str(self.deps),
+                "--lock", str(self.lock), "--packages-root", str(self.package_root),
+                "--source-revision", "synthetic-revision",
+                "--inventory-tool-revision", "synthetic-tool-revision",
+                "--dotnet-sdk-version", "10.0.404", "--rid", "linux-arm64",
+                "--output", str(self.manifest),
+            ],
+            check=False, capture_output=True, text=True,
+        )
+        self.assertEqual(completed.returncode, 2)
+        self.assertIn("invalid choice: 'linux-arm64'", completed.stderr)
+        self.assertIn("{linux-x64,win-x64}", completed.stderr)
+
+    def test_win_x64_rejects_missing_windows_native_asset(self):
+        self.set_deps_rid("win-x64")
+        with self.assertRaisesRegex(inventory.InventoryError, r"missing package assets=\['GoodNative.dll'\]"):
+            self.create(rid="win-x64")
+
+    def test_win_x64_rejects_changed_windows_native_asset(self):
+        self.set_deps_rid("win-x64")
+        (self.output / "GoodNative.dll").write_bytes(b"altered windows native asset")
+        with self.assertRaisesRegex(inventory.InventoryError, "Publish bytes do not match every selected package asset"):
+            self.create(rid="win-x64")
 
     def test_create_rejects_computed_nuget_hash_that_differs_from_lock(self):
         wrong_hash = lambda archives: {str(path.resolve()): "wrong-calculated-value" for path in archives}

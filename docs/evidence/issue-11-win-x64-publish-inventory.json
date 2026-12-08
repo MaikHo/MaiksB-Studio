@@ -1,0 +1,890 @@
+{
+  "artifact": {
+    "dotnetSdkVersion": "10.0.404",
+    "inventoryToolRevision": "677949284490aca1f03ff6fc0d332c3357dd4362",
+    "mode": "framework-dependent",
+    "project": "src/MaiksB.Studio/MaiksB.Studio.csproj",
+    "rid": "win-x64",
+    "runtimeTarget": ".NETCoreApp,Version=v10.0/win-x64",
+    "sourceRevision": "677949284490aca1f03ff6fc0d332c3357dd4362",
+    "wholeArchiveSha256": null,
+    "wholeArchiveSha256Note": "No archive is created by this local publish check; this is not the NuGet package archive hash."
+  },
+  "files": [
+    {
+      "origin": {
+        "kind": "nuget-package-asset",
+        "matches": [
+          {
+            "archiveEntry": "lib/net8.0/Avalonia.Base.dll",
+            "cacheMetadataContentHashSha512Base64": "YfaTrUxcmVTsGOw2YqdZyunHqZArK16m1pYfNIBvyvAgX89Pzd3A1PgoMkf64u7scL23IN6HkfqhZeFcbYWLoA==",
+            "completePackageArchiveSha256": "6e3487f1110778ad7d6e1f0869c9b29650cf696343f9325d92128673c2d5be31",
+            "completePackageArchiveSha512Base64": "qTMleFpCyQzcf9OmWfC/TXE5c/UUYXaPqme0rnl1ny5NvKuQif6ZiQNanODJwf0K2CbukZxqakOQcoIMECqIRQ==",
+            "computedNuGetContentHashSha512Base64": "YfaTrUxcmVTsGOw2YqdZyunHqZArK16m1pYfNIBvyvAgX89Pzd3A1PgoMkf64u7scL23IN6HkfqhZeFcbYWLoA==",
+            "packageId": "Avalonia",
+            "version": "11.3.9"
+          }
+        ]
+      },
+      "path": "Avalonia.Base.dll",
+      "sha256": "d453ec090ab58d2a6bc85e84738c6c96f8a9e94789c31fd94a9a071d5314dd0b",
+      "sizeBytes": 2119168
+    },
+    {
+      "origin": {
+        "kind": "nuget-package-asset",
+        "matches": [
+          {
+            "archiveEntry": "lib/net8.0/Avalonia.Controls.dll",
+            "cacheMetadataContentHashSha512Base64": "YfaTrUxcmVTsGOw2YqdZyunHqZArK16m1pYfNIBvyvAgX89Pzd3A1PgoMkf64u7scL23IN6HkfqhZeFcbYWLoA==",
+            "completePackageArchiveSha256": "6e3487f1110778ad7d6e1f0869c9b29650cf696343f9325d92128673c2d5be31",
+            "completePackageArchiveSha512Base64": "qTMleFpCyQzcf9OmWfC/TXE5c/UUYXaPqme0rnl1ny5NvKuQif6ZiQNanODJwf0K2CbukZxqakOQcoIMECqIRQ==",
+            "computedNuGetContentHashSha512Base64": "YfaTrUxcmVTsGOw2YqdZyunHqZArK16m1pYfNIBvyvAgX89Pzd3A1PgoMkf64u7scL23IN6HkfqhZeFcbYWLoA==",
+            "packageId": "Avalonia",
+            "version": "11.3.9"
+          }
+        ]
+      },
+      "path": "Avalonia.Controls.dll",
+      "sha256": "5a3c6b28669a259e8928a1b8d68b64b93c97bd836e094136cef0f2ceb03be3e8",
+      "sizeBytes": 1078272
+    },
+    {
+      "origin": {
+        "kind": "nuget-package-asset",
+        "matches": [
+          {
+            "archiveEntry": "lib/net8.0/Avalonia.DesignerSupport.dll",
+            "cacheMetadataContentHashSha512Base64": "YfaTrUxcmVTsGOw2YqdZyunHqZArK16m1pYfNIBvyvAgX89Pzd3A1PgoMkf64u7scL23IN6HkfqhZeFcbYWLoA==",
+            "completePackageArchiveSha256": "6e3487f1110778ad7d6e1f0869c9b29650cf696343f9325d92128673c2d5be31",
+            "completePackageArchiveSha512Base64": "qTMleFpCyQzcf9OmWfC/TXE5c/UUYXaPqme0rnl1ny5NvKuQif6ZiQNanODJwf0K2CbukZxqakOQcoIMECqIRQ==",
+            "computedNuGetContentHashSha512Base64": "YfaTrUxcmVTsGOw2YqdZyunHqZArK16m1pYfNIBvyvAgX89Pzd3A1PgoMkf64u7scL23IN6HkfqhZeFcbYWLoA==",
+            "packageId": "Avalonia",
+            "version": "11.3.9"
+          }
+        ]
+      },
+      "path": "Avalonia.DesignerSupport.dll",
+      "sha256": "ca34c23e6ec7188969146933e8784fbf587699b370580d529dcefa77e967e856",
+      "sizeBytes": 209920
+    },
+    {
+      "origin": {
+        "kind": "nuget-package-asset",
+        "matches": [
+          {
+            "archiveEntry": "lib/net8.0/Avalonia.Desktop.dll",
+            "cacheMetadataContentHashSha512Base64": "zOHbAssjjLz85a2RONK2UMfV/uqMtot9lxcUrSrwa3SneEm8ALeg6Pewc0u/YqvVRI5pyTm4HCtN9w5yRK0uZg==",
+            "completePackageArchiveSha256": "89be29b2e79c8c15caa30d140baa17bdc54d862cc52a891a74256a9b0c90b427",
+            "completePackageArchiveSha512Base64": "ksXPQ7kxwZHNUlc8ivJN6uHs2v2lG6AAkFr0LvbMr/mlFGRLaMg0/NmVOJJCGfF9xs/ls9uYdNyjgNUbhbrRSQ==",
+            "computedNuGetContentHashSha512Base64": "zOHbAssjjLz85a2RONK2UMfV/uqMtot9lxcUrSrwa3SneEm8ALeg6Pewc0u/YqvVRI5pyTm4HCtN9w5yRK0uZg==",
+            "packageId": "Avalonia.Desktop",
+            "version": "11.3.9"
+          }
+        ]
+      },
+      "path": "Avalonia.Desktop.dll",
+      "sha256": "aa8b7ab2a19986f0fed528ebc50da0d850cfa10b8638269b348e6edf4294a958",
+      "sizeBytes": 15360
+    },
+    {
+      "origin": {
+        "kind": "nuget-package-asset",
+        "matches": [
+          {
+            "archiveEntry": "lib/net8.0/Avalonia.Dialogs.dll",
+            "cacheMetadataContentHashSha512Base64": "YfaTrUxcmVTsGOw2YqdZyunHqZArK16m1pYfNIBvyvAgX89Pzd3A1PgoMkf64u7scL23IN6HkfqhZeFcbYWLoA==",
+            "completePackageArchiveSha256": "6e3487f1110778ad7d6e1f0869c9b29650cf696343f9325d92128673c2d5be31",
+            "completePackageArchiveSha512Base64": "qTMleFpCyQzcf9OmWfC/TXE5c/UUYXaPqme0rnl1ny5NvKuQif6ZiQNanODJwf0K2CbukZxqakOQcoIMECqIRQ==",
+            "computedNuGetContentHashSha512Base64": "YfaTrUxcmVTsGOw2YqdZyunHqZArK16m1pYfNIBvyvAgX89Pzd3A1PgoMkf64u7scL23IN6HkfqhZeFcbYWLoA==",
+            "packageId": "Avalonia",
+            "version": "11.3.9"
+          }
+        ]
+      },
+      "path": "Avalonia.Dialogs.dll",
+      "sha256": "d10c42d721d6c0887b7d978c6c69f348eb915ce7a4c1b87ab415d1ecf7098e91",
+      "sizeBytes": 244736
+    },
+    {
+      "origin": {
+        "kind": "nuget-package-asset",
+        "matches": [
+          {
+            "archiveEntry": "lib/net8.0/Avalonia.FreeDesktop.dll",
+            "cacheMetadataContentHashSha512Base64": "PLFQTyzo9T7PpFgE0vYgWjxOXAKwStUxMDdLZAw3vaczKBheUNj2sINiFo60dYPMbW9f2yAVHfHcnReRsjuLDg==",
+            "completePackageArchiveSha256": "f9a751dc4ac7aa8a9304027984c8b23fa79f5ff84201c5960a8c02a80d01c6bc",
+            "completePackageArchiveSha512Base64": "glqbXfr+To/BxHIXpfWLGQW8VUz7JbCnHcytCYODBnkJ9kOYGuJI6Kz1UDNuH9EdwfJzx+ZeRZg1a2cHfvqi8A==",
+            "computedNuGetContentHashSha512Base64": "PLFQTyzo9T7PpFgE0vYgWjxOXAKwStUxMDdLZAw3vaczKBheUNj2sINiFo60dYPMbW9f2yAVHfHcnReRsjuLDg==",
+            "packageId": "Avalonia.FreeDesktop",
+            "version": "11.3.9"
+          }
+        ]
+      },
+      "path": "Avalonia.FreeDesktop.dll",
+      "sha256": "2cd047054848da15faf8d06c6b85673283715afd9e6b1a8bdf89ea49b3e3825c",
+      "sizeBytes": 200704
+    },
+    {
+      "origin": {
+        "kind": "nuget-package-asset",
+        "matches": [
+          {
+            "archiveEntry": "lib/net8.0/Avalonia.Markup.Xaml.dll",
+            "cacheMetadataContentHashSha512Base64": "YfaTrUxcmVTsGOw2YqdZyunHqZArK16m1pYfNIBvyvAgX89Pzd3A1PgoMkf64u7scL23IN6HkfqhZeFcbYWLoA==",
+            "completePackageArchiveSha256": "6e3487f1110778ad7d6e1f0869c9b29650cf696343f9325d92128673c2d5be31",
+            "completePackageArchiveSha512Base64": "qTMleFpCyQzcf9OmWfC/TXE5c/UUYXaPqme0rnl1ny5NvKuQif6ZiQNanODJwf0K2CbukZxqakOQcoIMECqIRQ==",
+            "computedNuGetContentHashSha512Base64": "YfaTrUxcmVTsGOw2YqdZyunHqZArK16m1pYfNIBvyvAgX89Pzd3A1PgoMkf64u7scL23IN6HkfqhZeFcbYWLoA==",
+            "packageId": "Avalonia",
+            "version": "11.3.9"
+          }
+        ]
+      },
+      "path": "Avalonia.Markup.Xaml.dll",
+      "sha256": "c29f9c3b59c4ff46819d92f27d59a5c5c6416a23d1dd8965520d4d64e6c41c66",
+      "sizeBytes": 84992
+    },
+    {
+      "origin": {
+        "kind": "nuget-package-asset",
+        "matches": [
+          {
+            "archiveEntry": "lib/net8.0/Avalonia.Markup.dll",
+            "cacheMetadataContentHashSha512Base64": "YfaTrUxcmVTsGOw2YqdZyunHqZArK16m1pYfNIBvyvAgX89Pzd3A1PgoMkf64u7scL23IN6HkfqhZeFcbYWLoA==",
+            "completePackageArchiveSha256": "6e3487f1110778ad7d6e1f0869c9b29650cf696343f9325d92128673c2d5be31",
+            "completePackageArchiveSha512Base64": "qTMleFpCyQzcf9OmWfC/TXE5c/UUYXaPqme0rnl1ny5NvKuQif6ZiQNanODJwf0K2CbukZxqakOQcoIMECqIRQ==",
+            "computedNuGetContentHashSha512Base64": "YfaTrUxcmVTsGOw2YqdZyunHqZArK16m1pYfNIBvyvAgX89Pzd3A1PgoMkf64u7scL23IN6HkfqhZeFcbYWLoA==",
+            "packageId": "Avalonia",
+            "version": "11.3.9"
+          }
+        ]
+      },
+      "path": "Avalonia.Markup.dll",
+      "sha256": "3fc39fc8eb4ca67c9f7e47136cbf0ab78915761f767dc207c3377f6899bff551",
+      "sizeBytes": 65536
+    },
+    {
+      "origin": {
+        "kind": "nuget-package-asset",
+        "matches": [
+          {
+            "archiveEntry": "lib/net8.0/Avalonia.Metal.dll",
+            "cacheMetadataContentHashSha512Base64": "YfaTrUxcmVTsGOw2YqdZyunHqZArK16m1pYfNIBvyvAgX89Pzd3A1PgoMkf64u7scL23IN6HkfqhZeFcbYWLoA==",
+            "completePackageArchiveSha256": "6e3487f1110778ad7d6e1f0869c9b29650cf696343f9325d92128673c2d5be31",
+            "completePackageArchiveSha512Base64": "qTMleFpCyQzcf9OmWfC/TXE5c/UUYXaPqme0rnl1ny5NvKuQif6ZiQNanODJwf0K2CbukZxqakOQcoIMECqIRQ==",
+            "computedNuGetContentHashSha512Base64": "YfaTrUxcmVTsGOw2YqdZyunHqZArK16m1pYfNIBvyvAgX89Pzd3A1PgoMkf64u7scL23IN6HkfqhZeFcbYWLoA==",
+            "packageId": "Avalonia",
+            "version": "11.3.9"
+          }
+        ]
+      },
+      "path": "Avalonia.Metal.dll",
+      "sha256": "7d621e9fb06a90aa343f6bf31e0364b0e31a64cbc7982df3dde7b8689808b609",
+      "sizeBytes": 15360
+    },
+    {
+      "origin": {
+        "kind": "nuget-package-asset",
+        "matches": [
+          {
+            "archiveEntry": "lib/net8.0/Avalonia.MicroCom.dll",
+            "cacheMetadataContentHashSha512Base64": "YfaTrUxcmVTsGOw2YqdZyunHqZArK16m1pYfNIBvyvAgX89Pzd3A1PgoMkf64u7scL23IN6HkfqhZeFcbYWLoA==",
+            "completePackageArchiveSha256": "6e3487f1110778ad7d6e1f0869c9b29650cf696343f9325d92128673c2d5be31",
+            "completePackageArchiveSha512Base64": "qTMleFpCyQzcf9OmWfC/TXE5c/UUYXaPqme0rnl1ny5NvKuQif6ZiQNanODJwf0K2CbukZxqakOQcoIMECqIRQ==",
+            "computedNuGetContentHashSha512Base64": "YfaTrUxcmVTsGOw2YqdZyunHqZArK16m1pYfNIBvyvAgX89Pzd3A1PgoMkf64u7scL23IN6HkfqhZeFcbYWLoA==",
+            "packageId": "Avalonia",
+            "version": "11.3.9"
+          }
+        ]
+      },
+      "path": "Avalonia.MicroCom.dll",
+      "sha256": "85e6403f358955d9600f9006ab62c746c6d68e63abfe46bea936e88a47b4d746",
+      "sizeBytes": 15872
+    },
+    {
+      "origin": {
+        "kind": "nuget-package-asset",
+        "matches": [
+          {
+            "archiveEntry": "lib/net8.0/Avalonia.Native.dll",
+            "cacheMetadataContentHashSha512Base64": "l8hIlbLOMRVPM0RPX1Er+qnhoGi8TcfTe60f7sxsAbVbvVFC1hdzCya0SyU+F2nWLoFH8AF2/KRPbkM2f4OjXw==",
+            "completePackageArchiveSha256": "710f7f30a674de368ba801910cb0b3c2ce4e7cffe648ea0f46bd4ec573466b7a",
+            "completePackageArchiveSha512Base64": "TkdcBFQYrosKclQBJ1rGhlW/kRxT55dtaRgUvDFurE81+06Wr0Ph/vz09HAvMsBV0Ts4C8JfwqlhFdUG85SUXA==",
+            "computedNuGetContentHashSha512Base64": "l8hIlbLOMRVPM0RPX1Er+qnhoGi8TcfTe60f7sxsAbVbvVFC1hdzCya0SyU+F2nWLoFH8AF2/KRPbkM2f4OjXw==",
+            "packageId": "Avalonia.Native",
+            "version": "11.3.9"
+          }
+        ]
+      },
+      "path": "Avalonia.Native.dll",
+      "sha256": "07e9edd2130e8241e0a48375374da36de260b429aa803859333c9949e9607cb1",
+      "sizeBytes": 332288
+    },
+    {
+      "origin": {
+        "kind": "nuget-package-asset",
+        "matches": [
+          {
+            "archiveEntry": "lib/net8.0/Avalonia.OpenGL.dll",
+            "cacheMetadataContentHashSha512Base64": "YfaTrUxcmVTsGOw2YqdZyunHqZArK16m1pYfNIBvyvAgX89Pzd3A1PgoMkf64u7scL23IN6HkfqhZeFcbYWLoA==",
+            "completePackageArchiveSha256": "6e3487f1110778ad7d6e1f0869c9b29650cf696343f9325d92128673c2d5be31",
+            "completePackageArchiveSha512Base64": "qTMleFpCyQzcf9OmWfC/TXE5c/UUYXaPqme0rnl1ny5NvKuQif6ZiQNanODJwf0K2CbukZxqakOQcoIMECqIRQ==",
+            "computedNuGetContentHashSha512Base64": "YfaTrUxcmVTsGOw2YqdZyunHqZArK16m1pYfNIBvyvAgX89Pzd3A1PgoMkf64u7scL23IN6HkfqhZeFcbYWLoA==",
+            "packageId": "Avalonia",
+            "version": "11.3.9"
+          }
+        ]
+      },
+      "path": "Avalonia.OpenGL.dll",
+      "sha256": "57285ee1ff2aba45edfd2395ecb53a4c2a18ff2c162463ebfa686d84ae8843db",
+      "sizeBytes": 115712
+    },
+    {
+      "origin": {
+        "kind": "nuget-package-asset",
+        "matches": [
+          {
+            "archiveEntry": "lib/net8.0/Avalonia.ReactiveUI.dll",
+            "cacheMetadataContentHashSha512Base64": "Butgdd/wqpZ9QFHAaoOC8qOMTryYoIPeCXrXrV6qf5At4lCEkqcmAe1pRmdqpgeA4e4t19tjbXMElKj28jmhPg==",
+            "completePackageArchiveSha256": "5600da4926c173be8c4bb9a45e7b8de58d83ea126c1ae481c3c05e67c8134474",
+            "completePackageArchiveSha512Base64": "nnoiiu2J0azW3jCP9b01ZxnbxM/zgYTVo7Vs6b+mW9E8OAixkZ1Tnsc0kiPpd6mTnST3mD0UbxsyyqouOzT7Lw==",
+            "computedNuGetContentHashSha512Base64": "Butgdd/wqpZ9QFHAaoOC8qOMTryYoIPeCXrXrV6qf5At4lCEkqcmAe1pRmdqpgeA4e4t19tjbXMElKj28jmhPg==",
+            "packageId": "Avalonia.ReactiveUI",
+            "version": "11.3.9"
+          }
+        ]
+      },
+      "path": "Avalonia.ReactiveUI.dll",
+      "sha256": "7b5b81477ac5377c1442d990141a3d3d64873d1db4618ec7f13e56a70eedaf19",
+      "sizeBytes": 35840
+    },
+    {
+      "origin": {
+        "kind": "nuget-package-asset",
+        "matches": [
+          {
+            "archiveEntry": "lib/net8.0/Avalonia.Remote.Protocol.dll",
+            "cacheMetadataContentHashSha512Base64": "2XVLTSNa+Nvwu4D8NqqdudhllTaCRA9ZKlLZZvYLZeuLlzg7OcAV+df/biHQc6AqOv7iMFR9K5Zt3wG0EF4KfQ==",
+            "completePackageArchiveSha256": "1f11cdf754f405b40c91c670a33b95390c26cb09b5a1ac932d8bd4a33c2dd49d",
+            "completePackageArchiveSha512Base64": "DNugtuQNW3QAO1rHq76TetS4InZ+UzwWLGK6vxNPLgL+obo0rCHKpLiHpRS6NVnJnQ7Hwxf9JdqpS6OCj7c5uQ==",
+            "computedNuGetContentHashSha512Base64": "2XVLTSNa+Nvwu4D8NqqdudhllTaCRA9ZKlLZZvYLZeuLlzg7OcAV+df/biHQc6AqOv7iMFR9K5Zt3wG0EF4KfQ==",
+            "packageId": "Avalonia.Remote.Protocol",
+            "version": "11.3.9"
+          }
+        ]
+      },
+      "path": "Avalonia.Remote.Protocol.dll",
+      "sha256": "faf7ffaddbcf5389de76b02df4b0373e759d19e2123e6400130801135596683b",
+      "sizeBytes": 70144
+    },
+    {
+      "origin": {
+        "kind": "nuget-package-asset",
+        "matches": [
+          {
+            "archiveEntry": "lib/net8.0/Avalonia.Skia.dll",
+            "cacheMetadataContentHashSha512Base64": "8Jg1D9RxL377uUz8kiJcgvTfc/jQKF1jvNTkih+lRFmjMA8ZdLt4ZB5E6Yd6lIRH25DbE/4+oHe8pKHey3LfgQ==",
+            "completePackageArchiveSha256": "2822f52cd51dda2fb9d2f4290e07c8f9a324201516b71131cae738dd020adb5a",
+            "completePackageArchiveSha512Base64": "opVk9bDwzE69XRX7sYsH104slBjNmJnIsErjWtecTGXrqzAFqGMwUSH6CeGRwSkUoGShAl8tQ7167fuW+ZviDA==",
+            "computedNuGetContentHashSha512Base64": "8Jg1D9RxL377uUz8kiJcgvTfc/jQKF1jvNTkih+lRFmjMA8ZdLt4ZB5E6Yd6lIRH25DbE/4+oHe8pKHey3LfgQ==",
+            "packageId": "Avalonia.Skia",
+            "version": "11.3.9"
+          }
+        ]
+      },
+      "path": "Avalonia.Skia.dll",
+      "sha256": "2d762551ca0264d1f61abbb6448c8b31a1d6fa7251a2d4901ab84a4bc2f1de0c",
+      "sizeBytes": 132608
+    },
+    {
+      "origin": {
+        "kind": "nuget-package-asset",
+        "matches": [
+          {
+            "archiveEntry": "lib/net8.0/Avalonia.Themes.Fluent.dll",
+            "cacheMetadataContentHashSha512Base64": "XSgQxSRKgK/yNhkKa1rGuEUDISi+VNxwoj1pq4JUhFd1XXk/dqGsc4MfESItwTyGEYJH+HDbWfWEPVDDxAfUJg==",
+            "completePackageArchiveSha256": "e07b8d3ff9d207b4fe9fd2994205cdbdb82e746dde2139c30028fc636355e8e5",
+            "completePackageArchiveSha512Base64": "0ESJNtv7VPKuLaTM+ei6yBFqm3tWHKkEhvYdXhzungf6o23+GHsnq2Ij0vtudFfIo1ZITKQwuhRSXhOI38QOsQ==",
+            "computedNuGetContentHashSha512Base64": "XSgQxSRKgK/yNhkKa1rGuEUDISi+VNxwoj1pq4JUhFd1XXk/dqGsc4MfESItwTyGEYJH+HDbWfWEPVDDxAfUJg==",
+            "packageId": "Avalonia.Themes.Fluent",
+            "version": "11.3.9"
+          }
+        ]
+      },
+      "path": "Avalonia.Themes.Fluent.dll",
+      "sha256": "5584b5ee27fcc8c7131e1d0a7b7f33784e30de11a74eb5922a6b859399ca3154",
+      "sizeBytes": 586752
+    },
+    {
+      "origin": {
+        "kind": "nuget-package-asset",
+        "matches": [
+          {
+            "archiveEntry": "lib/net8.0/Avalonia.Vulkan.dll",
+            "cacheMetadataContentHashSha512Base64": "YfaTrUxcmVTsGOw2YqdZyunHqZArK16m1pYfNIBvyvAgX89Pzd3A1PgoMkf64u7scL23IN6HkfqhZeFcbYWLoA==",
+            "completePackageArchiveSha256": "6e3487f1110778ad7d6e1f0869c9b29650cf696343f9325d92128673c2d5be31",
+            "completePackageArchiveSha512Base64": "qTMleFpCyQzcf9OmWfC/TXE5c/UUYXaPqme0rnl1ny5NvKuQif6ZiQNanODJwf0K2CbukZxqakOQcoIMECqIRQ==",
+            "computedNuGetContentHashSha512Base64": "YfaTrUxcmVTsGOw2YqdZyunHqZArK16m1pYfNIBvyvAgX89Pzd3A1PgoMkf64u7scL23IN6HkfqhZeFcbYWLoA==",
+            "packageId": "Avalonia",
+            "version": "11.3.9"
+          }
+        ]
+      },
+      "path": "Avalonia.Vulkan.dll",
+      "sha256": "8595609e263e114d264d078d151e7e11c3f2d98e275eca832b94a72ddcf02067",
+      "sizeBytes": 190464
+    },
+    {
+      "origin": {
+        "kind": "nuget-package-asset",
+        "matches": [
+          {
+            "archiveEntry": "lib/net8.0/Avalonia.Win32.Automation.dll",
+            "cacheMetadataContentHashSha512Base64": "gWOlzYCO1278eRwnvlmGd346nUgWu30MetwfMmBZ4flQrjoQNXB5rUrpQxLS1egyvpupkeUSFDuyJSK/qqcX/g==",
+            "completePackageArchiveSha256": "3b0590ca63cb98ddfadaf303ea4664f1d043ffe952a6f1aa216d13fc0aae6228",
+            "completePackageArchiveSha512Base64": "v7l+M9LCwDgjN6MqnmyckRQjMKIIOYthwdgXC2FR6v9TkH0PH6HkUivNVNHIYo6Qzo1m4Kjf4W2f/j6zMt4JPw==",
+            "computedNuGetContentHashSha512Base64": "gWOlzYCO1278eRwnvlmGd346nUgWu30MetwfMmBZ4flQrjoQNXB5rUrpQxLS1egyvpupkeUSFDuyJSK/qqcX/g==",
+            "packageId": "Avalonia.Win32",
+            "version": "11.3.9"
+          }
+        ]
+      },
+      "path": "Avalonia.Win32.Automation.dll",
+      "sha256": "c85c991b8a82ead458c6d9d14bc56864d3a3406ef36bc43872fcdc340a89b0de",
+      "sizeBytes": 114176
+    },
+    {
+      "origin": {
+        "kind": "nuget-package-asset",
+        "matches": [
+          {
+            "archiveEntry": "lib/net8.0/Avalonia.Win32.dll",
+            "cacheMetadataContentHashSha512Base64": "gWOlzYCO1278eRwnvlmGd346nUgWu30MetwfMmBZ4flQrjoQNXB5rUrpQxLS1egyvpupkeUSFDuyJSK/qqcX/g==",
+            "completePackageArchiveSha256": "3b0590ca63cb98ddfadaf303ea4664f1d043ffe952a6f1aa216d13fc0aae6228",
+            "completePackageArchiveSha512Base64": "v7l+M9LCwDgjN6MqnmyckRQjMKIIOYthwdgXC2FR6v9TkH0PH6HkUivNVNHIYo6Qzo1m4Kjf4W2f/j6zMt4JPw==",
+            "computedNuGetContentHashSha512Base64": "gWOlzYCO1278eRwnvlmGd346nUgWu30MetwfMmBZ4flQrjoQNXB5rUrpQxLS1egyvpupkeUSFDuyJSK/qqcX/g==",
+            "packageId": "Avalonia.Win32",
+            "version": "11.3.9"
+          }
+        ]
+      },
+      "path": "Avalonia.Win32.dll",
+      "sha256": "de19a57a6e61b108ee5a65f84fa370af3a1693602c279a0df64f99cd971384f1",
+      "sizeBytes": 918528
+    },
+    {
+      "origin": {
+        "kind": "nuget-package-asset",
+        "matches": [
+          {
+            "archiveEntry": "lib/net8.0/Avalonia.X11.dll",
+            "cacheMetadataContentHashSha512Base64": "YurSHKV585ydR7CaifcHroY2ujZJR4LZpDtHW9KOCowMcFhbzXNSI0unxAyF5nMQbzg96Itl4gopDX7LulzuLg==",
+            "completePackageArchiveSha256": "07c3fe9b65723f05c2c9558600a7b0642a8ef1fc9c8185a35b1f37d156d1efd0",
+            "completePackageArchiveSha512Base64": "avyoHUTdzFurvb1mG/t5hHA9M7Fitdyy6p7WR3vyM3ZLBCc4biQY8VWWw1zniSw7KGwGBs5GrL/2ztzgY5rWKQ==",
+            "computedNuGetContentHashSha512Base64": "YurSHKV585ydR7CaifcHroY2ujZJR4LZpDtHW9KOCowMcFhbzXNSI0unxAyF5nMQbzg96Itl4gopDX7LulzuLg==",
+            "packageId": "Avalonia.X11",
+            "version": "11.3.9"
+          }
+        ]
+      },
+      "path": "Avalonia.X11.dll",
+      "sha256": "6748a7d514182cdda83339def537f7e749defc48637676dff710c19fc7909075",
+      "sizeBytes": 359936
+    },
+    {
+      "origin": {
+        "kind": "nuget-package-asset",
+        "matches": [
+          {
+            "archiveEntry": "lib/net8.0/Avalonia.dll",
+            "cacheMetadataContentHashSha512Base64": "YfaTrUxcmVTsGOw2YqdZyunHqZArK16m1pYfNIBvyvAgX89Pzd3A1PgoMkf64u7scL23IN6HkfqhZeFcbYWLoA==",
+            "completePackageArchiveSha256": "6e3487f1110778ad7d6e1f0869c9b29650cf696343f9325d92128673c2d5be31",
+            "completePackageArchiveSha512Base64": "qTMleFpCyQzcf9OmWfC/TXE5c/UUYXaPqme0rnl1ny5NvKuQif6ZiQNanODJwf0K2CbukZxqakOQcoIMECqIRQ==",
+            "computedNuGetContentHashSha512Base64": "YfaTrUxcmVTsGOw2YqdZyunHqZArK16m1pYfNIBvyvAgX89Pzd3A1PgoMkf64u7scL23IN6HkfqhZeFcbYWLoA==",
+            "packageId": "Avalonia",
+            "version": "11.3.9"
+          }
+        ]
+      },
+      "path": "Avalonia.dll",
+      "sha256": "77b91392ed11d3f8debc0b3534d5539b312b04937197d35e616e54b3f12ec586",
+      "sizeBytes": 4096
+    },
+    {
+      "origin": {
+        "kind": "nuget-package-asset",
+        "matches": [
+          {
+            "archiveEntry": "lib/net8.0/DynamicData.dll",
+            "cacheMetadataContentHashSha512Base64": "Mn1+fU/jqxgONEJq8KLQPGWEi7g/hUVTbjZyn4QM0sWWDAVOHPO9WjXWORSykwdfg/6S3GM15qsfz+2EvO+QAQ==",
+            "completePackageArchiveSha256": "afe85a1f95659991494c427751e76c6326f0fa875d9ff092bdf9bac7b3ebad0e",
+            "completePackageArchiveSha512Base64": "5cdhNP+8Nr+akLWzMJHDJMZWhnJtOq8igQ1z/90m3Io00bDdlvGNF/Fe/gkjazEltpecx4MGKsglWaUNF5jz3g==",
+            "computedNuGetContentHashSha512Base64": "Mn1+fU/jqxgONEJq8KLQPGWEi7g/hUVTbjZyn4QM0sWWDAVOHPO9WjXWORSykwdfg/6S3GM15qsfz+2EvO+QAQ==",
+            "packageId": "DynamicData",
+            "version": "8.4.1"
+          }
+        ]
+      },
+      "path": "DynamicData.dll",
+      "sha256": "c40db5b6e03fa916d665b03dc68a1bfdaa79b370ed35cfd1e5dbbe20060ac0df",
+      "sizeBytes": 906752
+    },
+    {
+      "origin": {
+        "kind": "nuget-package-asset",
+        "matches": [
+          {
+            "archiveEntry": "lib/net8.0/HarfBuzzSharp.dll",
+            "cacheMetadataContentHashSha512Base64": "tLZN66oe/uiRPTZfrCU4i8ScVGwqHNh5MHrXj0yVf4l7Mz0FhTGnQ71RGySROTmdognAs0JtluHkL41pIabWuQ==",
+            "completePackageArchiveSha256": "eb5e32bfa6caf729e17549ef5b8c08920a417b6b2a4e1dbc53d7036737613dcd",
+            "completePackageArchiveSha512Base64": "7R2URHlW+llcSGf+PutKe2fJfgDg2lpydiNiISy/JeYr5ZNuWWF8lKHL1Oa70KyQKFTQ02hmvZIO1qha5mOsjA==",
+            "computedNuGetContentHashSha512Base64": "tLZN66oe/uiRPTZfrCU4i8ScVGwqHNh5MHrXj0yVf4l7Mz0FhTGnQ71RGySROTmdognAs0JtluHkL41pIabWuQ==",
+            "packageId": "HarfBuzzSharp",
+            "version": "8.3.1.1"
+          }
+        ]
+      },
+      "path": "HarfBuzzSharp.dll",
+      "sha256": "951fdc1c6db0bad84ae9329297dec0fcd38e1105ee477479ec66b8900e2f3bb5",
+      "sizeBytes": 122440
+    },
+    {
+      "origin": {
+        "archiveEntry": "MaiksB.Studio.Core.dll",
+        "assetKind": "runtime",
+        "kind": "project-asset",
+        "library": "MaiksB.Studio.Core/0.1.0"
+      },
+      "path": "MaiksB.Studio.Core.dll",
+      "sha256": "c02502bddf8eb43871dfb6e4c708dc9983630cb2fe79dcef39c16231351209ef",
+      "sizeBytes": 79360
+    },
+    {
+      "origin": {
+        "assembly": "MaiksB.Studio.Core.dll",
+        "kind": "project-symbol"
+      },
+      "path": "MaiksB.Studio.Core.pdb",
+      "sha256": "9871add1195714891644209ba38d8c83aae5a9386fb6697ced3ec9526c04cfd7",
+      "sizeBytes": 26036
+    },
+    {
+      "origin": {
+        "assembly": "MaiksB.Studio.Core.dll",
+        "kind": "project-documentation"
+      },
+      "path": "MaiksB.Studio.Core.xml",
+      "sha256": "382efb6d309664dc9b45dabdbc576cc361de52f9b53f7feff543a1500e31a74e",
+      "sizeBytes": 61151
+    },
+    {
+      "origin": {
+        "archiveEntry": "MaiksB.Studio.Infrastructure.dll",
+        "assetKind": "runtime",
+        "kind": "project-asset",
+        "library": "MaiksB.Studio.Infrastructure/0.1.0"
+      },
+      "path": "MaiksB.Studio.Infrastructure.dll",
+      "sha256": "061e1e5ddbf6dd32a155e9441e979b54b672db9122af3806f9fbd89ba18e7dbf",
+      "sizeBytes": 87552
+    },
+    {
+      "origin": {
+        "assembly": "MaiksB.Studio.Infrastructure.dll",
+        "kind": "project-symbol"
+      },
+      "path": "MaiksB.Studio.Infrastructure.pdb",
+      "sha256": "770d1cca6b9ee7abd60dab9cfce76e4f9ac2aec97802c88c82803b87b4cea995",
+      "sizeBytes": 31136
+    },
+    {
+      "origin": {
+        "assembly": "MaiksB.Studio.Infrastructure.dll",
+        "kind": "project-documentation"
+      },
+      "path": "MaiksB.Studio.Infrastructure.xml",
+      "sha256": "92a34940ed54592663e6f98b4ef98391bed0dcfe815b59a42fd212604f13f1b2",
+      "sizeBytes": 16881
+    },
+    {
+      "origin": {
+        "kind": "host-dependency-metadata"
+      },
+      "path": "MaiksB.Studio.deps.json",
+      "sha256": "25f7cf93fe509df6929d0956aea3c1aa473c4bd60ba845190e02a72f0bd84292",
+      "sizeBytes": 21389
+    },
+    {
+      "origin": {
+        "archiveEntry": "MaiksB.Studio.dll",
+        "assetKind": "runtime",
+        "kind": "project-asset",
+        "library": "MaiksB.Studio/0.1.0"
+      },
+      "path": "MaiksB.Studio.dll",
+      "sha256": "80c17804c3aee5e791d82be57d6df009f4e114b45cfeafd182638edadf99d9a7",
+      "sizeBytes": 272896
+    },
+    {
+      "origin": {
+        "assembly": "MaiksB.Studio.dll",
+        "kind": "project-symbol"
+      },
+      "path": "MaiksB.Studio.pdb",
+      "sha256": "0db3b003e38651a545c1bfb193a133599cb376923b26e032acd3a70fe45db2e8",
+      "sizeBytes": 64004
+    },
+    {
+      "origin": {
+        "kind": "host-runtime-metadata"
+      },
+      "path": "MaiksB.Studio.runtimeconfig.json",
+      "sha256": "9950d4583cfc9a106857c0d5b8a75b53e8774852b57b80bc3823a74d44a4d87f",
+      "sizeBytes": 330
+    },
+    {
+      "origin": {
+        "assembly": "MaiksB.Studio.dll",
+        "kind": "project-documentation"
+      },
+      "path": "MaiksB.Studio.xml",
+      "sha256": "76cfe9264aad75a2a6ba35047940633177550a330767213a22d7094d3f8cccd5",
+      "sizeBytes": 70743
+    },
+    {
+      "origin": {
+        "kind": "nuget-package-asset",
+        "matches": [
+          {
+            "archiveEntry": "lib/net10.0/Markdig.dll",
+            "cacheMetadataContentHashSha512Base64": "rJEpDfPM8wrfXUgkNejjg2bJN9bciy44uVyRwKUI+92CnSmbaLeJTLPYcCdvgM4RFsKrhs8d2H2hO78yZpMl3g==",
+            "completePackageArchiveSha256": "5a41668881b286aa531ad37b5c9d4c88bf68da5df1cec9f128f4fce08e510bb2",
+            "completePackageArchiveSha512Base64": "i4g3Zgq4EAzPSolGRQdZT7fIf0rAiaYvsNmNUEuZ7FTTsuG/W2WPZmIH0N8QqGEgPsq+Vg1AtfTjHDQQ8nCpiA==",
+            "computedNuGetContentHashSha512Base64": "rJEpDfPM8wrfXUgkNejjg2bJN9bciy44uVyRwKUI+92CnSmbaLeJTLPYcCdvgM4RFsKrhs8d2H2hO78yZpMl3g==",
+            "packageId": "Markdig",
+            "version": "1.6.0"
+          }
+        ]
+      },
+      "path": "Markdig.dll",
+      "sha256": "c438c1b57432c18b5ca7b7ec41ea3b2486f303d9ca761e28e114d6c84822871f",
+      "sizeBytes": 513024
+    },
+    {
+      "origin": {
+        "kind": "nuget-package-asset",
+        "matches": [
+          {
+            "archiveEntry": "lib/net5.0/MicroCom.Runtime.dll",
+            "cacheMetadataContentHashSha512Base64": "MEnrZ3UIiH40hjzMDsxrTyi8dtqB5ziv3iBeeU4bXsL/7NLSal9F1lZKpK+tfBRnUoDSdtcW3KufE4yhATOMCA==",
+            "completePackageArchiveSha256": "55dc293f97ec725bcda89ba9a5a3afc04c2fda87e7008e594b3d95f9411d2c5d",
+            "completePackageArchiveSha512Base64": "wAcxF2406nuTatWKOGOYQ8eQsCe3FO1dPqgouF6pSxSlAt7VLKf2C7EMCsDnRL1uYv3M4BCOuq+XMcQI7s4DHg==",
+            "computedNuGetContentHashSha512Base64": "MEnrZ3UIiH40hjzMDsxrTyi8dtqB5ziv3iBeeU4bXsL/7NLSal9F1lZKpK+tfBRnUoDSdtcW3KufE4yhATOMCA==",
+            "packageId": "MicroCom.Runtime",
+            "version": "0.11.0"
+          }
+        ]
+      },
+      "path": "MicroCom.Runtime.dll",
+      "sha256": "59839e18e46b06ab23b633944ae3c3b552a300c5da389da870dfa980bcef93c1",
+      "sizeBytes": 14336
+    },
+    {
+      "origin": {
+        "kind": "nuget-package-asset",
+        "matches": [
+          {
+            "archiveEntry": "lib/net8.0/Microsoft.Data.Sqlite.dll",
+            "cacheMetadataContentHashSha512Base64": "mjDz/zleAF78J1KRN9FludN2bzbsMWoXYSLVcawADle7RBhZYpFZYivGRvbvlH/RtXT/gjO0yhG99tzdFiET+A==",
+            "completePackageArchiveSha256": "56479098121b7d0feb2fed11bec4746b9ae4ae1410601ecb4a954c0b89f937c3",
+            "completePackageArchiveSha512Base64": "eGkeotCCTox6XLG5s42KtschJlxmTJnPPzlmdvI8oc8Q4b4eL4Yku8Q39BtzQ04+etzaW34YbdqVsTL5y5zbGA==",
+            "computedNuGetContentHashSha512Base64": "mjDz/zleAF78J1KRN9FludN2bzbsMWoXYSLVcawADle7RBhZYpFZYivGRvbvlH/RtXT/gjO0yhG99tzdFiET+A==",
+            "packageId": "Microsoft.Data.Sqlite.Core",
+            "version": "10.0.15"
+          }
+        ]
+      },
+      "path": "Microsoft.Data.Sqlite.dll",
+      "sha256": "6db4849bbdfd10a8f675cbd30f188903b9e1c193894c9d30f84bdbc41442e202",
+      "sizeBytes": 177504
+    },
+    {
+      "origin": {
+        "kind": "nuget-package-asset",
+        "matches": [
+          {
+            "archiveEntry": "lib/net10.0/Microsoft.Extensions.DependencyInjection.Abstractions.dll",
+            "cacheMetadataContentHashSha512Base64": "zOIurr59+kUf9vNcsUkCvKWZv+fPosUZXURZesYkJCvl0EzTc9F7maAO4Cd2WEV7ZJJ0AZrFQvuH6Npph9wdBw==",
+            "completePackageArchiveSha256": "505f53d77579490c49cb69ac7cb9b2a2f2e68ad66b8c96b27fc8071feb8ad9e8",
+            "completePackageArchiveSha512Base64": "K2USqpXtl4t4m6kXiDlII2vl3DU/D9QUgHe1HmPG4N1q0b6c60YU+UIioHpVnsr9T8WTUgomzqg1YZBT4DwkDA==",
+            "computedNuGetContentHashSha512Base64": "zOIurr59+kUf9vNcsUkCvKWZv+fPosUZXURZesYkJCvl0EzTc9F7maAO4Cd2WEV7ZJJ0AZrFQvuH6Npph9wdBw==",
+            "packageId": "Microsoft.Extensions.DependencyInjection.Abstractions",
+            "version": "10.0.2"
+          }
+        ]
+      },
+      "path": "Microsoft.Extensions.DependencyInjection.Abstractions.dll",
+      "sha256": "2ed3794ec58972f03ce9377a16fec1c73c7e1ffcc0392890579c05fb789c0f13",
+      "sizeBytes": 66312
+    },
+    {
+      "origin": {
+        "kind": "nuget-package-asset",
+        "matches": [
+          {
+            "archiveEntry": "lib/net10.0/Microsoft.Extensions.DependencyInjection.dll",
+            "cacheMetadataContentHashSha512Base64": "J/Zmp6fY93JbaiZ11ckWvcyxMPjD6XVwIHQXBjryTBgn7O6O20HYg9uVLFcZlNfgH78MnreE/7EH+hjfzn7VyA==",
+            "completePackageArchiveSha256": "ffd516411008d9ea2872725659fd64b67031ff51adeb9735e9f7345eaafdf824",
+            "completePackageArchiveSha512Base64": "a0qWRfI2NJcpAt8NslxfZB4Wka69sahVABWH3AdIwYzfTu36dR504GqmxFn0qnm/1VQWYZZKWHIDhSHsLYOOwQ==",
+            "computedNuGetContentHashSha512Base64": "J/Zmp6fY93JbaiZ11ckWvcyxMPjD6XVwIHQXBjryTBgn7O6O20HYg9uVLFcZlNfgH78MnreE/7EH+hjfzn7VyA==",
+            "packageId": "Microsoft.Extensions.DependencyInjection",
+            "version": "10.0.2"
+          }
+        ]
+      },
+      "path": "Microsoft.Extensions.DependencyInjection.dll",
+      "sha256": "d723a3d85ccff102a2aad1f3fd39bb89aa71bac8d15b1bc56bded67087efb266",
+      "sizeBytes": 96048
+    },
+    {
+      "origin": {
+        "kind": "nuget-package-asset",
+        "matches": [
+          {
+            "archiveEntry": "lib/net8.0/ReactiveUI.dll",
+            "cacheMetadataContentHashSha512Base64": "9hNPknWjijnaSWs6auypoXqUptPZcRpUypF+cf1zD50fgW+SEoQda502N3fVZ2eWPcaiUad+z6GaLwOWmUVHNw==",
+            "completePackageArchiveSha256": "a7d97618ccc145c84a6f8816f694370c82a1b363bd7d7dedfd5ee30c3ced06a1",
+            "completePackageArchiveSha512Base64": "QPfpNsgbHuih9g48M2J9wJtAKxVsbhx+jU7GotWvgPxAk4CQNnsGE9Ii70JmrBhfLFGiuv9OQfK3btObvyarNw==",
+            "computedNuGetContentHashSha512Base64": "9hNPknWjijnaSWs6auypoXqUptPZcRpUypF+cf1zD50fgW+SEoQda502N3fVZ2eWPcaiUad+z6GaLwOWmUVHNw==",
+            "packageId": "ReactiveUI",
+            "version": "20.1.1"
+          }
+        ]
+      },
+      "path": "ReactiveUI.dll",
+      "sha256": "63467aec49d87113fbf0ff88e102646a93646d74546c5dc41432eb6318f40dd8",
+      "sizeBytes": 329744
+    },
+    {
+      "origin": {
+        "kind": "nuget-package-asset",
+        "matches": [
+          {
+            "archiveEntry": "lib/netstandard2.0/SQLitePCLRaw.batteries_v2.dll",
+            "cacheMetadataContentHashSha512Base64": "NlDixlC7uHmo+ojXRgkNvN0tQtVGpLDZ3x2OpgNj+G07VHh5cXSszFDrAiC4BpUiPwkcaeuQkMV9WQ123xVtmQ==",
+            "completePackageArchiveSha256": "89a216f8059d09cabcb45ab75ac2f180b733323c27d41cf9a981dc5f5b5c6c0f",
+            "completePackageArchiveSha512Base64": "sef6qu3HuKduXOg73LOvqqaM18WJ94HVwChWGMlsgFW/4W72tqpMhsPPdVkQCl1YHDrxfuYjfyZpFMZFChBdig==",
+            "computedNuGetContentHashSha512Base64": "NlDixlC7uHmo+ojXRgkNvN0tQtVGpLDZ3x2OpgNj+G07VHh5cXSszFDrAiC4BpUiPwkcaeuQkMV9WQ123xVtmQ==",
+            "packageId": "SQLitePCLRaw.bundle_e_sqlite3",
+            "version": "2.1.13"
+          }
+        ]
+      },
+      "path": "SQLitePCLRaw.batteries_v2.dll",
+      "sha256": "bc69777001eb4db81c580f62835396f67e74aaa381eef446193a904499d5310b",
+      "sizeBytes": 5120
+    },
+    {
+      "origin": {
+        "kind": "nuget-package-asset",
+        "matches": [
+          {
+            "archiveEntry": "lib/netstandard2.0/SQLitePCLRaw.core.dll",
+            "cacheMetadataContentHashSha512Base64": "2joofoinuHBFs0nMX3nKuXgxpXryRkCOdM2Ua6HBqQLLy6IW+5f28ZI+HAvMyF8vG7XfNz/lwfBfE6V4juru8Q==",
+            "completePackageArchiveSha256": "d93d5f7ab3f864c47722a2d90048c31a1aac743e153d87b9f4a07589ee2f9daf",
+            "completePackageArchiveSha512Base64": "DNjhn7CS7WDnBnrcIR+6iKLWZgIjMxj/1XnPM13IudFGk1Ijq41Am9fBTiayKu/zfIBSStbuuvyAerZ8jUPxdQ==",
+            "computedNuGetContentHashSha512Base64": "2joofoinuHBFs0nMX3nKuXgxpXryRkCOdM2Ua6HBqQLLy6IW+5f28ZI+HAvMyF8vG7XfNz/lwfBfE6V4juru8Q==",
+            "packageId": "SQLitePCLRaw.core",
+            "version": "2.1.13"
+          }
+        ]
+      },
+      "path": "SQLitePCLRaw.core.dll",
+      "sha256": "50c999a1ab2afeacc93bce5ac2948d3bb630d99d23efc3cfcbd8bc11d3426eb7",
+      "sizeBytes": 51200
+    },
+    {
+      "origin": {
+        "kind": "nuget-package-asset",
+        "matches": [
+          {
+            "archiveEntry": "lib/net6.0/SQLitePCLRaw.provider.e_sqlite3.dll",
+            "cacheMetadataContentHashSha512Base64": "ZU60dSqoSNRe49KcQDUmOVgdRtjITOssVXFtiISs+zJXDI4D2Sndwpn2NOtzDQNPu0ZAvpoLPQ+GLKv6iEZn8Q==",
+            "completePackageArchiveSha256": "513ef2ba5d01c14d1e8032d9d2ca2c8985df7ec7d351f0e40917476114ac1f9c",
+            "completePackageArchiveSha512Base64": "w9dMB40gReMLzOxfCDuvjUhUTuSI9443Q2Hxrp8SW/vIGh6qP8TjkOTZ9p59mH50NpzQM7F3hhp8MAB2py9Now==",
+            "computedNuGetContentHashSha512Base64": "ZU60dSqoSNRe49KcQDUmOVgdRtjITOssVXFtiISs+zJXDI4D2Sndwpn2NOtzDQNPu0ZAvpoLPQ+GLKv6iEZn8Q==",
+            "packageId": "SQLitePCLRaw.provider.e_sqlite3",
+            "version": "2.1.13"
+          }
+        ]
+      },
+      "path": "SQLitePCLRaw.provider.e_sqlite3.dll",
+      "sha256": "02ad639f45a26de1919ffbb6696bdb399ad01afc149970a163c3867162f310b3",
+      "sizeBytes": 36864
+    },
+    {
+      "origin": {
+        "kind": "nuget-package-asset",
+        "matches": [
+          {
+            "archiveEntry": "lib/net6.0/SkiaSharp.dll",
+            "cacheMetadataContentHashSha512Base64": "3MD5VHjXXieSHCleRLuaTXmL2pD0mB7CcOB1x2kA1I4bhptf4e3R27iM93264ZYuAq6mkUyX5XbcxnZvMJYc1Q==",
+            "completePackageArchiveSha256": "8d9ff89d55d826daf3f5205feac61cfecd05c52ed178860ce24324ae1652fb6e",
+            "completePackageArchiveSha512Base64": "Oi/6XgX0XNuA5nNe6UfpHgj/FF/FDHiC511Etq4MLNczQg0VtqQnShhrOnnUY6EnPif/f9eaUdCTclHrtu92HQ==",
+            "computedNuGetContentHashSha512Base64": "3MD5VHjXXieSHCleRLuaTXmL2pD0mB7CcOB1x2kA1I4bhptf4e3R27iM93264ZYuAq6mkUyX5XbcxnZvMJYc1Q==",
+            "packageId": "SkiaSharp",
+            "version": "2.88.9"
+          }
+        ]
+      },
+      "path": "SkiaSharp.dll",
+      "sha256": "17ee1284313749f73a5cf5f309318d831741a8d6d397c998c5fc6485843c28bb",
+      "sizeBytes": 437808
+    },
+    {
+      "origin": {
+        "kind": "nuget-package-asset",
+        "matches": [
+          {
+            "archiveEntry": "lib/net8.0/Splat.dll",
+            "cacheMetadataContentHashSha512Base64": "RHDTdF90FwVbRia2cmuIzkiVoETqnXSB2dDBBi/I35HWXqv4OKGqoMcfcd6obMvO2OmmY5PjU1M62K8LkJafAA==",
+            "completePackageArchiveSha256": "5a2a4055a531d87ad8350f4b7189b8f7a2e77664a955bbb3271ccff4503a3a18",
+            "completePackageArchiveSha512Base64": "ZkEjTwmGtgqRin+dYX5n+Q7hAYcR8JMkKx6e7BQ1VN5jPiDFkjBhqcLL9qlY4ZwD1GOjMiNLyv6ssJx/euiR4w==",
+            "computedNuGetContentHashSha512Base64": "RHDTdF90FwVbRia2cmuIzkiVoETqnXSB2dDBBi/I35HWXqv4OKGqoMcfcd6obMvO2OmmY5PjU1M62K8LkJafAA==",
+            "packageId": "Splat",
+            "version": "15.1.1"
+          }
+        ]
+      },
+      "path": "Splat.dll",
+      "sha256": "95d30538f9dadcfb755764a545b09e8a27f496afe52957d9d525aaab23ae64c6",
+      "sizeBytes": 140816
+    },
+    {
+      "origin": {
+        "kind": "nuget-package-asset",
+        "matches": [
+          {
+            "archiveEntry": "lib/net6.0/System.Reactive.dll",
+            "cacheMetadataContentHashSha512Base64": "rHaWtKDwCi9qJ3ObKo8LHPMuuwv33YbmQi7TcUK1C264V3MFnOr5Im7QgCTdLniztP3GJyeiSg5x8NqYJFqRmg==",
+            "completePackageArchiveSha256": "2e8e5432aa7c0ec6d5494c5ad94a42951d46a18cea410712c647f216a07f7784",
+            "completePackageArchiveSha512Base64": "W3r2N7ShZ/ZqKcuW8zObyLsfHNJ5tctf+Vedilbo5nR8YjFYCoPoyQWZnoJYbAH94A8vTzgmywwR0pM6B0l39A==",
+            "computedNuGetContentHashSha512Base64": "rHaWtKDwCi9qJ3ObKo8LHPMuuwv33YbmQi7TcUK1C264V3MFnOr5Im7QgCTdLniztP3GJyeiSg5x8NqYJFqRmg==",
+            "packageId": "System.Reactive",
+            "version": "6.0.1"
+          }
+        ]
+      },
+      "path": "System.Reactive.dll",
+      "sha256": "626b01d9a0a19edaf345f2fb1cbf549d4f8cb725c06ea7898133f0bcd65449c3",
+      "sizeBytes": 1344592
+    },
+    {
+      "origin": {
+        "kind": "nuget-package-asset",
+        "matches": [
+          {
+            "archiveEntry": "lib/net8.0/Tmds.DBus.Protocol.dll",
+            "cacheMetadataContentHashSha512Base64": "hDwB8WsQoyALQKqIbwzS68UKdlnafDm4T/DkO/JrA/YIneP/rKv96SxYPVXeh3FP4i/SXfShrYftKLtciJAIlw==",
+            "completePackageArchiveSha256": "1d51081d27927b6f5eae01f1b0dbd662ede8ec08bc5592a8d3dc859fe9a24e72",
+            "completePackageArchiveSha512Base64": "8O8Z3ZgiWliBRi+JEYPDlNiqiSWzpkCEpr3KFa+b+LvZjAF/0ibI+ZqpIvSIerutb5IKyQrGGXJEe5Lhtf/oNA==",
+            "computedNuGetContentHashSha512Base64": "hDwB8WsQoyALQKqIbwzS68UKdlnafDm4T/DkO/JrA/YIneP/rKv96SxYPVXeh3FP4i/SXfShrYftKLtciJAIlw==",
+            "packageId": "Tmds.DBus.Protocol",
+            "version": "0.21.3"
+          }
+        ]
+      },
+      "path": "Tmds.DBus.Protocol.dll",
+      "sha256": "feb2ec8ded9c8c786eaaf91623bdb58f32a9b552497c02e6828b177140a3b118",
+      "sizeBytes": 204800
+    },
+    {
+      "origin": {
+        "kind": "nuget-package-asset",
+        "matches": [
+          {
+            "archiveEntry": "runtimes/win-x64/native/av_libglesv2.dll",
+            "cacheMetadataContentHashSha512Base64": "ZL0VLc4s9rvNNFt19Pxm5UNAkmKNylugAwJPX9ulXZ6JWs/l6XZihPWWTyezaoNOVyEPU8YbURtW7XMAtqXH5A==",
+            "completePackageArchiveSha256": "2c4fe510d007a6d9b3eaddd3fc0a09c2786975afb1b3b3eaae2346cdd71f83c3",
+            "completePackageArchiveSha512Base64": "XPS6c5xP4L+eNq0rTUgTOCOeqYIW5hiPjC969e+9y4kmzn1q8t+VEHH42SlNTSXOHlKDXyv0rAjD3Oul5QOuYA==",
+            "computedNuGetContentHashSha512Base64": "ZL0VLc4s9rvNNFt19Pxm5UNAkmKNylugAwJPX9ulXZ6JWs/l6XZihPWWTyezaoNOVyEPU8YbURtW7XMAtqXH5A==",
+            "packageId": "Avalonia.Angle.Windows.Natives",
+            "version": "2.1.25547.20250602"
+          }
+        ]
+      },
+      "path": "av_libglesv2.dll",
+      "sha256": "9b203e40323b49dad29546a52b8b67d200bba8ff4cab9709a79cede23ba847d4",
+      "sizeBytes": 5426176
+    },
+    {
+      "origin": {
+        "kind": "nuget-package-asset",
+        "matches": [
+          {
+            "archiveEntry": "runtimes/win-x64/native/e_sqlite3.dll",
+            "cacheMetadataContentHashSha512Base64": "D2UAuiGxFYBqeRXjjjGgvJ5UQifzn6wefmSqeKU7XcNGKLbJRP6X7kcPZ6opOBJGdCIlgbSxTvDpBbLvsN594A==",
+            "completePackageArchiveSha256": "d07d13b4779123cfa56b3348b504d57a2ab6fc10c764fb6e2c9d787987e39201",
+            "completePackageArchiveSha512Base64": "2vbPcrL00z1BxAKYl9uGAPhDXdBPA+f8dNNFaRWbjljbmX7+V+pmNLMtPe8lTiRdIzk66CuEm+ob06jollESPQ==",
+            "computedNuGetContentHashSha512Base64": "D2UAuiGxFYBqeRXjjjGgvJ5UQifzn6wefmSqeKU7XcNGKLbJRP6X7kcPZ6opOBJGdCIlgbSxTvDpBbLvsN594A==",
+            "packageId": "SQLitePCLRaw.lib.e_sqlite3",
+            "version": "2.1.13"
+          }
+        ]
+      },
+      "path": "e_sqlite3.dll",
+      "sha256": "b7385d722c83fb52142a00477a726723745916d22a555711ee89834c1111fb2e",
+      "sizeBytes": 1978880
+    },
+    {
+      "origin": {
+        "archiveEntry": "en/MaiksB.Studio.resources.dll",
+        "assetKind": "resources",
+        "kind": "project-asset",
+        "library": "MaiksB.Studio/0.1.0"
+      },
+      "path": "en/MaiksB.Studio.resources.dll",
+      "sha256": "3d994c763c0f4331d8b17c44b84963822d5b5e517b4de44fa74e5f652126b1db",
+      "sizeBytes": 8704
+    },
+    {
+      "origin": {
+        "kind": "nuget-package-asset",
+        "matches": [
+          {
+            "archiveEntry": "runtimes/win-x64/native/libHarfBuzzSharp.dll",
+            "cacheMetadataContentHashSha512Base64": "UsJtQsfAJoFDZrXc4hCUfRPMqccfKZ0iumJ/upcUjz/cmsTgVFGNEL5yaJWmkqsuFYdMWbj/En5/kS4PFl9hBA==",
+            "completePackageArchiveSha256": "526e22c0b773f57b5a0d202cb6135975ebfa74c8b2ece0681ceae8accacc632a",
+            "completePackageArchiveSha512Base64": "W/ZQTDT5BARF1viNl1iWsonLYitN4Ql2HnIcuD6NMwFobu3Wpnqd1eR0L+um1e0dEGkyNy9DFZkmcSrW8eAq8w==",
+            "computedNuGetContentHashSha512Base64": "UsJtQsfAJoFDZrXc4hCUfRPMqccfKZ0iumJ/upcUjz/cmsTgVFGNEL5yaJWmkqsuFYdMWbj/En5/kS4PFl9hBA==",
+            "packageId": "HarfBuzzSharp.NativeAssets.Win32",
+            "version": "8.3.1.1"
+          }
+        ]
+      },
+      "path": "libHarfBuzzSharp.dll",
+      "sha256": "eb76238c9e8e41d44b5a5b18167c4c5b39ca5db4277af5dbe92d730f0fc14a7d",
+      "sizeBytes": 1804872
+    },
+    {
+      "origin": {
+        "kind": "nuget-package-asset",
+        "matches": [
+          {
+            "archiveEntry": "runtimes/win-x64/native/libSkiaSharp.dll",
+            "cacheMetadataContentHashSha512Base64": "wb2kYgU7iy84nQLYZwMeJXixvK++GoIuECjU4ECaUKNuflyRlJKyiRhN1MAHswvlvzuvkrjRWlK0Za6+kYQK7w==",
+            "completePackageArchiveSha256": "90fe573391a0c0719f3497dee13db23b934866d885ef50dda74a5dd6f1b957fe",
+            "completePackageArchiveSha512Base64": "0YvYGUBBx/+3kwLU8b5YTowCToixLLRmmnOMrlUdo9PjkkCHuwqkLTSpADz7NQN9c2N4lOZ9AiI9EAobQhXu7A==",
+            "computedNuGetContentHashSha512Base64": "wb2kYgU7iy84nQLYZwMeJXixvK++GoIuECjU4ECaUKNuflyRlJKyiRhN1MAHswvlvzuvkrjRWlK0Za6+kYQK7w==",
+            "packageId": "SkiaSharp.NativeAssets.Win32",
+            "version": "2.88.9"
+          }
+        ]
+      },
+      "path": "libSkiaSharp.dll",
+      "sha256": "9a0d95e8caaa852c70d085af6a40a744242172ad9ea3fd6bc7599875a8a1dbcd",
+      "sizeBytes": 9414216
+    }
+  ],
+  "schemaVersion": 2
+}
