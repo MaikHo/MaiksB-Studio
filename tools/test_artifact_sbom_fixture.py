@@ -17,11 +17,18 @@ def checksum(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def sha1_checksum(data: bytes) -> str:
+    return hashlib.sha1(data, usedforsecurity=False).hexdigest()
+
+
 def file_element(spdx_id: str, filename: str, data: bytes) -> dict:
     return {
         "SPDXID": spdx_id,
         "fileName": filename,
-        "checksums": [{"algorithm": "SHA256", "checksumValue": checksum(data)}],
+        "checksums": [
+            {"algorithm": "SHA1", "checksumValue": sha1_checksum(data)},
+            {"algorithm": "SHA256", "checksumValue": checksum(data)},
+        ],
         "licenseConcluded": "NOASSERTION",
         "licenseInfoInFiles": ["NOASSERTION"],
         "copyrightText": "NOASSERTION",
@@ -36,7 +43,7 @@ def relationship(source: str, kind: str, target: str) -> dict:
     }
 
 
-def make_synthetic_document() -> tuple[dict, dict[str, bytes], bytes]:
+def make_synthetic_document(published_asset: bytes | None = None) -> tuple[dict, dict[str, bytes], bytes]:
     """Model real bytes from a temporary NuGet-like archive and output tree."""
     asset = b"synthetic compiled asset\n"
     source_archive = io.BytesIO()
@@ -46,7 +53,7 @@ def make_synthetic_document() -> tuple[dict, dict[str, bytes], bytes]:
     # Raw publish output and separately staged attachment, then the assembled
     # artifact file set. These names and bytes are wholly synthetic.
     raw_publish = {
-        "Synthetic.dll": asset,
+        "Synthetic.dll": asset if published_asset is None else published_asset,
         "MaiksB.Studio.deps.json": b'{"fixture":true}\n',
         "MaiksB.Studio.runtimeconfig.json": b'{"fixture":"runtime"}\n',
     }
@@ -113,9 +120,12 @@ def make_synthetic_document() -> tuple[dict, dict[str, bytes], bytes]:
                 for record in file_records if record["SPDXID"] != "SPDXRef-NuGet-Asset"
             ],
             relationship("SPDXRef-NuGet-Synthetic", "CONTAINS", "SPDXRef-NuGet-Asset"),
-            relationship(output_asset_id, "COPY_OF", "SPDXRef-NuGet-Asset"),
         ],
     }
+    if raw_publish["Synthetic.dll"] == archive_asset:
+        document["relationships"].append(
+            relationship(output_asset_id, "COPY_OF", "SPDXRef-NuGet-Asset")
+        )
     return document, artifact_files, archive_asset
 
 
@@ -132,14 +142,21 @@ class ArtifactSbomFixtureTests(unittest.TestCase):
             "./Synthetic.dll",
             "./lib/net10.0/Synthetic.dll",
         })
-        for path, data in artifact_files.items():
-            self.assertEqual(file_records[f"./{path}"]["checksums"], [
-                {"algorithm": "SHA256", "checksumValue": checksum(data)}
-            ])
-        self.assertEqual(
-            file_records["./lib/net10.0/Synthetic.dll"]["checksums"][0]["checksumValue"],
-            checksum(archive_asset),
-        )
+        all_file_bytes = {
+            **{f"./{path}": data for path, data in artifact_files.items()},
+            "./lib/net10.0/Synthetic.dll": archive_asset,
+        }
+        for path, data in all_file_bytes.items():
+            checksums = file_records[path]["checksums"]
+            self.assertEqual([item["algorithm"] for item in checksums].count("SHA1"), 1)
+            self.assertEqual(
+                next(item["checksumValue"] for item in checksums if item["algorithm"] == "SHA1"),
+                sha1_checksum(data),
+            )
+            self.assertEqual(
+                next(item["checksumValue"] for item in checksums if item["algorithm"] == "SHA256"),
+                checksum(data),
+            )
         self.assertEqual(artifact_files["Synthetic.dll"], archive_asset)
 
         relations = {
@@ -161,14 +178,26 @@ class ArtifactSbomFixtureTests(unittest.TestCase):
                 for source, kind, _ in relations
             ))
 
-    def test_different_output_bytes_do_not_support_copy_relation(self):
-        document, artifact_files, archive_asset = make_synthetic_document()
-        artifact_files["Synthetic.dll"] += b"mutated"
+    def test_mismatch_present_before_document_creation_has_no_copy_relation(self):
+        changed_output = b"synthetic compiled asset with a pre-existing difference\n"
+        document, artifact_files, archive_asset = make_synthetic_document(published_asset=changed_output)
         output_record = next(item for item in document["files"] if item["fileName"] == "./Synthetic.dll")
         source_record = next(item for item in document["files"] if item["fileName"] == "./lib/net10.0/Synthetic.dll")
-        self.assertNotEqual(checksum(artifact_files["Synthetic.dll"]), source_record["checksums"][0]["checksumValue"])
+        self.assertEqual(artifact_files["Synthetic.dll"], changed_output)
+        self.assertNotEqual(checksum(artifact_files["Synthetic.dll"]), checksum(archive_asset))
+        self.assertNotEqual(checksum(artifact_files["Synthetic.dll"]),
+                            next(item["checksumValue"] for item in source_record["checksums"]
+                                 if item["algorithm"] == "SHA256"))
         self.assertNotEqual(artifact_files["Synthetic.dll"], archive_asset)
-        self.assertNotEqual(output_record["checksums"][0]["checksumValue"], checksum(artifact_files["Synthetic.dll"]))
+        self.assertEqual(
+            next(item["checksumValue"] for item in output_record["checksums"] if item["algorithm"] == "SHA256"),
+            checksum(changed_output),
+        )
+        relations = {
+            (item["spdxElementId"], item["relationshipType"], item["relatedSpdxElement"])
+            for item in document["relationships"]
+        }
+        self.assertNotIn((output_record["SPDXID"], "COPY_OF", "SPDXRef-NuGet-Asset"), relations)
 
     def test_fixture_serialization_is_deterministic(self):
         first, _, _ = make_synthetic_document()
