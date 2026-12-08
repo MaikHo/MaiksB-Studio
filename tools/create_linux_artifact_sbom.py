@@ -112,11 +112,12 @@ def _validate_case_insensitive_delivery_paths(
     for path in sorted(paths):
         key_parts = []
         for part in PurePosixPath(path).parts:
-            folded_part = part.casefold()
             if normalize_unicode:
                 folded_part = unicodedata.normalize(
                     "NFD", unicodedata.normalize("NFD", part).casefold()
                 )
+            else:
+                folded_part = part.casefold()
             key_parts.append(folded_part)
         key = tuple(key_parts)
         previous = folded.get(key)

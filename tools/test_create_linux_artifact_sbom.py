@@ -467,6 +467,40 @@ class LinuxArtifactSbomTests(unittest.TestCase):
                 {nfc_file, nfd_directory_child}, "macOS", normalize_unicode=True
             )
 
+    def test_osx_arm64_cli_rejects_canonical_unicode_name_collision_before_outputs(self):
+        self.rid = "osx-arm64"
+        self.publish_bytes["caf\u00e9.txt"] = b"synthetic NFC file"
+        self.publish_bytes["cafe\u0301.txt"] = b"synthetic NFD file"
+        for path, content in self.publish_bytes.items():
+            target = self.publish_dir.joinpath(*Path(path).parts)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(content)
+        self.write_inventory()
+
+        output_path = self.root / "osx-unicode-artifact.spdx.json"
+        result = self.run_cli(output_path, rid="osx-arm64")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("macOS delivery paths collide ignoring case", result.stderr)
+        self.assertFalse(self.delivery_dir.exists())
+        self.assertFalse(output_path.exists())
+
+    def test_osx_arm64_cli_rejects_canonical_unicode_file_prefix_before_outputs(self):
+        self.rid = "osx-arm64"
+        self.publish_bytes["caf\u00e9"] = b"synthetic NFC file prefix"
+        self.publish_bytes["cafe\u0301/child.txt"] = b"synthetic NFD directory child"
+        for path, content in self.publish_bytes.items():
+            target = self.publish_dir.joinpath(*Path(path).parts)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(content)
+        self.write_inventory()
+
+        output_path = self.root / "osx-unicode-prefix-artifact.spdx.json"
+        result = self.run_cli(output_path, rid="osx-arm64")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("macOS delivery file/directory prefix collision", result.stderr)
+        self.assertFalse(self.delivery_dir.exists())
+        self.assertFalse(output_path.exists())
+
     def test_windows_casefold_path_model_does_not_add_unicode_normalization(self):
         _validate_case_insensitive_delivery_paths(
             {"caf\u00e9.txt", "cafe\u0301.txt"}, "Windows"
