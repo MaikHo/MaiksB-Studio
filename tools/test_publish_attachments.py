@@ -169,11 +169,30 @@ class PublishAttachmentTests(unittest.TestCase):
     def test_command_entrypoint_reports_only_bounded_success(self):
         completed = self.run_cli(REPOSITORY_ROOT, self.staging)
         self.assertEqual(completed.returncode, 0, completed.stderr)
-        self.assertEqual(completed.stdout, "Attachment verification passed (13 required files).\n")
+        self.assertEqual(completed.stdout, "Attachment verification passed (14 required files).\n")
         self.assertEqual(completed.stderr, "")
         self.assertNotIn("LICENSE", completed.stdout)
         self.assertNotIn("sha256", completed.stdout.lower())
         self.assertNotIn("spdx", completed.stdout.lower())
+
+    def test_command_entrypoint_resolves_dependency_link_offline(self):
+        notice_text = (self.staging / "THIRD-PARTY-NOTICES.md").read_text(encoding="utf-8")
+        self.assertIn("](DEPENDENCIES.md)", notice_text)
+
+        completed = self.run_cli(REPOSITORY_ROOT, self.staging)
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        staged_target = self.staging / "DEPENDENCIES.md"
+        self.assertTrue(staged_target.is_file(), "offline DEPENDENCIES.md link target is missing from staging")
+        staged_target.resolve().relative_to(self.staging.resolve())
+        self.assertEqual(staged_target.read_bytes(), (REPOSITORY_ROOT / "DEPENDENCIES.md").read_bytes())
+
+    def test_command_entrypoint_rejects_missing_dependency_link_target(self):
+        staged_target = self.staging / "DEPENDENCIES.md"
+        staged_target.unlink(missing_ok=True)
+
+        completed = self.run_cli(REPOSITORY_ROOT, self.staging)
+        self.assertEqual(completed.returncode, 1)
+        self.assertIn("Staged attachment is missing: DEPENDENCIES.md", completed.stderr)
 
     def test_command_entrypoint_accepts_real_staging_directory_inside_checkout(self):
         with tempfile.TemporaryDirectory(prefix=".maiksb-attachments-", dir=REPOSITORY_ROOT) as temporary:
