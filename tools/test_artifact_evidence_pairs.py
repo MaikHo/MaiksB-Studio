@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections import Counter
+from copy import deepcopy
 import json
 from pathlib import Path
 import unittest
@@ -44,11 +46,16 @@ def sha256(file_record: dict) -> str:
     )
 
 
-def validate_pair(pair: dict) -> tuple[int, int]:
+def validate_pair(
+    pair: dict,
+    *,
+    inventory_data: dict | None = None,
+    document_data: dict | None = None,
+) -> tuple[int, int]:
     """Compare inventory files to SPDX delivery members, not source members."""
     rid = pair["rid"]
-    inventory = read_evidence(pair["inventory"])
-    document = read_evidence(pair["spdx"])
+    inventory = inventory_data if inventory_data is not None else read_evidence(pair["inventory"])
+    document = document_data if document_data is not None else read_evidence(pair["spdx"])
     if inventory["artifact"]["rid"] != rid:
         raise EvidencePairError(f"Inventar-RID passt nicht zu {rid}")
     if document["name"] != f"MaiksB-Studio-{rid}-artifact-file-evidence":
@@ -56,6 +63,7 @@ def validate_pair(pair: dict) -> tuple[int, int]:
 
     artifact = next(p for p in document["packages"] if p["SPDXID"] == "SPDXRef-Artifact")
     files = {f["SPDXID"]: f for f in document["files"]}
+    packages = {p["SPDXID"]: p for p in document["packages"]}
     contains = [
         r["relatedSpdxElement"] for r in document["relationships"]
         if r["relationshipType"] == "CONTAINS" and r["spdxElementId"] == artifact["SPDXID"]
@@ -84,12 +92,56 @@ def validate_pair(pair: dict) -> tuple[int, int]:
     copy_pairs = {(r["spdxElementId"], r["relatedSpdxElement"]) for r in copies}
     if len(copy_pairs) != len(copies):
         raise EvidencePairError(f"COPY_OF-Beziehung doppelt für {rid}")
+    package_contains: dict[str, list[str]] = {}
+    for relationship in document["relationships"]:
+        if (relationship["relationshipType"] == "CONTAINS" and
+                relationship["spdxElementId"] in packages):
+            package_contains.setdefault(relationship["relatedSpdxElement"], []).append(
+                relationship["spdxElementId"]
+            )
+
+    expected_origins = []
+    for record in inventory_records:
+        origin = record.get("origin", {})
+        if origin.get("kind") != "nuget-package-asset":
+            continue
+        matches = origin.get("matches", [])
+        if not matches:
+            raise EvidencePairError(f"Inventar-Paketasset ohne origin.matches für {rid}: {record['path']}")
+        for match in matches:
+            expected_origins.append((
+                match["packageId"],
+                match["version"],
+                match["archiveEntry"],
+                record["path"],
+                record["sha256"],
+            ))
+
+    actual_origins = []
     for copy in copies:
         delivered_id, source_id = copy["spdxElementId"], copy["relatedSpdxElement"]
         if delivered_id not in contained_ids or source_id not in source_ids:
             raise EvidencePairError(f"COPY_OF trennt Liefer- und Quellmitglied nicht für {rid}")
-        if sha256(files[delivered_id]) != sha256(files[source_id]):
+        delivered_file = files[delivered_id]
+        source_file = files[source_id]
+        delivered_hash = sha256(delivered_file)
+        source_hash = sha256(source_file)
+        if delivered_hash != source_hash:
             raise EvidencePairError(f"COPY_OF-SHA-256 stimmt nicht für {rid}")
+        owners = package_contains.get(source_id, [])
+        if len(owners) != 1 or owners[0] not in packages:
+            raise EvidencePairError(f"COPY_OF-Quellmitglied hat keine eindeutige Paketzuordnung für {rid}")
+        owner = packages[owners[0]]
+        actual_origins.append((
+            owner["name"],
+            owner["versionInfo"],
+            source_file["fileName"].removeprefix("./"),
+            delivered_file["fileName"].removeprefix("./"),
+            source_hash,
+        ))
+
+    if Counter(actual_origins) != Counter(expected_origins):
+        raise EvidencePairError(f"COPY_OF-Herkunft stimmt nicht mit origin.matches überein für {rid}")
     return len(published), len(copies)
 
 
@@ -122,3 +174,44 @@ class ArtifactEvidencePairTests(unittest.TestCase):
         wrong = dict(linux, spdx="docs/evidence/issue-11-win-x64-artifact.spdx.json")
         with self.assertRaisesRegex(EvidencePairError, "SPDX-RID passt nicht"):
             validate_pair(wrong)
+
+    def test_copy_of_origin_must_match_inventory_metadata(self):
+        linux = next(p for p in self.pair_map["pairs"] if p["rid"] == "linux-x64")
+        inventory = read_evidence(linux["inventory"])
+        original = read_evidence(linux["spdx"])
+        self.assertEqual(validate_pair(linux, inventory_data=inventory, document_data=original), (51, 39))
+
+        def first_copy(document):
+            return next(r for r in document["relationships"] if r["relationshipType"] == "COPY_OF")
+
+        def assert_unchanged_hashes_and_count(document):
+            copy = first_copy(document)
+            files = {f["SPDXID"]: f for f in document["files"]}
+            self.assertEqual(sha256(files[copy["spdxElementId"]]), sha256(files[copy["relatedSpdxElement"]]))
+            self.assertEqual(sum(r["relationshipType"] == "COPY_OF" for r in document["relationships"]), 39)
+
+        wrong_archive_member = deepcopy(original)
+        copy = first_copy(wrong_archive_member)
+        source = next(f for f in wrong_archive_member["files"] if f["SPDXID"] == copy["relatedSpdxElement"])
+        source["fileName"] = "./lib/net8.0/synthetically-wrong-member.dll"
+        assert_unchanged_hashes_and_count(wrong_archive_member)
+        with self.assertRaisesRegex(EvidencePairError, "COPY_OF-Herkunft"):
+            validate_pair(linux, inventory_data=inventory, document_data=wrong_archive_member)
+
+        wrong_package_owner = deepcopy(original)
+        copy = first_copy(wrong_package_owner)
+        source_id = copy["relatedSpdxElement"]
+        owner_edge = next(
+            r for r in wrong_package_owner["relationships"]
+            if r["relationshipType"] == "CONTAINS" and
+            r["spdxElementId"].startswith("SPDXRef-NuGet-") and
+            r["relatedSpdxElement"] == source_id
+        )
+        wrong_owner = next(
+            p for p in wrong_package_owner["packages"]
+            if p["SPDXID"].startswith("SPDXRef-NuGet-") and p["SPDXID"] != owner_edge["spdxElementId"]
+        )
+        owner_edge["spdxElementId"] = wrong_owner["SPDXID"]
+        assert_unchanged_hashes_and_count(wrong_package_owner)
+        with self.assertRaisesRegex(EvidencePairError, "COPY_OF-Herkunft"):
+            validate_pair(linux, inventory_data=inventory, document_data=wrong_package_owner)
