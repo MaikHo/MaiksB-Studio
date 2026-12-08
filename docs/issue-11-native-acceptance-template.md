@@ -2,7 +2,7 @@
 
 Diese Vorlage ergänzt die vorhandenen Publish-, Dateiinventar- und SPDX-Nachweise um eine **noch auszuführende** native Desktop-Abnahme. Ein erfolgreiches Restore, Build, Cross-Publish, SPDX-/ZIP-Prüfung oder Avalonia-Headless-Test ist kein nativer Prozess- oder GUI-Test. Es gibt hier keine Freigabe; Issue [#11](https://github.com/MaikHo/MaiksB-Studio/issues/11) bleibt offen.
 
-**Arbeitsordner:** Alle `python -m tools...`-Befehle und die RID-Negativ-/Positivkontrolle aus dem Root des exakten Repo-Checkouts ausführen. Die Bash-/Zsh-Beispiele gelten nur für Linux/macOS. Windows-Beispiele verwenden PowerShell direkt, ohne Git Bash oder WSL. Die Anwendung selbst wird mit dem Arbeitsordner auf dem extrahierten Lieferverzeichnis gestartet. Vorher die Variablen auf die zum konkreten Evidenzpaar gehörenden Pfade setzen.
+**Arbeitsordner:** Alle `python -m tools...`-Befehle und die RID-Negativ-/Positivkontrolle aus dem Root des exakten Repo-Checkouts ausführen. Die Bash-/Zsh-Beispiele gelten nur für Linux/macOS; der ausdrücklich markierte RID-Kontrollblock benötigt Bash wegen seiner Array-Syntax. Windows-Beispiele verwenden PowerShell direkt, ohne Git Bash oder WSL. Die Anwendung selbst wird mit dem Arbeitsordner auf dem extrahierten Lieferverzeichnis gestartet. Vorher die Variablen auf die zum konkreten Evidenzpaar gehörenden Pfade setzen.
 
 ```sh
 # Linux/macOS; den Repo-Root bestimmen und dort bleiben, bis der App-Start beginnt.
@@ -96,9 +96,9 @@ Die existierende [`offline-explorer-manuelle-abnahme.md`](offline-explorer-manue
    `PUBLISH_DIR` bezeichnet dabei exakt den rohen Publish-Unterbaum, nicht den Gesamtordner mit Beilagen oder das ZIP. Den vorhandenen Beilagenprüfer mit demselben Quellencheckout und einem eigenen Staging-Unterbaum ausführen. Das SPDX-Evidenzpaar sowie sein Toolrevisionseintrag anhand der passenden RID-Dokumentation bestimmen. Keine Dateien, Beilagen oder Pfade manuell reparieren.
 5. Auf denselben Eingaben den **richtigen RID** und einen **anderen unterstützten RID** über den SPDX-CLI prüfen. Der richtige RID muss erfolgreich sein; der andere RID muss mit Exitcode `1` und genau der Inventory-RID-Diagnose scheitern, bevor Lieferverzeichnis oder JSON angelegt werden. Zwischen den Läufen unterscheiden sich nur RID und getrennte neue Ausgabeziele.
 
-   Linux/macOS: im Repo-Root ausführen; `EXPECTED_RID` und Eingabepfade aus demselben Evidenzpaar setzen. Die temporäre Ausgabe liegt außerhalb des Checkouts:
+   Bash (Array-Syntax erforderlich, Linux/macOS): im Repo-Root ausführen; `EXPECTED_RID` und Eingabepfade aus demselben Evidenzpaar setzen. Die temporäre Ausgabe liegt außerhalb des Checkouts:
 
-   ```sh
+   ```bash
    set -eu
    cd "$ROOT"
    case "$EXPECTED_RID" in
@@ -123,7 +123,8 @@ Die existierende [`offline-explorer-manuelle-abnahme.md`](offline-explorer-manue
      --delivery-dir "$POS_DELIVERY" --rid "$EXPECTED_RID" --output "$POS_SPDX" \
      >"$CONTROL_ROOT/positive.log" 2>&1 || { cat "$CONTROL_ROOT/positive.log" >&2; exit 1; }
    grep -Eq '^Wrote SPDX-2\.3 file evidence for [1-9][0-9]* delivered files\.$' "$CONTROL_ROOT/positive.log"
-   test -d "$POS_DELIVERY" && test -s "$POS_SPDX"
+   test -d "$POS_DELIVERY"
+   test -s "$POS_SPDX"
 
    set +e
    python3 -m tools.create_linux_artifact_sbom "${COMMON_ARGS[@]}" \
@@ -135,7 +136,8 @@ Die existierende [`offline-explorer-manuelle-abnahme.md`](offline-explorer-manue
    NEG_DIAG="$(cat "$CONTROL_ROOT/negative.log")"
    EXPECTED_DIAG="Artifact SPDX evidence failed: Inventory is not the expected framework-dependent $WRONG_RID publish"
    test "$NEG_DIAG" = "$EXPECTED_DIAG"
-   test ! -e "$NEG_DELIVERY" && test ! -e "$NEG_SPDX"
+   test ! -e "$NEG_DELIVERY"
+   test ! -e "$NEG_SPDX"
    printf 'correct RID %s: PASS; wrong RID %s: rejected before outputs with expected diagnosis\n' "$EXPECTED_RID" "$WRONG_RID"
    ```
 
