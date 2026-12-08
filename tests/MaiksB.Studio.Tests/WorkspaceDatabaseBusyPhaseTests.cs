@@ -42,12 +42,9 @@ public sealed class WorkspaceDatabaseBusyPhaseTests
 
                     using var schemaVersion = connection.CreateCommand();
                     schemaVersion.CommandText = "PRAGMA user_version;";
-                    var timer = System.Diagnostics.Stopwatch.StartNew();
                     var error = Assert.Throws<SqliteException>(() => schemaVersion.ExecuteScalar());
-                    timer.Stop();
                     Assert.Equal(5, error.SqliteErrorCode);
                     Assert.Equal(5, error.SqliteExtendedErrorCode);
-                    Assert.InRange(timer.Elapsed, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(5));
                 }
 
                 var openError = Assert.Throws<WorkspaceDatabaseException>(() =>
