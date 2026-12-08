@@ -1,0 +1,3583 @@
+{
+  "SPDXID": "SPDXRef-DOCUMENT",
+  "comment": "Limited file-level evidence for one verified local delivery directory. The source NuGet package members are listed separately from delivered files. This does not resolve static native components, license applicability, or release readiness. Source revision 271ceb496555776b3c76073de22b9292d967c0e8; inventory tool revision 784834784c814beee7fb35a0795ba773a59de4c6; artifact SBOM tool revision 271ceb496555776b3c76073de22b9292d967c0e8; .NET SDK 10.0.404.",
+  "creationInfo": {
+    "created": "2026-12-08T13:25:43Z",
+    "creators": [
+      "Tool: tools/create_linux_artifact_sbom.py"
+    ]
+  },
+  "dataLicense": "CC0-1.0",
+  "documentNamespace": "https://spdx.org/spdxdocs/maiksb-studio-win-x64-artifact-f8909e074145ffab12f879dc5defba24ec51117b359abbbd919fffdd13bfec01",
+  "files": [
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-00facaf062b765570d27",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "c1cc2a1329d6198fdfcb9b757e2598e11e284520"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "c85c991b8a82ead458c6d9d14bc56864d3a3406ef36bc43872fcdc340a89b0de"
+        }
+      ],
+      "fileComment": "Delivered file; exact package member mapping is represented by COPY_OF relationships.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./Avalonia.Win32.Automation.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-01ad82d277ac9f136943",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "3a2302a3d976dfd58336fa4788263f2cda9f64b6"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "d10c42d721d6c0887b7d978c6c69f348eb915ce7a4c1b87ab415d1ecf7098e91"
+        }
+      ],
+      "fileComment": "Delivered file; exact package member mapping is represented by COPY_OF relationships.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./Avalonia.Dialogs.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-0bb07061b390154ea416",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "8a21b96e4f207ca88a2d5a4a7eaedc86a87321fb"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "feb2ec8ded9c8c786eaaf91623bdb58f32a9b552497c02e6828b177140a3b118"
+        }
+      ],
+      "fileComment": "Delivered file; exact package member mapping is represented by COPY_OF relationships.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./Tmds.DBus.Protocol.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-0d325d4756d28e28c2aa",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "e92041ce587fa1a8304ec8c263dfd0a4290cb4cc"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "63467aec49d87113fbf0ff88e102646a93646d74546c5dc41432eb6318f40dd8"
+        }
+      ],
+      "fileComment": "Delivered file; exact package member mapping is represented by COPY_OF relationships.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./ReactiveUI.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-100e59de80053c2e4cbc",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "9912e11aa9c351be136474e0d0975e7964b1e124"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "9b203e40323b49dad29546a52b8b67d200bba8ff4cab9709a79cede23ba847d4"
+        }
+      ],
+      "fileComment": "Delivered file; exact package member mapping is represented by COPY_OF relationships.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./av_libglesv2.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-17d84f9d9f61cd10c895",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "cd0e1afd01054cec0a25eba255b494cf02f3c7a1"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "8595609e263e114d264d078d151e7e11c3f2d98e275eca832b94a72ddcf02067"
+        }
+      ],
+      "fileComment": "Delivered file; exact package member mapping is represented by COPY_OF relationships.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./Avalonia.Vulkan.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-1c6e463a81f6c5498a0f",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "2fcdd055b9004934c446b1f9f91ea9bca5bb8925"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "6e5d7f05d2edeffcc4481dacc94b75a95d4a56b131d50bf07d53ad79ca5e0adc"
+        }
+      ],
+      "fileComment": "Delivered required attachment; exact-path bytes were checked against the trusted checkout. No license applicability conclusion.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./licenses/SQLite-Copyright.txt",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-1dbd1e1b127e54afe6d9",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "9ccc00bded33b3b6b7ade9c7f26f4d8f590be001"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "7b5b81477ac5377c1442d990141a3d3d64873d1db4618ec7f13e56a70eedaf19"
+        }
+      ],
+      "fileComment": "Delivered file; exact package member mapping is represented by COPY_OF relationships.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./Avalonia.ReactiveUI.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-210421cf54bf26697e98",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "65d11c6d24c699f8655e94cf7870f46a8e68333a"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "17ee1284313749f73a5cf5f309318d831741a8d6d397c998c5fc6485843c28bb"
+        }
+      ],
+      "fileComment": "Delivered file; exact package member mapping is represented by COPY_OF relationships.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./SkiaSharp.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-249512ff00ecac97528a",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "f6c72b1fd89d0f9e3d7825a0450ae0c0af092c5a"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "eb76238c9e8e41d44b5a5b18167c4c5b39ca5db4277af5dbe92d730f0fc14a7d"
+        }
+      ],
+      "fileComment": "Delivered file; exact package member mapping is represented by COPY_OF relationships.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./libHarfBuzzSharp.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-25a187e6f0b508e4a07b",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "20afa500fd5dae54573b976faa8325b14b417895"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "95d30538f9dadcfb755764a545b09e8a27f496afe52957d9d525aaab23ae64c6"
+        }
+      ],
+      "fileComment": "Delivered file; exact package member mapping is represented by COPY_OF relationships.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./Splat.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-2961972a459f8ef40729",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "65be76c9ce2dafbe080f3f0becb93016f4228d7f"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5"
+        }
+      ],
+      "fileComment": "Delivered required attachment; exact-path bytes were checked against the trusted checkout. No license applicability conclusion.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./licenses/MIT.txt",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-2b405c0ed73d784b7b3c",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "087d665d8d1fceabcd14acf33f0a355a1b7f0348"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "85e6403f358955d9600f9006ab62c746c6d68e63abfe46bea936e88a47b4d746"
+        }
+      ],
+      "fileComment": "Delivered file; exact package member mapping is represented by COPY_OF relationships.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./Avalonia.MicroCom.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-30b44c228eca3f057176",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "38b283fe312f9cf1920652b128a126be884e9e60"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "07e9edd2130e8241e0a48375374da36de260b429aa803859333c9949e9607cb1"
+        }
+      ],
+      "fileComment": "Delivered file; exact package member mapping is represented by COPY_OF relationships.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./Avalonia.Native.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-32233897174fde00dacc",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "a74742fd278b786704026ed23d398d49340751a6"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "d0a22750fe1518485a80af6f8d8a5ef2722afb32557f27d02d6e0f3cf9680600"
+        }
+      ],
+      "fileComment": "Delivered project/host output classified by inventory as project-asset; no NuGet origin asserted.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./MaiksB.Studio.Infrastructure.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-33256abc85539978a4a2",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "d58a533567a777c6c14684d6e23eb839aaa73540"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "6db4849bbdfd10a8f675cbd30f188903b9e1c193894c9d30f84bdbc41442e202"
+        }
+      ],
+      "fileComment": "Delivered file; exact package member mapping is represented by COPY_OF relationships.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./Microsoft.Data.Sqlite.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-3484abbb8b3f690daaa4",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "7a333fe9d7bfa74a88e32f487c792a0bfc2c5c0b"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "213814d306090074d234d760239ff0f67eb9b8d20eefb4d5631bb39dbe0b769b"
+        }
+      ],
+      "fileComment": "Delivered required attachment; exact-path bytes were checked against the trusted checkout. No license applicability conclusion.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./licenses/AvaloniaUI-Avalonia.Native-11.3.9-LICENSE.txt",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-37f44f53673a229f11c5",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "0089a4672d609dc1803379af45475d5dc392378b"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "faf7ffaddbcf5389de76b02df4b0373e759d19e2123e6400130801135596683b"
+        }
+      ],
+      "fileComment": "Delivered file; exact package member mapping is represented by COPY_OF relationships.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./Avalonia.Remote.Protocol.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-398bc3f4362499f147be",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "2257cdb8172b68a5312008201aafc3996ef182bc"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "5584b5ee27fcc8c7131e1d0a7b7f33784e30de11a74eb5922a6b859399ca3154"
+        }
+      ],
+      "fileComment": "Delivered file; exact package member mapping is represented by COPY_OF relationships.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./Avalonia.Themes.Fluent.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-3c21e4da2b3ce103f7dd",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "c85136210461491fb940669e75d8230bf1839fc9"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "2d762551ca0264d1f61abbb6448c8b31a1d6fa7251a2d4901ab84a4bc2f1de0c"
+        }
+      ],
+      "fileComment": "Delivered file; exact package member mapping is represented by COPY_OF relationships.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./Avalonia.Skia.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-42c1faa329ab035b32b0",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "65acd20fc5a39e7232fa575977cc5b4bb0400023"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "25f7cf93fe509df6929d0956aea3c1aa473c4bd60ba845190e02a72f0bd84292"
+        }
+      ],
+      "fileComment": "Delivered project/host output classified by inventory as host-dependency-metadata; no NuGet origin asserted.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./MaiksB.Studio.deps.json",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-439963e87879916cde77",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "dd1d04892cb031f89481076aa15b3839086632ed"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "d453ec090ab58d2a6bc85e84738c6c96f8a9e94789c31fd94a9a071d5314dd0b"
+        }
+      ],
+      "fileComment": "Delivered file; exact package member mapping is represented by COPY_OF relationships.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./Avalonia.Base.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-4b3a9e5becc5d9c3f4a9",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "d89547eb76cba784869bd35c610b279b7dd4add4"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "1b8c65625d1192f304f5f60c666ac4050195ecdb99e33c144bbfeb50abeae891"
+        }
+      ],
+      "fileComment": "Delivered project/host output classified by inventory as project-asset; no NuGet origin asserted.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./MaiksB.Studio.Core.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-4f75aa194a31175236ac",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "448412817480d6e20ae7eb2ff9250c69ed4ebece"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "59839e18e46b06ab23b633944ae3c3b552a300c5da389da870dfa980bcef93c1"
+        }
+      ],
+      "fileComment": "Delivered file; exact package member mapping is represented by COPY_OF relationships.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./MicroCom.Runtime.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-5053590285aa6382e18d",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "8d46c8ffa5b5eec52141385700b001b9a71dcdda"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "21504c46c4c58aa64c1055bd2dcbc5f9a136b4b8c412ed3cc6740e22c5b127f5"
+        }
+      ],
+      "fileComment": "Delivered required attachment; exact-path bytes were checked against the trusted checkout. No license applicability conclusion.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./licenses/SkiaSharp-HarfBuzz-Third-Party-Notices.txt",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-56bab8c5ef8e1b27e6ad",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "324dea9c2e1f3089e2d537ab9020a475d59b74ba"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "50c999a1ab2afeacc93bce5ac2948d3bb630d99d23efc3cfcbd8bc11d3426eb7"
+        }
+      ],
+      "fileComment": "Delivered file; exact package member mapping is represented by COPY_OF relationships.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./SQLitePCLRaw.core.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-5a0a47897f9385a273af",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "b4b3382a4703f2d037659de9d15e0fdfea5f66d3"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "2ed3794ec58972f03ce9377a16fec1c73c7e1ffcc0392890579c05fb789c0f13"
+        }
+      ],
+      "fileComment": "Delivered file; exact package member mapping is represented by COPY_OF relationships.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./Microsoft.Extensions.DependencyInjection.Abstractions.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-5a2010cc7f16e99330be",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "69823b2d87608e88f3e94051a873b74fe93318c1"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "89101e35a8c66fd4d6dffc1763259161d35cb564c169714ec227a768c89f2938"
+        }
+      ],
+      "fileComment": "Delivered required attachment; exact-path bytes were checked against the trusted checkout. No license applicability conclusion.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./licenses/SkiaSharp-HarfBuzz-macOS-2.88.9-8.3.1.1-LICENSE.txt",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-5ace62d1ce1afd9b05cc",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "3de946bbbbbddc54c9160abda6e12dc0c4f43e5c"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "2cd047054848da15faf8d06c6b85673283715afd9e6b1a8bdf89ea49b3e3825c"
+        }
+      ],
+      "fileComment": "Delivered file; exact package member mapping is represented by COPY_OF relationships.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./Avalonia.FreeDesktop.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-6d90cf274f292206b57d",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "433573a36f9f4c97528ca4f1f092644277bb25e8"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "57c66e21209322635ee2cc659cad398caf0335138b609e84ced9d6e2000e614a"
+        }
+      ],
+      "fileComment": "Delivered project/host output classified by inventory as project-symbol; no NuGet origin asserted.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./MaiksB.Studio.Core.pdb",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-73c2e4c2e886ff07d524",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "fa4caa6be0853b3dea1c0e999ba0eeda3b478c27"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "26f8affb674ec10395a2ebee58d5637a8c9b01a7bf8b04c0873072f4f0e32f2a"
+        }
+      ],
+      "fileComment": "Delivered required attachment; exact-path bytes were checked against the trusted checkout. No license applicability conclusion.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./DEPENDENCIES.md",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-7924d70b86bef87e56be",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "07e807b33fe5c1a1df3f1c716f1334fa86c00c45"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "55df95bc5c4fe64b4ecaab321d0e6cf04fac8aed8dd1a23440264968156066a1"
+        }
+      ],
+      "fileComment": "Delivered required attachment; exact-path bytes were checked against the trusted checkout. No license applicability conclusion.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./licenses/BSD-2-Clause.txt",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-7ec1ce10625547bdb4be",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "80695499a82a16f77ecd2de507e1a248837a7f1d"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "1081d15ac1b1425ce1c14088fdc3b37f63b9f2eaa52cfded94f8ead6ef160e48"
+        }
+      ],
+      "fileComment": "Delivered project/host output classified by inventory as project-asset; no NuGet origin asserted.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./MaiksB.Studio.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-7ffa074351d308f73730",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "216eb118afd630614b7d1b74d4ae7f431c57fe6a"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "951fdc1c6db0bad84ae9329297dec0fcd38e1105ee477479ec66b8900e2f3bb5"
+        }
+      ],
+      "fileComment": "Delivered file; exact package member mapping is represented by COPY_OF relationships.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./HarfBuzzSharp.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-815a5aa026d038af3c64",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "3b15746fb8b4899e56d96d81459c0f2e8bd382f6"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "7c6a686d2b34b86ad8c726e0ac4d76903b525f251d73e617f8db3879fa8f11fc"
+        }
+      ],
+      "fileComment": "Delivered required attachment; exact-path bytes were checked against the trusted checkout. No license applicability conclusion.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./licenses/ModelContextProtocol-2.4.1-LICENSE.txt",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-831dd0818f5683df65c5",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "ff67901b60118074da6d9e9272d2ce6b9723eacf"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "3e275d40eb9bcf70c968f1c8e5f7d71af6c3597a83dd82c8acde5307cdbaf75f"
+        }
+      ],
+      "fileComment": "Delivered project/host output classified by inventory as project-symbol; no NuGet origin asserted.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./MaiksB.Studio.Infrastructure.pdb",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-83c8d7946ad2aed6c70b",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "355c29ce6617d95e30fa3a54a54df147b19f6bc0"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "c29f9c3b59c4ff46819d92f27d59a5c5c6416a23d1dd8965520d4d64e6c41c66"
+        }
+      ],
+      "fileComment": "Delivered file; exact package member mapping is represented by COPY_OF relationships.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./Avalonia.Markup.Xaml.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-86eabf819752cae76d48",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "14db23c900fc2a4af12881876cfb11d897dc0d88"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "77b91392ed11d3f8debc0b3534d5539b312b04937197d35e616e54b3f12ec586"
+        }
+      ],
+      "fileComment": "Delivered file; exact package member mapping is represented by COPY_OF relationships.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./Avalonia.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-8713f6388580ba06888a",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "b05e2e8ba3a22af0754d7e2b90a486d176635f99"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "7d621e9fb06a90aa343f6bf31e0364b0e31a64cbc7982df3dde7b8689808b609"
+        }
+      ],
+      "fileComment": "Delivered file; exact package member mapping is represented by COPY_OF relationships.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./Avalonia.Metal.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-8c6aa9e65ae4ec811dcb",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "36c59aa8674eee18e13ae3f1ffd311ea0201b013"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "107d8e82beb3d6e3443bdb901e08d84b7a4e635b7fe82ee1c4b3082c2a9e8472"
+        }
+      ],
+      "fileComment": "Delivered required attachment; exact-path bytes were checked against the trusted checkout. No license applicability conclusion.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./THIRD-PARTY-NOTICES.md",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-915402eba46b7f6e3f20",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "915735db7561f2a8bc3ff1754906404452eda5e7"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "6748a7d514182cdda83339def537f7e749defc48637676dff710c19fc7909075"
+        }
+      ],
+      "fileComment": "Delivered file; exact package member mapping is represented by COPY_OF relationships.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./Avalonia.X11.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-91a072119e514d71678e",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "5219a5d8ea16ed0cd50e5d774aae9224e25335a5"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "aa8b7ab2a19986f0fed528ebc50da0d850cfa10b8638269b348e6edf4294a958"
+        }
+      ],
+      "fileComment": "Delivered file; exact package member mapping is represented by COPY_OF relationships.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./Avalonia.Desktop.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-9a9605abca96f6de3416",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "b8b030e231e83f850d70c41f4cad36df4ce00b98"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "c438c1b57432c18b5ca7b7ec41ea3b2486f303d9ca761e28e114d6c84822871f"
+        }
+      ],
+      "fileComment": "Delivered file; exact package member mapping is represented by COPY_OF relationships.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./Markdig.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-a65f0250d987a59aa0ea",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "35fbe40419f58a7dbebcc4af18ad9f26359de168"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "5a3c6b28669a259e8928a1b8d68b64b93c97bd836e094136cef0f2ceb03be3e8"
+        }
+      ],
+      "fileComment": "Delivered file; exact package member mapping is represented by COPY_OF relationships.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./Avalonia.Controls.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-a6c7123417b17a19fe39",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "ad988af9826e5aacc7b8e5ed6d220b229d70060e"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "9a0d95e8caaa852c70d085af6a40a744242172ad9ea3fd6bc7599875a8a1dbcd"
+        }
+      ],
+      "fileComment": "Delivered file; exact package member mapping is represented by COPY_OF relationships.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./libSkiaSharp.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-a7409fc8df9238c30627",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "6b96b0cd09e181ac11ac416c3092275567e45d70"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "27fbdcc8d83f1da41cc83013d4c84453b0fb4a217cad8e30a28e93a40b99c6c1"
+        }
+      ],
+      "fileComment": "Delivered project/host output classified by inventory as project-symbol; no NuGet origin asserted.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./MaiksB.Studio.pdb",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-a92ac2081cff1dfd29ea",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "b78509969b86cd69dff067364208b673e986f72a"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "d723a3d85ccff102a2aad1f3fd39bb89aa71bac8d15b1bc56bded67087efb266"
+        }
+      ],
+      "fileComment": "Delivered file; exact package member mapping is represented by COPY_OF relationships.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./Microsoft.Extensions.DependencyInjection.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-a95d5f895a5bb887313f",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "6de87cf3375a530eb7a11b4d1307719a5c786220"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "9950d4583cfc9a106857c0d5b8a75b53e8774852b57b80bc3823a74d44a4d87f"
+        }
+      ],
+      "fileComment": "Delivered project/host output classified by inventory as host-runtime-metadata; no NuGet origin asserted.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./MaiksB.Studio.runtimeconfig.json",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-ae2f802e256d4f2ab730",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "fc36dca8566f7e617cdb1767391f0361abc2c7fa"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "de19a57a6e61b108ee5a65f84fa370af3a1693602c279a0df64f99cd971384f1"
+        }
+      ],
+      "fileComment": "Delivered file; exact package member mapping is represented by COPY_OF relationships.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./Avalonia.Win32.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-b5f185f5fad7f364e76a",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "13b0bcd605e9e7acbd7e5019011db83e79779566"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "76cfe9264aad75a2a6ba35047940633177550a330767213a22d7094d3f8cccd5"
+        }
+      ],
+      "fileComment": "Delivered project/host output classified by inventory as project-documentation; no NuGet origin asserted.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./MaiksB.Studio.xml",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-bd8721bbf7ed4f460b43",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "9f1d634aea89f0dc0ed5b3f59d8da49b0efd5f3e"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "b7385d722c83fb52142a00477a726723745916d22a555711ee89834c1111fb2e"
+        }
+      ],
+      "fileComment": "Delivered file; exact package member mapping is represented by COPY_OF relationships.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./e_sqlite3.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-bdfa2f79a8d42b6b8422",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "c4d18a8c5d41bb943295825f0863fc443a4212d2"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "02ad639f45a26de1919ffbb6696bdb399ad01afc149970a163c3867162f310b3"
+        }
+      ],
+      "fileComment": "Delivered file; exact package member mapping is represented by COPY_OF relationships.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./SQLitePCLRaw.provider.e_sqlite3.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-bf70b13c9fd0b7e02305",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "0ae64001f1f1a105d372be3d2416612cf48cff4a"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "626b01d9a0a19edaf345f2fb1cbf549d4f8cb725c06ea7898133f0bcd65449c3"
+        }
+      ],
+      "fileComment": "Delivered file; exact package member mapping is represented by COPY_OF relationships.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./System.Reactive.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-c47f937929cad5f9c6ed",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "739cde342313a9944332ba968fcf9c4eb3410d09"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "b9c35f6ab075077d5c2b644fdc58eb5696b8b70f539947f9e1e57331599fc5ce"
+        }
+      ],
+      "fileComment": "Delivered required attachment; exact-path bytes were checked against the trusted checkout. No license applicability conclusion.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./licenses/ModelContextProtocol-2.4.1-THIRD-PARTY-NOTICES.txt",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-c693279643b8cd5d2481",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "6c6eb1e47e502c4c6cb8ece5d2de64db433c2226"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "8bf6046f8c9b869a43e5d578047619b5a86c667c8932adb9ba10e19e90f3aa11"
+        }
+      ],
+      "fileComment": "Delivered required attachment; exact-path bytes were checked against the trusted checkout. No license applicability conclusion.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./LICENSE",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-c910a21c7f3b45e2ffc9",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "08ea483f44af122a0e737b3529f34030425010eb"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "57285ee1ff2aba45edfd2395ecb53a4c2a18ff2c162463ebfa686d84ae8843db"
+        }
+      ],
+      "fileComment": "Delivered file; exact package member mapping is represented by COPY_OF relationships.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./Avalonia.OpenGL.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-c9763d309631b06a35f2",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "fb8c8d2e0150daa38cfe1aa0263b44233d665940"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "92a34940ed54592663e6f98b4ef98391bed0dcfe815b59a42fd212604f13f1b2"
+        }
+      ],
+      "fileComment": "Delivered project/host output classified by inventory as project-documentation; no NuGet origin asserted.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./MaiksB.Studio.Infrastructure.xml",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-cd2c5861afd48869004a",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "0c6bfb2394e6176f72a98f1e669f049a285e4fd5"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "382efb6d309664dc9b45dabdbc576cc361de52f9b53f7feff543a1500e31a74e"
+        }
+      ],
+      "fileComment": "Delivered project/host output classified by inventory as project-documentation; no NuGet origin asserted.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./MaiksB.Studio.Core.xml",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-d020f5a2de45ee91fc5f",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "2a6ec61e505d6e16e4057423dfcc7bcf94a9a424"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "3fc39fc8eb4ca67c9f7e47136cbf0ab78915761f767dc207c3377f6899bff551"
+        }
+      ],
+      "fileComment": "Delivered file; exact package member mapping is represented by COPY_OF relationships.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./Avalonia.Markup.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-d6f8457c5d506ede03ca",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "b2263c8eb45fab55c7757ffce23ecbf4ed0654aa"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "bc69777001eb4db81c580f62835396f67e74aaa381eef446193a904499d5310b"
+        }
+      ],
+      "fileComment": "Delivered file; exact package member mapping is represented by COPY_OF relationships.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./SQLitePCLRaw.batteries_v2.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-d7de3e8c2c0fa9a30bba",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "7d742d725c74463f26afc2c6b7433dff4296a315"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "3cf06aba3588c41c514f6946bb2d757b413ff6491647d474800f55edca75dcb4"
+        }
+      ],
+      "fileComment": "Delivered required attachment; exact-path bytes were checked against the trusted checkout. No license applicability conclusion.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./licenses/BSD-3-Clause.txt",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-de0a79aa18310992b9a7",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "470af4100f44c569c515b4c9cf42bb95e091b6a6"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "ca34c23e6ec7188969146933e8784fbf587699b370580d529dcefa77e967e856"
+        }
+      ],
+      "fileComment": "Delivered file; exact package member mapping is represented by COPY_OF relationships.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./Avalonia.DesignerSupport.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-e20d1df3b6ac2e7cada0",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "184f20418d0766e82f70e701f3f355b9f86aeaea"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "c40db5b6e03fa916d665b03dc68a1bfdaa79b370ed35cfd1e5dbbe20060ac0df"
+        }
+      ],
+      "fileComment": "Delivered file; exact package member mapping is represented by COPY_OF relationships.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./DynamicData.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-fc26ee268d62a12478af",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "02a69298c501ed85c0faaf97b4723e075d183ab3"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "54aff7276217df9f6b5181613999d208c9e40d2b1d51bf55217837e6871a4a63"
+        }
+      ],
+      "fileComment": "Delivered required attachment; exact-path bytes were checked against the trusted checkout. No license applicability conclusion.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./licenses/ANGLE-License.txt",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-fc3ce47d797df6b4974b",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "141244aacd830f3269403996b147ba8f6fe95498"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "06d650134e895dba2decc16886db28fdd0fce7782a31764eb98c75467378dd10"
+        }
+      ],
+      "fileComment": "Delivered project/host output classified by inventory as project-asset; no NuGet origin asserted.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./en/MaiksB.Studio.resources.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-DeliveredFile-ff53772bddaafcc64728",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "be561fe6eb626c2566b9a6c0885554b4ee4e6b74"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "074e6e32c86a4c0ef8b3ed25b721ca23aca83df277cd88106ef7177c354615ff"
+        }
+      ],
+      "fileComment": "Delivered required attachment; exact-path bytes were checked against the trusted checkout. No license applicability conclusion.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./licenses/Apache-2.0.txt",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-NuGetMember-13c79b33db39ade22fe6",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "2257cdb8172b68a5312008201aafc3996ef182bc"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "5584b5ee27fcc8c7131e1d0a7b7f33784e30de11a74eb5922a6b859399ca3154"
+        }
+      ],
+      "fileComment": "Internal member of Avalonia.Themes.Fluent 11.3.9; source-side package evidence, not part of the delivered file set.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./lib/net8.0/Avalonia.Themes.Fluent.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-NuGetMember-193b32d59af0ef17f206",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "2a6ec61e505d6e16e4057423dfcc7bcf94a9a424"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "3fc39fc8eb4ca67c9f7e47136cbf0ab78915761f767dc207c3377f6899bff551"
+        }
+      ],
+      "fileComment": "Internal member of Avalonia 11.3.9; source-side package evidence, not part of the delivered file set.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./lib/net8.0/Avalonia.Markup.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-NuGetMember-1d1d84d3e7c10a7ccd3b",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "65d11c6d24c699f8655e94cf7870f46a8e68333a"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "17ee1284313749f73a5cf5f309318d831741a8d6d397c998c5fc6485843c28bb"
+        }
+      ],
+      "fileComment": "Internal member of SkiaSharp 2.88.9; source-side package evidence, not part of the delivered file set.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./lib/net6.0/SkiaSharp.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-NuGetMember-28718b4097c4fc825e7f",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "c85136210461491fb940669e75d8230bf1839fc9"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "2d762551ca0264d1f61abbb6448c8b31a1d6fa7251a2d4901ab84a4bc2f1de0c"
+        }
+      ],
+      "fileComment": "Internal member of Avalonia.Skia 11.3.9; source-side package evidence, not part of the delivered file set.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./lib/net8.0/Avalonia.Skia.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-NuGetMember-2bd71dceceae5af7c609",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "087d665d8d1fceabcd14acf33f0a355a1b7f0348"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "85e6403f358955d9600f9006ab62c746c6d68e63abfe46bea936e88a47b4d746"
+        }
+      ],
+      "fileComment": "Internal member of Avalonia 11.3.9; source-side package evidence, not part of the delivered file set.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./lib/net8.0/Avalonia.MicroCom.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-NuGetMember-2f2acdaf427de7b2cd7e",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "355c29ce6617d95e30fa3a54a54df147b19f6bc0"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "c29f9c3b59c4ff46819d92f27d59a5c5c6416a23d1dd8965520d4d64e6c41c66"
+        }
+      ],
+      "fileComment": "Internal member of Avalonia 11.3.9; source-side package evidence, not part of the delivered file set.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./lib/net8.0/Avalonia.Markup.Xaml.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-NuGetMember-33d9eb3881b6720a3b4e",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "ad988af9826e5aacc7b8e5ed6d220b229d70060e"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "9a0d95e8caaa852c70d085af6a40a744242172ad9ea3fd6bc7599875a8a1dbcd"
+        }
+      ],
+      "fileComment": "Internal member of SkiaSharp.NativeAssets.Win32 2.88.9; source-side package evidence, not part of the delivered file set.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./runtimes/win-x64/native/libSkiaSharp.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-NuGetMember-346426231bfa526b9666",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "9f1d634aea89f0dc0ed5b3f59d8da49b0efd5f3e"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "b7385d722c83fb52142a00477a726723745916d22a555711ee89834c1111fb2e"
+        }
+      ],
+      "fileComment": "Internal member of SQLitePCLRaw.lib.e_sqlite3 2.1.13; source-side package evidence, not part of the delivered file set.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./runtimes/win-x64/native/e_sqlite3.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-NuGetMember-38884e827c786abbb132",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "5219a5d8ea16ed0cd50e5d774aae9224e25335a5"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "aa8b7ab2a19986f0fed528ebc50da0d850cfa10b8638269b348e6edf4294a958"
+        }
+      ],
+      "fileComment": "Internal member of Avalonia.Desktop 11.3.9; source-side package evidence, not part of the delivered file set.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./lib/net8.0/Avalonia.Desktop.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-NuGetMember-3b3b22b6578c39307ee0",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "470af4100f44c569c515b4c9cf42bb95e091b6a6"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "ca34c23e6ec7188969146933e8784fbf587699b370580d529dcefa77e967e856"
+        }
+      ],
+      "fileComment": "Internal member of Avalonia 11.3.9; source-side package evidence, not part of the delivered file set.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./lib/net8.0/Avalonia.DesignerSupport.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-NuGetMember-42e5c7ce1c373ae08857",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "b05e2e8ba3a22af0754d7e2b90a486d176635f99"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "7d621e9fb06a90aa343f6bf31e0364b0e31a64cbc7982df3dde7b8689808b609"
+        }
+      ],
+      "fileComment": "Internal member of Avalonia 11.3.9; source-side package evidence, not part of the delivered file set.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./lib/net8.0/Avalonia.Metal.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-NuGetMember-445e5d5d08b1e2054a49",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "324dea9c2e1f3089e2d537ab9020a475d59b74ba"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "50c999a1ab2afeacc93bce5ac2948d3bb630d99d23efc3cfcbd8bc11d3426eb7"
+        }
+      ],
+      "fileComment": "Internal member of SQLitePCLRaw.core 2.1.13; source-side package evidence, not part of the delivered file set.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./lib/netstandard2.0/SQLitePCLRaw.core.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-NuGetMember-45b43e508b6c16bb561b",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "b4b3382a4703f2d037659de9d15e0fdfea5f66d3"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "2ed3794ec58972f03ce9377a16fec1c73c7e1ffcc0392890579c05fb789c0f13"
+        }
+      ],
+      "fileComment": "Internal member of Microsoft.Extensions.DependencyInjection.Abstractions 10.0.2; source-side package evidence, not part of the delivered file set.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./lib/net10.0/Microsoft.Extensions.DependencyInjection.Abstractions.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-NuGetMember-484c52bd208e1f512244",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "3de946bbbbbddc54c9160abda6e12dc0c4f43e5c"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "2cd047054848da15faf8d06c6b85673283715afd9e6b1a8bdf89ea49b3e3825c"
+        }
+      ],
+      "fileComment": "Internal member of Avalonia.FreeDesktop 11.3.9; source-side package evidence, not part of the delivered file set.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./lib/net8.0/Avalonia.FreeDesktop.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-NuGetMember-48bec2e6153b7b2a23de",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "9912e11aa9c351be136474e0d0975e7964b1e124"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "9b203e40323b49dad29546a52b8b67d200bba8ff4cab9709a79cede23ba847d4"
+        }
+      ],
+      "fileComment": "Internal member of Avalonia.Angle.Windows.Natives 2.1.25547.20250602; source-side package evidence, not part of the delivered file set.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./runtimes/win-x64/native/av_libglesv2.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-NuGetMember-4aa3489f6d855d98a84e",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "35fbe40419f58a7dbebcc4af18ad9f26359de168"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "5a3c6b28669a259e8928a1b8d68b64b93c97bd836e094136cef0f2ceb03be3e8"
+        }
+      ],
+      "fileComment": "Internal member of Avalonia 11.3.9; source-side package evidence, not part of the delivered file set.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./lib/net8.0/Avalonia.Controls.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-NuGetMember-4e98533d6bd3c07a4eb0",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "9ccc00bded33b3b6b7ade9c7f26f4d8f590be001"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "7b5b81477ac5377c1442d990141a3d3d64873d1db4618ec7f13e56a70eedaf19"
+        }
+      ],
+      "fileComment": "Internal member of Avalonia.ReactiveUI 11.3.9; source-side package evidence, not part of the delivered file set.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./lib/net8.0/Avalonia.ReactiveUI.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-NuGetMember-50e31cf5fa263ac18fac",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "b8b030e231e83f850d70c41f4cad36df4ce00b98"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "c438c1b57432c18b5ca7b7ec41ea3b2486f303d9ca761e28e114d6c84822871f"
+        }
+      ],
+      "fileComment": "Internal member of Markdig 1.6.0; source-side package evidence, not part of the delivered file set.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./lib/net10.0/Markdig.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-NuGetMember-51f4b4984a148c55da40",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "08ea483f44af122a0e737b3529f34030425010eb"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "57285ee1ff2aba45edfd2395ecb53a4c2a18ff2c162463ebfa686d84ae8843db"
+        }
+      ],
+      "fileComment": "Internal member of Avalonia 11.3.9; source-side package evidence, not part of the delivered file set.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./lib/net8.0/Avalonia.OpenGL.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-NuGetMember-62c4a7189869e4cf9977",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "20afa500fd5dae54573b976faa8325b14b417895"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "95d30538f9dadcfb755764a545b09e8a27f496afe52957d9d525aaab23ae64c6"
+        }
+      ],
+      "fileComment": "Internal member of Splat 15.1.1; source-side package evidence, not part of the delivered file set.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./lib/net8.0/Splat.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-NuGetMember-6a5d71e45d998560e1e7",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "b2263c8eb45fab55c7757ffce23ecbf4ed0654aa"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "bc69777001eb4db81c580f62835396f67e74aaa381eef446193a904499d5310b"
+        }
+      ],
+      "fileComment": "Internal member of SQLitePCLRaw.bundle_e_sqlite3 2.1.13; source-side package evidence, not part of the delivered file set.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./lib/netstandard2.0/SQLitePCLRaw.batteries_v2.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-NuGetMember-6acfb451ba253da52516",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "0ae64001f1f1a105d372be3d2416612cf48cff4a"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "626b01d9a0a19edaf345f2fb1cbf549d4f8cb725c06ea7898133f0bcd65449c3"
+        }
+      ],
+      "fileComment": "Internal member of System.Reactive 6.0.1; source-side package evidence, not part of the delivered file set.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./lib/net6.0/System.Reactive.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-NuGetMember-726147b3cb5359ef701f",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "14db23c900fc2a4af12881876cfb11d897dc0d88"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "77b91392ed11d3f8debc0b3534d5539b312b04937197d35e616e54b3f12ec586"
+        }
+      ],
+      "fileComment": "Internal member of Avalonia 11.3.9; source-side package evidence, not part of the delivered file set.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./lib/net8.0/Avalonia.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-NuGetMember-795d46b88167bb7b979a",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "fc36dca8566f7e617cdb1767391f0361abc2c7fa"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "de19a57a6e61b108ee5a65f84fa370af3a1693602c279a0df64f99cd971384f1"
+        }
+      ],
+      "fileComment": "Internal member of Avalonia.Win32 11.3.9; source-side package evidence, not part of the delivered file set.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./lib/net8.0/Avalonia.Win32.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-NuGetMember-814c3d77830ff2d2ef8d",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "448412817480d6e20ae7eb2ff9250c69ed4ebece"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "59839e18e46b06ab23b633944ae3c3b552a300c5da389da870dfa980bcef93c1"
+        }
+      ],
+      "fileComment": "Internal member of MicroCom.Runtime 0.11.0; source-side package evidence, not part of the delivered file set.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./lib/net5.0/MicroCom.Runtime.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-NuGetMember-83c67e6c67c6b3e90a2d",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "216eb118afd630614b7d1b74d4ae7f431c57fe6a"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "951fdc1c6db0bad84ae9329297dec0fcd38e1105ee477479ec66b8900e2f3bb5"
+        }
+      ],
+      "fileComment": "Internal member of HarfBuzzSharp 8.3.1.1; source-side package evidence, not part of the delivered file set.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./lib/net8.0/HarfBuzzSharp.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-NuGetMember-861df5c03804cf499e0d",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "915735db7561f2a8bc3ff1754906404452eda5e7"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "6748a7d514182cdda83339def537f7e749defc48637676dff710c19fc7909075"
+        }
+      ],
+      "fileComment": "Internal member of Avalonia.X11 11.3.9; source-side package evidence, not part of the delivered file set.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./lib/net8.0/Avalonia.X11.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-NuGetMember-98b267401f9a0ce9e0a4",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "0089a4672d609dc1803379af45475d5dc392378b"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "faf7ffaddbcf5389de76b02df4b0373e759d19e2123e6400130801135596683b"
+        }
+      ],
+      "fileComment": "Internal member of Avalonia.Remote.Protocol 11.3.9; source-side package evidence, not part of the delivered file set.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./lib/net8.0/Avalonia.Remote.Protocol.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-NuGetMember-9c3fa7b9894a2f01a731",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "8a21b96e4f207ca88a2d5a4a7eaedc86a87321fb"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "feb2ec8ded9c8c786eaaf91623bdb58f32a9b552497c02e6828b177140a3b118"
+        }
+      ],
+      "fileComment": "Internal member of Tmds.DBus.Protocol 0.21.3; source-side package evidence, not part of the delivered file set.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./lib/net8.0/Tmds.DBus.Protocol.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-NuGetMember-b45044d2fc1b4ac19093",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "184f20418d0766e82f70e701f3f355b9f86aeaea"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "c40db5b6e03fa916d665b03dc68a1bfdaa79b370ed35cfd1e5dbbe20060ac0df"
+        }
+      ],
+      "fileComment": "Internal member of DynamicData 8.4.1; source-side package evidence, not part of the delivered file set.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./lib/net8.0/DynamicData.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-NuGetMember-b6dca42036a97305806b",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "38b283fe312f9cf1920652b128a126be884e9e60"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "07e9edd2130e8241e0a48375374da36de260b429aa803859333c9949e9607cb1"
+        }
+      ],
+      "fileComment": "Internal member of Avalonia.Native 11.3.9; source-side package evidence, not part of the delivered file set.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./lib/net8.0/Avalonia.Native.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-NuGetMember-b74f3ec60accced45662",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "c1cc2a1329d6198fdfcb9b757e2598e11e284520"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "c85c991b8a82ead458c6d9d14bc56864d3a3406ef36bc43872fcdc340a89b0de"
+        }
+      ],
+      "fileComment": "Internal member of Avalonia.Win32 11.3.9; source-side package evidence, not part of the delivered file set.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./lib/net8.0/Avalonia.Win32.Automation.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-NuGetMember-bbe53121e8c135185fcf",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "dd1d04892cb031f89481076aa15b3839086632ed"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "d453ec090ab58d2a6bc85e84738c6c96f8a9e94789c31fd94a9a071d5314dd0b"
+        }
+      ],
+      "fileComment": "Internal member of Avalonia 11.3.9; source-side package evidence, not part of the delivered file set.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./lib/net8.0/Avalonia.Base.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-NuGetMember-d23c4c69aa91c9818f2c",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "b78509969b86cd69dff067364208b673e986f72a"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "d723a3d85ccff102a2aad1f3fd39bb89aa71bac8d15b1bc56bded67087efb266"
+        }
+      ],
+      "fileComment": "Internal member of Microsoft.Extensions.DependencyInjection 10.0.2; source-side package evidence, not part of the delivered file set.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./lib/net10.0/Microsoft.Extensions.DependencyInjection.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-NuGetMember-d51bb44e3d51287083e8",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "3a2302a3d976dfd58336fa4788263f2cda9f64b6"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "d10c42d721d6c0887b7d978c6c69f348eb915ce7a4c1b87ab415d1ecf7098e91"
+        }
+      ],
+      "fileComment": "Internal member of Avalonia 11.3.9; source-side package evidence, not part of the delivered file set.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./lib/net8.0/Avalonia.Dialogs.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-NuGetMember-dbccf04b31ec847f9a16",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "cd0e1afd01054cec0a25eba255b494cf02f3c7a1"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "8595609e263e114d264d078d151e7e11c3f2d98e275eca832b94a72ddcf02067"
+        }
+      ],
+      "fileComment": "Internal member of Avalonia 11.3.9; source-side package evidence, not part of the delivered file set.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./lib/net8.0/Avalonia.Vulkan.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-NuGetMember-dbe55eab601220177fc0",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "d58a533567a777c6c14684d6e23eb839aaa73540"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "6db4849bbdfd10a8f675cbd30f188903b9e1c193894c9d30f84bdbc41442e202"
+        }
+      ],
+      "fileComment": "Internal member of Microsoft.Data.Sqlite.Core 10.0.15; source-side package evidence, not part of the delivered file set.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./lib/net8.0/Microsoft.Data.Sqlite.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-NuGetMember-dc933af8630f753fcb8c",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "c4d18a8c5d41bb943295825f0863fc443a4212d2"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "02ad639f45a26de1919ffbb6696bdb399ad01afc149970a163c3867162f310b3"
+        }
+      ],
+      "fileComment": "Internal member of SQLitePCLRaw.provider.e_sqlite3 2.1.13; source-side package evidence, not part of the delivered file set.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./lib/net6.0/SQLitePCLRaw.provider.e_sqlite3.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-NuGetMember-eb0d53ebd364ec0e8ac3",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "e92041ce587fa1a8304ec8c263dfd0a4290cb4cc"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "63467aec49d87113fbf0ff88e102646a93646d74546c5dc41432eb6318f40dd8"
+        }
+      ],
+      "fileComment": "Internal member of ReactiveUI 20.1.1; source-side package evidence, not part of the delivered file set.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./lib/net8.0/ReactiveUI.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-NuGetMember-f222a3eab2901e9c4bbd",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "f6c72b1fd89d0f9e3d7825a0450ae0c0af092c5a"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "eb76238c9e8e41d44b5a5b18167c4c5b39ca5db4277af5dbe92d730f0fc14a7d"
+        }
+      ],
+      "fileComment": "Internal member of HarfBuzzSharp.NativeAssets.Win32 8.3.1.1; source-side package evidence, not part of the delivered file set.",
+      "fileCopyrightText": "NOASSERTION",
+      "fileName": "./runtimes/win-x64/native/libHarfBuzzSharp.dll",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    }
+  ],
+  "name": "MaiksB-Studio-win-x64-artifact-file-evidence",
+  "packages": [
+    {
+      "SPDXID": "SPDXRef-Artifact",
+      "comment": "Exact local framework-dependent win-x64 publish plus the verified attachment set; not a release archive or clearance.",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": true,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "name": "MaiksB-Studio-win-x64-publish-with-required-attachments",
+      "packageFileName": "./MaiksB-Studio-win-x64-delivery-directory",
+      "primaryPackagePurpose": "APPLICATION"
+    },
+    {
+      "SPDXID": "SPDXRef-NuGet-1291c6199cc167ad4919",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "a7d97618ccc145c84a6f8816f694370c82a1b363bd7d7dedfd5ee30c3ced06a1"
+        }
+      ],
+      "comment": "Only archive members mapped to delivered runtime assets are listed below; this is not a complete .nupkg file inventory or license analysis. NuGet contentHash SHA-512 (base64), from the verified publish inventory: 9hNPknWjijnaSWs6auypoXqUptPZcRpUypF+cf1zD50fgW+SEoQda502N3fVZ2eWPcaiUad+z6GaLwOWmUVHNw==. The package SHA256 checksum above is over the complete raw .nupkg archive bytes.",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/ReactiveUI@20.1.1",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": true,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "name": "ReactiveUI",
+      "versionInfo": "20.1.1"
+    },
+    {
+      "SPDXID": "SPDXRef-NuGet-1dd242effbb496b707dc",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "1d51081d27927b6f5eae01f1b0dbd662ede8ec08bc5592a8d3dc859fe9a24e72"
+        }
+      ],
+      "comment": "Only archive members mapped to delivered runtime assets are listed below; this is not a complete .nupkg file inventory or license analysis. NuGet contentHash SHA-512 (base64), from the verified publish inventory: hDwB8WsQoyALQKqIbwzS68UKdlnafDm4T/DkO/JrA/YIneP/rKv96SxYPVXeh3FP4i/SXfShrYftKLtciJAIlw==. The package SHA256 checksum above is over the complete raw .nupkg archive bytes.",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/Tmds.DBus.Protocol@0.21.3",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": true,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "name": "Tmds.DBus.Protocol",
+      "versionInfo": "0.21.3"
+    },
+    {
+      "SPDXID": "SPDXRef-NuGet-1fc58d49d0c31fd18df9",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "ffd516411008d9ea2872725659fd64b67031ff51adeb9735e9f7345eaafdf824"
+        }
+      ],
+      "comment": "Only archive members mapped to delivered runtime assets are listed below; this is not a complete .nupkg file inventory or license analysis. NuGet contentHash SHA-512 (base64), from the verified publish inventory: J/Zmp6fY93JbaiZ11ckWvcyxMPjD6XVwIHQXBjryTBgn7O6O20HYg9uVLFcZlNfgH78MnreE/7EH+hjfzn7VyA==. The package SHA256 checksum above is over the complete raw .nupkg archive bytes.",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/Microsoft.Extensions.DependencyInjection@10.0.2",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": true,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "name": "Microsoft.Extensions.DependencyInjection",
+      "versionInfo": "10.0.2"
+    },
+    {
+      "SPDXID": "SPDXRef-NuGet-220138f4d93f87e98237",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "5a41668881b286aa531ad37b5c9d4c88bf68da5df1cec9f128f4fce08e510bb2"
+        }
+      ],
+      "comment": "Only archive members mapped to delivered runtime assets are listed below; this is not a complete .nupkg file inventory or license analysis. NuGet contentHash SHA-512 (base64), from the verified publish inventory: rJEpDfPM8wrfXUgkNejjg2bJN9bciy44uVyRwKUI+92CnSmbaLeJTLPYcCdvgM4RFsKrhs8d2H2hO78yZpMl3g==. The package SHA256 checksum above is over the complete raw .nupkg archive bytes.",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/Markdig@1.6.0",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": true,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "name": "Markdig",
+      "versionInfo": "1.6.0"
+    },
+    {
+      "SPDXID": "SPDXRef-NuGet-238630cc5a77b86666f6",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "d07d13b4779123cfa56b3348b504d57a2ab6fc10c764fb6e2c9d787987e39201"
+        }
+      ],
+      "comment": "Only archive members mapped to delivered runtime assets are listed below; this is not a complete .nupkg file inventory or license analysis. NuGet contentHash SHA-512 (base64), from the verified publish inventory: D2UAuiGxFYBqeRXjjjGgvJ5UQifzn6wefmSqeKU7XcNGKLbJRP6X7kcPZ6opOBJGdCIlgbSxTvDpBbLvsN594A==. The package SHA256 checksum above is over the complete raw .nupkg archive bytes.",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/SQLitePCLRaw.lib.e_sqlite3@2.1.13",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": true,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "name": "SQLitePCLRaw.lib.e_sqlite3",
+      "versionInfo": "2.1.13"
+    },
+    {
+      "SPDXID": "SPDXRef-NuGet-243d9ddf7006a3301447",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "90fe573391a0c0719f3497dee13db23b934866d885ef50dda74a5dd6f1b957fe"
+        }
+      ],
+      "comment": "Only archive members mapped to delivered runtime assets are listed below; this is not a complete .nupkg file inventory or license analysis. NuGet contentHash SHA-512 (base64), from the verified publish inventory: wb2kYgU7iy84nQLYZwMeJXixvK++GoIuECjU4ECaUKNuflyRlJKyiRhN1MAHswvlvzuvkrjRWlK0Za6+kYQK7w==. The package SHA256 checksum above is over the complete raw .nupkg archive bytes.",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/SkiaSharp.NativeAssets.Win32@2.88.9",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": true,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "name": "SkiaSharp.NativeAssets.Win32",
+      "versionInfo": "2.88.9"
+    },
+    {
+      "SPDXID": "SPDXRef-NuGet-30a92dc830bdea61702d",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "8d9ff89d55d826daf3f5205feac61cfecd05c52ed178860ce24324ae1652fb6e"
+        }
+      ],
+      "comment": "Only archive members mapped to delivered runtime assets are listed below; this is not a complete .nupkg file inventory or license analysis. NuGet contentHash SHA-512 (base64), from the verified publish inventory: 3MD5VHjXXieSHCleRLuaTXmL2pD0mB7CcOB1x2kA1I4bhptf4e3R27iM93264ZYuAq6mkUyX5XbcxnZvMJYc1Q==. The package SHA256 checksum above is over the complete raw .nupkg archive bytes.",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/SkiaSharp@2.88.9",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": true,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "name": "SkiaSharp",
+      "versionInfo": "2.88.9"
+    },
+    {
+      "SPDXID": "SPDXRef-NuGet-32533cb2e11330ec63d9",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "2c4fe510d007a6d9b3eaddd3fc0a09c2786975afb1b3b3eaae2346cdd71f83c3"
+        }
+      ],
+      "comment": "Only archive members mapped to delivered runtime assets are listed below; this is not a complete .nupkg file inventory or license analysis. NuGet contentHash SHA-512 (base64), from the verified publish inventory: ZL0VLc4s9rvNNFt19Pxm5UNAkmKNylugAwJPX9ulXZ6JWs/l6XZihPWWTyezaoNOVyEPU8YbURtW7XMAtqXH5A==. The package SHA256 checksum above is over the complete raw .nupkg archive bytes.",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/Avalonia.Angle.Windows.Natives@2.1.25547.20250602",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": true,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "name": "Avalonia.Angle.Windows.Natives",
+      "versionInfo": "2.1.25547.20250602"
+    },
+    {
+      "SPDXID": "SPDXRef-NuGet-5d5e34b9d9658806e192",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "56479098121b7d0feb2fed11bec4746b9ae4ae1410601ecb4a954c0b89f937c3"
+        }
+      ],
+      "comment": "Only archive members mapped to delivered runtime assets are listed below; this is not a complete .nupkg file inventory or license analysis. NuGet contentHash SHA-512 (base64), from the verified publish inventory: mjDz/zleAF78J1KRN9FludN2bzbsMWoXYSLVcawADle7RBhZYpFZYivGRvbvlH/RtXT/gjO0yhG99tzdFiET+A==. The package SHA256 checksum above is over the complete raw .nupkg archive bytes.",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/Microsoft.Data.Sqlite.Core@10.0.15",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": true,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "name": "Microsoft.Data.Sqlite.Core",
+      "versionInfo": "10.0.15"
+    },
+    {
+      "SPDXID": "SPDXRef-NuGet-61144b8fb6ed8bbf9f5c",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "2822f52cd51dda2fb9d2f4290e07c8f9a324201516b71131cae738dd020adb5a"
+        }
+      ],
+      "comment": "Only archive members mapped to delivered runtime assets are listed below; this is not a complete .nupkg file inventory or license analysis. NuGet contentHash SHA-512 (base64), from the verified publish inventory: 8Jg1D9RxL377uUz8kiJcgvTfc/jQKF1jvNTkih+lRFmjMA8ZdLt4ZB5E6Yd6lIRH25DbE/4+oHe8pKHey3LfgQ==. The package SHA256 checksum above is over the complete raw .nupkg archive bytes.",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/Avalonia.Skia@11.3.9",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": true,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "name": "Avalonia.Skia",
+      "versionInfo": "11.3.9"
+    },
+    {
+      "SPDXID": "SPDXRef-NuGet-6171248ff3a53c0e6e77",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "505f53d77579490c49cb69ac7cb9b2a2f2e68ad66b8c96b27fc8071feb8ad9e8"
+        }
+      ],
+      "comment": "Only archive members mapped to delivered runtime assets are listed below; this is not a complete .nupkg file inventory or license analysis. NuGet contentHash SHA-512 (base64), from the verified publish inventory: zOIurr59+kUf9vNcsUkCvKWZv+fPosUZXURZesYkJCvl0EzTc9F7maAO4Cd2WEV7ZJJ0AZrFQvuH6Npph9wdBw==. The package SHA256 checksum above is over the complete raw .nupkg archive bytes.",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/Microsoft.Extensions.DependencyInjection.Abstractions@10.0.2",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": true,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "name": "Microsoft.Extensions.DependencyInjection.Abstractions",
+      "versionInfo": "10.0.2"
+    },
+    {
+      "SPDXID": "SPDXRef-NuGet-7345d491086e4788cc04",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "513ef2ba5d01c14d1e8032d9d2ca2c8985df7ec7d351f0e40917476114ac1f9c"
+        }
+      ],
+      "comment": "Only archive members mapped to delivered runtime assets are listed below; this is not a complete .nupkg file inventory or license analysis. NuGet contentHash SHA-512 (base64), from the verified publish inventory: ZU60dSqoSNRe49KcQDUmOVgdRtjITOssVXFtiISs+zJXDI4D2Sndwpn2NOtzDQNPu0ZAvpoLPQ+GLKv6iEZn8Q==. The package SHA256 checksum above is over the complete raw .nupkg archive bytes.",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/SQLitePCLRaw.provider.e_sqlite3@2.1.13",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": true,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "name": "SQLitePCLRaw.provider.e_sqlite3",
+      "versionInfo": "2.1.13"
+    },
+    {
+      "SPDXID": "SPDXRef-NuGet-7dd824ccb6073b9798e6",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "1f11cdf754f405b40c91c670a33b95390c26cb09b5a1ac932d8bd4a33c2dd49d"
+        }
+      ],
+      "comment": "Only archive members mapped to delivered runtime assets are listed below; this is not a complete .nupkg file inventory or license analysis. NuGet contentHash SHA-512 (base64), from the verified publish inventory: 2XVLTSNa+Nvwu4D8NqqdudhllTaCRA9ZKlLZZvYLZeuLlzg7OcAV+df/biHQc6AqOv7iMFR9K5Zt3wG0EF4KfQ==. The package SHA256 checksum above is over the complete raw .nupkg archive bytes.",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/Avalonia.Remote.Protocol@11.3.9",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": true,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "name": "Avalonia.Remote.Protocol",
+      "versionInfo": "11.3.9"
+    },
+    {
+      "SPDXID": "SPDXRef-NuGet-80251dca6652299712ad",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "526e22c0b773f57b5a0d202cb6135975ebfa74c8b2ece0681ceae8accacc632a"
+        }
+      ],
+      "comment": "Only archive members mapped to delivered runtime assets are listed below; this is not a complete .nupkg file inventory or license analysis. NuGet contentHash SHA-512 (base64), from the verified publish inventory: UsJtQsfAJoFDZrXc4hCUfRPMqccfKZ0iumJ/upcUjz/cmsTgVFGNEL5yaJWmkqsuFYdMWbj/En5/kS4PFl9hBA==. The package SHA256 checksum above is over the complete raw .nupkg archive bytes.",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/HarfBuzzSharp.NativeAssets.Win32@8.3.1.1",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": true,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "name": "HarfBuzzSharp.NativeAssets.Win32",
+      "versionInfo": "8.3.1.1"
+    },
+    {
+      "SPDXID": "SPDXRef-NuGet-97c0a8eac81f4a7ed200",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "afe85a1f95659991494c427751e76c6326f0fa875d9ff092bdf9bac7b3ebad0e"
+        }
+      ],
+      "comment": "Only archive members mapped to delivered runtime assets are listed below; this is not a complete .nupkg file inventory or license analysis. NuGet contentHash SHA-512 (base64), from the verified publish inventory: Mn1+fU/jqxgONEJq8KLQPGWEi7g/hUVTbjZyn4QM0sWWDAVOHPO9WjXWORSykwdfg/6S3GM15qsfz+2EvO+QAQ==. The package SHA256 checksum above is over the complete raw .nupkg archive bytes.",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/DynamicData@8.4.1",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": true,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "name": "DynamicData",
+      "versionInfo": "8.4.1"
+    },
+    {
+      "SPDXID": "SPDXRef-NuGet-a719be224b1cb742f33b",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "6e3487f1110778ad7d6e1f0869c9b29650cf696343f9325d92128673c2d5be31"
+        }
+      ],
+      "comment": "Only archive members mapped to delivered runtime assets are listed below; this is not a complete .nupkg file inventory or license analysis. NuGet contentHash SHA-512 (base64), from the verified publish inventory: YfaTrUxcmVTsGOw2YqdZyunHqZArK16m1pYfNIBvyvAgX89Pzd3A1PgoMkf64u7scL23IN6HkfqhZeFcbYWLoA==. The package SHA256 checksum above is over the complete raw .nupkg archive bytes.",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/Avalonia@11.3.9",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": true,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "name": "Avalonia",
+      "versionInfo": "11.3.9"
+    },
+    {
+      "SPDXID": "SPDXRef-NuGet-a88ae962661130c41efa",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "5600da4926c173be8c4bb9a45e7b8de58d83ea126c1ae481c3c05e67c8134474"
+        }
+      ],
+      "comment": "Only archive members mapped to delivered runtime assets are listed below; this is not a complete .nupkg file inventory or license analysis. NuGet contentHash SHA-512 (base64), from the verified publish inventory: Butgdd/wqpZ9QFHAaoOC8qOMTryYoIPeCXrXrV6qf5At4lCEkqcmAe1pRmdqpgeA4e4t19tjbXMElKj28jmhPg==. The package SHA256 checksum above is over the complete raw .nupkg archive bytes.",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/Avalonia.ReactiveUI@11.3.9",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": true,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "name": "Avalonia.ReactiveUI",
+      "versionInfo": "11.3.9"
+    },
+    {
+      "SPDXID": "SPDXRef-NuGet-b0a75ff6efb792aa898a",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "f9a751dc4ac7aa8a9304027984c8b23fa79f5ff84201c5960a8c02a80d01c6bc"
+        }
+      ],
+      "comment": "Only archive members mapped to delivered runtime assets are listed below; this is not a complete .nupkg file inventory or license analysis. NuGet contentHash SHA-512 (base64), from the verified publish inventory: PLFQTyzo9T7PpFgE0vYgWjxOXAKwStUxMDdLZAw3vaczKBheUNj2sINiFo60dYPMbW9f2yAVHfHcnReRsjuLDg==. The package SHA256 checksum above is over the complete raw .nupkg archive bytes.",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/Avalonia.FreeDesktop@11.3.9",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": true,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "name": "Avalonia.FreeDesktop",
+      "versionInfo": "11.3.9"
+    },
+    {
+      "SPDXID": "SPDXRef-NuGet-bad34b980be070165519",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "89a216f8059d09cabcb45ab75ac2f180b733323c27d41cf9a981dc5f5b5c6c0f"
+        }
+      ],
+      "comment": "Only archive members mapped to delivered runtime assets are listed below; this is not a complete .nupkg file inventory or license analysis. NuGet contentHash SHA-512 (base64), from the verified publish inventory: NlDixlC7uHmo+ojXRgkNvN0tQtVGpLDZ3x2OpgNj+G07VHh5cXSszFDrAiC4BpUiPwkcaeuQkMV9WQ123xVtmQ==. The package SHA256 checksum above is over the complete raw .nupkg archive bytes.",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/SQLitePCLRaw.bundle_e_sqlite3@2.1.13",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": true,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "name": "SQLitePCLRaw.bundle_e_sqlite3",
+      "versionInfo": "2.1.13"
+    },
+    {
+      "SPDXID": "SPDXRef-NuGet-c0a1c5fd4b969ef62080",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "5a2a4055a531d87ad8350f4b7189b8f7a2e77664a955bbb3271ccff4503a3a18"
+        }
+      ],
+      "comment": "Only archive members mapped to delivered runtime assets are listed below; this is not a complete .nupkg file inventory or license analysis. NuGet contentHash SHA-512 (base64), from the verified publish inventory: RHDTdF90FwVbRia2cmuIzkiVoETqnXSB2dDBBi/I35HWXqv4OKGqoMcfcd6obMvO2OmmY5PjU1M62K8LkJafAA==. The package SHA256 checksum above is over the complete raw .nupkg archive bytes.",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/Splat@15.1.1",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": true,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "name": "Splat",
+      "versionInfo": "15.1.1"
+    },
+    {
+      "SPDXID": "SPDXRef-NuGet-c1e3a252544028eb6519",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "3b0590ca63cb98ddfadaf303ea4664f1d043ffe952a6f1aa216d13fc0aae6228"
+        }
+      ],
+      "comment": "Only archive members mapped to delivered runtime assets are listed below; this is not a complete .nupkg file inventory or license analysis. NuGet contentHash SHA-512 (base64), from the verified publish inventory: gWOlzYCO1278eRwnvlmGd346nUgWu30MetwfMmBZ4flQrjoQNXB5rUrpQxLS1egyvpupkeUSFDuyJSK/qqcX/g==. The package SHA256 checksum above is over the complete raw .nupkg archive bytes.",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/Avalonia.Win32@11.3.9",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": true,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "name": "Avalonia.Win32",
+      "versionInfo": "11.3.9"
+    },
+    {
+      "SPDXID": "SPDXRef-NuGet-ca9788ee758f7b3d79ad",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "d93d5f7ab3f864c47722a2d90048c31a1aac743e153d87b9f4a07589ee2f9daf"
+        }
+      ],
+      "comment": "Only archive members mapped to delivered runtime assets are listed below; this is not a complete .nupkg file inventory or license analysis. NuGet contentHash SHA-512 (base64), from the verified publish inventory: 2joofoinuHBFs0nMX3nKuXgxpXryRkCOdM2Ua6HBqQLLy6IW+5f28ZI+HAvMyF8vG7XfNz/lwfBfE6V4juru8Q==. The package SHA256 checksum above is over the complete raw .nupkg archive bytes.",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/SQLitePCLRaw.core@2.1.13",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": true,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "name": "SQLitePCLRaw.core",
+      "versionInfo": "2.1.13"
+    },
+    {
+      "SPDXID": "SPDXRef-NuGet-cbec57f40cd9f4fd3037",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "2e8e5432aa7c0ec6d5494c5ad94a42951d46a18cea410712c647f216a07f7784"
+        }
+      ],
+      "comment": "Only archive members mapped to delivered runtime assets are listed below; this is not a complete .nupkg file inventory or license analysis. NuGet contentHash SHA-512 (base64), from the verified publish inventory: rHaWtKDwCi9qJ3ObKo8LHPMuuwv33YbmQi7TcUK1C264V3MFnOr5Im7QgCTdLniztP3GJyeiSg5x8NqYJFqRmg==. The package SHA256 checksum above is over the complete raw .nupkg archive bytes.",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/System.Reactive@6.0.1",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": true,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "name": "System.Reactive",
+      "versionInfo": "6.0.1"
+    },
+    {
+      "SPDXID": "SPDXRef-NuGet-cee2d3a54ffedd340998",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "89be29b2e79c8c15caa30d140baa17bdc54d862cc52a891a74256a9b0c90b427"
+        }
+      ],
+      "comment": "Only archive members mapped to delivered runtime assets are listed below; this is not a complete .nupkg file inventory or license analysis. NuGet contentHash SHA-512 (base64), from the verified publish inventory: zOHbAssjjLz85a2RONK2UMfV/uqMtot9lxcUrSrwa3SneEm8ALeg6Pewc0u/YqvVRI5pyTm4HCtN9w5yRK0uZg==. The package SHA256 checksum above is over the complete raw .nupkg archive bytes.",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/Avalonia.Desktop@11.3.9",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": true,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "name": "Avalonia.Desktop",
+      "versionInfo": "11.3.9"
+    },
+    {
+      "SPDXID": "SPDXRef-NuGet-cf8988a21c2eaf64f10e",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "e07b8d3ff9d207b4fe9fd2994205cdbdb82e746dde2139c30028fc636355e8e5"
+        }
+      ],
+      "comment": "Only archive members mapped to delivered runtime assets are listed below; this is not a complete .nupkg file inventory or license analysis. NuGet contentHash SHA-512 (base64), from the verified publish inventory: XSgQxSRKgK/yNhkKa1rGuEUDISi+VNxwoj1pq4JUhFd1XXk/dqGsc4MfESItwTyGEYJH+HDbWfWEPVDDxAfUJg==. The package SHA256 checksum above is over the complete raw .nupkg archive bytes.",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/Avalonia.Themes.Fluent@11.3.9",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": true,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "name": "Avalonia.Themes.Fluent",
+      "versionInfo": "11.3.9"
+    },
+    {
+      "SPDXID": "SPDXRef-NuGet-d0db1776efd72c394290",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "07c3fe9b65723f05c2c9558600a7b0642a8ef1fc9c8185a35b1f37d156d1efd0"
+        }
+      ],
+      "comment": "Only archive members mapped to delivered runtime assets are listed below; this is not a complete .nupkg file inventory or license analysis. NuGet contentHash SHA-512 (base64), from the verified publish inventory: YurSHKV585ydR7CaifcHroY2ujZJR4LZpDtHW9KOCowMcFhbzXNSI0unxAyF5nMQbzg96Itl4gopDX7LulzuLg==. The package SHA256 checksum above is over the complete raw .nupkg archive bytes.",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/Avalonia.X11@11.3.9",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": true,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "name": "Avalonia.X11",
+      "versionInfo": "11.3.9"
+    },
+    {
+      "SPDXID": "SPDXRef-NuGet-da9ff060fc7d513f7d13",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "710f7f30a674de368ba801910cb0b3c2ce4e7cffe648ea0f46bd4ec573466b7a"
+        }
+      ],
+      "comment": "Only archive members mapped to delivered runtime assets are listed below; this is not a complete .nupkg file inventory or license analysis. NuGet contentHash SHA-512 (base64), from the verified publish inventory: l8hIlbLOMRVPM0RPX1Er+qnhoGi8TcfTe60f7sxsAbVbvVFC1hdzCya0SyU+F2nWLoFH8AF2/KRPbkM2f4OjXw==. The package SHA256 checksum above is over the complete raw .nupkg archive bytes.",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/Avalonia.Native@11.3.9",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": true,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "name": "Avalonia.Native",
+      "versionInfo": "11.3.9"
+    },
+    {
+      "SPDXID": "SPDXRef-NuGet-f696c12a0505ef556d70",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "eb5e32bfa6caf729e17549ef5b8c08920a417b6b2a4e1dbc53d7036737613dcd"
+        }
+      ],
+      "comment": "Only archive members mapped to delivered runtime assets are listed below; this is not a complete .nupkg file inventory or license analysis. NuGet contentHash SHA-512 (base64), from the verified publish inventory: tLZN66oe/uiRPTZfrCU4i8ScVGwqHNh5MHrXj0yVf4l7Mz0FhTGnQ71RGySROTmdognAs0JtluHkL41pIabWuQ==. The package SHA256 checksum above is over the complete raw .nupkg archive bytes.",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/HarfBuzzSharp@8.3.1.1",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": true,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "name": "HarfBuzzSharp",
+      "versionInfo": "8.3.1.1"
+    },
+    {
+      "SPDXID": "SPDXRef-NuGet-f8aa2193d74d9e2d11db",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "55dc293f97ec725bcda89ba9a5a3afc04c2fda87e7008e594b3d95f9411d2c5d"
+        }
+      ],
+      "comment": "Only archive members mapped to delivered runtime assets are listed below; this is not a complete .nupkg file inventory or license analysis. NuGet contentHash SHA-512 (base64), from the verified publish inventory: MEnrZ3UIiH40hjzMDsxrTyi8dtqB5ziv3iBeeU4bXsL/7NLSal9F1lZKpK+tfBRnUoDSdtcW3KufE4yhATOMCA==. The package SHA256 checksum above is over the complete raw .nupkg archive bytes.",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/MicroCom.Runtime@0.11.0",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": true,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "name": "MicroCom.Runtime",
+      "versionInfo": "0.11.0"
+    }
+  ],
+  "relationships": [
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-00facaf062b765570d27",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-01ad82d277ac9f136943",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-0bb07061b390154ea416",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-0d325d4756d28e28c2aa",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-100e59de80053c2e4cbc",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-17d84f9d9f61cd10c895",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-1c6e463a81f6c5498a0f",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-1dbd1e1b127e54afe6d9",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-210421cf54bf26697e98",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-249512ff00ecac97528a",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-25a187e6f0b508e4a07b",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-2961972a459f8ef40729",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-2b405c0ed73d784b7b3c",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-30b44c228eca3f057176",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-32233897174fde00dacc",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-33256abc85539978a4a2",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-3484abbb8b3f690daaa4",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-37f44f53673a229f11c5",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-398bc3f4362499f147be",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-3c21e4da2b3ce103f7dd",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-42c1faa329ab035b32b0",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-439963e87879916cde77",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-4b3a9e5becc5d9c3f4a9",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-4f75aa194a31175236ac",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-5053590285aa6382e18d",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-56bab8c5ef8e1b27e6ad",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-5a0a47897f9385a273af",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-5a2010cc7f16e99330be",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-5ace62d1ce1afd9b05cc",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-6d90cf274f292206b57d",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-73c2e4c2e886ff07d524",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-7924d70b86bef87e56be",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-7ec1ce10625547bdb4be",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-7ffa074351d308f73730",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-815a5aa026d038af3c64",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-831dd0818f5683df65c5",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-83c8d7946ad2aed6c70b",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-86eabf819752cae76d48",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-8713f6388580ba06888a",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-8c6aa9e65ae4ec811dcb",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-915402eba46b7f6e3f20",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-91a072119e514d71678e",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-9a9605abca96f6de3416",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-a65f0250d987a59aa0ea",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-a6c7123417b17a19fe39",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-a7409fc8df9238c30627",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-a92ac2081cff1dfd29ea",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-a95d5f895a5bb887313f",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-ae2f802e256d4f2ab730",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-b5f185f5fad7f364e76a",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-bd8721bbf7ed4f460b43",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-bdfa2f79a8d42b6b8422",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-bf70b13c9fd0b7e02305",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-c47f937929cad5f9c6ed",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-c693279643b8cd5d2481",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-c910a21c7f3b45e2ffc9",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-c9763d309631b06a35f2",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-cd2c5861afd48869004a",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-d020f5a2de45ee91fc5f",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-d6f8457c5d506ede03ca",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-d7de3e8c2c0fa9a30bba",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-de0a79aa18310992b9a7",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-e20d1df3b6ac2e7cada0",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-fc26ee268d62a12478af",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-fc3ce47d797df6b4974b",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-DeliveredFile-ff53772bddaafcc64728",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Artifact"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Artifact",
+      "relationshipType": "DESCRIBES",
+      "spdxElementId": "SPDXRef-DOCUMENT"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-b74f3ec60accced45662",
+      "relationshipType": "COPY_OF",
+      "spdxElementId": "SPDXRef-DeliveredFile-00facaf062b765570d27"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-d51bb44e3d51287083e8",
+      "relationshipType": "COPY_OF",
+      "spdxElementId": "SPDXRef-DeliveredFile-01ad82d277ac9f136943"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-9c3fa7b9894a2f01a731",
+      "relationshipType": "COPY_OF",
+      "spdxElementId": "SPDXRef-DeliveredFile-0bb07061b390154ea416"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-eb0d53ebd364ec0e8ac3",
+      "relationshipType": "COPY_OF",
+      "spdxElementId": "SPDXRef-DeliveredFile-0d325d4756d28e28c2aa"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-48bec2e6153b7b2a23de",
+      "relationshipType": "COPY_OF",
+      "spdxElementId": "SPDXRef-DeliveredFile-100e59de80053c2e4cbc"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-dbccf04b31ec847f9a16",
+      "relationshipType": "COPY_OF",
+      "spdxElementId": "SPDXRef-DeliveredFile-17d84f9d9f61cd10c895"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-4e98533d6bd3c07a4eb0",
+      "relationshipType": "COPY_OF",
+      "spdxElementId": "SPDXRef-DeliveredFile-1dbd1e1b127e54afe6d9"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-1d1d84d3e7c10a7ccd3b",
+      "relationshipType": "COPY_OF",
+      "spdxElementId": "SPDXRef-DeliveredFile-210421cf54bf26697e98"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-f222a3eab2901e9c4bbd",
+      "relationshipType": "COPY_OF",
+      "spdxElementId": "SPDXRef-DeliveredFile-249512ff00ecac97528a"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-62c4a7189869e4cf9977",
+      "relationshipType": "COPY_OF",
+      "spdxElementId": "SPDXRef-DeliveredFile-25a187e6f0b508e4a07b"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-2bd71dceceae5af7c609",
+      "relationshipType": "COPY_OF",
+      "spdxElementId": "SPDXRef-DeliveredFile-2b405c0ed73d784b7b3c"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-b6dca42036a97305806b",
+      "relationshipType": "COPY_OF",
+      "spdxElementId": "SPDXRef-DeliveredFile-30b44c228eca3f057176"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-dbe55eab601220177fc0",
+      "relationshipType": "COPY_OF",
+      "spdxElementId": "SPDXRef-DeliveredFile-33256abc85539978a4a2"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-98b267401f9a0ce9e0a4",
+      "relationshipType": "COPY_OF",
+      "spdxElementId": "SPDXRef-DeliveredFile-37f44f53673a229f11c5"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-13c79b33db39ade22fe6",
+      "relationshipType": "COPY_OF",
+      "spdxElementId": "SPDXRef-DeliveredFile-398bc3f4362499f147be"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-28718b4097c4fc825e7f",
+      "relationshipType": "COPY_OF",
+      "spdxElementId": "SPDXRef-DeliveredFile-3c21e4da2b3ce103f7dd"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-bbe53121e8c135185fcf",
+      "relationshipType": "COPY_OF",
+      "spdxElementId": "SPDXRef-DeliveredFile-439963e87879916cde77"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-814c3d77830ff2d2ef8d",
+      "relationshipType": "COPY_OF",
+      "spdxElementId": "SPDXRef-DeliveredFile-4f75aa194a31175236ac"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-445e5d5d08b1e2054a49",
+      "relationshipType": "COPY_OF",
+      "spdxElementId": "SPDXRef-DeliveredFile-56bab8c5ef8e1b27e6ad"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-45b43e508b6c16bb561b",
+      "relationshipType": "COPY_OF",
+      "spdxElementId": "SPDXRef-DeliveredFile-5a0a47897f9385a273af"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-484c52bd208e1f512244",
+      "relationshipType": "COPY_OF",
+      "spdxElementId": "SPDXRef-DeliveredFile-5ace62d1ce1afd9b05cc"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-83c67e6c67c6b3e90a2d",
+      "relationshipType": "COPY_OF",
+      "spdxElementId": "SPDXRef-DeliveredFile-7ffa074351d308f73730"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-2f2acdaf427de7b2cd7e",
+      "relationshipType": "COPY_OF",
+      "spdxElementId": "SPDXRef-DeliveredFile-83c8d7946ad2aed6c70b"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-726147b3cb5359ef701f",
+      "relationshipType": "COPY_OF",
+      "spdxElementId": "SPDXRef-DeliveredFile-86eabf819752cae76d48"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-42e5c7ce1c373ae08857",
+      "relationshipType": "COPY_OF",
+      "spdxElementId": "SPDXRef-DeliveredFile-8713f6388580ba06888a"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-861df5c03804cf499e0d",
+      "relationshipType": "COPY_OF",
+      "spdxElementId": "SPDXRef-DeliveredFile-915402eba46b7f6e3f20"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-38884e827c786abbb132",
+      "relationshipType": "COPY_OF",
+      "spdxElementId": "SPDXRef-DeliveredFile-91a072119e514d71678e"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-50e31cf5fa263ac18fac",
+      "relationshipType": "COPY_OF",
+      "spdxElementId": "SPDXRef-DeliveredFile-9a9605abca96f6de3416"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-4aa3489f6d855d98a84e",
+      "relationshipType": "COPY_OF",
+      "spdxElementId": "SPDXRef-DeliveredFile-a65f0250d987a59aa0ea"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-33d9eb3881b6720a3b4e",
+      "relationshipType": "COPY_OF",
+      "spdxElementId": "SPDXRef-DeliveredFile-a6c7123417b17a19fe39"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-d23c4c69aa91c9818f2c",
+      "relationshipType": "COPY_OF",
+      "spdxElementId": "SPDXRef-DeliveredFile-a92ac2081cff1dfd29ea"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-795d46b88167bb7b979a",
+      "relationshipType": "COPY_OF",
+      "spdxElementId": "SPDXRef-DeliveredFile-ae2f802e256d4f2ab730"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-346426231bfa526b9666",
+      "relationshipType": "COPY_OF",
+      "spdxElementId": "SPDXRef-DeliveredFile-bd8721bbf7ed4f460b43"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-dc933af8630f753fcb8c",
+      "relationshipType": "COPY_OF",
+      "spdxElementId": "SPDXRef-DeliveredFile-bdfa2f79a8d42b6b8422"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-6acfb451ba253da52516",
+      "relationshipType": "COPY_OF",
+      "spdxElementId": "SPDXRef-DeliveredFile-bf70b13c9fd0b7e02305"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-51f4b4984a148c55da40",
+      "relationshipType": "COPY_OF",
+      "spdxElementId": "SPDXRef-DeliveredFile-c910a21c7f3b45e2ffc9"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-193b32d59af0ef17f206",
+      "relationshipType": "COPY_OF",
+      "spdxElementId": "SPDXRef-DeliveredFile-d020f5a2de45ee91fc5f"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-6a5d71e45d998560e1e7",
+      "relationshipType": "COPY_OF",
+      "spdxElementId": "SPDXRef-DeliveredFile-d6f8457c5d506ede03ca"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-3b3b22b6578c39307ee0",
+      "relationshipType": "COPY_OF",
+      "spdxElementId": "SPDXRef-DeliveredFile-de0a79aa18310992b9a7"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-b45044d2fc1b4ac19093",
+      "relationshipType": "COPY_OF",
+      "spdxElementId": "SPDXRef-DeliveredFile-e20d1df3b6ac2e7cada0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-eb0d53ebd364ec0e8ac3",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-NuGet-1291c6199cc167ad4919"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-9c3fa7b9894a2f01a731",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-NuGet-1dd242effbb496b707dc"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-d23c4c69aa91c9818f2c",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-NuGet-1fc58d49d0c31fd18df9"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-50e31cf5fa263ac18fac",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-NuGet-220138f4d93f87e98237"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-346426231bfa526b9666",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-NuGet-238630cc5a77b86666f6"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-33d9eb3881b6720a3b4e",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-NuGet-243d9ddf7006a3301447"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-1d1d84d3e7c10a7ccd3b",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-NuGet-30a92dc830bdea61702d"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-48bec2e6153b7b2a23de",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-NuGet-32533cb2e11330ec63d9"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-dbe55eab601220177fc0",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-NuGet-5d5e34b9d9658806e192"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-28718b4097c4fc825e7f",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-NuGet-61144b8fb6ed8bbf9f5c"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-45b43e508b6c16bb561b",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-NuGet-6171248ff3a53c0e6e77"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-dc933af8630f753fcb8c",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-NuGet-7345d491086e4788cc04"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-98b267401f9a0ce9e0a4",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-NuGet-7dd824ccb6073b9798e6"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-f222a3eab2901e9c4bbd",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-NuGet-80251dca6652299712ad"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-b45044d2fc1b4ac19093",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-NuGet-97c0a8eac81f4a7ed200"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-193b32d59af0ef17f206",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-NuGet-a719be224b1cb742f33b"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-2bd71dceceae5af7c609",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-NuGet-a719be224b1cb742f33b"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-2f2acdaf427de7b2cd7e",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-NuGet-a719be224b1cb742f33b"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-3b3b22b6578c39307ee0",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-NuGet-a719be224b1cb742f33b"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-42e5c7ce1c373ae08857",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-NuGet-a719be224b1cb742f33b"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-4aa3489f6d855d98a84e",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-NuGet-a719be224b1cb742f33b"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-51f4b4984a148c55da40",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-NuGet-a719be224b1cb742f33b"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-726147b3cb5359ef701f",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-NuGet-a719be224b1cb742f33b"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-bbe53121e8c135185fcf",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-NuGet-a719be224b1cb742f33b"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-d51bb44e3d51287083e8",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-NuGet-a719be224b1cb742f33b"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-dbccf04b31ec847f9a16",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-NuGet-a719be224b1cb742f33b"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-4e98533d6bd3c07a4eb0",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-NuGet-a88ae962661130c41efa"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-484c52bd208e1f512244",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-NuGet-b0a75ff6efb792aa898a"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-6a5d71e45d998560e1e7",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-NuGet-bad34b980be070165519"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-62c4a7189869e4cf9977",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-NuGet-c0a1c5fd4b969ef62080"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-795d46b88167bb7b979a",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-NuGet-c1e3a252544028eb6519"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-b74f3ec60accced45662",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-NuGet-c1e3a252544028eb6519"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-445e5d5d08b1e2054a49",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-NuGet-ca9788ee758f7b3d79ad"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-6acfb451ba253da52516",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-NuGet-cbec57f40cd9f4fd3037"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-38884e827c786abbb132",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-NuGet-cee2d3a54ffedd340998"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-13c79b33db39ade22fe6",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-NuGet-cf8988a21c2eaf64f10e"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-861df5c03804cf499e0d",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-NuGet-d0db1776efd72c394290"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-b6dca42036a97305806b",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-NuGet-da9ff060fc7d513f7d13"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-83c67e6c67c6b3e90a2d",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-NuGet-f696c12a0505ef556d70"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-NuGetMember-814c3d77830ff2d2ef8d",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-NuGet-f8aa2193d74d9e2d11db"
+    }
+  ],
+  "spdxVersion": "SPDX-2.3"
+}

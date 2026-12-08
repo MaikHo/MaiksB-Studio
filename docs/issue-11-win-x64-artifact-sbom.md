@@ -14,11 +14,39 @@ Jeder SPDX-Dateieintrag hat genau eine SHA1-Prüfsumme gemäß SPDX 2.3.1 und zu
 
 Die versionierten Dateien unter `docs/evidence/` dokumentieren einen tatsächlichen lokalen Cross-Publish-Lauf am angegebenen Quell-Commit. Die Publish-Ausgabe, die temporäre Lieferkopie und die JSON-Arbeitsausgaben wurden lokal getrennt angelegt; es wurden keine Binärdateien, Archive oder Actions-Artefakte hochgeladen. Vor allen .NET-Prozessen müssen Avalonia- und .NET-CLI-Telemetrie deaktiviert werden. Locked Restore, NuGet-Audit und serielle MSBuild-Ausführung bleiben aktiv.
 
-Im vorhandenen Linux-Reproduktionsablauf `docs/issue-11-linux-artifact-sbom.md` sind die gemeinsamen Variablen, temporären Ordner, Checkout-Beilagenkopie und sicheren Ausgabepfade beschrieben. Für Windows-x64 werden derselbe Restore- und Staging-Vertrag verwendet; der Publish-RID und beide Werkzeugprofile müssen explizit `win-x64` angeben:
+Für Windows-x64 werden dieselben getrennten temporären Ausgabepfade und dieselbe Beilagenkopie wie im Linux-Nachweis verwendet. Restore läuft bewusst ohne `-r`: das App-Projekt deklariert die gelockten RIDs bereits; ein globales `-r win-x64` würde auch RID-los gelockte Projektbibliotheken umstellen. Erst Publish, Inventar- und SPDX-Prüfung wählen explizit `win-x64`:
 
 ```sh
-export AVALONIA_TELEMETRY_OPTOUT=1
-export DOTNET_CLI_TELEMETRY_OPTOUT=1
+set -euo pipefail
+ROOT="$(git rev-parse --show-toplevel)"
+SOURCE_REV="$(git rev-parse HEAD)"
+INVENTORY_TOOL_REV="$(git log -1 --format=%H -- tools/publish_inventory.py)"
+ARTIFACT_SBOM_TOOL_REV="$(git log -1 --format=%H -- tools/create_linux_artifact_sbom.py)"
+NUGET_PACKAGES="${NUGET_PACKAGES:-$HOME/.nuget/packages}"
+WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/maiksb-win-x64.XXXXXX")"
+case "$WORK_DIR/" in "$ROOT/"*) exit 2 ;; esac
+trap 'rm -rf -- "$WORK_DIR"' EXIT
+export AVALONIA_TELEMETRY_OPTOUT=1 DOTNET_CLI_TELEMETRY_OPTOUT=1 NUGET_PACKAGES
+export DOTNET_CLI_HOME="$WORK_DIR/dotnet-cli-home"
+mkdir -p "$DOTNET_CLI_HOME"
+PUBLISH_DIR="$WORK_DIR/publish"
+ATTACHMENTS_DIR="$WORK_DIR/attachments"
+DELIVERY_DIR="$WORK_DIR/delivery"
+INVENTORY_PATH="$WORK_DIR/publish-inventory.json"
+SPDX_PATH="$WORK_DIR/artifact.spdx.json"
+mkdir -p "$ATTACHMENTS_DIR"
+python3 - "$ROOT" "$ATTACHMENTS_DIR" <<'PY'
+import shutil, sys
+from pathlib import Path
+from tools.publish_attachments import REQUIRED_ATTACHMENTS
+root, staging = map(Path, sys.argv[1:])
+for relative in REQUIRED_ATTACHMENTS:
+    source, target = root / relative, staging / relative
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source, target)
+PY
+cd "$ROOT"
+test "$(dotnet --version)" = 10.0.404
 dotnet restore MaiksB.Studio.sln --locked-mode --disable-parallel -m:1 -nr:false -p:NuGetAudit=true
 dotnet publish src/MaiksB.Studio/MaiksB.Studio.csproj \
   --configuration Release --framework net10.0 --runtime win-x64 \
@@ -43,11 +71,15 @@ python3 -m tools.create_linux_artifact_sbom \
   --source-root "$ROOT" --attachments-dir "$ATTACHMENTS_DIR" \
   --delivery-dir "$DELIVERY_DIR" --packages-root "$NUGET_PACKAGES" \
   --artifact-sbom-tool-revision "$ARTIFACT_SBOM_TOOL_REV" \
-  --rid win-x64 --created "$CREATED_UTC" --output "$SPDX_PATH"
+  --rid win-x64 --created "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --output "$SPDX_PATH"
 ```
 
 `PUBLISH_DIR`, `ATTACHMENTS_DIR`, `DELIVERY_DIR`, `INVENTORY_PATH` and `SPDX_PATH` must be new, separate paths outside the checkout; the JSON output and delivery directory must not overlap inputs. Copy each path in `REQUIRED_ATTACHMENTS` from the checkout to the separate staging directory before its verification. The existing full Linux instructions remain the canonical source for the shared setup and the separate Linux-only ZIP probe. No ZIP probe is claimed for Windows-x64 here.
 
 ## Tatsächlicher Lauf
 
-The current run and exact counts, source/tool revisions, selected packages, and per-file hashes are recorded in `docs/evidence/issue-11-win-x64-publish-inventory.json` and `docs/evidence/issue-11-win-x64-artifact.spdx.json`. These machine-readable files describe the local generated output and do not include binaries or private workspace paths. Review the `files` entries in the inventory for the complete actual set of package-mapped runtime/native assets; the SPDX file separately enumerates delivered files and source-side archive members.
+Der tatsächliche Linux-hosted Cross-Publish verwendete .NET SDK `10.0.404`, Locked Restore mit NuGet-Audit, `-m:1`, `-nr:false`, `AVALONIA_TELEMETRY_OPTOUT=1` und `DOTNET_CLI_TELEMETRY_OPTOUT=1`. Es wurden 52 Publish-Dateien gezählt: 40 paketgemappte Dateien und 12 Projekt-/Hostausgaben; danach bestanden Inventar-Verifikation und 14-Datei-Beilagenprüfung. Die zusammengestellte Liefermenge hat 66 Dateien. Der SPDX-Beleg enthält 106 `File`-Einträge (66 Lieferdateien und 40 getrennte Quellmitglieder) sowie 30 `Package`-Einträge (das Lieferpaket und 29 gelockte NuGet-Pakete).
+
+Die 40 konkreten gelieferten Paketassets, ihre SHA256-Werte, Paketidentität/Version, Archivmember, vollständigen Archivprüfsummen und berechneten/gespeicherten NuGet-Content-Hashes stehen einzeln in `docs/evidence/issue-11-win-x64-publish-inventory.json`. Die vier ausgewählten Windows-Native-Assets sind `av_libglesv2.dll` aus `Avalonia.Angle.Windows.Natives 2.1.25547.20250602`, `e_sqlite3.dll` aus `SQLitePCLRaw.lib.e_sqlite3 2.1.13`, `libHarfBuzzSharp.dll` aus `HarfBuzzSharp.NativeAssets.Win32 8.3.1.1` und `libSkiaSharp.dll` aus `SkiaSharp.NativeAssets.Win32 2.88.9`. Alle 29 gelockten Paketidentitäten und Versionen werden durch die `matches` in derselben maschinenlesbaren Datei exakt aufgeführt; der SPDX-Beleg enthält die bytegeprüften Member separat.
+
+Die Evidence bindet Quell- und Werkzeugrevision an `271ceb496555776b3c76073de22b9292d967c0e8` und den Inventory-Werkzeugstand an `784834784c814beee7fb35a0795ba773a59de4c6`. Beide versionierten JSON-Dateien enthalten keine absoluten Workspace-, temporären oder Home-Pfade und keine Binärbytes. Sie dokumentieren die lokale Ausgabemenge; der SPDX-Beleg ist keine vollständige Abhängigkeits-, Lizenz- oder Releasefreigabe. Der Build erzeugte die bestehende Avalonia-Warnung `AVLN3001` zu `MainWindow.axaml`; dies ist kein Nachweis einer nativen Windows-Ausführung.
