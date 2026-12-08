@@ -10,6 +10,17 @@ Die existierende [`offline-explorer-manuelle-abnahme.md`](offline-explorer-manue
 
 1. Ausschließlich ein separat bereitgestelltes, **synthetisches, unveröffentlichtes** Test-ZIP verwenden. Keine Nutzerdaten oder Zugangsdaten. Das ZIP muss aus dem konkret geprüften Lieferverzeichnis stammen, nicht aus einem unbekannten Drittartefakt. Vor dem Entpacken Dateiname, Quelle außerhalb des Repositories, Übertragungsweg und erwarteten SHA-256-Wert erfassen. Der erwartete Wert muss vom Besitzer dieses Testlaufs unabhängig übermittelt worden sein; ein Hash, der nur aus derselben Datei gelesen wurde, belegt keine Herkunft.
 2. Auf dem zu testenden Gerät Repository-Commit, Toolrevision, Publish-Inventar, SPDX-Datei, App-Projekt und Checkliste erfassen. Keine Evidenz aus einem anderen RID übernehmen. Vorhandene maschinenlesbare Linux-, Windows- und macOS-JSON-Belege zeigen Dateiidentität und begrenzte Paketzuordnung; sie sind keine Herkunftsatteste für ein später übergebenes ZIP.
+
+   Der aktuelle Repo-Stand enthält diese vorigen, RID-spezifischen Evidenzpaare. Vor der Nutzung `sourceRevision`, `inventoryToolRevision` und `artifactSbomToolRevision` innerhalb der JSON-Dateien erfassen; eine jüngere Doku- oder Toolrevision ersetzt den belegten Quellstand nicht:
+
+   | RID | Publish-Inventar | SPDX-Dateibeleg |
+   | --- | --- | --- |
+   | `linux-x64` | [`issue-11-linux-x64-publish-inventory-b6062a5.json`](evidence/issue-11-linux-x64-publish-inventory-b6062a5.json) | [`issue-11-linux-x64-artifact.spdx.json`](evidence/issue-11-linux-x64-artifact.spdx.json) |
+   | `win-x64` | [`issue-11-win-x64-publish-inventory.json`](evidence/issue-11-win-x64-publish-inventory.json) | [`issue-11-win-x64-artifact.spdx.json`](evidence/issue-11-win-x64-artifact.spdx.json) |
+   | `osx-x64` | [`issue-11-osx-x64-publish-inventory.json`](evidence/issue-11-osx-x64-publish-inventory.json) | [`issue-11-osx-x64-artifact.spdx.json`](evidence/issue-11-osx-x64-artifact.spdx.json) |
+   | `osx-arm64` | [`issue-11-osx-arm64-publish-inventory.json`](evidence/issue-11-osx-arm64-publish-inventory.json) | [`issue-11-osx-arm64-artifact.spdx.json`](evidence/issue-11-osx-arm64-artifact.spdx.json) |
+
+   Für Linux ist das allgemeine `issue-11-linux-x64-publish-inventory.json` ein älterer, anderer Prüflauf; für diese Zuordnung nur den Eintrag mit `b6062a5` verwenden.
 3. Vor dem Entpacken ZIP-Prüfsumme und Mitgliederliste aufnehmen. Nur in ein neu erzeugtes leeres Verzeichnis im Benutzer-Tempbereich entpacken; nicht in App-/Systemverzeichnisse und nicht über ein bestehendes Verzeichnis. Keine `sudo`-/Administratorrechte, keine Installation, keine Registrierung und keine Änderungen an System-, Runtime-, Firewall-, Gatekeeper- oder Desktopkonfiguration.
 
    Vorher nur die Dateinamen des synthetischen ZIP anzeigen; das ist keine Integritätsprüfung:
