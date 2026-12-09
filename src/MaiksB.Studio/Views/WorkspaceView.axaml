@@ -5,7 +5,7 @@
              x:Class="MaiksB.Studio.Views.WorkspaceView"
              x:DataType="vm:WorkspaceViewModel">
   <StackPanel Spacing="4" HorizontalAlignment="Right">
-    <TextBlock FontSize="18" FontWeight="SemiBold" Text="{Binding WorkspaceHeader}" />
+    <TextBlock FontSize="18" FontWeight="SemiBold" Text="{Binding WorkspaceHeader}" TextTrimming="CharacterEllipsis" />
     <Button x:Name="OpenWorkspaceButton" Command="{Binding OpenWorkspaceCommand}"
             AutomationProperties.Name="{Binding OpenWorkspaceLabel}">
       <TextBlock Text="{Binding OpenWorkspaceLabel}" />
@@ -18,7 +18,8 @@
                 AutomationProperties.Name="{Binding RecentWorkspacesLabel}">
         <ComboBox.ItemTemplate>
           <DataTemplate x:DataType="vm:RecentWorkspaceEntry">
-            <TextBlock Text="{Binding DisplayName}" />
+            <TextBlock Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis"
+                       AutomationProperties.Name="{Binding DisplayName}" />
           </DataTemplate>
         </ComboBox.ItemTemplate>
       </ComboBox>

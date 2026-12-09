@@ -291,6 +291,24 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
             _recentWorkspaceItems.Add(new RecentWorkspaceEntry(roots[index], displayName));
         }
 
+        // Parent labels can themselves collide (for example, two roots ending in
+        // different /a/team/project and /b/team/project paths). Add a local
+        // ordinal only to remaining presentation collisions; never expose roots.
+        var duplicateLabels = _recentWorkspaceItems
+            .GroupBy(item => item.DisplayName, StringComparer.OrdinalIgnoreCase)
+            .Where(group => group.Count() > 1)
+            .SelectMany(group => group.Select((item, ordinal) => (item.Root, Label: $"{item.DisplayName} ({ordinal + 1})")))
+            .ToDictionary(item => item.Root, item => item.Label, StringComparer.Ordinal);
+        if (duplicateLabels.Count > 0)
+        {
+            for (var index = 0; index < _recentWorkspaceItems.Count; index++)
+            {
+                var item = _recentWorkspaceItems[index];
+                if (duplicateLabels.TryGetValue(item.Root, out var displayName))
+                    _recentWorkspaceItems[index] = new RecentWorkspaceEntry(item.Root, displayName);
+            }
+        }
+
         if (_selectedRecentWorkspace is not null)
             SelectedRecentWorkspace = _recentWorkspaceItems.FirstOrDefault(item =>
                 string.Equals(item.Root, _selectedRecentWorkspace.Root, StringComparison.Ordinal));

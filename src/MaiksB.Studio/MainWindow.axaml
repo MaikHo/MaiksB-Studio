@@ -14,7 +14,7 @@
     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
       <TextBlock FontSize="22" FontWeight="SemiBold" Text="{Binding Workspace.Copy.AppTitle}" />
       <Grid Grid.Column="1" ColumnDefinitions="Auto,Auto" ColumnSpacing="10">
-        <views:WorkspaceView x:Name="WorkspaceSelectionView" />
+        <views:WorkspaceView x:Name="WorkspaceSelectionView" MaxWidth="230" />
         <Button Grid.Column="1" x:Name="LanguageButton" Command="{Binding Workspace.ToggleLanguage}"
               AutomationProperties.Name="{Binding Workspace.Copy.LanguageButton}">
           <TextBlock Text="{Binding Workspace.Copy.LanguageButton}" />
