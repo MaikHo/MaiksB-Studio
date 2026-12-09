@@ -6,9 +6,27 @@
              x:DataType="vm:WorkspaceViewModel">
   <StackPanel Spacing="4" HorizontalAlignment="Right">
     <TextBlock FontSize="18" FontWeight="SemiBold" Text="{Binding WorkspaceHeader}" />
-    <Button x:Name="OpenWorkspaceButton" Command="{Binding OpenWorkspaceCommand}">
+    <Button x:Name="OpenWorkspaceButton" Command="{Binding OpenWorkspaceCommand}"
+            AutomationProperties.Name="{Binding OpenWorkspaceLabel}">
       <TextBlock Text="{Binding OpenWorkspaceLabel}" />
     </Button>
+    <StackPanel IsVisible="{Binding HasRecentWorkspaces}" Spacing="2">
+      <TextBlock Text="{Binding RecentWorkspacesLabel}" />
+      <ComboBox x:Name="RecentWorkspaceSelector"
+                ItemsSource="{Binding RecentWorkspaces}"
+                SelectedItem="{Binding SelectedRecentWorkspace, Mode=TwoWay}"
+                AutomationProperties.Name="{Binding RecentWorkspacesLabel}">
+        <ComboBox.ItemTemplate>
+          <DataTemplate x:DataType="vm:RecentWorkspaceEntry">
+            <TextBlock Text="{Binding DisplayName}" />
+          </DataTemplate>
+        </ComboBox.ItemTemplate>
+      </ComboBox>
+      <Button x:Name="OpenRecentWorkspaceButton" Command="{Binding OpenRecentWorkspaceCommand}"
+              AutomationProperties.Name="{Binding OpenRecentWorkspaceLabel}">
+        <TextBlock Text="{Binding OpenRecentWorkspaceLabel}" />
+      </Button>
+    </StackPanel>
     <TextBlock x:Name="WorkspaceStatus" Text="{Binding Status}" TextTrimming="CharacterEllipsis" />
   </StackPanel>
 </rxui:ReactiveUserControl>

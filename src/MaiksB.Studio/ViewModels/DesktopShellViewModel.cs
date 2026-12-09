@@ -1,21 +1,67 @@
+using ReactiveUI;
+
 namespace MaiksB.Studio.ViewModels;
 
 /// <summary>Composition root exposed to the window; feature state remains owned by its specialized module.</summary>
-public sealed class DesktopShellViewModel(WorkspaceViewModel workspace, SearchViewModel search,
-    SourceManagerViewModel sources, DocumentViewModel document)
+public sealed class DesktopShellViewModel : ReactiveObject
 {
+    private DesktopThemeMode _themeMode = DesktopThemeMode.System;
+
+    /// <summary>Composes the feature modules used by the desktop shell.</summary>
+    public DesktopShellViewModel(WorkspaceViewModel workspace, SearchViewModel search,
+        SourceManagerViewModel sources, DocumentViewModel document)
+    {
+        Workspace = workspace ?? throw new ArgumentNullException(nameof(workspace));
+        Search = search ?? throw new ArgumentNullException(nameof(search));
+        Sources = sources ?? throw new ArgumentNullException(nameof(sources));
+        Document = document ?? throw new ArgumentNullException(nameof(document));
+    }
+
     /// <summary>Workspace module composed into the shell.</summary>
-    public WorkspaceViewModel Workspace { get; } = workspace ?? throw new ArgumentNullException(nameof(workspace));
+    public WorkspaceViewModel Workspace { get; }
     /// <summary>Search module composed into the shell.</summary>
-    public SearchViewModel Search { get; } = search ?? throw new ArgumentNullException(nameof(search));
+    public SearchViewModel Search { get; }
     /// <summary>Source manager module composed into the shell.</summary>
-    public SourceManagerViewModel Sources { get; } = sources ?? throw new ArgumentNullException(nameof(sources));
+    public SourceManagerViewModel Sources { get; }
     /// <summary>Document module composed into the shell.</summary>
-    public DocumentViewModel Document { get; } = document ?? throw new ArgumentNullException(nameof(document));
+    public DocumentViewModel Document { get; }
+
+    /// <summary>Window-local appearance choice; System is the default on every application launch.</summary>
+    public DesktopThemeMode ThemeMode
+    {
+        get => _themeMode;
+        set
+        {
+            if (_themeMode == value) return;
+            this.RaiseAndSetIfChanged(ref _themeMode, value);
+            this.RaisePropertyChanged(nameof(SelectedThemeIndex));
+        }
+    }
+
+    /// <summary>Native selector index projected from the selected appearance mode.</summary>
+    public int SelectedThemeIndex
+    {
+        get => (int)ThemeMode;
+        set
+        {
+            if (Enum.IsDefined(typeof(DesktopThemeMode), value)) ThemeMode = (DesktopThemeMode)value;
+        }
+    }
 
     /// <summary>The same window lifecycle instance shared by all feature modules.</summary>
     public WorkspaceOperationLifecycle Operations => Workspace.Operations;
 
     /// <summary>The existing workspace owner used at the window activation boundary.</summary>
     internal WorkspacePresentationContext Presentation => Workspace.Presentation;
+}
+
+/// <summary>Appearance mode applied to the current desktop window.</summary>
+public enum DesktopThemeMode
+{
+    /// <summary>Follow the operating system or inherited Avalonia theme.</summary>
+    System,
+    /// <summary>Use the light Fluent theme.</summary>
+    Light,
+    /// <summary>Use the dark Fluent theme.</summary>
+    Dark
 }
