@@ -1538,7 +1538,7 @@ public sealed class SourceBrowsingHeadlessTests
         Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
         Layout(window);
         Assert.Equal(2, tabs.SelectedIndex);
-        Assert.NotNull(view.VisualRoot);
+        Assert.Same(window, TopLevel.GetTopLevel(view));
         Assert.Equal(560d, window.Bounds.Width);
         Assert.Equal(400d, window.Bounds.Height);
         var viewport = Assert.Single(view.GetVisualAncestors().OfType<ScrollViewer>());
