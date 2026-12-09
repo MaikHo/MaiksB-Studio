@@ -2,6 +2,21 @@
 
 **Stand 07.12.2026.** #63 und #24 sind integriert und technisch abgenommen. Die [Nachprüfung #69](offline-explorer-nachpruefung-v1.md) und die [native Checkliste](offline-explorer-manuelle-abnahme.md) ergänzen die Nachweise. Die bisherige [Etappenplanung](https://github.com/MaikHo/MaiksB-Studio/blob/663a2ebc962153c9e023acdb211bc380c32fc2f5/docs/roadmap.md) bleibt historischer Bezug. Jetzt laufen kleine, voneinander unabhängige Schritte kontinuierlich innerhalb der [Produktvision](produktvision.md) und der [freigegebenen Architektur](architektur-freigabe.md). Kein Produktiv- oder Release-Votum.
 
+## Verbindliche Aufgabenquelle und Wiederanlauf
+
+Das GitHub-Issue-Backlog ist die verbindliche Quelle für Aufgaben. Der neue Backlog-Bereich [#110](https://github.com/MaikHo/MaiksB-Studio/issues/110) bis [#126](https://github.com/MaikHo/MaiksB-Studio/issues/126) bleibt bei seinen Issues; diese Roadmap spiegelt weder Titel noch Kriterien oder Status als Schattenliste.
+
+Die Projektquellen haben getrennte Rollen: Das autorisierte Issue hält Ziel, Akzeptanzkriterien, Bearbeitungsstatus und Blocker fest. Die Produktvision erklärt das Warum. Diese Roadmap ordnet Prioritäten und Abhängigkeiten, ersetzt aber kein Issue. ADRs halten getroffene Architekturentscheidungen samt Alternativen fest. Der PR, der integrierte Code und die Prüfungen/CI am exakten Commit belegen das Ergebnis; ein Entwurf oder Chatstand allein ist kein Integrations- oder Abnahmenachweis.
+
+Vor der Auswahl einer neuen Aufgabe und nach jeder Unterbrechung den Stand neu feststellen, statt Gesprächserinnerungen fortzuschreiben:
+
+1. Repository und Remote prüfen; autorisiertes Issue im aktuellen GitHub-Backlog öffnen und Autorisierung, offenen/aktuellen Status, Kriterien, Blocker sowie verknüpfte Entscheidungen und Abhängigkeiten bestätigen. Roadmap und Produktvision daneben lesen.
+2. Offene PRs zum Issue und im Repository, zugehörige Remote- und lokale Branches, jeweilige Heads sowie lokale Arbeitsbäume prüfen. Bei bestehender Arbeit genau dem dokumentierten Issue-/PR-Stand zuordnen und nicht doppelt anfangen; eine bloß vorhandene alte Branch-Referenz beweist keine aktive Arbeit.
+3. CI und Reviews dem exakten PR-Head zuordnen, nicht dem Branch-Namen oder einem ähnlichen Commit. Laufende Delegationen im verfügbaren Arbeitskontext auf Issue, Branch/Head und überlappende Dateien prüfen; die Delegation ist kein eigener Backlog-Eintrag.
+4. Fortsetzung und Ergebnis am Issue/PR nachführen. Falls Autorisierung, Scope oder aktive Zuständigkeit nicht eindeutig sind, vor dem abhängigen Schritt klären lassen. Gesprächsverlauf kann auf ein Issue verweisen, aber weder Issue-Inhalt noch Status, Entscheidung oder Prüfnachweis ersetzen und dessen Scope nicht still erweitern.
+
+Diese Wiederanlaufregel ändert keine bestehenden Issue-Kriterien, Architekturentscheidungen oder Abnahmen. Insbesondere bleiben die Restore-Proben aus #7, die Entscheidungsvorbereitung zu #64 und das Release-Gate #11 ausschließlich durch ihre jeweiligen Issues und zugehörigen versionierten Entscheidungen/Nachweise begrenzt.
+
 | Strang | Jetzt / nächster nutzbarer Schritt | Abhängigkeiten und Einsatzgrenze |
 | --- | --- | --- |
 | A · Persistenz | [#8](https://github.com/MaikHo/MaiksB-Studio/issues/8): versionierte Migration mit tatsächlich geprüften älteren Rollen-/Datenfixtures, Abbruch und Wiederanlauf. Danach [#6](https://github.com/MaikHo/MaiksB-Studio/issues/6) konsistenter Snapshot der autoritativen Daten, [#7](https://github.com/MaikHo/MaiksB-Studio/issues/7) validierter Restore und Neuaufbau des Index. | Ein Owner für SQLite-Schema und Rollen. Keine allgemeine Migration-Engine, kein Schema-Bump ohne fachlichen Grund. #7 benötigt das Sicherungsformat aus #6. Ein unklarer oder destruktiver Restore setzt eine eigene Entscheidung voraus. |
