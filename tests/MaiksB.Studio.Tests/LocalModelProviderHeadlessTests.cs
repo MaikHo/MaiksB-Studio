@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
+using System.Reactive;
 using MaiksB.Studio.Core.Models;
 using MaiksB.Studio.Localization;
 using MaiksB.Studio.ViewModels;
