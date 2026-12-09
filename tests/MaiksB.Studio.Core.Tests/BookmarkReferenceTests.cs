@@ -68,6 +68,67 @@ public sealed class BookmarkReferenceTests
     }
 
     [Fact]
+    [Trait("Suite", "Unit")]
+    public async Task BookmarkReopenRequiresCurrentUniquePathGrantAndExactRevision()
+    {
+        var workspace = WorkspaceId.Parse(Workspace);
+        var grant = new SourceGrant(SourceId, Root, true);
+        var reference = AssertBookmark(Content);
+        var candidate = new MarkdownDocumentCandidate(RelativePath, Content.Length);
+
+        var opened = await new OpenBookmark(new BrowseSourceDocuments(
+                new SyntheticBrowser(Root, [candidate], Content)))
+            .ExecuteAsync(new SyntheticGrantReader(Workspace, [grant]), Workspace, reference, [grant]);
+        Assert.Equal(OpenBookmarkStatus.Opened, opened.Status);
+        Assert.Equal(Content, opened.Document?.Content);
+
+        var changed = await new OpenBookmark(new BrowseSourceDocuments(
+                new SyntheticBrowser(Root, [candidate], "changed synthetic document")))
+            .ExecuteAsync(new SyntheticGrantReader(Workspace, [grant]), Workspace, reference, [grant]);
+        Assert.Equal(OpenBookmarkStatus.Changed, changed.Status);
+        Assert.Null(changed.Document);
+
+        var missing = await new OpenBookmark(new BrowseSourceDocuments(
+                new SyntheticBrowser(Root, [], Content)))
+            .ExecuteAsync(new SyntheticGrantReader(Workspace, [grant]), Workspace, reference, [grant]);
+        Assert.Equal(OpenBookmarkStatus.Missing, missing.Status);
+        Assert.Null(missing.Document);
+
+        var ambiguous = await new OpenBookmark(new BrowseSourceDocuments(
+                new SyntheticBrowser(Root, [candidate, candidate], Content)))
+            .ExecuteAsync(new SyntheticGrantReader(Workspace, [grant]), Workspace, reference, [grant]);
+        Assert.Equal(OpenBookmarkStatus.Ambiguous, ambiguous.Status);
+        Assert.Null(ambiguous.Document);
+
+        var revoked = await new OpenBookmark(new BrowseSourceDocuments(
+                new SyntheticBrowser(Root, [candidate], Content)))
+            .ExecuteAsync(new SyntheticGrantReader(Workspace, [grant with { IsEnabled = false }]),
+                Workspace, reference, [grant]);
+        Assert.Equal(OpenBookmarkStatus.Revoked, revoked.Status);
+        Assert.Null(revoked.Document);
+
+        var foreignWorkspace = await new OpenBookmark(new BrowseSourceDocuments(
+                new SyntheticBrowser(Root, [candidate], Content)))
+            .ExecuteAsync(new SyntheticGrantReader("different-workspace", [grant]), Workspace, reference, [grant]);
+        Assert.Equal(OpenBookmarkStatus.WorkspaceMismatch, foreignWorkspace.Status);
+        Assert.Null(foreignWorkspace.Document);
+
+        var conflictingScope = await new OpenBookmark(new BrowseSourceDocuments(
+                new SyntheticBrowser(Root, [candidate], Content)))
+            .ExecuteAsync(new SyntheticGrantReader(Workspace, [grant]), Workspace, reference,
+                [grant, grant with { Root = Root + "-other" }]);
+        Assert.Equal(OpenBookmarkStatus.Ambiguous, conflictingScope.Status);
+        Assert.Null(conflictingScope.Document);
+
+        BookmarkReference AssertBookmark(string content)
+        {
+            Assert.True(BookmarkReference.TryCreate(workspace, SourceId, RelativePath,
+                DocumentRevision.Compute(content), out var bookmark));
+            return bookmark!;
+        }
+    }
+
+    [Fact]
     public async Task RejectedOrAmbiguousSearchOpenEmitsNoReferenceSignal()
     {
         var hit = Hit();

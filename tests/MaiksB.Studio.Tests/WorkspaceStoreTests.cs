@@ -95,6 +95,77 @@ public sealed class WorkspaceStoreTests
 
     [Fact]
     [Trait("Suite", "Integration")]
+    public async Task ReopeningBookmarkUsesCurrentGrantAndSourceBrowserNotTheSearchIndex()
+    {
+        var dataRoot = NewRoot();
+        var sourceRoot = NewRoot();
+        try
+        {
+            const string relativePath = "notes/reopen.md";
+            const string originalContent = "synthetic bookmark reopen original";
+            const string changedContent = "synthetic bookmark reopen changed";
+            Directory.CreateDirectory(Path.Combine(sourceRoot, "notes"));
+            var sourceFile = Path.Combine(sourceRoot, relativePath);
+            await File.WriteAllTextAsync(sourceFile, originalContent);
+
+            var workspaceId = WorkspaceId.Create();
+            var otherWorkspaceId = WorkspaceId.Create();
+            var store = await WorkspaceStore.OpenAsync(dataRoot, workspaceId);
+            var other = await WorkspaceStore.OpenAsync(dataRoot, otherWorkspaceId);
+            var grant = new SourceGrant(Guid.NewGuid().ToString("N"), sourceRoot, IsEnabled: true);
+            await store.GrantSourceAsync(grant.SourceId, grant.Root);
+
+            var browser = new BrowseSourceDocuments(new MarkdownSourceScanner());
+            var listing = await browser.ListAsync(store, workspaceId.Value, grant, [grant]);
+            Assert.Equal(BrowseSourceDisposition.Complete, listing.Disposition);
+            var candidate = Assert.Single(listing.Candidates);
+            Assert.Equal(relativePath, candidate.RelativePath);
+            var firstOpen = await browser.OpenAsync(store, workspaceId.Value, grant, [grant], candidate);
+            Assert.Equal(BrowseSourceDisposition.Complete, firstOpen.Disposition);
+            Assert.True(BookmarkReference.TryCapture(firstOpen.OpenedDocumentIdentity, out var reference));
+            var savedReference = reference!;
+            Assert.Equal(BookmarkSaveStatus.Saved, await store.SaveBookmarkAsync(savedReference));
+
+            // The saved reference survives rebuild; reopening performs no FTS query or index repair.
+            await store.RebuildIndexAsync();
+            store = await WorkspaceStore.OpenAsync(dataRoot, workspaceId);
+            var useCase = new OpenBookmark(browser);
+            var opened = await useCase.ExecuteAsync(store, workspaceId.Value, savedReference, [grant]);
+            Assert.Equal(OpenBookmarkStatus.Opened, opened.Status);
+            Assert.Equal(originalContent, opened.Document?.Content);
+
+            var wrongWorkspace = await useCase.ExecuteAsync(other, workspaceId.Value, savedReference, [grant]);
+            Assert.Equal(OpenBookmarkStatus.WorkspaceMismatch, wrongWorkspace.Status);
+            Assert.Null(wrongWorkspace.Document);
+
+            await File.WriteAllTextAsync(sourceFile, changedContent);
+            var changed = await useCase.ExecuteAsync(store, workspaceId.Value, savedReference, [grant]);
+            Assert.Equal(OpenBookmarkStatus.Changed, changed.Status);
+            Assert.Null(changed.Document);
+            var unchangedReference = Assert.Single(await store.ListBookmarksAsync(workspaceId.Value));
+            Assert.Equal(savedReference.Revision, unchangedReference.Revision);
+
+            File.Delete(sourceFile);
+            var missing = await useCase.ExecuteAsync(store, workspaceId.Value, savedReference, [grant]);
+            Assert.Equal(OpenBookmarkStatus.Missing, missing.Status);
+            Assert.Null(missing.Document);
+
+            await store.DisableSourceAsync(grant.SourceId);
+            var revoked = await useCase.ExecuteAsync(store, workspaceId.Value, savedReference, [grant]);
+            Assert.Equal(OpenBookmarkStatus.Revoked, revoked.Status);
+            Assert.Null(revoked.Document);
+            Assert.Equal(savedReference.Revision,
+                Assert.Single(await store.ListBookmarksAsync(workspaceId.Value)).Revision);
+        }
+        finally
+        {
+            Directory.Delete(dataRoot, recursive: true);
+            Directory.Delete(sourceRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    [Trait("Suite", "Integration")]
     public async Task OpenSearchHitUsesRealSqliteRevisionAndExistingReconciliationForChangedContent()
     {
         var workspaceRoot = NewRoot();
