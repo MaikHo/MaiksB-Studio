@@ -1543,6 +1543,8 @@ public sealed class SourceBrowsingHeadlessTests
         Assert.Equal(2, tabs.SelectedIndex);
         Assert.Equal(560d, window.Bounds.Width);
         Assert.Equal(400d, window.Bounds.Height);
+        var viewport = Assert.Single(view.GetVisualAncestors().OfType<ScrollViewer>());
+        Assert.True(viewport.Viewport.Width > 0 && viewport.Viewport.Height > 0);
         var buttons = new[]
         {
             view.FindControl<Button>("SaveBookmarkButton")!,
@@ -1550,16 +1552,18 @@ public sealed class SourceBrowsingHeadlessTests
             view.FindControl<Button>("OpenBookmarkButton")!,
             view.FindControl<Button>("RemoveBookmarkButton")!
         };
-        var viewOrigin = Assert.IsType<Point>(view.TranslatePoint(new Point(0, 0), window));
+        var viewOrigin = Assert.IsType<Point>(view.TranslatePoint(new Point(0, 0), viewport));
         foreach (var button in buttons)
         {
             Assert.True(button.IsEffectivelyVisible);
             Assert.True(button.IsEffectivelyEnabled);
             Assert.True(button.Bounds.Width > 0 && button.Bounds.Height > 0);
-            var origin = Assert.IsType<Point>(button.TranslatePoint(new Point(0, 0), window));
+            var origin = Assert.IsType<Point>(button.TranslatePoint(new Point(0, 0), viewport));
             Assert.True(origin.X >= viewOrigin.X - 0.5, $"{button.Name} starts before the bookmark viewport: {origin}.");
-            Assert.True(origin.X + button.Bounds.Width <= viewOrigin.X + view.Bounds.Width + 0.5,
-                $"{button.Name} extends past the bookmark viewport: {origin}, {button.Bounds}.");
+            Assert.True(origin.X + button.Bounds.Width <= viewport.Viewport.Width + 0.5,
+                $"{button.Name} extends past the viewport: {origin}, {button.Bounds}, {viewport.Viewport}.");
+            Assert.True(origin.Y >= -0.5 && origin.Y + button.Bounds.Height <= viewport.Viewport.Height + 0.5,
+                $"{button.Name} is clipped vertically: {origin}, {button.Bounds}, {viewport.Viewport}.");
         }
 
         var list = view.FindControl<ListBox>("BookmarkList")!;
