@@ -179,12 +179,15 @@ public sealed class WorkspaceWindowSmokeTests
             var activeBefore = Assert.IsAssignableFrom<IWorkspaceSession>(workspace.Presentation.CaptureOwner().Session);
             var setupEntry = window.FindControl<Button>("SetupEntryButton")!;
             AssertControlWithinClient(setupEntry, window);
+            Assert.Equal(workspace.Copy.SetupEntry, AutomationProperties.GetName(setupEntry));
             await ExecuteBoundCommand(setupEntry.Command!);
             LayoutWindow(window);
             Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
             var setupOverlay = window.FindControl<Border>("SetupOverlay")!;
             Assert.True(setupOverlay.IsVisible);
             AssertControlWithinClient(setupOverlay, window);
+            Assert.Equal(workspace.Copy.SetupTitle, window.FindControl<TextBlock>("SetupTitle")!.Text);
+            Assert.Equal(workspace.Copy.SetupWorkspaceStep, window.FindControl<TextBlock>("SetupWorkspaceHeading")!.Text);
             Assert.Same(activeBefore, workspace.Presentation.CaptureOwner().Session);
             Assert.Empty(sources.Sources);
             Assert.True(window.FindControl<Button>("SetupChooseWorkspaceButton")!.IsFocused);
@@ -239,6 +242,7 @@ public sealed class WorkspaceWindowSmokeTests
             AssertControlWithinClient(explanation, window);
             Assert.Contains("nicht zurückgenommen", explanation.Text, StringComparison.Ordinal);
             Assert.True(importButton.IsFocused);
+            Assert.Equal(sources.ImportLabel, AutomationProperties.GetName(importButton));
             AssertControlWithinClient(importButton, window);
             AssertControlWithinClient(window.FindControl<Button>("SetupLanguageButton")!, window);
             AssertControlWithinClient(window.FindControl<Button>("SetupCloseButton")!, window);
@@ -246,6 +250,9 @@ public sealed class WorkspaceWindowSmokeTests
             await ExecuteBoundCommand(window.FindControl<Button>("SetupLanguageButton")!.Command!);
             LayoutWindow(window);
             Assert.Equal(UiLanguage.English, workspace.Language);
+            Assert.Equal(workspace.Copy.SetupTitle, window.FindControl<TextBlock>("SetupTitle")!.Text);
+            Assert.Equal(workspace.Copy.SetupSourcesStep, window.FindControl<TextBlock>("SetupSourcesHeading")!.Text);
+            Assert.Equal(workspace.Copy.SetupEntry, AutomationProperties.GetName(setupEntry));
             Assert.Equal("Only folders you control. Untrusted concurrent writes are not detected or prevented.", trustNotice.Text);
             Assert.Contains("are not undone", explanation.Text, StringComparison.Ordinal);
             await ExecuteBoundCommand(window.FindControl<Button>("SetupLanguageButton")!.Command!);
