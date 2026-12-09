@@ -16,9 +16,19 @@ public sealed class LocalTextModelProviderTests
     [InlineData("https://127.0.0.1/")]
     [InlineData("http://127.0.0.1:11434/api/")]
     [InlineData("http://user@127.0.0.1/")]
+    [InlineData("http://localhost:11434/")]
     public void ProfileRejectsUnapprovedEndpointShapes(string endpoint)
     {
         Assert.Throws<ArgumentException>(() => new LocalModelProviderProfile(new Uri(endpoint), TimeSpan.FromSeconds(1)));
+    }
+
+    [Theory]
+    [InlineData("http://127.0.0.1:11434/")]
+    [InlineData("http://[::1]:1234/")]
+    public void ProfileAcceptsNumericLoopbackIpLiterals(string endpoint)
+    {
+        var profile = new LocalModelProviderProfile(new Uri(endpoint), TimeSpan.FromSeconds(1));
+        Assert.Equal(new Uri(endpoint), profile.BaseAddress);
     }
 
     [Fact]
@@ -286,10 +296,11 @@ public sealed class LocalTextModelProviderTests
         Assert.Equal(new TextModelStreamEvent[] { new TextModelTextDelta("answer"), new TextModelStreamCompleted() }, events);
         using (var body = JsonDocument.Parse(requestBody!))
         {
-            Assert.Equal(new[] { "input", "model", "stream" }, body.RootElement.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal));
+            Assert.Equal(new[] { "input", "model", "store", "stream" }, body.RootElement.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal));
             Assert.Equal("synthetic", body.RootElement.GetProperty("input").GetString());
             Assert.Equal("local-chat", body.RootElement.GetProperty("model").GetString());
             Assert.True(body.RootElement.GetProperty("stream").GetBoolean());
+            Assert.False(body.RootElement.GetProperty("store").GetBoolean());
         }
 
         using var unfinishedProvider = new LmStudioTextModelProvider(Profile, new DelegateHandler(_ => Task.FromResult(SseResponse(

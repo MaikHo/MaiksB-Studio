@@ -45,7 +45,8 @@ public sealed class LmStudioTextModelProvider : ITextModelProvider, IDisposable
         {
             model = modelId,
             input = prompt,
-            stream = true
+            stream = true,
+            store = false
         }, "text/event-stream");
         using var response = await _transport.SendAsync(request, operation).ConfigureAwait(false);
         LocalModelProviderHttpTransport.EnsureSuccess(response, modelRequest: true);
