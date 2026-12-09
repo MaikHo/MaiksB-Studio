@@ -6,6 +6,8 @@ using MaiksB.Studio.Core.Sources;
 using MaiksB.Studio.Core.Bookmarks;
 using Microsoft.Data.Sqlite;
 using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace MaiksB.Studio.Tests;
 
@@ -160,6 +162,45 @@ public sealed class WorkspaceStoreTests
         finally
         {
             Directory.Delete(dataRoot, recursive: true);
+            Directory.Delete(sourceRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    [Trait("Suite", "Integration")]
+    public async Task IncompleteBookmarkListingWithoutTargetIsUnavailableAndNeverMissing()
+    {
+        var workspaceRoot = NewRoot();
+        var sourceRoot = NewRoot();
+        try
+        {
+            var workspaceId = WorkspaceId.Create();
+            var store = await WorkspaceStore.OpenAsync(workspaceRoot, workspaceId);
+            var grant = new SourceGrant(Guid.NewGuid().ToString("N"), sourceRoot, IsEnabled: true);
+            await store.GrantSourceAsync(grant.SourceId, grant.Root);
+            const string content = "synthetic bookmark target";
+            var revision = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(content))).ToLowerInvariant();
+            Assert.True(BookmarkReference.TryCreate(workspaceId, grant.SourceId, "target.md", revision, out var reference));
+            Assert.Equal(BookmarkSaveStatus.Saved, await store.SaveBookmarkAsync(reference!));
+            var browserFixture = new IncompleteBookmarkBrowser(sourceRoot);
+            var opener = new OpenBookmark(new BrowseSourceDocuments(browserFixture));
+
+            var noTarget = await opener.ExecuteAsync(store, workspaceId.Value, reference!, [grant]);
+            Assert.Equal(OpenBookmarkStatus.Unavailable, noTarget.Status);
+            Assert.Null(noTarget.Document);
+            Assert.Equal(1, browserFixture.ListCalls);
+            Assert.Equal(0, browserFixture.OpenCalls);
+
+            browserFixture.IncludeTarget = true;
+            var targetPresent = await opener.ExecuteAsync(store, workspaceId.Value, reference!, [grant]);
+            Assert.Equal(OpenBookmarkStatus.Opened, targetPresent.Status);
+            Assert.Equal(content, targetPresent.Document?.Content);
+            Assert.Equal(3, browserFixture.ListCalls);
+            Assert.Equal(1, browserFixture.OpenCalls);
+        }
+        finally
+        {
+            Directory.Delete(workspaceRoot, recursive: true);
             Directory.Delete(sourceRoot, recursive: true);
         }
     }
@@ -657,6 +698,28 @@ public sealed class WorkspaceStoreTests
                 WorkspaceStore.OpenAsync(root, WorkspaceId.Parse(Path.GetFileName(otherDirectory))));
         }
         finally { Directory.Delete(root, recursive: true); }
+    }
+
+    private sealed class IncompleteBookmarkBrowser(string root) : IMarkdownSourceBrowser
+    {
+        public bool IncludeTarget { get; set; }
+        public int ListCalls { get; private set; }
+        public int OpenCalls { get; private set; }
+        public Task<MarkdownDocumentListResult> ListAsync(string _, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            ListCalls++;
+            IReadOnlyList<MarkdownDocumentCandidate> candidates = IncludeTarget
+                ? [new MarkdownDocumentCandidate("target.md", 25)] : Array.Empty<MarkdownDocumentCandidate>();
+            return Task.FromResult(new MarkdownDocumentListResult(ScanStatus.Incomplete, candidates, "file-count-limit", root));
+        }
+        public Task<MarkdownDocument?> OpenAsync(string _, MarkdownDocumentCandidate candidate,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            OpenCalls++;
+            return Task.FromResult<MarkdownDocument?>(new MarkdownDocument(candidate.RelativePath, "synthetic bookmark target"));
+        }
     }
 
     private static string NewRoot()

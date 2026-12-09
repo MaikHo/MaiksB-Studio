@@ -14,7 +14,7 @@ namespace MaiksB.Studio.Tests;
 /// <summary>Builds explicit test-only dependency graphs for isolated view model tests.</summary>
 internal static class WorkspaceViewModelFixture
 {
-    public static (DocumentViewModel Document, SourceBrowserViewModel Browser, SearchViewModel Search, SourceManagerViewModel SourceManager, WorkspaceViewModel Workspace) Create(IProgress<string>? scanProgress = null,
+    public static (DocumentViewModel Document, SourceBrowserViewModel Browser, SearchViewModel Search, SourceManagerViewModel SourceManager, WorkspaceViewModel Workspace, BookmarkViewModel Bookmarks) Create(IProgress<string>? scanProgress = null,
         IMarkdownSourceScanner? scanner = null, ImportMarkdownSource? importMarkdownSource = null,
         IWorkspaceResourcesFactory? resourcesFactory = null, IMarkdownSourceScanner? openHitScanner = null,
         IWorkspaceSessionFactory? sessionFactory = null, IUiDispatcher? uiDispatcher = null,
@@ -38,13 +38,22 @@ internal static class WorkspaceViewModelFixture
             sourceManager.WhenAnyValue(owner => owner.SelectedSource), presentation, operations,
             new OpenSearchHit(openHitScanner ?? actualScanner), dispatcher,
             indexed => sourceManager.ConfirmIndexed(indexed));
-        var browser = new SourceBrowserViewModel(new BrowseSourceDocuments(sourceBrowser ?? actualScanner as IMarkdownSourceBrowser ?? new MarkdownSourceScanner()),
+        var browseDocuments = new BrowseSourceDocuments(sourceBrowser ?? actualScanner as IMarkdownSourceBrowser ?? new MarkdownSourceScanner());
+        var bookmarks = new BookmarkViewModel(new BookmarkOperations(), new OpenBookmark(browseDocuments), presentation,
+            operations, dispatcher, (reference, openedDocument) =>
+            {
+                if (openedDocument is null) explorer?.ClearForBookmarkFailure(reference);
+                else explorer?.ApplyBookmarkedDocument(reference, openedDocument);
+            });
+        explorer.AttachBookmarks(bookmarks);
+        var browser = new SourceBrowserViewModel(browseDocuments,
             sourceManager.WhenAnyValue(owner => owner.SelectedSource), presentation, operations, dispatcher,
-            explorer.ApplyBrowsedDocument, () => explorer.SelectedDocument?.RelativePath);
+            explorer.ApplyBrowsedDocument, () => explorer.SelectedDocument?.RelativePath,
+            bookmarks.SetCurrentDocument);
         explorer.AttachBrowser(browser);
         var workspace = new WorkspaceViewModel(openWorkspace, presentation, operations, dispatcher,
-            opened => DesktopServices.ApplyWorkspaceAdoption(opened, explorer, search, sourceManager));
-        return (explorer, browser, search, sourceManager, workspace);
+            opened => DesktopServices.ApplyWorkspaceAdoption(opened, explorer, search, sourceManager, bookmarks));
+        return (explorer, browser, search, sourceManager, workspace, bookmarks);
     }
 
     private static void ApplySourceRevocation(string sourceId, SearchViewModel search, DocumentViewModel? document)

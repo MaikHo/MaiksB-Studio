@@ -22,6 +22,7 @@ public sealed partial class DocumentView : ReactiveUserControl<DocumentViewModel
         this.WhenActivated(disposables =>
         {
             if (ViewModel?.Browser is { } browser) browser.Activator.Activate().DisposeWith(disposables);
+            if (ViewModel?.Bookmarks is { } bookmarks) bookmarks.Activator.Activate().DisposeWith(disposables);
         });
     }
 

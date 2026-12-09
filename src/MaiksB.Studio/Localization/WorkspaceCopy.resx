@@ -75,4 +75,22 @@
   <data name="BrowseOpenUnavailable" xml:space="preserve"><value>Das ausgewählte Dokument ist nicht mehr verfügbar.</value></data>
   <data name="BackDocument" xml:space="preserve"><value>Zurück</value></data>
   <data name="MarkdownLinkUnavailable" xml:space="preserve"><value>Interner Link ist in der aktuellen Quellenliste nicht verfügbar</value></data>
+  <data name="Heading" xml:space="preserve"><value>Lesezeichen</value></data>
+  <data name="Save" xml:space="preserve"><value>Aktuelles Dokument merken</value></data>
+  <data name="Refresh" xml:space="preserve"><value>Aktualisieren</value></data>
+  <data name="Open" xml:space="preserve"><value>Öffnen</value></data>
+  <data name="Remove" xml:space="preserve"><value>Entfernen</value></data>
+  <data name="NoWorkspace" xml:space="preserve"><value>Kein Arbeitsbereich geöffnet.</value></data>
+  <data name="NoOpenedDocument" xml:space="preserve"><value>Öffne zuerst ein Dokument aus einer freigegebenen Quelle.</value></data>
+  <data name="Saved" xml:space="preserve"><value>Lesezeichen gespeichert.</value></data>
+  <data name="Removed" xml:space="preserve"><value>Lesezeichen entfernt.</value></data>
+  <data name="Opened" xml:space="preserve"><value>Gespeicherte Revision geöffnet.</value></data>
+  <data name="Changed" xml:space="preserve"><value>Das Dokument wurde geändert. Gespeicherte Revision bleibt unverändert.</value></data>
+  <data name="Missing" xml:space="preserve"><value>Das Dokument wurde in der vollständigen Quellenliste nicht gefunden.</value></data>
+  <data name="Revoked" xml:space="preserve"><value>Die Quellenfreigabe wurde widerrufen.</value></data>
+  <data name="NotAuthorized" xml:space="preserve"><value>Die Quelle ist in diesem Arbeitsbereich nicht freigegeben.</value></data>
+  <data name="Unavailable" xml:space="preserve"><value>Die aktuelle Quelle konnte nicht zuverlässig geprüft werden.</value></data>
+  <data name="Cancelled" xml:space="preserve"><value>Öffnen abgebrochen.</value></data>
+  <data name="WorkspaceMismatch" xml:space="preserve"><value>Das Lesezeichen gehört zu einem anderen Arbeitsbereich.</value></data>
+  <data name="SaveRejected" xml:space="preserve"><value>Lesezeichen konnte nicht gespeichert werden; die Freigabe ist nicht bestätigt.</value></data>
 </root>

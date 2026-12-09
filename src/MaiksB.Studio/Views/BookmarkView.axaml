@@ -1,0 +1,30 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:MaiksB.Studio.ViewModels"
+             xmlns:bookmark="using:MaiksB.Studio.Core.Bookmarks"
+             x:Class="MaiksB.Studio.Views.BookmarkView"
+             x:DataType="vm:BookmarkViewModel">
+  <StackPanel Spacing="8">
+    <TextBlock FontSize="18" FontWeight="SemiBold" Text="{Binding Copy.Heading}" />
+    <StackPanel Orientation="Horizontal" Spacing="6">
+      <Button x:Name="SaveBookmarkButton" Command="{Binding SaveCommand}" Content="{Binding Copy.Save}" />
+      <Button x:Name="RefreshBookmarksButton" Command="{Binding RefreshCommand}" Content="{Binding Copy.Refresh}" />
+    </StackPanel>
+    <ListBox x:Name="BookmarkList" ItemsSource="{Binding Items}"
+             SelectedItem="{Binding SelectedBookmark, Mode=TwoWay}">
+      <ListBox.ItemTemplate>
+        <DataTemplate x:DataType="bookmark:BookmarkReference">
+          <StackPanel>
+            <TextBlock Text="{Binding RelativePath}" TextWrapping="Wrap" />
+            <TextBlock FontSize="11" Text="{Binding SourceId}" />
+          </StackPanel>
+        </DataTemplate>
+      </ListBox.ItemTemplate>
+    </ListBox>
+    <StackPanel Orientation="Horizontal" Spacing="6">
+      <Button x:Name="OpenBookmarkButton" Command="{Binding OpenCommand}" Content="{Binding Copy.Open}" />
+      <Button x:Name="RemoveBookmarkButton" Command="{Binding RemoveCommand}" Content="{Binding Copy.Remove}" />
+    </StackPanel>
+    <TextBlock x:Name="BookmarkStatus" Text="{Binding Status}" TextWrapping="Wrap" />
+  </StackPanel>
+</UserControl>
