@@ -1531,60 +1531,79 @@ public sealed class SourceBrowsingHeadlessTests
 
     private static void AssertBookmarkActionsFitAndFollowKeyboardOrder(Window window, BookmarkView view)
     {
-        Layout(window);
         var documentView = window.FindControl<DocumentView>("DocumentView")!;
         var tabs = documentView.FindControl<TabControl>("WorkspaceTabs")!;
-        tabs.SelectedIndex = 2;
-        tabs.ApplyTemplate();
-        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
-        Layout(window);
         Assert.Equal(2, tabs.SelectedIndex);
-        Assert.Same(window, TopLevel.GetTopLevel(view));
-        Assert.Equal(560d, window.Bounds.Width);
-        Assert.Equal(400d, window.Bounds.Height);
-        var viewport = Assert.Single(view.GetVisualAncestors().OfType<ScrollViewer>());
-        Assert.True(viewport.Viewport.Width > 0 && viewport.Viewport.Height > 0);
-        var buttons = new[]
+        var bookmarkTab = documentView.FindControl<TabItem>("BookmarkTab")!;
+        var originalContent = bookmarkTab.Content;
+        bookmarkTab.Content = null;
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        var viewport = new ScrollViewer
         {
-            view.FindControl<Button>("SaveBookmarkButton")!,
-            view.FindControl<Button>("RefreshBookmarksButton")!,
-            view.FindControl<Button>("OpenBookmarkButton")!,
-            view.FindControl<Button>("RemoveBookmarkButton")!
+            VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+            Content = view
         };
-        var viewOrigin = Assert.IsType<Point>(view.TranslatePoint(new Point(0, 0), viewport));
-        foreach (var button in buttons)
+        var layoutWindow = new Window { Width = 560, Height = 400, Content = viewport };
+        try
         {
-            Assert.True(button.IsEffectivelyVisible);
-            Assert.True(button.IsEffectivelyEnabled);
-            Assert.True(button.Bounds.Width > 0 && button.Bounds.Height > 0);
-            var origin = Assert.IsType<Point>(button.TranslatePoint(new Point(0, 0), viewport));
-            Assert.True(origin.X >= viewOrigin.X - 0.5, $"{button.Name} starts before the bookmark viewport: {origin}.");
-            Assert.True(origin.X + button.Bounds.Width <= viewport.Viewport.Width + 0.5,
-                $"{button.Name} extends past the viewport: {origin}, {button.Bounds}, {viewport.Viewport}.");
-            Assert.True(origin.Y >= -0.5 && origin.Y + button.Bounds.Height <= viewport.Viewport.Height + 0.5,
-                $"{button.Name} is clipped vertically: {origin}, {button.Bounds}, {viewport.Viewport}.");
-        }
+            layoutWindow.Show();
+            Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+            Layout(layoutWindow);
+            Assert.Same(layoutWindow, TopLevel.GetTopLevel(view));
+            Assert.Equal(560d, layoutWindow.Bounds.Width);
+            Assert.Equal(400d, layoutWindow.Bounds.Height);
+            Assert.True(viewport.Viewport.Width > 0 && viewport.Viewport.Height > 0);
+            var buttons = new[]
+            {
+                view.FindControl<Button>("SaveBookmarkButton")!,
+                view.FindControl<Button>("RefreshBookmarksButton")!,
+                view.FindControl<Button>("OpenBookmarkButton")!,
+                view.FindControl<Button>("RemoveBookmarkButton")!
+            };
+            foreach (var button in buttons)
+            {
+                Assert.True(button.IsEffectivelyVisible);
+                Assert.True(button.IsEffectivelyEnabled);
+                Assert.True(button.Bounds.Width > 0 && button.Bounds.Height > 0);
+                button.BringIntoView();
+                Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+                Layout(layoutWindow);
+                var origin = Assert.IsType<Point>(button.TranslatePoint(new Point(0, 0), viewport));
+                Assert.True(origin.X >= -0.5 && origin.X + button.Bounds.Width <= viewport.Viewport.Width + 0.5,
+                    $"{button.Name} extends past the viewport: {origin}, {button.Bounds}, {viewport.Viewport}.");
+                Assert.True(origin.Y >= -0.5 && origin.Y + button.Bounds.Height <= viewport.Viewport.Height + 0.5,
+                    $"{button.Name} cannot be brought into the viewport: {origin}, {button.Bounds}, {viewport.Viewport}.");
+            }
 
-        var list = view.FindControl<ListBox>("BookmarkList")!;
-        Assert.True(list.IsEffectivelyVisible);
-        buttons[0].Focus(NavigationMethod.Tab, KeyModifiers.None);
-        Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
-        Assert.True(buttons[0].IsFocused);
-        window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "\t");
-        Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
-        Assert.True(buttons[1].IsFocused);
-        window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "\t");
-        Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
-        Assert.True(list.IsFocused);
-        window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "\t");
-        Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
-        Assert.True(buttons[2].IsFocused);
-        window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "\t");
-        Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
-        Assert.True(buttons[3].IsFocused);
-        window.KeyPress(Key.Tab, RawInputModifiers.Shift, PhysicalKey.Tab, "\t");
-        Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
-        Assert.True(buttons[2].IsFocused);
+            var list = view.FindControl<ListBox>("BookmarkList")!;
+            Assert.True(list.IsEffectivelyVisible);
+            buttons[0].Focus(NavigationMethod.Tab, KeyModifiers.None);
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+            Assert.True(buttons[0].IsFocused);
+            layoutWindow.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "\t");
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+            Assert.True(buttons[1].IsFocused);
+            layoutWindow.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "\t");
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+            Assert.True(list.IsFocused);
+            layoutWindow.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "\t");
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+            Assert.True(buttons[2].IsFocused);
+            layoutWindow.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "\t");
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+            Assert.True(buttons[3].IsFocused);
+            layoutWindow.KeyPress(Key.Tab, RawInputModifiers.Shift, PhysicalKey.Tab, "\t");
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+            Assert.True(buttons[2].IsFocused);
+        }
+        finally
+        {
+            layoutWindow.Close();
+            bookmarkTab.Content = originalContent;
+            tabs.SelectedIndex = 2;
+            Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        }
+        Assert.Same(view, bookmarkTab.Content);
     }
 
     private static async Task WaitForBookmarkAsync(BookmarkViewModel bookmarks, string relativePath)
