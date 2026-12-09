@@ -25,7 +25,7 @@ public sealed record BrowseSourceListResult(BrowseSourceDisposition Disposition,
 
 /// <summary>Result of opening one candidate from the current bounded source listing.</summary>
 public sealed record BrowseSourceDocumentResult(BrowseSourceDisposition Disposition, MarkdownDocument? Document,
-    string? ErrorCode = null);
+    string? ErrorCode = null, OpenedSourceDocumentIdentity? OpenedDocumentIdentity = null);
 
 /// <summary>Lists and opens a document only while its workspace-bound source grant remains current.</summary>
 public sealed class BrowseSourceDocuments(IMarkdownSourceBrowser browser)
@@ -119,8 +119,14 @@ public sealed class BrowseSourceDocuments(IMarkdownSourceBrowser browser)
                 return new(MapStatus(listing.Status), null, listing.ErrorCode);
             if (listing.SourcePath is null || !SourcePathRules.SamePath(listing.SourcePath, before.Root))
                 return new(BrowseSourceDisposition.NotAuthorized, null);
-            var current = listing.Candidates.FirstOrDefault(item =>
-                string.Equals(item.RelativePath, candidate.RelativePath, StringComparison.Ordinal) && item.Length == candidate.Length);
+            if (!SourceDocumentPathRules.IsCanonical(candidate.RelativePath))
+                return new(BrowseSourceDisposition.Unavailable, null, "invalid-path");
+            var matchingCandidates = listing.Candidates.Where(item =>
+                string.Equals(item.RelativePath, candidate.RelativePath, StringComparison.Ordinal) &&
+                item.Length == candidate.Length).ToArray();
+            if (matchingCandidates.Length > 1)
+                return new(BrowseSourceDisposition.Unavailable, null, "candidate-ambiguous");
+            var current = matchingCandidates.SingleOrDefault();
             var immediatelyBeforeOpen = await ReadEnabledGrantAsync(session, workspaceId, selected.SourceId, cancellationToken).ConfigureAwait(false);
             if (immediatelyBeforeOpen is null || !SameGrant(immediatelyBeforeOpen, before))
                 return new(BrowseSourceDisposition.NotAuthorized, null);
@@ -131,9 +137,12 @@ public sealed class BrowseSourceDocuments(IMarkdownSourceBrowser browser)
             cancellationToken.ThrowIfCancellationRequested();
             var after = await ReadEnabledGrantAsync(session, workspaceId, selected.SourceId, cancellationToken).ConfigureAwait(false);
             if (after is null || !SameGrant(after, before)) return new(BrowseSourceDisposition.NotAuthorized, null);
-            return document is null || !string.Equals(document.RelativePath, current.RelativePath, StringComparison.Ordinal)
-                ? new(BrowseSourceDisposition.Unavailable, null, "document-unavailable")
-                : new(BrowseSourceDisposition.Complete, document);
+            if (document is null || !string.Equals(document.RelativePath, current.RelativePath, StringComparison.Ordinal))
+                return new(BrowseSourceDisposition.Unavailable, null, "document-unavailable");
+            if (!OpenedSourceDocumentIdentity.TryCreateFromContent(workspaceId, selected.SourceId,
+                    document.RelativePath, document.Content, out var openedDocumentIdentity))
+                return new(BrowseSourceDisposition.Unavailable, null, "invalid-document-identity");
+            return new(BrowseSourceDisposition.Complete, document, OpenedDocumentIdentity: openedDocumentIdentity);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         { return new(BrowseSourceDisposition.Cancelled, null); }
