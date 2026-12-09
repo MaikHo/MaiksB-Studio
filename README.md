@@ -1,20 +1,49 @@
 # Maik’s B-Studio
 
-Eine lokale Wissenswerkbank für Linux, macOS und Windows. Die Avalonia-Shell öffnet lokal ausgewählte Workspaces und lesende Markdown-Quellen. Sie zeigt Markdown als native Controls an und bietet begrenzte lokale FTS5-Suche, manuellen Abgleich und Quellenwiderruf. Es gibt keine Telemetrie, Modellanbindung oder Netzwerkfunktion.
+![Dein Wissen. Bei dir. Eine Illustration aus Markdown-Karteikarten in einem lokalen Workspace.](.github/assets/studio-banner.svg)
 
-Für v1 sollen nur selbst kontrollierte lokale Quellen verwendet werden. Die Anwendung erkennt oder erzwingt diese Nutzungsgrenze nicht automatisch; siehe [ADR 0026](docs/adr/0026-quelldateien-vertrauensgrenze.md).
+**Deine Markdown-Ordner sind schon da. B-Studio macht sie durchsuchbar, ohne sie umzuziehen.** Die Desktop-App für Linux, macOS und Windows öffnet lokale Quellen, zeigt Dokumente nativ an und folgt unterstützten relativen Links innerhalb derselben Quelle. Der Offline-Explorer braucht weder Konto noch Sprachmodell oder Netzwerk.
 
-**Projektstand:** Die [Grundarchitektur ist freigegeben](docs/architektur-freigabe.md). Der [Abnahmebericht zum Offline-Explorer](docs/abnahme-offline-explorer-v1.md) belegt Wiederöffnung persistierter Quellen und interne Markdown-Navigation. Das ist keine Produkt- oder Releasefreigabe. Die weitere Entwicklung läuft in kleinen, getrennten Schritten; verbindliche Grenzen und Abhängigkeiten stehen in der [Roadmap](docs/roadmap.md).
+[**Aus dem Quellcode starten**](#aus-dem-quellcode-starten) · [Mit Testnotizen ausprobieren](docs/offline-explorer-manuelle-abnahme.md) · [Roadmap](docs/roadmap.md)
 
-## Entwickeln
+## Warum eine Wissenswerkbank?
 
-Benötigt wird .NET SDK 10.0.404. Für eine native Desktop-Sitzung:
+Stell dir einen Ordner mit Projektnotizen vor: Einstieg, Entscheidungen, Anleitungen. Du willst eine Stelle wiederfinden und ihre Querverweise lesen, ohne die Notizen in einen neuen Editor oder Cloud-Dienst zu übertragen. In B-Studio wählst du den Ordner bewusst als Quelle aus. Später öffnest du den Workspace wieder und arbeitest mit der gespeicherten Quelle weiter.
 
-```sh
-dotnet run --project src/MaiksB.Studio
+```text
+Workspace öffnen → Markdown-Ordner auswählen → Suchen oder stöbern → Fundstelle lesen
 ```
 
-Gesperrte Abhängigkeiten, Release-Build und getrennte Testläufe:
+| Wenn du … | Fang hier an |
+| --- | --- |
+| **deine Notizen ausprobieren** willst | [Manuelle Kurzabnahme mit synthetischem Markdown](docs/offline-explorer-manuelle-abnahme.md) · [Testnotizen erzeugen](docs/fixtures/README.md) |
+| **wissen willst, was schon funktioniert** | [Offline-Explorer und Linknavigation](docs/abnahme-offline-explorer-v1.md) · [Nachprüfung und bekannte Grenzen](docs/offline-explorer-nachpruefung-v1.md) |
+| **den Aufbau verstehen** willst | [Architektur](docs/architektur.md) · [Lokale Persistenz](docs/persistenz.md) · [Bedrohungsmodell](docs/bedrohungsmodell.md) |
+| **mitentwickeln** willst | [Beitragsregeln](CONTRIBUTING.md) · [Entwicklungsrichtlinien](docs/entwicklungsrichtlinien.md) · [Teststrategie](docs/teststrategie.md) |
+
+## Was heute geht, was später kommt
+
+- **Heute:** Lesende lokale Markdown-Quellen mit gespeicherten Freigaben, Dokumentvorschau, relative Linknavigation, begrenzte Volltextsuche mit SQLite FTS5, manueller Abgleich und Quellenwiderruf. Die UI ist auf Deutsch und Englisch nutzbar.
+- **Geplant:** Optionale Modellanbindung, semantische Suche, RAG und Chat sowie mehr Möglichkeiten, Quellen und ihre Zusammenhänge zu erschließen. [Produktvision](docs/produktvision.md) und [Roadmap](docs/roadmap.md) beschreiben die Richtung, nicht den verfügbaren Funktionsumfang.
+- **Freigabestand:** Die [Grundarchitektur ist freigegeben](docs/architektur-freigabe.md). Der [Abnahmebericht](docs/abnahme-offline-explorer-v1.md) dokumentiert einen geprüften Offline-Schnitt, keine Produkt- oder Binärfreigabe. Die Veröffentlichung bleibt an [Release-Gate #11](https://github.com/MaikHo/MaiksB-Studio/issues/11) gebunden.
+
+> **Nur eigene oder selbst kontrollierte Quellen einbinden.** Andere nicht vertrauenswürdige Personen oder Prozesse dürfen dort nicht gleichzeitig schreiben können. B-Studio erkennt oder erzwingt diese Nutzungsgrenze nicht. [Vertrauensgrenze und Begründung](docs/adr/0026-quelldateien-vertrauensgrenze.md)
+
+## Aus dem Quellcode starten
+
+Voraussetzung: .NET SDK **10.0.404** gemäß [`global.json`](global.json), die für Avalonia nötigen Plattformbibliotheken und eine Desktop-Sitzung. Der Paketrestore kann Internet benötigen; der Offline-Explorer selbst nicht.
+
+```sh
+git clone https://github.com/MaikHo/MaiksB-Studio.git
+cd MaiksB-Studio
+dotnet restore MaiksB.Studio.sln --locked-mode
+dotnet run --project src/MaiksB.Studio --no-restore
+```
+
+Zum Einstieg reichen die [synthetischen Testnotizen](docs/fixtures/README.md) und ein separater Test-Workspace. Die [Kurzabnahme](docs/offline-explorer-manuelle-abnahme.md) führt durch Wiederöffnen, relative Links, Tastaturbedienung und Widerruf.
+
+<details>
+<summary><strong>Release-Build und Tests für Mitentwickler</strong></summary>
 
 ```sh
 dotnet restore MaiksB.Studio.sln --locked-mode
@@ -24,10 +53,8 @@ dotnet test tests/MaiksB.Studio.Tests/MaiksB.Studio.Tests.csproj --configuration
 dotnet test tests/MaiksB.Studio.Tests/MaiksB.Studio.Tests.csproj --configuration Release --no-build --filter "Suite=Headless"
 ```
 
-Unit- und Headless-Tests benötigen keine native GUI. Für einen nativen Start müssen das passende .NET-10-Runtime-Paket, Avalonias Betriebssystembibliotheken und eine Desktop-Sitzung verfügbar sein. CI-Builds, Headless-Tests und native GUI-Starts werden getrennt gewertet; native Starts werden in [`docs/teststrategie.md`](docs/teststrategie.md) pro Plattform protokolliert.
+Build, Unit-/Integrations-/Headless-Tests und native Desktop-Abnahme sind unterschiedliche Nachweise. [Teststrategie](docs/teststrategie.md) · [Desktop-CI](https://github.com/MaikHo/MaiksB-Studio/actions/workflows/desktop-ci.yml) · [Lokalisierung](docs/lokalisierung.md)
 
-- [Produktvision](docs/produktvision.md) und [Roadmap](docs/roadmap.md)
-- [Architektur](docs/architektur.md), [Bedrohungsmodell](docs/bedrohungsmodell.md) und [Teststrategie](docs/teststrategie.md)
-- [Lokalisierung der Desktop-Shell](docs/lokalisierung.md)
-- [Beiträge und Branch-Workflow](CONTRIBUTING.md) · [Sicherheit melden](SECURITY.md)
-- [Lizenz](LICENSE) · [Abhängigkeiten](DEPENDENCIES.md) · [Drittanbieterhinweise](THIRD-PARTY-NOTICES.md)
+</details>
+
+[Beiträge und Branch-Workflow](CONTRIBUTING.md) · [Sicherheit melden](SECURITY.md) · [Lizenz](LICENSE) · [Abhängigkeiten](DEPENDENCIES.md) · [Drittanbieterhinweise](THIRD-PARTY-NOTICES.md)
