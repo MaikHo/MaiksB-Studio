@@ -1539,6 +1539,9 @@ public sealed class SourceBrowsingHeadlessTests
         tabs.SelectedItem = bookmarkTab;
         Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
         Layout(window);
+        Click(window, bookmarkTab);
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        Layout(window);
         Assert.Same(bookmarkTab, tabs.SelectedItem);
         Assert.Equal(2, tabs.SelectedIndex);
         Assert.Equal(560d, window.Bounds.Width);
