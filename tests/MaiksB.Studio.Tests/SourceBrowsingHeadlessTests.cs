@@ -1552,7 +1552,7 @@ public sealed class SourceBrowsingHeadlessTests
             Assert.Same(layoutWindow, TopLevel.GetTopLevel(view));
             Assert.Equal(560d, layoutWindow.Bounds.Width);
             Assert.Equal(400d, layoutWindow.Bounds.Height);
-            Assert.True(viewport.Viewport.Width > 0 && viewport.Viewport.Height > 0);
+            Assert.True(viewport.Bounds.Width > 0 && viewport.Bounds.Height > 0);
             var buttons = new[]
             {
                 view.FindControl<Button>("SaveBookmarkButton")!,
@@ -1569,10 +1569,10 @@ public sealed class SourceBrowsingHeadlessTests
                 Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
                 Layout(layoutWindow);
                 var origin = Assert.IsType<Point>(button.TranslatePoint(new Point(0, 0), viewport));
-                Assert.True(origin.X >= -0.5 && origin.X + button.Bounds.Width <= viewport.Viewport.Width + 0.5,
-                    $"{button.Name} extends past the viewport: {origin}, {button.Bounds}, {viewport.Viewport}.");
-                Assert.True(origin.Y >= -0.5 && origin.Y + button.Bounds.Height <= viewport.Viewport.Height + 0.5,
-                    $"{button.Name} cannot be brought into the viewport: {origin}, {button.Bounds}, {viewport.Viewport}.");
+                Assert.True(origin.X >= -0.5 && origin.X + button.Bounds.Width <= viewport.Bounds.Width + 0.5,
+                    $"{button.Name} extends past the viewport: {origin}, {button.Bounds}, {viewport.Bounds}.");
+                Assert.True(origin.Y >= -0.5 && origin.Y + button.Bounds.Height <= viewport.Bounds.Height + 0.5,
+                    $"{button.Name} cannot be brought into the viewport: {origin}, {button.Bounds}, {viewport.Bounds}.");
             }
 
             var list = view.FindControl<ListBox>("BookmarkList")!;
