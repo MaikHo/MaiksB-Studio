@@ -1585,7 +1585,10 @@ public sealed class SourceBrowsingHeadlessTests
             Assert.True(buttons[1].IsFocused);
             layoutWindow.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "\t");
             Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
-            Assert.True(list.IsFocused);
+            Assert.True(list.Focusable && list.IsTabStop,
+                $"The bookmark list must remain keyboard reachable (Focusable={list.Focusable}, IsTabStop={list.IsTabStop}).");
+            Assert.True(list.IsFocused,
+                $"Expected focus on the bookmark list, got {layoutWindow.FocusManager?.GetFocusedElement()?.GetType().Name}.");
             layoutWindow.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "\t");
             Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
             Assert.True(buttons[2].IsFocused);
