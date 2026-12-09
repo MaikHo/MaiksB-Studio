@@ -1,6 +1,6 @@
 # Produktvision
 
-Eine lokale Wissenswerkbank, keine Synchro-App und kein Chat mit angehängtem Explorer. Der erste nutzbare Schnitt: einen Workspace erstellen, einen lokalen Markdown-Ordner lesend einbinden, ein Dokument durchsuchen und am ursprünglichen Fundort öffnen. Das funktioniert ohne Konto, LLM und Netzwerk. UI auf Deutsch und Englisch; Linux und macOS zuerst, Windows mitprüfen. Die vollständige Vision bleibt bestehen: Source Manager, Knowledge Explorer, Knowledge Search, Knowledge Chat, Knowledge Intelligence, Learning Studio, Research Lab, Notes & Bookmarks und optionaler MCP-Server.
+B-Studio ist eine lokale Wissenswerkbank, keine App zur Synchronisierung und kein Chat mit angehängtem Explorer. Schon heute kannst du einen Workspace erstellen, einen lokalen Markdown-Ordner lesend einbinden, nach Text suchen und das gefundene Dokument aus seiner Quelle öffnen. Dafür brauchst du weder ein Konto noch ein LLM oder Netzwerk. Die Oberfläche gibt es auf Deutsch und Englisch. Linux und macOS haben Vorrang, Windows wird mitgeprüft. Zur Produktvision gehören Source Manager, Knowledge Explorer, Knowledge Search, Knowledge Chat, Knowledge Intelligence, Learning Studio, Research Lab, Notes & Bookmarks und ein optionaler MCP-Server.
 
 ## Ausbau, ohne Cloud-Pflicht
 
