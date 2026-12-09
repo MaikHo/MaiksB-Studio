@@ -8,20 +8,21 @@ namespace MaiksB.Studio.Core.Tests;
 public sealed class BookmarkReferenceTests
 {
     private const string Workspace = "06d399c14218478495b9a21c4a8a87c0";
-    private const string Root = "/synthetic/workspace/source";
+    private static readonly string Root = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "bookmark-synthetic-source"));
     private const string SourceId = "synthetic-source-id";
     private const string RelativePath = "notes/topic.md";
     private const string Content = "synthetic opened document";
 
     [Fact]
-    public async Task CapturesOnlyWorkspaceSourceRelativePathAndOpenedRevision()
+    public async Task SearchOpenEmitsOnlyWorkspaceSourcePathAndActuallyOpenedRevision()
     {
         var hit = Hit();
-        var opened = await Open(hit, [new(SourceId, Root, true)],
+        var opened = await OpenSearch(hit, [new(SourceId, Root, true)],
             new MarkdownScanResult(ScanStatus.Complete, [new(RelativePath, Content)], SourcePath: Root));
 
         Assert.Equal(OpenSearchHitDisposition.Opened, opened.Disposition);
-        Assert.True(BookmarkReference.TryCapture(hit, opened, out var reference));
+        Assert.NotNull(opened.OpenedDocumentIdentity);
+        Assert.True(BookmarkReference.TryCapture(opened.OpenedDocumentIdentity, out var reference));
         Assert.NotNull(reference);
         Assert.Equal(WorkspaceId.Parse(Workspace), reference.WorkspaceId);
         Assert.Equal(SourceId, reference.SourceId);
@@ -32,56 +33,114 @@ public sealed class BookmarkReferenceTests
         Assert.DoesNotContain(nameof(MarkdownDocument.Content), propertyNames);
         Assert.DoesNotContain(nameof(SearchHit.Snippet), propertyNames);
         Assert.DoesNotContain("Root", propertyNames);
-
-        var mismatchedGrant = opened with { Grant = new("other-source", Root, true) };
-        Assert.False(BookmarkReference.TryCapture(hit, mismatchedGrant, out var mismatchedReference));
-        Assert.Null(mismatchedReference);
+        Assert.DoesNotContain(nameof(OpenedSourceDocumentIdentity), propertyNames);
     }
 
     [Fact]
-    public async Task ChangedOrIncompleteDocumentCannotBeCaptured()
+    public async Task BrowseOpenEmitsSameReferenceWithoutAnotherListOrRead()
     {
-        var hit = Hit();
-        var changed = await Open(hit, [new(SourceId, Root, true)],
-            new MarkdownScanResult(ScanStatus.Complete, [new(RelativePath, "different synthetic content")], SourcePath: Root));
-        Assert.Equal(OpenSearchHitDisposition.Stale, changed.Disposition);
-        Assert.False(BookmarkReference.TryCapture(hit, changed, out var changedReference));
-        Assert.Null(changedReference);
+        const string reservedCharactersPath = "notes/topic #2?x=1%.md";
+        var candidate = new MarkdownDocumentCandidate(reservedCharactersPath, Content.Length);
+        var browser = new SyntheticBrowser(Root, [candidate], Content);
+        var grant = new SourceGrant(SourceId, Root, true);
+        var result = await new BrowseSourceDocuments(browser).OpenAsync(
+            new SyntheticGrantReader(Workspace, [grant]), Workspace, grant, [grant], candidate);
 
-        var incomplete = await Open(hit, [new(SourceId, Root, true)],
-            new MarkdownScanResult(ScanStatus.Incomplete, [new(RelativePath, Content)], SourcePath: Root));
-        Assert.Equal(OpenSearchHitDisposition.Unavailable, incomplete.Disposition);
-        Assert.False(BookmarkReference.TryCapture(hit, incomplete, out var incompleteReference));
-        Assert.Null(incompleteReference);
+        Assert.Equal(BrowseSourceDisposition.Complete, result.Disposition);
+        Assert.NotNull(result.OpenedDocumentIdentity);
+        Assert.Equal(reservedCharactersPath, result.OpenedDocumentIdentity.RelativePath);
+        Assert.Equal(DocumentRevision.Compute(Content), result.OpenedDocumentIdentity.Revision);
+        Assert.Equal(1, browser.ListCalls);
+        Assert.Equal(1, browser.OpenCalls);
+
+        Assert.True(BookmarkReference.TryCapture(result.OpenedDocumentIdentity, out var reference));
+        Assert.NotNull(reference);
+        Assert.Equal(WorkspaceId.Parse(Workspace), reference.WorkspaceId);
+        Assert.Equal(SourceId, reference.SourceId);
+        Assert.Equal(reservedCharactersPath, reference.RelativePath);
+        Assert.Equal(DocumentRevision.Compute(Content), reference.Revision);
+        Assert.Equal(1, browser.ListCalls);
+        Assert.Equal(1, browser.OpenCalls);
+
+        // Identity paths are not Markdown link syntax: link parsing keeps its own stricter rules.
+        Assert.Null(BrowseSourceDocuments.ResolveRelativeTarget(
+            "notes/index.md", "topic #2?x=1%.md", [candidate]));
     }
 
     [Fact]
-    public async Task RevokedOrForeignWorkspaceGrantCannotBeCaptured()
+    public async Task RejectedOrAmbiguousSearchOpenEmitsNoReferenceSignal()
     {
         var hit = Hit();
-        var revoked = await Open(hit, [new(SourceId, Root, false)],
+        var revoked = await OpenSearch(hit, [new(SourceId, Root, false)],
             new MarkdownScanResult(ScanStatus.Complete, [new(RelativePath, Content)], SourcePath: Root));
         Assert.Equal(OpenSearchHitDisposition.NotAuthorized, revoked.Disposition);
-        Assert.False(BookmarkReference.TryCapture(hit, revoked, out var revokedReference));
-        Assert.Null(revokedReference);
+        Assert.Null(revoked.OpenedDocumentIdentity);
 
-        var foreignWorkspace = await new OpenSearchHit(new SyntheticScanner(
-                new MarkdownScanResult(ScanStatus.Complete, [new(RelativePath, Content)], SourcePath: Root)))
-            .ExecuteAsync(new SyntheticGrantReader("foreign-workspace", [new(SourceId, Root, true)]), Workspace,
-                hit, [new(SourceId, Root, true)]);
-        Assert.Equal(OpenSearchHitDisposition.NotAuthorized, foreignWorkspace.Disposition);
-        Assert.False(BookmarkReference.TryCapture(hit, foreignWorkspace, out var foreignReference));
-        Assert.Null(foreignReference);
+        var missing = await OpenSearch(hit, [new(SourceId, Root, true)],
+            new MarkdownScanResult(ScanStatus.Complete, [new("other.md", Content)], SourcePath: Root));
+        Assert.Equal(OpenSearchHitDisposition.Stale, missing.Disposition);
+        Assert.Null(missing.OpenedDocumentIdentity);
 
-        const string OtherWorkspace = "93473074df4e4ef095504e6df369c911";
-        var otherHit = hit with { WorkspaceId = OtherWorkspace };
-        var openedElsewhere = await new OpenSearchHit(new SyntheticScanner(
+        var ambiguous = await OpenSearch(hit, [new(SourceId, Root, true)],
+            new MarkdownScanResult(ScanStatus.Complete,
+                [new(RelativePath, Content), new(RelativePath, Content)], SourcePath: Root));
+        Assert.Equal(OpenSearchHitDisposition.Stale, ambiguous.Disposition);
+        Assert.Null(ambiguous.OpenedDocumentIdentity);
+    }
+
+    [Fact]
+    public async Task RejectedOrAmbiguousBrowseOpenEmitsNoReferenceSignal()
+    {
+        var candidate = new MarkdownDocumentCandidate(RelativePath, Content.Length);
+        var grant = new SourceGrant(SourceId, Root, true);
+        var session = new SyntheticGrantReader(Workspace, [grant]);
+
+        var missingBrowser = new SyntheticBrowser(Root, [], Content);
+        var missing = await new BrowseSourceDocuments(missingBrowser).OpenAsync(
+            session, Workspace, grant, [grant], candidate);
+        Assert.Equal(BrowseSourceDisposition.Unavailable, missing.Disposition);
+        Assert.Null(missing.OpenedDocumentIdentity);
+        Assert.Equal(0, missingBrowser.OpenCalls);
+
+        var ambiguousBrowser = new SyntheticBrowser(Root, [candidate, candidate], Content);
+        var ambiguous = await new BrowseSourceDocuments(ambiguousBrowser).OpenAsync(
+            session, Workspace, grant, [grant], candidate);
+        Assert.Equal(BrowseSourceDisposition.Unavailable, ambiguous.Disposition);
+        Assert.Equal("candidate-ambiguous", ambiguous.ErrorCode);
+        Assert.Null(ambiguous.OpenedDocumentIdentity);
+        Assert.Equal(0, ambiguousBrowser.OpenCalls);
+    }
+
+    [Fact]
+    public async Task ChangedIncompleteRevokedAndForeignWorkspaceResultsHaveNoSignal()
+    {
+        var hit = Hit();
+        var changed = await OpenSearch(hit, [new(SourceId, Root, true)],
+            new MarkdownScanResult(ScanStatus.Complete, [new(RelativePath, "different synthetic content")], SourcePath: Root));
+        Assert.Equal(OpenSearchHitDisposition.Stale, changed.Disposition);
+        Assert.Null(changed.OpenedDocumentIdentity);
+
+        var incomplete = await OpenSearch(hit, [new(SourceId, Root, true)],
+            new MarkdownScanResult(ScanStatus.Incomplete, [new(RelativePath, Content)], SourcePath: Root));
+        Assert.Equal(OpenSearchHitDisposition.Unavailable, incomplete.Disposition);
+        Assert.Null(incomplete.OpenedDocumentIdentity);
+
+        var foreignSession = await new OpenSearchHit(new SyntheticScanner(
                 new MarkdownScanResult(ScanStatus.Complete, [new(RelativePath, Content)], SourcePath: Root)))
-            .ExecuteAsync(new SyntheticGrantReader(OtherWorkspace, [new(SourceId, Root, true)]), OtherWorkspace,
-                otherHit, [new(SourceId, Root, true)]);
-        Assert.Equal(OpenSearchHitDisposition.Opened, openedElsewhere.Disposition);
-        Assert.False(BookmarkReference.TryCapture(hit, openedElsewhere, out var mismatchedWorkspaceReference));
-        Assert.Null(mismatchedWorkspaceReference);
+            .ExecuteAsync(new SyntheticGrantReader("different-workspace", [new(SourceId, Root, true)]),
+                Workspace, hit, [new(SourceId, Root, true)]);
+        Assert.Equal(OpenSearchHitDisposition.NotAuthorized, foreignSession.Disposition);
+        Assert.Null(foreignSession.OpenedDocumentIdentity);
+
+        var revokedBrowse = new SourceGrant(SourceId, Root, false);
+        var deniedBrowser = new SyntheticBrowser(Root,
+            [new(RelativePath, Content.Length)], Content);
+        var denied = await new BrowseSourceDocuments(deniedBrowser).OpenAsync(
+            new SyntheticGrantReader(Workspace, [revokedBrowse]), Workspace, revokedBrowse,
+            [new(SourceId, Root, true)], new(RelativePath, Content.Length));
+        Assert.Equal(BrowseSourceDisposition.NotAuthorized, denied.Disposition);
+        Assert.Null(denied.OpenedDocumentIdentity);
+        Assert.Equal(0, deniedBrowser.OpenCalls);
     }
 
     [Theory]
@@ -90,20 +149,21 @@ public sealed class BookmarkReferenceTests
     [InlineData("C:/absolute/path.md")]
     [InlineData("notes\\topic.md")]
     [InlineData("notes//topic.md")]
-    public async Task NonCanonicalOrRootedPathCannotBeCaptured(string relativePath)
+    [InlineData("notes/./topic.md")]
+    public void InvalidDocumentIdentityPathsAreRejectedBySharedRules(string path) =>
+        Assert.False(SourceDocumentPathRules.IsCanonical(path));
+
+    [Fact]
+    public void SharedPathRulesDoNotTreatMarkdownLinkCharactersAsIdentitySyntax()
     {
-        var hit = Hit(relativePath);
-        var opened = await Open(hit, [new(SourceId, Root, true)],
-            new MarkdownScanResult(ScanStatus.Complete, [new(relativePath, Content)], SourcePath: Root));
-        Assert.Equal(OpenSearchHitDisposition.Opened, opened.Disposition);
-        Assert.False(BookmarkReference.TryCapture(hit, opened, out var reference));
-        Assert.Null(reference);
+        Assert.True(SourceDocumentPathRules.IsCanonical("notes/topic #2?x=1%.md"));
+        Assert.True(SourceDocumentPathRules.IsCanonical("notes/a:b.md"));
     }
 
     private static SearchHit Hit(string relativePath = RelativePath) =>
         new(Workspace, SourceId, relativePath, DocumentRevision.Compute(Content), "synthetic snippet");
 
-    private static Task<OpenSearchHitResult> Open(SearchHit hit, IReadOnlyList<SourceGrant> grants,
+    private static Task<OpenSearchHitResult> OpenSearch(SearchHit hit, IReadOnlyList<SourceGrant> grants,
         MarkdownScanResult scan) => new OpenSearchHit(new SyntheticScanner(scan)).ExecuteAsync(
         new SyntheticGrantReader(Workspace, grants), Workspace, hit, grants);
 
@@ -111,6 +171,28 @@ public sealed class BookmarkReferenceTests
     {
         public Task<MarkdownScanResult> ScanAsync(string root, CancellationToken cancellationToken = default,
             IProgress<string>? inspectedEntries = null) => Task.FromResult(result);
+    }
+
+    private sealed class SyntheticBrowser(string root, IReadOnlyList<MarkdownDocumentCandidate> candidates,
+        string content) : IMarkdownSourceBrowser
+    {
+        public int ListCalls { get; private set; }
+        public int OpenCalls { get; private set; }
+
+        public Task<MarkdownDocumentListResult> ListAsync(string ignoredRoot,
+            CancellationToken cancellationToken = default)
+        {
+            ListCalls++;
+            return Task.FromResult(new MarkdownDocumentListResult(
+                ScanStatus.Complete, candidates, SourcePath: Path.GetFullPath(root)));
+        }
+
+        public Task<MarkdownDocument?> OpenAsync(string ignoredRoot, MarkdownDocumentCandidate candidate,
+            CancellationToken cancellationToken = default)
+        {
+            OpenCalls++;
+            return Task.FromResult<MarkdownDocument?>(new(candidate.RelativePath, content));
+        }
     }
 
     private sealed class SyntheticGrantReader(string workspaceId, IReadOnlyList<SourceGrant> grants)
