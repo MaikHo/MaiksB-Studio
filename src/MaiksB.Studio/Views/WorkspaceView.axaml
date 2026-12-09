@@ -30,4 +30,9 @@
     </StackPanel>
     <TextBlock x:Name="WorkspaceStatus" Text="{Binding Status}" TextTrimming="CharacterEllipsis" />
   </StackPanel>
+  <rxui:ReactiveUserControl.Styles>
+    <Style Selector="ComboBoxItem" x:DataType="vm:RecentWorkspaceEntry">
+      <Setter Property="AutomationProperties.Name" Value="{Binding DisplayName}" />
+    </Style>
+  </rxui:ReactiveUserControl.Styles>
 </rxui:ReactiveUserControl>

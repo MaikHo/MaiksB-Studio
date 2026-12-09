@@ -245,12 +245,15 @@ public sealed class WorkspaceWindowSmokeTests
         SetupHeadless();
         using var workspaceA = new TemporaryDirectory();
         using var workspaceB = new TemporaryDirectory();
+        using var workspaceC = new TemporaryDirectory();
         using var sourceA = new TemporaryDirectory();
         const string repeatedWorkspaceName = "workspace-with-a-deliberately-long-display-name-0123456789";
         var workspacePathA = Path.Combine(workspaceA.Path, "a", "team", repeatedWorkspaceName);
         var workspacePathB = Path.Combine(workspaceB.Path, "b", "team", repeatedWorkspaceName);
+        var workspacePathC = Path.Combine(workspaceC.Path, "c", repeatedWorkspaceName + " — team (1)");
         Directory.CreateDirectory(workspacePathA);
         Directory.CreateDirectory(workspacePathB);
+        Directory.CreateDirectory(workspacePathC);
         await File.WriteAllTextAsync(Path.Combine(sourceA.Path, "synthetic.md"), "synthetic source grant");
         Assert.Empty(WorkspaceViewModelFixture.Create().Workspace.RecentWorkspaces);
         var modules = WorkspaceViewModelFixture.Create();
@@ -265,10 +268,11 @@ public sealed class WorkspaceWindowSmokeTests
         var revokedGrant = Assert.Single(await revokedReader.ReadSourceGrantsAsync(revokedSession.Id, CancellationToken.None));
         Assert.False(revokedGrant.IsEnabled);
         await workspace.OpenWorkspaceAsync(workspacePathB);
-        Assert.Equal(new[] { Path.GetFullPath(workspacePathB), Path.GetFullPath(workspacePathA) },
+        await workspace.OpenWorkspaceAsync(workspacePathC);
+        Assert.Equal(new[] { Path.GetFullPath(workspacePathC), Path.GetFullPath(workspacePathB), Path.GetFullPath(workspacePathA) },
             workspace.RecentWorkspaces.Select(item => item.Root));
         Assert.Null(workspace.SelectedRecentWorkspace);
-        Assert.Equal(Path.GetFullPath(workspacePathB), workspace.WorkspacePath);
+        Assert.Equal(Path.GetFullPath(workspacePathC), workspace.WorkspacePath);
 
         var window = new MainWindow(workspace, modules.Search, modules.Document, modules.SourceManager);
         window.Width = 560;
@@ -291,12 +295,16 @@ public sealed class WorkspaceWindowSmokeTests
             Assert.Equal(0, themeSelector.SelectedIndex);
 
             var recentLabels = workspace.RecentWorkspaces.Select(item => item.DisplayName).ToArray();
-            Assert.Equal(2, recentLabels.Distinct(StringComparer.OrdinalIgnoreCase).Count());
-            Assert.All(recentLabels, label => Assert.Contains(repeatedWorkspaceName, label, StringComparison.Ordinal));
-            Assert.Contains("(1)", recentLabels[0], StringComparison.Ordinal);
-            Assert.Contains("(2)", recentLabels[1], StringComparison.Ordinal);
+            Assert.Equal(new[]
+            {
+                $"1 · {repeatedWorkspaceName} — team (1)",
+                $"2 · {repeatedWorkspaceName}",
+                $"3 · {repeatedWorkspaceName}"
+            }, recentLabels);
+            Assert.Equal(recentLabels.Length, recentLabels.Distinct(StringComparer.OrdinalIgnoreCase).Count());
             Assert.DoesNotContain(workspaceA.Path, string.Join("\n", recentLabels), StringComparison.Ordinal);
             Assert.DoesNotContain(workspaceB.Path, string.Join("\n", recentLabels), StringComparison.Ordinal);
+            Assert.DoesNotContain(workspaceC.Path, string.Join("\n", recentLabels), StringComparison.Ordinal);
             var workspaceView = window.FindControl<WorkspaceView>("WorkspaceSelectionView")!;
             Assert.True(workspaceView.Bounds.Width <= 230);
             foreach (var control in new Control[] { openWorkspaceButton, recentSelector, openRecentButton, languageButton, themeSelector })
@@ -316,7 +324,24 @@ public sealed class WorkspaceWindowSmokeTests
             Assert.Equal(expectedRecent.DisplayName, displayedRecentLabel.Text);
             Assert.Equal(expectedRecent.DisplayName, AutomationProperties.GetName(displayedRecentLabel));
             Assert.True(displayedRecentLabel.Bounds.Width <= recentSelector.Bounds.Width);
-            Assert.Equal(Path.GetFullPath(workspacePathB), workspace.WorkspacePath);
+            var selectableItem = new ComboBoxItem { DataContext = expectedRecent, Content = expectedRecent };
+            var accessibleSelector = new ComboBox();
+            accessibleSelector.Items.Add(selectableItem);
+            accessibleSelector.SelectedItem = selectableItem;
+            var workspaceLayout = Assert.IsType<StackPanel>(workspaceView.Content);
+            workspaceLayout.Children.Add(accessibleSelector);
+            try
+            {
+                LayoutWindow(window);
+                Assert.Same(selectableItem, accessibleSelector.SelectedItem);
+                Assert.Equal(expectedRecent.DisplayName, AutomationProperties.GetName(selectableItem));
+            }
+            finally
+            {
+                workspaceLayout.Children.Remove(accessibleSelector);
+                LayoutWindow(window);
+            }
+            Assert.Equal(Path.GetFullPath(workspacePathC), workspace.WorkspacePath);
             Assert.True(workspace.IsWorkspaceOpen);
             Assert.True(openRecentButton.IsEnabled);
 
@@ -332,7 +357,7 @@ public sealed class WorkspaceWindowSmokeTests
             window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "\t");
             Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
             Assert.True(languageButton.IsFocused);
-            Assert.Equal(Path.GetFullPath(workspacePathB), workspace.WorkspacePath);
+            Assert.Equal(Path.GetFullPath(workspacePathC), workspace.WorkspacePath);
             await ExecuteBoundCommand(languageButton.Command!);
             Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
             Assert.Equal(UiLanguage.English, workspace.Language);
@@ -352,7 +377,7 @@ public sealed class WorkspaceWindowSmokeTests
 
             await ExecuteBoundCommand(openRecentButton.Command!);
             Assert.Equal(Path.GetFullPath(workspacePathA), workspace.WorkspacePath);
-            Assert.Equal(new[] { Path.GetFullPath(workspacePathA), Path.GetFullPath(workspacePathB) },
+            Assert.Equal(new[] { Path.GetFullPath(workspacePathA), Path.GetFullPath(workspacePathC), Path.GetFullPath(workspacePathB) },
                 workspace.RecentWorkspaces.Select(item => item.Root));
             Assert.Empty(modules.SourceManager.Sources);
             var reopenedSession = Assert.IsAssignableFrom<IWorkspaceSession>(workspace.Presentation.CaptureOwner().Session);

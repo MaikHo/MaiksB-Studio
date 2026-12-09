@@ -274,39 +274,13 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
         var displayNames = roots.Select(path => Path.GetFileName(Path.TrimEndingDirectorySeparator(path)))
             .Select(name => string.IsNullOrEmpty(name) ? Copy.EmptyTitle : name)
             .ToArray();
-        var duplicateNames = displayNames.GroupBy(name => name, StringComparer.OrdinalIgnoreCase)
-            .Where(group => group.Count() > 1)
-            .Select(group => group.Key)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
-
         _recentWorkspaceItems.Clear();
         for (var index = 0; index < roots.Length; index++)
         {
-            var displayName = displayNames[index];
-            if (duplicateNames.Contains(displayName))
-            {
-                var parentName = Path.GetFileName(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(roots[index])));
-                if (!string.IsNullOrEmpty(parentName)) displayName = $"{displayName} — {parentName}";
-            }
-            _recentWorkspaceItems.Add(new RecentWorkspaceEntry(roots[index], displayName));
-        }
-
-        // Parent labels can themselves collide (for example, two roots ending in
-        // different /a/team/project and /b/team/project paths). Add a local
-        // ordinal only to remaining presentation collisions; never expose roots.
-        var duplicateLabels = _recentWorkspaceItems
-            .GroupBy(item => item.DisplayName, StringComparer.OrdinalIgnoreCase)
-            .Where(group => group.Count() > 1)
-            .SelectMany(group => group.Select((item, ordinal) => (item.Root, Label: $"{item.DisplayName} ({ordinal + 1})")))
-            .ToDictionary(item => item.Root, item => item.Label, StringComparer.Ordinal);
-        if (duplicateLabels.Count > 0)
-        {
-            for (var index = 0; index < _recentWorkspaceItems.Count; index++)
-            {
-                var item = _recentWorkspaceItems[index];
-                if (duplicateLabels.TryGetValue(item.Root, out var displayName))
-                    _recentWorkspaceItems[index] = new RecentWorkspaceEntry(item.Root, displayName);
-            }
+            // The position makes every option distinguishable, including real
+            // folder names that resemble generated labels. Keep it first so
+            // ellipsis cannot hide the only distinguishing part.
+            _recentWorkspaceItems.Add(new RecentWorkspaceEntry(roots[index], $"{index + 1} · {displayNames[index]}"));
         }
 
         if (_selectedRecentWorkspace is not null)
