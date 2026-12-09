@@ -62,6 +62,131 @@ public sealed class LocalTextModelProviderTests
     }
 
     [Fact]
+    public async Task OllamaOmitsModelsWithRemoteMetadataFromTagsOrModelInfo()
+    {
+        var chatRequests = 0;
+        using var provider = new OllamaTextModelProvider(Profile, new DelegateHandler(async request =>
+        {
+            var body = request.Content is null ? "" : await request.Content.ReadAsStringAsync();
+            return request.RequestUri!.AbsolutePath switch
+            {
+                "/api/tags" => Json("""{"models":[{"model":"local","name":"Local"},{"model":"remote-tag","name":"Remote tag","remote_model":null},{"model":"remote-show","name":"Remote show"}]}"""),
+                "/api/show" when body.Contains("remote-show", StringComparison.Ordinal) => Json("""{"capabilities":["completion"],"remote_host":"ollama.com"}"""),
+                "/api/show" => Json("""{"capabilities":["completion"]}"""),
+                "/api/chat" => CountChat(),
+                _ => throw new InvalidOperationException("Unexpected synthetic request.")
+            };
+        }));
+
+        var models = await provider.ListModelsAsync(CancellationToken.None);
+        Assert.Equal(new[] { "local" }, models.Select(model => model.Id));
+        Assert.Equal(0, chatRequests);
+
+        HttpResponseMessage CountChat()
+        {
+            chatRequests++;
+            return StreamResponse("{\"message\":{\"content\":\"unexpected\"},\"done\":true}\n");
+        }
+    }
+
+    [Theory]
+    [InlineData("tags")]
+    [InlineData("show")]
+    [InlineData("unknown")]
+    public async Task OllamaRejectsUnapprovedModelBeforeSendingPrompt(string scenario)
+    {
+        var chatRequests = 0;
+        using var provider = new OllamaTextModelProvider(Profile, new DelegateHandler(request =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            var body = request.Content is null ? "" : request.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+            if (path == "/api/tags")
+                return Task.FromResult(Json(scenario == "tags"
+                    ? """{"models":[{"model":"candidate","name":"Candidate","remote_model":"cloud-model"}]}"""
+                    : """{"models":[{"model":"candidate","name":"Candidate"}]}"""));
+            if (path == "/api/show")
+                return Task.FromResult(Json(scenario == "show"
+                    ? """{"capabilities":["completion"],"remote_host":"cloud.example"}"""
+                    : """{"capabilities":["completion"]}"""));
+            if (path == "/api/chat")
+            {
+                chatRequests++;
+                Assert.Contains("synthetic prompt", body, StringComparison.Ordinal);
+                return Task.FromResult(StreamResponse("{\"message\":{\"content\":\"unexpected\"},\"done\":true}\n"));
+            }
+            throw new InvalidOperationException("Unexpected synthetic request.");
+        }));
+
+        var failure = await Assert.ThrowsAsync<TextModelProviderException>(async () =>
+            await Collect(provider.StreamAsync(scenario == "unknown" ? "not-listed" : "candidate", "synthetic prompt", CancellationToken.None)));
+        Assert.Equal(scenario == "unknown" ? TextModelProviderErrorKind.ModelUnavailable : TextModelProviderErrorKind.ModelNotLocal, failure.Kind);
+        Assert.Equal(0, chatRequests);
+    }
+
+    [Theory]
+    [InlineData("ollama")]
+    [InlineData("lm-studio")]
+    public async Task NonObjectModelListJsonRootsAreTypedInvalidResponses(string adapter)
+    {
+        if (adapter == "ollama")
+        {
+            using var provider = new OllamaTextModelProvider(Profile, new DelegateHandler(_ => Task.FromResult(Json("[]"))));
+            var failure = await Assert.ThrowsAsync<TextModelProviderException>(() => provider.ListModelsAsync(CancellationToken.None));
+            Assert.Equal(TextModelProviderErrorKind.InvalidResponse, failure.Kind);
+        }
+        else
+        {
+            using var provider = new LmStudioTextModelProvider(Profile, new DelegateHandler(_ => Task.FromResult(Json("[]"))));
+            var failure = await Assert.ThrowsAsync<TextModelProviderException>(() => provider.ListModelsAsync(CancellationToken.None));
+            Assert.Equal(TextModelProviderErrorKind.InvalidResponse, failure.Kind);
+        }
+    }
+
+    [Fact]
+    public async Task OllamaNonObjectModelInfoRootIsTypedInvalidResponse()
+    {
+        using var provider = new OllamaTextModelProvider(Profile, new DelegateHandler(request =>
+            Task.FromResult(request.RequestUri!.AbsolutePath == "/api/tags"
+                ? Json("""{"models":[{"model":"candidate","name":"Candidate"}]}""")
+                : Json("[]"))));
+        var failure = await Assert.ThrowsAsync<TextModelProviderException>(() => provider.ListModelsAsync(CancellationToken.None));
+        Assert.Equal(TextModelProviderErrorKind.InvalidResponse, failure.Kind);
+    }
+
+    [Fact]
+    public async Task TransportRejectsUnverifiedRequestTargetsBeforeHandler()
+    {
+        var calls = 0;
+        using var transport = new LocalModelProviderHttpTransport(Profile, new DelegateHandler(_ =>
+        {
+            calls++;
+            return Task.FromResult(Json("{}"));
+        }));
+        using var operation = transport.BeginOperation(CancellationToken.None);
+        foreach (var target in new[] { "https://example.invalid/api/tags", "//example.invalid/api/tags", "api/other" })
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, target);
+            var error = await Assert.ThrowsAsync<TextModelProviderException>(() => transport.SendAsync(request, operation));
+            Assert.Equal(TextModelProviderErrorKind.RequestRejected, error.Kind);
+        }
+        Assert.Equal(0, calls);
+    }
+
+    [Fact]
+    public async Task OversizedPromptIsRejectedBeforeAnyProviderRequest()
+    {
+        var calls = 0;
+        using var provider = new OllamaTextModelProvider(Profile, new DelegateHandler(_ =>
+        {
+            calls++;
+            return Task.FromResult(Json("{}"));
+        }));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+            Collect(provider.StreamAsync("model", new string('x', 1024 * 1024 + 1), CancellationToken.None)));
+        Assert.Equal(0, calls);
+    }
+
+    [Fact]
     public async Task LmStudioListsOnlyLlmModelsWithoutSendingPrompt()
     {
         string? method = null;
@@ -90,6 +215,10 @@ public sealed class LocalTextModelProviderTests
         string? requestBody = null;
         using var provider = new OllamaTextModelProvider(Profile, new DelegateHandler(async request =>
         {
+            if (request.RequestUri!.AbsolutePath == "/api/tags")
+                return Json("""{"models":[{"model":"chat","name":"Chat"}]}""");
+            if (request.RequestUri.AbsolutePath == "/api/show")
+                return Json("""{"capabilities":["completion"]}""");
             requestBody = await request.Content!.ReadAsStringAsync();
             return StreamResponse("{\"message\":{\"role\":\"assistant\",\"content\":\"hi\"},\"done\":false}\n" +
                 "{\"message\":{\"content\":\"!\"},\"done\":true}\n");
@@ -106,9 +235,14 @@ public sealed class LocalTextModelProviderTests
     [Fact]
     public async Task OllamaMidStreamErrorAndMissingDoneAreTypedFailuresWithoutCompletion()
     {
-        using var errorProvider = new OllamaTextModelProvider(Profile, new DelegateHandler(_ => Task.FromResult(
-            StreamResponse("{\"message\":{\"content\":\"partial\"},\"done\":false}\n" +
-                "{\"error\":\"synthetic private detail\"}\n"))));
+        using var errorProvider = new OllamaTextModelProvider(Profile, new DelegateHandler(request => Task.FromResult(
+            request.RequestUri!.AbsolutePath switch
+            {
+                "/api/tags" => Json("""{"models":[{"model":"chat","name":"Chat"}]}"""),
+                "/api/show" => Json("""{"capabilities":["completion"]}"""),
+                _ => StreamResponse("{\"message\":{\"content\":\"partial\"},\"done\":false}\n" +
+                    "{\"error\":\"synthetic private detail\"}\n")
+            })));
         var seen = new List<TextModelStreamEvent>();
         var failure = await Assert.ThrowsAsync<TextModelProviderException>(async () =>
         {
@@ -118,8 +252,13 @@ public sealed class LocalTextModelProviderTests
         Assert.DoesNotContain("synthetic private detail", failure.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(seen, item => item is TextModelStreamCompleted);
 
-        using var incompleteProvider = new OllamaTextModelProvider(Profile, new DelegateHandler(_ => Task.FromResult(
-            StreamResponse("{\"message\":{\"content\":\"partial\"},\"done\":false}\n"))));
+        using var incompleteProvider = new OllamaTextModelProvider(Profile, new DelegateHandler(request => Task.FromResult(
+            request.RequestUri!.AbsolutePath switch
+            {
+                "/api/tags" => Json("""{"models":[{"model":"chat","name":"Chat"}]}"""),
+                "/api/show" => Json("""{"capabilities":["completion"]}"""),
+                _ => StreamResponse("{\"message\":{\"content\":\"partial\"},\"done\":false}\n")
+            })));
         var incomplete = await Assert.ThrowsAsync<TextModelProviderException>(async () =>
         {
             await foreach (var _ in incompleteProvider.StreamAsync("chat", "prompt", CancellationToken.None)) { }

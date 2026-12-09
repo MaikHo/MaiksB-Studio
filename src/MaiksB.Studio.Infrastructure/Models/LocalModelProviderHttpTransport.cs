@@ -40,6 +40,16 @@ internal sealed class LocalModelProviderHttpTransport : IDisposable
 
     internal async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, Operation operation)
     {
+        ArgumentNullException.ThrowIfNull(request);
+        var requestUri = request.RequestUri;
+        if (requestUri is null || requestUri.IsAbsoluteUri ||
+            !Uri.TryCreate(_client.BaseAddress, requestUri, out var target) ||
+            !string.Equals(target.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(target.GetLeftPart(UriPartial.Authority), _client.BaseAddress!.GetLeftPart(UriPartial.Authority), StringComparison.OrdinalIgnoreCase) ||
+            !LocalModelProviderProfile.IsExplicitLoopback(target) || target.UserInfo.Length != 0 || target.Query.Length != 0 || target.Fragment.Length != 0 ||
+            target.AbsolutePath is not ("/api/tags" or "/api/show" or "/api/chat" or "/api/v1/models" or "/api/v1/chat"))
+            throw new TextModelProviderException(TextModelProviderErrorKind.RequestRejected);
+        request.RequestUri = target;
         try
         {
             return await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, operation.Token).ConfigureAwait(false);
@@ -61,10 +71,9 @@ internal sealed class LocalModelProviderHttpTransport : IDisposable
     internal static void EnsureSuccess(HttpResponseMessage response, bool modelRequest = false)
     {
         if (response.IsSuccessStatusCode) return;
-        var code = (int)response.StatusCode;
         throw new TextModelProviderException(modelRequest && response.StatusCode == HttpStatusCode.NotFound
             ? TextModelProviderErrorKind.ModelUnavailable
-            : TextModelProviderErrorKind.RequestRejected, code);
+            : TextModelProviderErrorKind.RequestRejected);
     }
 
     internal async Task<byte[]> ReadJsonBodyAsync(HttpContent content, Operation operation)

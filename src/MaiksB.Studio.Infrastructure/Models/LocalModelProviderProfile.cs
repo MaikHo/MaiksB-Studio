@@ -26,7 +26,7 @@ public sealed record LocalModelProviderProfile
     /// <summary>Gets the total timeout for each provider operation.</summary>
     public TimeSpan Timeout { get; }
 
-    private static bool IsExplicitLoopback(Uri uri)
+    internal static bool IsExplicitLoopback(Uri uri)
     {
         if (IPAddress.TryParse(uri.Host, out var address)) return IPAddress.IsLoopback(address);
         return string.Equals(uri.Host, "localhost", StringComparison.OrdinalIgnoreCase);

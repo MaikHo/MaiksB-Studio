@@ -126,7 +126,7 @@ public sealed class LmStudioTextModelProvider : ITextModelProvider, IDisposable
         LocalModelProviderHttpTransport.EnsureSuccess(response);
         var bytes = await _transport.ReadJsonBodyAsync(response.Content, operation).ConfigureAwait(false);
         using var json = ParseJson(bytes);
-        if (!json.RootElement.TryGetProperty("models", out var array) || array.ValueKind != JsonValueKind.Array ||
+        if (json.RootElement.ValueKind != JsonValueKind.Object || !json.RootElement.TryGetProperty("models", out var array) || array.ValueKind != JsonValueKind.Array ||
             array.GetArrayLength() > MaximumModels)
             throw InvalidResponse();
 

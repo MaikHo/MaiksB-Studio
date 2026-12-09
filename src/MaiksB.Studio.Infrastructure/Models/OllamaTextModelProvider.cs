@@ -26,7 +26,7 @@ public sealed class OllamaTextModelProvider : ITextModelProvider, IDisposable
     {
         using var operation = _transport.BeginOperation(cancellationToken);
         var models = await ReadTagsAsync(operation).ConfigureAwait(false);
-        return new TextModelProviderStatus(IsAvailable: true, ModelCount: models.Count);
+        return new TextModelProviderStatus(IsAvailable: true, ModelCount: models.Count(model => !model.HasRemoteMetadata));
     }
 
     /// <inheritdoc />
@@ -38,18 +38,29 @@ public sealed class OllamaTextModelProvider : ITextModelProvider, IDisposable
         foreach (var taggedModel in taggedModels)
         {
             operation.Token.ThrowIfCancellationRequested();
-            using var request = LocalModelProviderHttpTransport.CreateJsonPost("api/show", new { model = taggedModel.Id });
-            using var response = await _transport.SendAsync(request, operation).ConfigureAwait(false);
-            LocalModelProviderHttpTransport.EnsureSuccess(response, modelRequest: true);
-            var bytes = await _transport.ReadJsonBodyAsync(response.Content, operation).ConfigureAwait(false);
-            using var json = ParseJson(bytes);
-            var capabilities = json.RootElement.TryGetProperty("capabilities", out var value) && value.ValueKind == JsonValueKind.Array
-                ? value.EnumerateArray().Where(item => item.ValueKind == JsonValueKind.String).Select(item => item.GetString()).ToArray()
-                : throw InvalidResponse();
-            if (capabilities.Contains("completion", StringComparer.Ordinal))
-                models.Add(new TextModel(taggedModel.Id, taggedModel.Name));
+            if (taggedModel.HasRemoteMetadata) continue;
+            var show = await ReadModelInfoAsync(taggedModel.Id, operation).ConfigureAwait(false);
+            if (show.HasRemoteMetadata) continue;
+            if (!show.Capabilities.Contains("completion", StringComparer.Ordinal)) continue;
+            models.Add(new TextModel(taggedModel.Id, taggedModel.Name));
         }
         return models;
+    }
+
+    private async Task<ModelInfo> ReadModelInfoAsync(string modelId, LocalModelProviderHttpTransport.Operation operation)
+    {
+        operation.Token.ThrowIfCancellationRequested();
+        using var request = LocalModelProviderHttpTransport.CreateJsonPost("api/show", new { model = modelId });
+        using var response = await _transport.SendAsync(request, operation).ConfigureAwait(false);
+        LocalModelProviderHttpTransport.EnsureSuccess(response, modelRequest: true);
+        var bytes = await _transport.ReadJsonBodyAsync(response.Content, operation).ConfigureAwait(false);
+        using var json = ParseJson(bytes);
+        if (json.RootElement.ValueKind != JsonValueKind.Object) throw InvalidResponse();
+        if (HasRemoteMetadata(json.RootElement)) return new ModelInfo(true, []);
+        var capabilities = json.RootElement.TryGetProperty("capabilities", out var value) && value.ValueKind == JsonValueKind.Array
+            ? value.EnumerateArray().Select(item => item.ValueKind == JsonValueKind.String ? item.GetString()! : throw InvalidResponse()).ToArray()
+            : throw InvalidResponse();
+        return new ModelInfo(false, capabilities);
     }
 
     /// <inheritdoc />
@@ -58,6 +69,14 @@ public sealed class OllamaTextModelProvider : ITextModelProvider, IDisposable
     {
         ValidateRequest(modelId, prompt);
         using var operation = _transport.BeginOperation(cancellationToken);
+        var taggedModels = await ReadTagsAsync(operation).ConfigureAwait(false);
+        var taggedModel = taggedModels.FirstOrDefault(model => string.Equals(model.Id, modelId, StringComparison.Ordinal));
+        if (taggedModel is null) throw new TextModelProviderException(TextModelProviderErrorKind.ModelUnavailable);
+        if (taggedModel.HasRemoteMetadata) throw new TextModelProviderException(TextModelProviderErrorKind.ModelNotLocal);
+        var modelInfo = await ReadModelInfoAsync(modelId, operation).ConfigureAwait(false);
+        if (modelInfo.HasRemoteMetadata || !modelInfo.Capabilities.Contains("completion", StringComparer.Ordinal))
+            throw new TextModelProviderException(TextModelProviderErrorKind.ModelNotLocal);
+
         using var request = LocalModelProviderHttpTransport.CreateJsonPost("api/chat", new
         {
             model = modelId,
@@ -106,18 +125,18 @@ public sealed class OllamaTextModelProvider : ITextModelProvider, IDisposable
     /// <summary>Releases the HTTP client owned by this provider.</summary>
     public void Dispose() => _transport.Dispose();
 
-    private async Task<IReadOnlyList<(string Id, string Name)>> ReadTagsAsync(LocalModelProviderHttpTransport.Operation operation)
+    private async Task<IReadOnlyList<TaggedModel>> ReadTagsAsync(LocalModelProviderHttpTransport.Operation operation)
     {
         using var request = LocalModelProviderHttpTransport.CreateGet("api/tags");
         using var response = await _transport.SendAsync(request, operation).ConfigureAwait(false);
         LocalModelProviderHttpTransport.EnsureSuccess(response);
         var bytes = await _transport.ReadJsonBodyAsync(response.Content, operation).ConfigureAwait(false);
         using var json = ParseJson(bytes);
-        if (!json.RootElement.TryGetProperty("models", out var modelArray) || modelArray.ValueKind != JsonValueKind.Array ||
+        if (json.RootElement.ValueKind != JsonValueKind.Object || !json.RootElement.TryGetProperty("models", out var modelArray) || modelArray.ValueKind != JsonValueKind.Array ||
             modelArray.GetArrayLength() > MaximumModels)
             throw InvalidResponse();
 
-        var models = new List<(string Id, string Name)>(modelArray.GetArrayLength());
+        var models = new List<TaggedModel>(modelArray.GetArrayLength());
         foreach (var model in modelArray.EnumerateArray())
         {
             if (model.ValueKind != JsonValueKind.Object || !model.TryGetProperty("model", out var idValue) ||
@@ -128,10 +147,17 @@ public sealed class OllamaTextModelProvider : ITextModelProvider, IDisposable
             var name = nameValue.GetString();
             if (string.IsNullOrWhiteSpace(id) || id.Length > 512 || string.IsNullOrWhiteSpace(name) || name.Length > 512)
                 throw InvalidResponse();
-            models.Add((id, name));
+            if (models.Any(model => string.Equals(model.Id, id, StringComparison.Ordinal))) throw InvalidResponse();
+            models.Add(new TaggedModel(id, name, HasRemoteMetadata(model)));
         }
         return models;
     }
+
+    private static bool HasRemoteMetadata(JsonElement model) =>
+        model.TryGetProperty("remote_model", out _) || model.TryGetProperty("remote_host", out _);
+
+    private sealed record TaggedModel(string Id, string Name, bool HasRemoteMetadata);
+    private sealed record ModelInfo(bool HasRemoteMetadata, IReadOnlyList<string> Capabilities);
 
     private static async Task<Stream> OpenResponseStreamAsync(HttpResponseMessage response,
         LocalModelProviderHttpTransport.Operation operation)

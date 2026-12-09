@@ -21,6 +21,8 @@ public enum TextModelProviderErrorKind
     RequestRejected,
     /// <summary>The selected model is no longer available.</summary>
     ModelUnavailable,
+    /// <summary>The selected model is not approved for local inference.</summary>
+    ModelNotLocal,
     /// <summary>The provider response did not satisfy the expected protocol.</summary>
     InvalidResponse,
     /// <summary>A configured response bound was exceeded.</summary>
@@ -31,27 +33,24 @@ public enum TextModelProviderErrorKind
 public sealed class TextModelProviderException : Exception
 {
     /// <summary>Creates a provider failure with its safe category only.</summary>
-    public TextModelProviderException(TextModelProviderErrorKind kind, int? statusCode = null)
+    public TextModelProviderException(TextModelProviderErrorKind kind)
         : base(kind switch
         {
             TextModelProviderErrorKind.ConnectionFailed => "The local model provider could not be reached.",
             TextModelProviderErrorKind.TimedOut => "The local model provider timed out.",
             TextModelProviderErrorKind.RequestRejected => "The local model provider rejected the request.",
             TextModelProviderErrorKind.ModelUnavailable => "The selected model is unavailable.",
+            TextModelProviderErrorKind.ModelNotLocal => "The selected model is not approved for local inference.",
             TextModelProviderErrorKind.InvalidResponse => "The local model provider returned an invalid response.",
             TextModelProviderErrorKind.ResponseLimitExceeded => "The local model provider response exceeded its limit.",
             _ => "The local model provider failed."
         })
     {
         Kind = kind;
-        StatusCode = statusCode;
     }
 
     /// <summary>Gets the stable safe failure category.</summary>
     public TextModelProviderErrorKind Kind { get; }
-
-    /// <summary>Gets the HTTP status code when one was returned.</summary>
-    public int? StatusCode { get; }
 }
 
 /// <summary>A provider-neutral text stream event.</summary>
