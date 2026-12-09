@@ -69,6 +69,8 @@ public enum UiLanguage
 /// <param name="BrowseOpenUnavailable">Status when the selected candidate is no longer readable.</param>
 /// <param name="BackDocument">Action that returns to the previously opened document.</param>
 /// <param name="MarkdownLinkUnavailable">Status shown when a Markdown link cannot be safely opened.</param>
+/// <param name="BrowseSourcePrefix">Prefix for the safe source name shown above the document tree.</param>
+/// <param name="BrowseSourceFallback">Safe source label when the granted root has no final path segment.</param>
 public sealed record WorkspaceCopy(
     string AppTitle,
     string WorkspaceLabel,
@@ -128,7 +130,9 @@ public sealed record WorkspaceCopy(
     string BrowseOpening,
     string BrowseOpenUnavailable,
     string BackDocument,
-    string MarkdownLinkUnavailable)
+    string MarkdownLinkUnavailable,
+    string BrowseSourcePrefix,
+    string BrowseSourceFallback)
 {
     /// <summary>Returns the shell text from the localized resources for the requested language.</summary>
     /// <param name="language">The selected interface language.</param>
@@ -201,6 +205,8 @@ public sealed record WorkspaceCopy(
             WorkspaceResources.GetString(nameof(BrowseOpening), culture),
             WorkspaceResources.GetString(nameof(BrowseOpenUnavailable), culture),
             WorkspaceResources.GetString(nameof(BackDocument), culture),
-            WorkspaceResources.GetString(nameof(MarkdownLinkUnavailable), culture));
+            WorkspaceResources.GetString(nameof(MarkdownLinkUnavailable), culture),
+            WorkspaceResources.GetString(nameof(BrowseSourcePrefix), culture),
+            WorkspaceResources.GetString(nameof(BrowseSourceFallback), culture));
     }
 }

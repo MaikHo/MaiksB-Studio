@@ -50,6 +50,8 @@
   <data name="ShutdownWaiting" xml:space="preserve"><value>Die Bereinigung läuft noch. Die Anwendung bleibt geöffnet; bitte später erneut schließen.</value></data>
   <data name="ShutdownFailed" xml:space="preserve"><value>Die Bereinigung konnte nicht sicher bestätigt werden. Die Anwendung bleibt geöffnet.</value></data>
   <data name="BrowseDocuments" xml:space="preserve"><value>Dokumente anzeigen</value></data>
+  <data name="BrowseSourcePrefix" xml:space="preserve"><value>Quelle: </value></data>
+  <data name="BrowseSourceFallback" xml:space="preserve"><value>Ausgewählter Ordner</value></data>
   <data name="OpenDocument" xml:space="preserve"><value>Dokument öffnen</value></data>
   <data name="BrowseLoading" xml:space="preserve"><value>Dokumentliste wird gelesen …</value></data>
   <data name="BrowseEmpty" xml:space="preserve"><value>Diese Quelle enthält keine passenden Markdown-Dokumente.</value></data>

@@ -50,6 +50,8 @@
   <data name="ShutdownWaiting" xml:space="preserve"><value>Cleanup is still running. The application remains open; try closing again later.</value></data>
   <data name="ShutdownFailed" xml:space="preserve"><value>Cleanup could not be safely confirmed. The application remains open.</value></data>
   <data name="BrowseDocuments" xml:space="preserve"><value>Show documents</value></data>
+  <data name="BrowseSourcePrefix" xml:space="preserve"><value>Source: </value></data>
+  <data name="BrowseSourceFallback" xml:space="preserve"><value>Selected folder</value></data>
   <data name="OpenDocument" xml:space="preserve"><value>Open document</value></data>
   <data name="BrowseLoading" xml:space="preserve"><value>Reading document list …</value></data>
   <data name="BrowseEmpty" xml:space="preserve"><value>This source contains no supported Markdown documents.</value></data>
