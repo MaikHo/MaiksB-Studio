@@ -119,7 +119,7 @@ public sealed class BrowseSourceDocuments(IMarkdownSourceBrowser browser)
                 return new(MapStatus(listing.Status), null, listing.ErrorCode);
             if (listing.SourcePath is null || !SourcePathRules.SamePath(listing.SourcePath, before.Root))
                 return new(BrowseSourceDisposition.NotAuthorized, null);
-            if (!SourceDocumentPathRules.IsCanonical(candidate.RelativePath))
+            if (!SourceDocumentPathRules.IsCanonicalIdentityPath(candidate.RelativePath))
                 return new(BrowseSourceDisposition.Unavailable, null, "invalid-path");
             var matchingPathCandidates = listing.Candidates.Where(item =>
                 string.Equals(item.RelativePath, candidate.RelativePath, StringComparison.Ordinal)).ToArray();

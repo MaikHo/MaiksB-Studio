@@ -58,7 +58,8 @@ public sealed class OpenSearchHit
         if (string.IsNullOrWhiteSpace(workspaceId) ||
             !string.Equals(session.WorkspaceId, workspaceId, StringComparison.Ordinal) ||
             !string.Equals(hit.WorkspaceId, workspaceId, StringComparison.Ordinal) ||
-            string.IsNullOrWhiteSpace(hit.SourceId) || !SourceDocumentPathRules.IsCanonical(hit.RelativePath) ||
+            string.IsNullOrWhiteSpace(hit.SourceId) ||
+            !SourceDocumentPathRules.TryCanonicalizeNativeScanPath(hit.RelativePath, out var canonicalHitPath) ||
             string.IsNullOrWhiteSpace(hit.Revision))
             return new(OpenSearchHitDisposition.NotAuthorized);
 
@@ -101,10 +102,13 @@ public sealed class OpenSearchHit
                 return new(OpenSearchHitDisposition.Stale, currentGrant);
 
             var document = matchingDocuments[0];
+            if (!SourceDocumentPathRules.TryCanonicalizeNativeScanPath(document.RelativePath, out var canonicalDocumentPath) ||
+                !string.Equals(canonicalDocumentPath, canonicalHitPath, StringComparison.Ordinal))
+                return new(OpenSearchHitDisposition.Stale, currentGrant);
             if (!string.Equals(DocumentRevision.Compute(document.Content), hit.Revision, StringComparison.Ordinal))
                 return new(OpenSearchHitDisposition.Stale, currentGrant);
             if (!OpenedSourceDocumentIdentity.TryCreate(workspaceId, currentGrant.SourceId,
-                    document.RelativePath, hit.Revision, out var openedDocumentIdentity))
+                    canonicalDocumentPath, hit.Revision, out var openedDocumentIdentity))
                 return new(OpenSearchHitDisposition.Stale, currentGrant);
 
             var boundScan = scan with { Documents = documents, SourcePath = currentGrant.Root };

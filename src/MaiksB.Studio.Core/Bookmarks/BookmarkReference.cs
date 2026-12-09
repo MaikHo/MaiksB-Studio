@@ -40,7 +40,7 @@ public sealed record BookmarkReference
         if (openedDocument is null ||
             !WorkspaceId.TryParse(openedDocument.WorkspaceId, out var workspaceId) ||
             string.IsNullOrWhiteSpace(openedDocument.SourceId) ||
-            !SourceDocumentPathRules.IsCanonical(openedDocument.RelativePath) ||
+            !SourceDocumentPathRules.IsCanonicalIdentityPath(openedDocument.RelativePath) ||
             openedDocument.Revision is not { Length: 64 } revision ||
             !revision.All(character => character is >= '0' and <= '9' or >= 'a' and <= 'f'))
             return false;

@@ -94,6 +94,20 @@ public sealed class BookmarkReferenceTests
     }
 
     [Fact]
+    public async Task SearchOpenPreservesNativeLegacyPathWithoutReinterpretingUnixBackslashNames()
+    {
+        const string nativePath = @"nested\topic.md";
+        var hit = Hit(nativePath);
+        var opened = await OpenSearch(hit, [new(SourceId, Root, true)],
+            new MarkdownScanResult(ScanStatus.Complete, [new(nativePath, Content)], SourcePath: Root));
+
+        Assert.Equal(OpenSearchHitDisposition.Opened, opened.Disposition);
+        Assert.Equal(OperatingSystem.IsWindows() ? "nested/topic.md" : nativePath,
+            opened.OpenedDocumentIdentity?.RelativePath);
+        Assert.Equal(nativePath, opened.Document?.RelativePath);
+    }
+
+    [Fact]
     public async Task RejectedOrAmbiguousBrowseOpenEmitsNoReferenceSignal()
     {
         var candidate = new MarkdownDocumentCandidate(RelativePath, Content.Length);
@@ -167,18 +181,25 @@ public sealed class BookmarkReferenceTests
     [Theory]
     [InlineData("/absolute/path.md")]
     [InlineData("../outside.md")]
-    [InlineData("C:/absolute/path.md")]
-    [InlineData("notes\\topic.md")]
     [InlineData("notes//topic.md")]
     [InlineData("notes/./topic.md")]
     public void InvalidDocumentIdentityPathsAreRejectedBySharedRules(string path) =>
-        Assert.False(SourceDocumentPathRules.IsCanonical(path));
+        Assert.False(SourceDocumentPathRules.IsCanonicalIdentityPath(path));
 
     [Fact]
     public void SharedPathRulesDoNotTreatMarkdownLinkCharactersAsIdentitySyntax()
     {
-        Assert.True(SourceDocumentPathRules.IsCanonical("notes/topic #2?x=1%.md"));
-        Assert.True(SourceDocumentPathRules.IsCanonical("notes/a:b.md"));
+        Assert.True(SourceDocumentPathRules.IsCanonicalIdentityPath("notes/topic #2?x=1%.md"));
+        Assert.True(SourceDocumentPathRules.IsCanonicalIdentityPath("notes/a:b.md"));
+        Assert.True(SourceDocumentPathRules.IsCanonicalIdentityPath(@"notes\topic.md"));
+    }
+
+    [Fact]
+    public void NativeScanPathCanonicalizationDoesNotRewriteUnixBackslashFilenames()
+    {
+        Assert.True(SourceDocumentPathRules.TryCanonicalizeNativeScanPath(@"nested\topic.md", out var identityPath));
+        Assert.Equal(OperatingSystem.IsWindows() ? "nested/topic.md" : @"nested\topic.md", identityPath);
+        Assert.False(SourceDocumentPathRules.TryCanonicalizeNativeScanPath("C:/absolute/path.md", out _));
     }
 
     private static SearchHit Hit(string relativePath = RelativePath) =>

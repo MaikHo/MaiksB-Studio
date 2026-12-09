@@ -21,7 +21,9 @@ public sealed class WorkspaceStoreTests
         {
             const string originalContent = "revision-bound SQLite needle original";
             const string changedContent = "revision-bound SQLite needle changed";
-            var sourceFile = Path.Combine(sourceRoot, "note.md");
+            var nestedRoot = Path.Combine(sourceRoot, "nested");
+            Directory.CreateDirectory(nestedRoot);
+            var sourceFile = Path.Combine(nestedRoot, "note.md");
             await File.WriteAllTextAsync(sourceFile, originalContent);
             var id = WorkspaceId.Create();
             var store = await WorkspaceStore.OpenAsync(workspaceRoot, id);
@@ -32,10 +34,12 @@ public sealed class WorkspaceStoreTests
 
             var hit = Assert.Single(await store.SearchAsync(id.Value, "revision bound SQLite needle", 10,
                 [grant.SourceId], CancellationToken.None));
+            Assert.Equal(Path.Combine("nested", "note.md"), hit.RelativePath);
             Assert.Equal(DocumentRevision.Compute(originalContent), hit.Revision);
             var opened = await new OpenSearchHit(scanner).ExecuteAsync(store, id.Value, hit, [grant]);
             Assert.Equal(OpenSearchHitDisposition.Opened, opened.Disposition);
             Assert.Equal(originalContent, opened.Document?.Content);
+            Assert.Equal("nested/note.md", opened.OpenedDocumentIdentity?.RelativePath);
 
             await File.WriteAllTextAsync(sourceFile, changedContent);
             var stale = await new OpenSearchHit(scanner).ExecuteAsync(store, id.Value, hit, [grant]);

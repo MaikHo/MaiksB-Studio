@@ -29,14 +29,14 @@ public sealed record OpenedSourceDocumentIdentity
     /// <summary>The lowercase SHA-256 revision of the content actually read.</summary>
     public string Revision { get; }
 
-    internal static bool TryCreate(string workspaceId, string sourceId, string relativePath, string revision,
+    internal static bool TryCreate(string workspaceId, string sourceId, string canonicalRelativePath, string revision,
         out OpenedSourceDocumentIdentity? identity)
     {
         identity = null;
         if (string.IsNullOrWhiteSpace(workspaceId) || string.IsNullOrWhiteSpace(sourceId) ||
-            !SourceDocumentPathRules.IsCanonical(relativePath) || !IsSha256Revision(revision))
+            !SourceDocumentPathRules.IsCanonicalIdentityPath(canonicalRelativePath) || !IsSha256Revision(revision))
             return false;
-        identity = new OpenedSourceDocumentIdentity(workspaceId, sourceId, relativePath, revision);
+        identity = new OpenedSourceDocumentIdentity(workspaceId, sourceId, canonicalRelativePath, revision);
         return true;
     }
 
@@ -59,24 +59,48 @@ public sealed record OpenedSourceDocumentIdentity
 }
 
 /// <summary>
-/// Canonical source-relative document-path rules. These identify a path, not a Markdown link target:
-/// characters such as percent, query, fragment, and whitespace remain ordinary filename characters here.
+/// Separates raw platform-native scanner/index paths from slash-canonical document identities.
+/// Identity paths are not Markdown link targets: percent, query, fragment, whitespace, and backslash can
+/// remain ordinary filename characters. Native scan separators are converted only on the current platform.
 /// </summary>
 public static class SourceDocumentPathRules
 {
-    /// <summary>Returns whether a path is a canonical slash-separated relative document path.</summary>
-    public static bool IsCanonical(string path)
+    /// <summary>Returns whether a value is a canonical slash-separated identity path.</summary>
+    public static bool IsCanonicalIdentityPath(string path)
     {
-        if (string.IsNullOrWhiteSpace(path) || path.StartsWith('/') || path.StartsWith('\\') ||
-            path.Contains('\\') || path.Any(char.IsControl))
+        if (string.IsNullOrWhiteSpace(path) || path.StartsWith('/') || path.Any(char.IsControl))
             return false;
 
         var segments = path.Split('/');
+        return segments.All(segment => segment.Length > 0 && segment is not "." and not "..");
+    }
+
+    /// <summary>
+    /// Validates a raw path exactly as emitted by the current platform's scanner/index and returns its
+    /// slash-canonical identity. On Unix, backslash is preserved as a filename character.
+    /// </summary>
+    public static bool TryCanonicalizeNativeScanPath(string nativePath, out string canonicalIdentityPath)
+    {
+        canonicalIdentityPath = string.Empty;
+        if (string.IsNullOrWhiteSpace(nativePath) || nativePath.Any(char.IsControl))
+            return false;
+
+        var windows = OperatingSystem.IsWindows();
+        if (nativePath.StartsWith('/') || windows && nativePath.StartsWith('\\'))
+            return false;
+        if (nativePath.Length >= 2 && char.IsAsciiLetter(nativePath[0]) && nativePath[1] == ':' &&
+            (windows || nativePath.Length == 2 || nativePath[2] is '/' or '\\'))
+            return false;
+
+        var separators = windows ? new[] { '/', '\\' } : new[] { '/' };
+        var segments = nativePath.Split(separators);
         if (segments.Any(segment => segment.Length == 0 || segment is "." or ".."))
             return false;
 
-        var first = segments[0];
-        return first.Length < 2 || first[1] != ':' ||
-            !(first[0] is >= 'A' and <= 'Z' or >= 'a' and <= 'z');
+        var identityPath = string.Join('/', segments);
+        if (!IsCanonicalIdentityPath(identityPath))
+            return false;
+        canonicalIdentityPath = identityPath;
+        return true;
     }
 }
