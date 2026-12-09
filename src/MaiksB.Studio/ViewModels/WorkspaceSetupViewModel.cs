@@ -25,10 +25,14 @@ public sealed class WorkspaceSetupViewModel : ReactiveObject
             _workspace.Operations.WhenAnyValue(operations => operations.IsBusy).Select(busy => !busy));
         this.WhenAnyValue(vm => vm.IsSourceStep)
             .Subscribe(_ => this.RaisePropertyChanged(nameof(IsWorkspaceStep)));
+        this.WhenAnyValue(vm => vm.IsOpen)
+            .Subscribe(_ => this.RaisePropertyChanged(nameof(IsClosed)));
     }
 
     /// <summary>Whether the setup overlay is visible.</summary>
     public bool IsOpen { get => _isOpen; private set => this.RaiseAndSetIfChanged(ref _isOpen, value); }
+    /// <summary>Whether the underlying shell controls are active.</summary>
+    public bool IsClosed => !IsOpen;
     /// <summary>Whether the optional source step is active.</summary>
     public bool IsSourceStep { get => _isSourceStep; private set => this.RaiseAndSetIfChanged(ref _isSourceStep, value); }
     /// <summary>Whether the initial workspace selection step is active.</summary>
