@@ -1535,6 +1535,7 @@ public sealed class SourceBrowsingHeadlessTests
         var documentView = window.FindControl<DocumentView>("DocumentView")!;
         var tabs = documentView.FindControl<TabControl>("WorkspaceTabs")!;
         tabs.SelectedIndex = 2;
+        tabs.ApplyTemplate();
         Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
         Layout(window);
         Assert.Equal(2, tabs.SelectedIndex);
