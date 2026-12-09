@@ -3,6 +3,7 @@ using System.Reactive;
 using System.Reactive.Threading.Tasks;
 using ReactiveUI;
 using MaiksB.Studio.Core.Workspaces;
+using MaiksB.Studio.Core.Bookmarks;
 using MaiksB.Studio.Core.Search;
 using MaiksB.Studio.Core.Sources;
 using MaiksB.Studio.ViewModels;
@@ -433,6 +434,9 @@ public sealed class WorkspaceViewModelUnitTests
         { WriteCalls++; return Task.CompletedTask; }
         public Task<SourceIndexCleanupDisposition> CleanupRevokedSourceAsync(string sourceId, CancellationToken cancellationToken = default)
         { WriteCalls++; return Task.FromResult(SourceIndexCleanupDisposition.Completed); }
+        public Task<BookmarkSaveStatus> SaveBookmarkAsync(BookmarkReference reference, CancellationToken cancellationToken = default) => Task.FromResult(BookmarkSaveStatus.SourceNotAuthorized);
+        public Task<IReadOnlyList<BookmarkReference>> ListBookmarksAsync(string workspaceId, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<BookmarkReference>>([]);
+        public Task<bool> RemoveBookmarkAsync(string workspaceId, string sourceId, string relativePath, CancellationToken cancellationToken = default) => Task.FromResult(false);
     }
 
     private sealed class EmptyWorkspaceResourcesFactory : IWorkspaceResourcesFactory

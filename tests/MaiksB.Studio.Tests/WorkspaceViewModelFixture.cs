@@ -1,6 +1,7 @@
 using MaiksB.Studio.Infrastructure.Sources;
 using MaiksB.Studio.Infrastructure.Workspaces;
 using MaiksB.Studio.Core.Workspaces;
+using MaiksB.Studio.Core.Bookmarks;
 using MaiksB.Studio.Core.Search;
 using MaiksB.Studio.Core.Sources;
 using MaiksB.Studio.Persistence;
@@ -13,7 +14,7 @@ namespace MaiksB.Studio.Tests;
 /// <summary>Builds explicit test-only dependency graphs for isolated view model tests.</summary>
 internal static class WorkspaceViewModelFixture
 {
-    public static (DocumentViewModel Document, SourceBrowserViewModel Browser, SearchViewModel Search, SourceManagerViewModel SourceManager, WorkspaceViewModel Workspace) Create(IProgress<string>? scanProgress = null,
+    public static (DocumentViewModel Document, SourceBrowserViewModel Browser, SearchViewModel Search, SourceManagerViewModel SourceManager, WorkspaceViewModel Workspace, BookmarkViewModel Bookmarks) Create(IProgress<string>? scanProgress = null,
         IMarkdownSourceScanner? scanner = null, ImportMarkdownSource? importMarkdownSource = null,
         IWorkspaceResourcesFactory? resourcesFactory = null, IMarkdownSourceScanner? openHitScanner = null,
         IWorkspaceSessionFactory? sessionFactory = null, IUiDispatcher? uiDispatcher = null,
@@ -37,13 +38,22 @@ internal static class WorkspaceViewModelFixture
             sourceManager.WhenAnyValue(owner => owner.SelectedSource), presentation, operations,
             new OpenSearchHit(openHitScanner ?? actualScanner), dispatcher,
             indexed => sourceManager.ConfirmIndexed(indexed));
-        var browser = new SourceBrowserViewModel(new BrowseSourceDocuments(sourceBrowser ?? actualScanner as IMarkdownSourceBrowser ?? new MarkdownSourceScanner()),
+        var browseDocuments = new BrowseSourceDocuments(sourceBrowser ?? actualScanner as IMarkdownSourceBrowser ?? new MarkdownSourceScanner());
+        var bookmarks = new BookmarkViewModel(new BookmarkOperations(), new OpenBookmark(browseDocuments), presentation,
+            operations, dispatcher, (reference, openedDocument) =>
+            {
+                if (openedDocument is null) explorer?.ClearForBookmarkFailure(reference);
+                else explorer?.ApplyBookmarkedDocument(reference, openedDocument);
+            });
+        explorer.AttachBookmarks(bookmarks);
+        var browser = new SourceBrowserViewModel(browseDocuments,
             sourceManager.WhenAnyValue(owner => owner.SelectedSource), presentation, operations, dispatcher,
-            explorer.ApplyBrowsedDocument, () => explorer.SelectedDocument?.RelativePath);
+            explorer.ApplyBrowsedDocument, () => explorer.SelectedDocument?.RelativePath,
+            bookmarks.SetCurrentDocument);
         explorer.AttachBrowser(browser);
         var workspace = new WorkspaceViewModel(openWorkspace, presentation, operations, dispatcher,
-            opened => DesktopServices.ApplyWorkspaceAdoption(opened, explorer, search, sourceManager));
-        return (explorer, browser, search, sourceManager, workspace);
+            opened => DesktopServices.ApplyWorkspaceAdoption(opened, explorer, search, sourceManager, bookmarks));
+        return (explorer, browser, search, sourceManager, workspace, bookmarks);
     }
 
     private static void ApplySourceRevocation(string sourceId, SearchViewModel search, DocumentViewModel? document)
@@ -63,6 +73,8 @@ internal sealed class TestWorkspaceSessionFactory(IWorkspaceSessionFactory inner
 {
     public Func<IWorkspaceSession, ISearchIndex>? SearchIndex { get; set; }
     public Func<IWorkspaceSession, ISourceIndexer>? SourceIndexer { get; set; }
+    public Func<IWorkspaceSession, BookmarkReference, CancellationToken, Task<BookmarkSaveStatus>>? SaveBookmark { get; set; }
+    public Func<IWorkspaceSession, string, CancellationToken, Task<IReadOnlyList<BookmarkReference>>>? ListBookmarks { get; set; }
 
     public async Task<IWorkspaceSession> OpenAsync(string root, WorkspaceId id, CancellationToken cancellationToken)
     {
@@ -88,6 +100,11 @@ internal sealed class TestWorkspaceSessionFactory(IWorkspaceSessionFactory inner
             inner.DisableSourceAsync(sourceId, cancellationToken);
         public Task<SourceIndexCleanupDisposition> CleanupRevokedSourceAsync(string sourceId,
             CancellationToken cancellationToken = default) => inner.CleanupRevokedSourceAsync(sourceId, cancellationToken);
+        public Task<BookmarkSaveStatus> SaveBookmarkAsync(BookmarkReference reference, CancellationToken cancellationToken = default) =>
+            behavior.SaveBookmark?.Invoke(inner, reference, cancellationToken) ?? inner.SaveBookmarkAsync(reference, cancellationToken);
+        public Task<IReadOnlyList<BookmarkReference>> ListBookmarksAsync(string workspaceId, CancellationToken cancellationToken = default) =>
+            behavior.ListBookmarks?.Invoke(inner, workspaceId, cancellationToken) ?? inner.ListBookmarksAsync(workspaceId, cancellationToken);
+        public Task<bool> RemoveBookmarkAsync(string workspaceId, string sourceId, string relativePath, CancellationToken cancellationToken = default) => inner.RemoveBookmarkAsync(workspaceId, sourceId, relativePath, cancellationToken);
         public Task<IReadOnlyCollection<string>> GetEnabledSourceIdsAsync(string workspaceId, CancellationToken cancellationToken) =>
             inner.GetEnabledSourceIdsAsync(workspaceId, cancellationToken);
         public Task<IReadOnlyList<SearchHit>> SearchAsync(string workspaceId, string query, int limit,

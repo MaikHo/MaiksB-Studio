@@ -35,6 +35,9 @@
             <views:SearchResultsView x:Name="EmbeddedSearchResultsView"
                                      DataContext="{Binding Search, ElementName=DocumentRoot}" />
           </TabItem>
+          <TabItem x:CompileBindings="False" x:Name="BookmarkTab" Header="{Binding Bookmarks.Copy.Heading}">
+            <views:BookmarkView x:Name="BookmarkView" />
+          </TabItem>
         </TabControl>
         <Button x:CompileBindings="False" x:Name="OpenResultButton" Command="{Binding OpenResultCommand}"
                 CommandParameter="{Binding Search.SelectedHit, ElementName=DocumentRoot}">
