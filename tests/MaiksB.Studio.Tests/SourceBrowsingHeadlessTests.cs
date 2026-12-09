@@ -1531,6 +1531,7 @@ public sealed class SourceBrowsingHeadlessTests
 
     private static void AssertBookmarkActionsFitAndFollowKeyboardOrder(Window window, BookmarkView view)
     {
+        Layout(window);
         var documentView = window.FindControl<DocumentView>("DocumentView")!;
         var tabs = documentView.FindControl<TabControl>("WorkspaceTabs")!;
         var bookmarkTab = documentView.FindControl<TabItem>("BookmarkTab")!;
