@@ -131,7 +131,7 @@ public sealed class WorkspaceSnapshotTests
             Assert.False(File.Exists(destination + "-wal"));
             Assert.False(File.Exists(destination + "-shm"));
             using var snapshot = SqliteTestConnectionFactory.Open(destination, SqliteOpenMode.ReadOnly);
-            Assert.Equal(3L, Scalar(snapshot, "PRAGMA user_version;"));
+            Assert.Equal(4L, Scalar(snapshot, "PRAGMA user_version;"));
             Assert.Equal(id.Value, Scalar(snapshot, "SELECT id FROM workspace_identity;"));
             Assert.Equal("workspace", Scalar(snapshot, "SELECT kind FROM workspace_identity;"));
             Assert.Equal("workspace-value", Scalar(snapshot, "SELECT value FROM workspace_values WHERE key='profile';"));

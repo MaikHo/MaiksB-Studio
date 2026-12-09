@@ -3,6 +3,7 @@ using MaiksB.Studio.Persistence;
 using MaiksB.Studio.Core.Workspaces;
 using MaiksB.Studio.Core.Search;
 using MaiksB.Studio.Core.Sources;
+using MaiksB.Studio.Core.Bookmarks;
 using Microsoft.Data.Sqlite;
 using System.Diagnostics;
 
@@ -11,6 +12,87 @@ namespace MaiksB.Studio.Tests;
 /// <summary>Exercises the two-file workspace persistence boundary with synthetic data.</summary>
 public sealed class WorkspaceStoreTests
 {
+    [Fact]
+    [Trait("Suite", "Integration")]
+    public async Task BookmarksAreGrantCheckedWorkspaceBoundAndIndependentFromTheSearchIndex()
+    {
+        var dataRoot = NewRoot();
+        var firstSourceRoot = NewRoot();
+        var secondSourceRoot = NewRoot();
+        try
+        {
+            const string relativePath = "notes/same.md";
+            Directory.CreateDirectory(Path.Combine(firstSourceRoot, "notes"));
+            Directory.CreateDirectory(Path.Combine(secondSourceRoot, "notes"));
+            await File.WriteAllTextAsync(Path.Combine(firstSourceRoot, relativePath), "source one bookmark needle");
+            await File.WriteAllTextAsync(Path.Combine(secondSourceRoot, relativePath), "source two bookmark needle");
+
+            var workspaceId = WorkspaceId.Create();
+            var otherWorkspaceId = WorkspaceId.Create();
+            var first = await WorkspaceStore.OpenAsync(dataRoot, workspaceId);
+            var other = await WorkspaceStore.OpenAsync(dataRoot, otherWorkspaceId);
+            var firstSourceId = Guid.NewGuid().ToString("N");
+            var secondSourceId = Guid.NewGuid().ToString("N");
+            await first.GrantSourceAsync(firstSourceId, firstSourceRoot);
+            await first.GrantSourceAsync(secondSourceId, secondSourceRoot);
+
+            var scanner = new MarkdownSourceScanner();
+            await first.IndexCompleteSourceAsync(firstSourceId, await scanner.ScanAsync(firstSourceRoot));
+            await first.IndexCompleteSourceAsync(secondSourceId, await scanner.ScanAsync(secondSourceRoot));
+            var firstHit = Assert.Single(await first.SearchAsync(workspaceId.Value, "source one bookmark needle", 10,
+                [firstSourceId], CancellationToken.None));
+            var secondHit = Assert.Single(await first.SearchAsync(workspaceId.Value, "source two bookmark needle", 10,
+                [secondSourceId], CancellationToken.None));
+            var firstOpened = await new OpenSearchHit(scanner).ExecuteAsync(first, workspaceId.Value, firstHit, [new(firstSourceId, firstSourceRoot, true)]);
+            var secondOpened = await new OpenSearchHit(scanner).ExecuteAsync(first, workspaceId.Value, secondHit, [new(secondSourceId, secondSourceRoot, true)]);
+            Assert.True(BookmarkReference.TryCapture(firstOpened.OpenedDocumentIdentity, out var firstReference));
+            Assert.True(BookmarkReference.TryCapture(secondOpened.OpenedDocumentIdentity, out var secondReference));
+            var operations = new BookmarkOperations();
+
+            Assert.Equal(BookmarkSaveStatus.Saved, await operations.AddAsync(workspaceId, first, firstReference!));
+            Assert.Equal(BookmarkSaveStatus.Saved, await operations.AddAsync(workspaceId, first, secondReference!));
+            Assert.Equal(BookmarkSaveStatus.WorkspaceMismatch, await operations.AddAsync(otherWorkspaceId, other, firstReference!));
+            Assert.Equal(BookmarkListStatus.WorkspaceMismatch,
+                (await operations.ListAsync(workspaceId, other)).Status);
+            Assert.Empty((await operations.ListAsync(otherWorkspaceId, other)).Bookmarks);
+
+            await first.RebuildIndexAsync();
+            Assert.Equal(2, (await operations.ListAsync(workspaceId, first)).Bookmarks.Count);
+            first = await WorkspaceStore.OpenAsync(dataRoot, workspaceId);
+            var reopened = await operations.ListAsync(workspaceId, first);
+            Assert.Equal(BookmarkListStatus.Listed, reopened.Status);
+            Assert.Equal(new[] { firstSourceId, secondSourceId }.Order(StringComparer.Ordinal),
+                reopened.Bookmarks.Select(item => item.SourceId).Order(StringComparer.Ordinal));
+            Assert.All(reopened.Bookmarks, item => Assert.Equal(relativePath, item.RelativePath));
+            Assert.All(reopened.Bookmarks, item => Assert.Equal(workspaceId, item.WorkspaceId));
+
+            await first.DisableSourceAsync(firstSourceId);
+            Assert.Equal(BookmarkSaveStatus.SourceNotAuthorized, await operations.AddAsync(workspaceId, first, firstReference!));
+            Assert.Equal(2, (await operations.ListAsync(workspaceId, first)).Bookmarks.Count);
+            Assert.Equal(BookmarkRemoveStatus.Removed,
+                await operations.RemoveAsync(workspaceId, first, firstSourceId, relativePath));
+            Assert.Equal(BookmarkRemoveStatus.NotFound,
+                await operations.RemoveAsync(workspaceId, first, firstSourceId, relativePath));
+            Assert.Single((await operations.ListAsync(workspaceId, first)).Bookmarks);
+
+            using var connection = SqliteTestConnectionFactory.Open(first.WorkspaceFilePath, SqliteOpenMode.ReadOnly);
+            using var command = connection.CreateCommand();
+            command.CommandText = "PRAGMA table_info(bookmarks);";
+            using var columns = command.ExecuteReader();
+            var names = new List<string>();
+            while (columns.Read()) names.Add(columns.GetString(1));
+            Assert.Equal(new[] { "workspace_id", "source_id", "relative_path", "revision" }, names);
+            Assert.DoesNotContain("content", names);
+            Assert.DoesNotContain("root", names);
+        }
+        finally
+        {
+            Directory.Delete(dataRoot, recursive: true);
+            Directory.Delete(firstSourceRoot, recursive: true);
+            Directory.Delete(secondSourceRoot, recursive: true);
+        }
+    }
+
     [Fact]
     [Trait("Suite", "Integration")]
     public async Task OpenSearchHitUsesRealSqliteRevisionAndExistingReconciliationForChangedContent()
@@ -129,15 +211,33 @@ public sealed class WorkspaceStoreTests
             var inheritedId = WorkspaceId.Parse(Environment.GetEnvironmentVariable("MAIKSB_PROCESS_WORKSPACE_ID")!);
             var childStore = await WorkspaceStore.OpenAsync(inheritedRoot, inheritedId);
             Assert.Equal("written-by-parent-process", await childStore.GetAsync("process-restart"));
+            var childBookmarks = await childStore.ListBookmarksAsync(inheritedId.Value);
+            var childBookmark = Assert.Single(childBookmarks);
+            Assert.Equal(Environment.GetEnvironmentVariable("MAIKSB_PROCESS_BOOKMARK_SOURCE"), childBookmark.SourceId);
+            Assert.Equal(Environment.GetEnvironmentVariable("MAIKSB_PROCESS_BOOKMARK_PATH"), childBookmark.RelativePath);
+            Assert.Equal(Environment.GetEnvironmentVariable("MAIKSB_PROCESS_BOOKMARK_REVISION"), childBookmark.Revision);
             return;
         }
 
         var root = NewRoot();
+        var sourceRoot = NewRoot();
         try
         {
             var id = WorkspaceId.Create();
             var store = await WorkspaceStore.OpenAsync(root, id);
             await store.SetAsync("process-restart", "written-by-parent-process");
+            Directory.CreateDirectory(sourceRoot);
+            await File.WriteAllTextAsync(Path.Combine(sourceRoot, "restart.md"), "fresh process bookmark record");
+            var sourceId = Guid.NewGuid().ToString("N");
+            await store.GrantSourceAsync(sourceId, sourceRoot);
+            var scanner = new MarkdownSourceScanner();
+            await store.IndexCompleteSourceAsync(sourceId, await scanner.ScanAsync(sourceRoot));
+            var hit = Assert.Single(await store.SearchAsync(id.Value, "fresh process bookmark", 10,
+                [sourceId], CancellationToken.None));
+            var opened = await new OpenSearchHit(scanner).ExecuteAsync(store, id.Value, hit,
+                [new(sourceId, sourceRoot, true)]);
+            Assert.True(BookmarkReference.TryCapture(opened.OpenedDocumentIdentity, out var reference));
+            Assert.Equal(BookmarkSaveStatus.Saved, await store.SaveBookmarkAsync(reference!));
 
             var projectPath = FindTestProjectPath();
             var startInfo = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
@@ -156,6 +256,9 @@ public sealed class WorkspaceStoreTests
             startInfo.ArgumentList.Add("FullyQualifiedName=MaiksB.Studio.Tests.WorkspaceStoreTests.WorkspaceStateSurvivesFreshTestHostProcess");
             startInfo.Environment["MAIKSB_PROCESS_STORE_ROOT"] = root;
             startInfo.Environment["MAIKSB_PROCESS_WORKSPACE_ID"] = id.Value;
+            startInfo.Environment["MAIKSB_PROCESS_BOOKMARK_SOURCE"] = reference!.SourceId;
+            startInfo.Environment["MAIKSB_PROCESS_BOOKMARK_PATH"] = reference.RelativePath;
+            startInfo.Environment["MAIKSB_PROCESS_BOOKMARK_REVISION"] = reference.Revision;
 
             using var process = Process.Start(startInfo)!;
             var outputTask = process.StandardOutput.ReadToEndAsync();
@@ -174,7 +277,11 @@ public sealed class WorkspaceStoreTests
             var error = await errorTask;
             Assert.True(process.ExitCode == 0, $"Child test host exited {process.ExitCode}.\n{output}\n{error}");
         }
-        finally { Directory.Delete(root, recursive: true); }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+            Directory.Delete(sourceRoot, recursive: true);
+        }
     }
 
     [Theory]
@@ -356,7 +463,7 @@ public sealed class WorkspaceStoreTests
             using var migrated = SqliteTestConnectionFactory.Open(workspacePath, SqliteOpenMode.ReadOnly);
             using var version = migrated.CreateCommand();
             version.CommandText = "PRAGMA user_version;";
-            Assert.Equal(3L, (long)version.ExecuteScalar()!);
+            Assert.Equal(4L, (long)version.ExecuteScalar()!);
         }
         finally { Directory.Delete(root, recursive: true); }
     }

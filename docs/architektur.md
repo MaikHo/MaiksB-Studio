@@ -2,7 +2,7 @@
 
 Entschiedene Ausgangsarchitektur. Umsetzung und noch offene Plattformnachweise stehen in den folgenden Dokumenten.
 
-Der lokale SQLite-Persistenzadapter ist in [Lokale Workspace-Persistenz](persistenz.md) beschrieben.
+Der lokale SQLite-Persistenzadapter ist in [Lokale Workspace-Persistenz](persistenz.md) beschrieben. Core `BookmarkOperations` bearbeitet minimale Referenzen über `IWorkspaceSession`; Infrastructure schreibt sie transaktional in die autoritative Workspace-Rolle, der Suchindex bleibt abgeleitet.
 
 Issue #7 ergänzt derzeit ausschließlich eine isolierte synthetische Restoreprobe. Sie verwendet den internen read-only Schema-/Identitätsprüfer aus #6, kopiert in einen getrennten unmarkierten Testroot und nutzt weder `OpenWorkspace` noch `WorkspaceResourcesFactory`; kopierte Grants werden vor Indexarbeit deaktiviert. Ein neuer synthetischer Grant durchläuft den vorhandenen `ReconcileSource`-Use-Case. Es entsteht kein produktiver Restorepfad; Marker-/Workspace-ID-Politik und Live-Aktivierung bleiben offen.
 

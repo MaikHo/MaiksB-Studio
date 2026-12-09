@@ -1,6 +1,7 @@
 using MaiksB.Studio.Infrastructure.Sources;
 using MaiksB.Studio.Infrastructure.Workspaces;
 using MaiksB.Studio.Core.Workspaces;
+using MaiksB.Studio.Core.Bookmarks;
 using MaiksB.Studio.Core.Search;
 using MaiksB.Studio.Core.Sources;
 using MaiksB.Studio.Persistence;
@@ -88,6 +89,9 @@ internal sealed class TestWorkspaceSessionFactory(IWorkspaceSessionFactory inner
             inner.DisableSourceAsync(sourceId, cancellationToken);
         public Task<SourceIndexCleanupDisposition> CleanupRevokedSourceAsync(string sourceId,
             CancellationToken cancellationToken = default) => inner.CleanupRevokedSourceAsync(sourceId, cancellationToken);
+        public Task<BookmarkSaveStatus> SaveBookmarkAsync(BookmarkReference reference, CancellationToken cancellationToken = default) => inner.SaveBookmarkAsync(reference, cancellationToken);
+        public Task<IReadOnlyList<BookmarkReference>> ListBookmarksAsync(string workspaceId, CancellationToken cancellationToken = default) => inner.ListBookmarksAsync(workspaceId, cancellationToken);
+        public Task<bool> RemoveBookmarkAsync(string workspaceId, string sourceId, string relativePath, CancellationToken cancellationToken = default) => inner.RemoveBookmarkAsync(workspaceId, sourceId, relativePath, cancellationToken);
         public Task<IReadOnlyCollection<string>> GetEnabledSourceIdsAsync(string workspaceId, CancellationToken cancellationToken) =>
             inner.GetEnabledSourceIdsAsync(workspaceId, cancellationToken);
         public Task<IReadOnlyList<SearchHit>> SearchAsync(string workspaceId, string query, int limit,

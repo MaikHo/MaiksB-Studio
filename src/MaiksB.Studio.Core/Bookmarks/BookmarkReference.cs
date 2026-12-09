@@ -30,6 +30,19 @@ public sealed record BookmarkReference
     /// <summary>The lowercase SHA-256 revision of the document content that was actually opened.</summary>
     public string Revision { get; }
 
+    /// <summary>Creates a validated stored reference; it carries no authorization to reopen the document.</summary>
+    public static bool TryCreate(WorkspaceId workspaceId, string sourceId, string relativePath, string revision,
+        out BookmarkReference? reference)
+    {
+        reference = null;
+        if (string.IsNullOrWhiteSpace(workspaceId.Value) || !Guid.TryParseExact(sourceId, "N", out _) ||
+            !SourceDocumentPathRules.IsCanonicalIdentityPath(relativePath) || revision is not { Length: 64 } ||
+            !revision.All(character => character is >= '0' and <= '9' or >= 'a' and <= 'f'))
+            return false;
+        reference = new BookmarkReference(workspaceId, sourceId, relativePath, revision);
+        return true;
+    }
+
     /// <summary>Captures a bookmark reference from the minimal signal emitted by a successful authorized document open.</summary>
     /// <param name="openedDocument">The signal returned by the Browse or Search opening use case.</param>
     /// <param name="reference">The minimal reference when the opened identity is valid.</param>
@@ -45,8 +58,6 @@ public sealed record BookmarkReference
             !revision.All(character => character is >= '0' and <= '9' or >= 'a' and <= 'f'))
             return false;
 
-        reference = new BookmarkReference(workspaceId, openedDocument.SourceId,
-            openedDocument.RelativePath, revision);
-        return true;
+        return TryCreate(workspaceId, openedDocument.SourceId, openedDocument.RelativePath, revision, out reference);
     }
 }

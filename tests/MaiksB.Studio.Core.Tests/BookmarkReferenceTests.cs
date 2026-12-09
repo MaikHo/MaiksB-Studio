@@ -9,7 +9,7 @@ public sealed class BookmarkReferenceTests
 {
     private const string Workspace = "06d399c14218478495b9a21c4a8a87c0";
     private static readonly string Root = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "bookmark-synthetic-source"));
-    private const string SourceId = "synthetic-source-id";
+    private const string SourceId = "7d507fa84f9040d8a189985ce850c9bd";
     private const string RelativePath = "notes/topic.md";
     private const string Content = "synthetic opened document";
 
@@ -192,6 +192,21 @@ public sealed class BookmarkReferenceTests
         Assert.True(SourceDocumentPathRules.IsCanonicalIdentityPath("notes/topic #2?x=1%.md"));
         Assert.True(SourceDocumentPathRules.IsCanonicalIdentityPath("notes/a:b.md"));
         Assert.True(SourceDocumentPathRules.IsCanonicalIdentityPath(@"notes\topic.md"));
+    }
+
+    [Fact]
+    [Trait("Suite", "Unit")]
+    public void StoredReferenceFactoryRejectsNonCanonicalIdentityAndInvalidRevision()
+    {
+        var workspace = WorkspaceId.Parse(Workspace);
+        var revision = new string('a', 64);
+
+        Assert.True(BookmarkReference.TryCreate(workspace, SourceId, "folder/note.md", revision, out var valid));
+        Assert.Equal("folder/note.md", valid!.RelativePath);
+        Assert.False(BookmarkReference.TryCreate(workspace, SourceId, "../note.md", revision, out _));
+        Assert.False(BookmarkReference.TryCreate(workspace, SourceId, "folder//note.md", revision, out _));
+        Assert.False(BookmarkReference.TryCreate(workspace, "../../source", "folder/note.md", revision, out _));
+        Assert.False(BookmarkReference.TryCreate(workspace, SourceId, "folder/note.md", new string('A', 64), out _));
     }
 
     [Fact]
