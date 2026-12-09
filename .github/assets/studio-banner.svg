@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="340" viewBox="0 0 1000 340" role="img" aria-labelledby="title description">
+  <title id="title">Dein Wissen. Bei dir.</title>
+  <desc id="description">Abstrakte Illustration eines lokalen Workspaces. Drei Markdown-Dokumente liegen als Karteikarten in einem aufgespannten Rahmen. Keine Abbildung der Oberfläche.</desc>
+  <defs>
+    <linearGradient id="desk" x2="1" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#292537"/><stop offset="1" stop-color="#181c2c"/></linearGradient>
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M24 0H0V24" fill="none" stroke="#413951"/></pattern>
+    <clipPath id="frame"><rect x="1" y="1" width="998" height="338" rx="22"/></clipPath>
+  </defs>
+  <g clip-path="url(#frame)">
+    <rect width="1000" height="340" fill="url(#desk)"/>
+    <path d="M521 0H1000V340H521Z" fill="url(#grid)" opacity=".55"/>
+    <circle cx="727" cy="170" r="141" fill="#252034" stroke="#61516e" stroke-dasharray="4 7"/>
+    <path d="M531 169H947M744 26V312" stroke="#61516e" stroke-dasharray="3 7"/>
+    <path d="M615 94V75H655L678 92H904V273H585V94Z" fill="#352a43" stroke="#c4a4e7" stroke-width="2.5" stroke-linejoin="round"/>
+    <path d="M609 121H875V254H609Z" fill="#2b2638" stroke="#647294" stroke-width="2"/>
+    <g transform="translate(630 101) rotate(-8 52 66)">
+      <rect width="105" height="137" rx="9" fill="#29263a" stroke="#a1b5e0" stroke-width="2"/>
+      <path d="M19 48H77M19 65H67M19 82H71" stroke="#a1b5e0" stroke-opacity=".68" stroke-width="3" stroke-linecap="round"/>
+    </g>
+    <g transform="translate(759 102) rotate(9 52 66)">
+      <rect width="105" height="137" rx="9" fill="#302732" stroke="#e8b28a" stroke-width="2"/>
+      <path d="M19 48H80M19 65H72M19 82H62" stroke="#e8b28a" stroke-opacity=".74" stroke-width="3" stroke-linecap="round"/>
+    </g>
+    <g transform="translate(690 86)">
+      <rect width="113" height="148" rx="10" fill="#c6a9ec"/>
+      <path d="M23 51H90M23 67H84M23 83H74M23 99H64" stroke="#4b355d" stroke-width="3.5" stroke-linecap="round"/>
+      <text x="23" y="126" font-family="DejaVu Sans Mono,monospace" fill="#31233c" font-size="17" font-weight="700">.md</text>
+    </g>
+    <path d="M585 247H904V273H585Z" fill="#352a43" stroke="#c4a4e7" stroke-width="2.5"/>
+    <circle cx="922" cy="116" r="5" fill="#ffc599"/><path d="M922 121V149H956" fill="none" stroke="#ffc599" stroke-width="2"/>
+    <text x="47" y="65" font-family="DejaVu Sans Mono,monospace" fill="#ffc599" font-size="19" font-weight="700" letter-spacing="2">LOKALE WISSENSWERKBANK</text>
+    <g font-family="DejaVu Sans,sans-serif" font-size="63" font-weight="700" letter-spacing="-2.7">
+      <text x="43" y="148" fill="#f3eef8">Dein Wissen.</text>
+      <text x="43" y="218" fill="#cfb4f1">Bei dir.</text>
+    </g>
+    <path d="M47 246H450" stroke="#6b5977"/>
+    <text x="47" y="280" font-family="DejaVu Sans Mono,monospace" fill="#d2c8dd" font-size="16" letter-spacing="1">MARKDOWN · SUCHE · OFFLINE</text>
+  </g>
+  <rect x="1" y="1" width="998" height="338" rx="22" fill="none" stroke="#6b5977" stroke-width="2"/>
+</svg>
