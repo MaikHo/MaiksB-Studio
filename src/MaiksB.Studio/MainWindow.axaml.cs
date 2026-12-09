@@ -1,6 +1,7 @@
 using Avalonia.ReactiveUI;
 using Avalonia.Markup.Xaml;
 using Avalonia.Controls;
+using Avalonia.Styling;
 using MaiksB.Studio.Sources;
 using MaiksB.Studio.ViewModels;
 using MaiksB.Studio.Views;
@@ -57,6 +58,9 @@ public sealed partial class MainWindow : ReactiveWindow<DesktopShellViewModel>
         _folderPicker = folderPickerFactory(this);
         this.WhenActivated(disposables =>
         {
+            ViewModel!.WhenAnyValue(shell => shell.ThemeMode)
+                .Subscribe(ApplyThemeMode)
+                .DisposeWith(disposables);
             ViewModel!.Operations.Deactivate();
             ViewModel.Operations.Activate();
             ViewModel.Presentation.CaptureOwner().Resources?.Activate();
@@ -75,6 +79,14 @@ public sealed partial class MainWindow : ReactiveWindow<DesktopShellViewModel>
         });
         Closing += OnClosing;
     }
+
+    private void ApplyThemeMode(DesktopThemeMode mode) => RequestedThemeVariant = mode switch
+    {
+        DesktopThemeMode.System => ThemeVariant.Default,
+        DesktopThemeMode.Light => ThemeVariant.Light,
+        DesktopThemeMode.Dark => ThemeVariant.Dark,
+        _ => throw new ArgumentOutOfRangeException(nameof(mode), mode, "Unknown desktop theme mode.")
+    };
 
     private void OnClosing(object? sender, WindowClosingEventArgs args)
     {

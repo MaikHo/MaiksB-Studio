@@ -56,6 +56,12 @@
   <data name="SearchSelectedSources" xml:space="preserve"><value>Selected sources</value></data>
   <data name="SearchSourceFilterHeading" xml:space="preserve"><value>Source filter</value></data>
   <data name="SearchNoSourcesSelected" xml:space="preserve"><value>Select at least one source.</value></data>
+  <data name="ThemeLabel" xml:space="preserve"><value>Appearance</value></data>
+  <data name="ThemeSystem" xml:space="preserve"><value>System</value></data>
+  <data name="ThemeLight" xml:space="preserve"><value>Light</value></data>
+  <data name="ThemeDark" xml:space="preserve"><value>Dark</value></data>
+  <data name="RecentWorkspaces" xml:space="preserve"><value>Recent this session</value></data>
+  <data name="OpenRecentWorkspace" xml:space="preserve"><value>Open selection</value></data>
   <data name="OpenDocument" xml:space="preserve"><value>Open document</value></data>
   <data name="BrowseLoading" xml:space="preserve"><value>Reading document list …</value></data>
   <data name="BrowseEmpty" xml:space="preserve"><value>This source contains no supported Markdown documents.</value></data>

@@ -75,6 +75,12 @@ public enum UiLanguage
 /// <param name="SearchSelectedSources">Label for restricting search to checked sources.</param>
 /// <param name="SearchSourceFilterHeading">Heading for the source filter.</param>
 /// <param name="SearchNoSourcesSelected">Status shown when selected-source mode has no checked source.</param>
+/// <param name="ThemeLabel">Accessible label for the window theme selector.</param>
+/// <param name="ThemeSystem">Label for following the system theme.</param>
+/// <param name="ThemeLight">Label for the light theme.</param>
+/// <param name="ThemeDark">Label for the dark theme.</param>
+/// <param name="RecentWorkspaces">Heading for recently opened workspaces in this application session.</param>
+/// <param name="OpenRecentWorkspace">Explicit action to open the selected recent workspace.</param>
 public sealed record WorkspaceCopy(
     string AppTitle,
     string WorkspaceLabel,
@@ -140,7 +146,13 @@ public sealed record WorkspaceCopy(
     string SearchAllSources,
     string SearchSelectedSources,
     string SearchSourceFilterHeading,
-    string SearchNoSourcesSelected)
+    string SearchNoSourcesSelected,
+    string ThemeLabel,
+    string ThemeSystem,
+    string ThemeLight,
+    string ThemeDark,
+    string RecentWorkspaces,
+    string OpenRecentWorkspace)
 {
     /// <summary>Returns the shell text from the localized resources for the requested language.</summary>
     /// <param name="language">The selected interface language.</param>
@@ -219,6 +231,12 @@ public sealed record WorkspaceCopy(
             WorkspaceResources.GetString(nameof(SearchAllSources), culture),
             WorkspaceResources.GetString(nameof(SearchSelectedSources), culture),
             WorkspaceResources.GetString(nameof(SearchSourceFilterHeading), culture),
-            WorkspaceResources.GetString(nameof(SearchNoSourcesSelected), culture));
+            WorkspaceResources.GetString(nameof(SearchNoSourcesSelected), culture),
+            WorkspaceResources.GetString(nameof(ThemeLabel), culture),
+            WorkspaceResources.GetString(nameof(ThemeSystem), culture),
+            WorkspaceResources.GetString(nameof(ThemeLight), culture),
+            WorkspaceResources.GetString(nameof(ThemeDark), culture),
+            WorkspaceResources.GetString(nameof(RecentWorkspaces), culture),
+            WorkspaceResources.GetString(nameof(OpenRecentWorkspace), culture));
     }
 }

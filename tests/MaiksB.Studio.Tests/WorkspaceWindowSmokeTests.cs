@@ -5,12 +5,16 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Documents;
+using Avalonia.Controls.Templates;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Avalonia.ReactiveUI;
+using Avalonia.Input;
+using Avalonia.Styling;
+using Avalonia.Automation;
 using MaiksB.Studio.ViewModels;
 using MaiksB.Studio.Core.Workspaces;
 using MaiksB.Studio.Core.Sources;
@@ -230,6 +234,203 @@ public sealed class WorkspaceWindowSmokeTests
             if (window.IsVisible) window.Close();
             Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
             DeactivateWindowOperations(modules.Workspace);
+        }
+    }
+
+    /// <summary>Recent selection is inert until explicit open; the real shell applies accessible, localized theme choices.</summary>
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task RecentWorkspaceRequiresExplicitOpenAndThemeSelectorIsLocalizedAndFocusable()
+    {
+        SetupHeadless();
+        using var workspaceA = new TemporaryDirectory();
+        using var workspaceB = new TemporaryDirectory();
+        using var workspaceC = new TemporaryDirectory();
+        using var sourceA = new TemporaryDirectory();
+        const string repeatedWorkspaceName = "workspace-with-a-deliberately-long-display-name-0123456789";
+        var workspacePathA = Path.Combine(workspaceA.Path, "a", "team", repeatedWorkspaceName);
+        var workspacePathB = Path.Combine(workspaceB.Path, "b", "team", repeatedWorkspaceName);
+        var workspacePathC = Path.Combine(workspaceC.Path, "c", repeatedWorkspaceName + " — team (1)");
+        Directory.CreateDirectory(workspacePathA);
+        Directory.CreateDirectory(workspacePathB);
+        Directory.CreateDirectory(workspacePathC);
+        await File.WriteAllTextAsync(Path.Combine(sourceA.Path, "synthetic.md"), "synthetic source grant");
+        Assert.Empty(WorkspaceViewModelFixture.Create().Workspace.RecentWorkspaces);
+        var modules = WorkspaceViewModelFixture.Create();
+        var workspace = modules.Workspace;
+        await workspace.OpenWorkspaceAsync(workspacePathA);
+        await modules.SourceManager.ImportFolderAsync(sourceA.Path);
+        var importedGrant = Assert.Single(modules.SourceManager.Sources);
+        modules.SourceManager.SelectedSource = importedGrant;
+        await modules.SourceManager.RevokeSelectedSourceAsync();
+        var revokedSession = Assert.IsAssignableFrom<IWorkspaceSession>(workspace.Presentation.CaptureOwner().Session);
+        var revokedReader = Assert.IsAssignableFrom<IWorkspaceSourceGrantReader>(revokedSession);
+        var revokedGrant = Assert.Single(await revokedReader.ReadSourceGrantsAsync(revokedSession.Id, CancellationToken.None));
+        Assert.False(revokedGrant.IsEnabled);
+        await workspace.OpenWorkspaceAsync(workspacePathB);
+        await workspace.OpenWorkspaceAsync(workspacePathC);
+        Assert.Equal(new[] { Path.GetFullPath(workspacePathC), Path.GetFullPath(workspacePathB), Path.GetFullPath(workspacePathA) },
+            workspace.RecentWorkspaces.Select(item => item.Root));
+        Assert.Null(workspace.SelectedRecentWorkspace);
+        Assert.Equal(Path.GetFullPath(workspacePathC), workspace.WorkspacePath);
+
+        var window = new MainWindow(workspace, modules.Search, modules.Document, modules.SourceManager);
+        window.Width = 560;
+        window.Height = 400;
+        try
+        {
+            window.Show();
+            LayoutWindow(window);
+            var recentSelector = window.FindControl<WorkspaceView>("WorkspaceSelectionView")!
+                .FindControl<ComboBox>("RecentWorkspaceSelector")!;
+            var openRecentButton = window.FindControl<WorkspaceView>("WorkspaceSelectionView")!
+                .FindControl<Button>("OpenRecentWorkspaceButton")!;
+            var openWorkspaceButton = window.FindControl<WorkspaceView>("WorkspaceSelectionView")!
+                .FindControl<Button>("OpenWorkspaceButton")!;
+            var languageButton = window.FindControl<Button>("LanguageButton")!;
+            var themeSelector = window.FindControl<ComboBox>("ThemeModeSelector")!;
+            Assert.Equal("Zuletzt in dieser Sitzung", AutomationProperties.GetName(recentSelector));
+            Assert.Equal("Auswahl öffnen", AutomationProperties.GetName(openRecentButton));
+            Assert.Equal("Erscheinungsbild", AutomationProperties.GetName(themeSelector));
+            Assert.Equal(0, themeSelector.SelectedIndex);
+
+            var recentLabels = workspace.RecentWorkspaces.Select(item => item.DisplayName).ToArray();
+            Assert.Equal(new[]
+            {
+                $"1 · {repeatedWorkspaceName} — team (1)",
+                $"2 · {repeatedWorkspaceName}",
+                $"3 · {repeatedWorkspaceName}"
+            }, recentLabels);
+            Assert.Equal(recentLabels.Length, recentLabels.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+            Assert.DoesNotContain(workspaceA.Path, string.Join("\n", recentLabels), StringComparison.Ordinal);
+            Assert.DoesNotContain(workspaceB.Path, string.Join("\n", recentLabels), StringComparison.Ordinal);
+            Assert.DoesNotContain(workspaceC.Path, string.Join("\n", recentLabels), StringComparison.Ordinal);
+            var workspaceView = window.FindControl<WorkspaceView>("WorkspaceSelectionView")!;
+            Assert.True(workspaceView.Bounds.Width <= 230);
+            foreach (var control in new Control[] { openWorkspaceButton, recentSelector, openRecentButton, languageButton, themeSelector })
+                AssertControlWithinClient(control, window);
+
+            var expectedRecent = workspace.RecentWorkspaces.Single(item => item.Root == Path.GetFullPath(workspacePathA));
+            recentSelector.SelectedItem = expectedRecent;
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            LayoutWindow(window);
+            Assert.Same(expectedRecent, workspace.SelectedRecentWorkspace);
+            var recentItemTemplate = Assert.IsAssignableFrom<IRecyclingDataTemplate>(recentSelector.ItemTemplate);
+            var displayedRecentLabel = Assert.IsType<TextBlock>(recentItemTemplate.Build(expectedRecent, null));
+            displayedRecentLabel.DataContext = expectedRecent;
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            displayedRecentLabel.Measure(new Size(recentSelector.Bounds.Width, 32));
+            displayedRecentLabel.Arrange(new Rect(0, 0, recentSelector.Bounds.Width, 32));
+            Assert.Equal(expectedRecent.DisplayName, displayedRecentLabel.Text);
+            Assert.Equal(expectedRecent.DisplayName, AutomationProperties.GetName(displayedRecentLabel));
+            Assert.True(displayedRecentLabel.Bounds.Width <= recentSelector.Bounds.Width);
+            var selectableItem = new ComboBoxItem { DataContext = expectedRecent, Content = expectedRecent };
+            var accessibleSelector = new ComboBox();
+            accessibleSelector.Items.Add(selectableItem);
+            accessibleSelector.SelectedItem = selectableItem;
+            var workspaceLayout = Assert.IsType<StackPanel>(workspaceView.Content);
+            workspaceLayout.Children.Add(accessibleSelector);
+            try
+            {
+                LayoutWindow(window);
+                Assert.Same(selectableItem, accessibleSelector.SelectedItem);
+                Assert.Equal(expectedRecent.DisplayName, AutomationProperties.GetName(selectableItem));
+            }
+            finally
+            {
+                workspaceLayout.Children.Remove(accessibleSelector);
+                LayoutWindow(window);
+            }
+            Assert.Equal(Path.GetFullPath(workspacePathC), workspace.WorkspacePath);
+            Assert.True(workspace.IsWorkspaceOpen);
+            Assert.True(openRecentButton.IsEnabled);
+
+            openWorkspaceButton.Focus(NavigationMethod.Tab, KeyModifiers.None);
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+            Assert.True(openWorkspaceButton.IsFocused);
+            window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "\t");
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+            Assert.True(recentSelector.IsFocused);
+            window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "\t");
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+            Assert.True(openRecentButton.IsFocused);
+            window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "\t");
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+            Assert.True(languageButton.IsFocused);
+            Assert.Equal(Path.GetFullPath(workspacePathC), workspace.WorkspacePath);
+            await ExecuteBoundCommand(languageButton.Command!);
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            Assert.Equal(UiLanguage.English, workspace.Language);
+            Assert.Equal("Appearance", AutomationProperties.GetName(themeSelector));
+            Assert.Equal("Recent this session", AutomationProperties.GetName(recentSelector));
+            await ExecuteBoundCommand(languageButton.Command!);
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            Assert.Equal(UiLanguage.Deutsch, workspace.Language);
+            var remainingTabStops = window.GetVisualDescendants().OfType<Control>()
+                .Count(control => control.IsTabStop && control.IsEnabled && control.IsVisible);
+            for (var index = 0; index < remainingTabStops && !themeSelector.IsFocused; index++)
+            {
+                window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "\t");
+                Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+            }
+            Assert.True(themeSelector.IsFocused, "Keyboard traversal from the language action must reach the theme selector.");
+
+            await ExecuteBoundCommand(openRecentButton.Command!);
+            Assert.Equal(Path.GetFullPath(workspacePathA), workspace.WorkspacePath);
+            Assert.Equal(new[] { Path.GetFullPath(workspacePathA), Path.GetFullPath(workspacePathC), Path.GetFullPath(workspacePathB) },
+                workspace.RecentWorkspaces.Select(item => item.Root));
+            Assert.Empty(modules.SourceManager.Sources);
+            var reopenedSession = Assert.IsAssignableFrom<IWorkspaceSession>(workspace.Presentation.CaptureOwner().Session);
+            var reopenedReader = Assert.IsAssignableFrom<IWorkspaceSourceGrantReader>(reopenedSession);
+            var reopenedGrant = Assert.Single(await reopenedReader.ReadSourceGrantsAsync(reopenedSession.Id, CancellationToken.None));
+            Assert.Equal(revokedGrant.SourceId, reopenedGrant.SourceId);
+            Assert.False(reopenedGrant.IsEnabled);
+            Assert.Empty(await WorkspaceTestGrantReader.ReadEnabledAsync(reopenedSession, CancellationToken.None));
+
+            themeSelector.Focus(NavigationMethod.Tab, KeyModifiers.None);
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+            Assert.True(themeSelector.Focusable);
+            Assert.True(themeSelector.IsTabStop);
+            Assert.True(themeSelector.IsFocused);
+            Assert.Equal("System", ((ComboBoxItem)themeSelector.Items[0]!).Content);
+
+            themeSelector.SelectedIndex = 2;
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            Assert.Equal(DesktopThemeMode.Dark, ((DesktopShellViewModel)window.DataContext!).ThemeMode);
+            Assert.Equal(ThemeVariant.Dark, window.RequestedThemeVariant);
+            Assert.Equal(ThemeVariant.Dark, window.ActualThemeVariant);
+
+            workspace.Language = UiLanguage.English;
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            LayoutWindow(window);
+            Assert.Equal("Appearance", AutomationProperties.GetName(themeSelector));
+            Assert.Equal("Recent this session", AutomationProperties.GetName(recentSelector));
+            Assert.Equal("Open selection", AutomationProperties.GetName(openRecentButton));
+            Assert.Equal("Dark", ((ComboBoxItem)themeSelector.Items[2]!).Content);
+            Assert.Equal(2, themeSelector.SelectedIndex);
+
+            themeSelector.SelectedIndex = 1;
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            Assert.Equal(ThemeVariant.Light, window.RequestedThemeVariant);
+            Assert.Equal(ThemeVariant.Light, window.ActualThemeVariant);
+            workspace.Language = UiLanguage.Deutsch;
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            Assert.Equal("Erscheinungsbild", AutomationProperties.GetName(themeSelector));
+            Assert.Equal("Zuletzt in dieser Sitzung", AutomationProperties.GetName(recentSelector));
+            Assert.Equal("Auswahl öffnen", AutomationProperties.GetName(openRecentButton));
+            Assert.Equal(1, themeSelector.SelectedIndex);
+            Assert.Equal("Hell", ((ComboBoxItem)themeSelector.Items[1]!).Content);
+
+            themeSelector.SelectedIndex = 0;
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            Assert.Equal(ThemeVariant.Default, window.RequestedThemeVariant);
+        }
+        finally
+        {
+            if (window.IsVisible) window.Close();
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            DeactivateWindowOperations(workspace);
+            await modules.SourceManager.DisposeWatchersAsync();
         }
     }
 

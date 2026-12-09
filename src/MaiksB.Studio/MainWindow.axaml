@@ -14,8 +14,9 @@
     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
       <TextBlock FontSize="22" FontWeight="SemiBold" Text="{Binding Workspace.Copy.AppTitle}" />
       <Grid Grid.Column="1" ColumnDefinitions="Auto,Auto" ColumnSpacing="10">
-        <views:WorkspaceView x:Name="WorkspaceSelectionView" />
-        <Button Grid.Column="1" x:Name="LanguageButton" Command="{Binding Workspace.ToggleLanguage}">
+        <views:WorkspaceView x:Name="WorkspaceSelectionView" MaxWidth="230" />
+        <Button Grid.Column="1" x:Name="LanguageButton" Command="{Binding Workspace.ToggleLanguage}"
+              AutomationProperties.Name="{Binding Workspace.Copy.LanguageButton}">
           <TextBlock Text="{Binding Workspace.Copy.LanguageButton}" />
         </Button>
       </Grid>
@@ -34,6 +35,17 @@
         <views:DocumentView x:Name="DocumentView" Grid.Column="1" />
       </Grid>
     </Border>
-    <TextBlock x:Name="ShutdownStatus" Grid.Row="3" IsVisible="False" TextWrapping="Wrap" />
+    <Grid Grid.Row="3" ColumnDefinitions="Auto,*" ColumnSpacing="12">
+      <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+        <TextBlock VerticalAlignment="Center" Text="{Binding Workspace.Copy.ThemeLabel}" />
+        <ComboBox x:Name="ThemeModeSelector" Width="150" SelectedIndex="{Binding SelectedThemeIndex, Mode=TwoWay}"
+                  AutomationProperties.Name="{Binding Workspace.Copy.ThemeLabel}">
+          <ComboBoxItem Content="{Binding Workspace.Copy.ThemeSystem}" />
+          <ComboBoxItem Content="{Binding Workspace.Copy.ThemeLight}" />
+          <ComboBoxItem Content="{Binding Workspace.Copy.ThemeDark}" />
+        </ComboBox>
+      </StackPanel>
+      <TextBlock x:Name="ShutdownStatus" Grid.Column="1" IsVisible="False" TextWrapping="Wrap" />
+    </Grid>
   </Grid>
 </rxui:ReactiveWindow>

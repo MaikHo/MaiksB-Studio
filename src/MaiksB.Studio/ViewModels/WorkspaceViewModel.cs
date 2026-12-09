@@ -6,6 +6,7 @@ using ReactiveUI;
 using System.Reactive.Disposables;
 using MaiksB.Studio.Core.Workspaces;
 using MaiksB.Studio.Sources;
+using System.Collections.ObjectModel;
 
 namespace MaiksB.Studio.ViewModels;
 
@@ -18,8 +19,12 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
     private readonly IUiDispatcher _uiDispatcher;
     private readonly Action<WorkspaceOpenPresentation> _applyWorkspaceAdoption;
     private readonly object _openGate = new();
+    private readonly ObservableCollection<RecentWorkspaceEntry> _recentWorkspaceItems = [];
+    private readonly ReadOnlyObservableCollection<RecentWorkspaceEntry> _recentWorkspaces;
     private int _openAttempt;
     private WorkspaceOperationError? _operationError;
+    private RecentWorkspaceEntry? _selectedRecentWorkspace;
+    private const int RecentWorkspaceLimit = 5;
 
     /// <summary>Safe presentation category for the most recent workspace-opening failure.</summary>
     public enum WorkspaceOperationError
@@ -40,12 +45,18 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
         _operations = operations ?? throw new ArgumentNullException(nameof(operations));
         _uiDispatcher = uiDispatcher ?? throw new ArgumentNullException(nameof(uiDispatcher));
         _applyWorkspaceAdoption = applyWorkspaceAdoption ?? throw new ArgumentNullException(nameof(applyWorkspaceAdoption));
+        _recentWorkspaces = new ReadOnlyObservableCollection<RecentWorkspaceEntry>(_recentWorkspaceItems);
+        _recentWorkspaceItems.CollectionChanged += (_, _) => this.RaisePropertyChanged(nameof(HasRecentWorkspaces));
         ToggleLanguage = ReactiveCommand.Create(() =>
         {
             _presentation.Language = _presentation.Language == UiLanguage.Deutsch ? UiLanguage.English : UiLanguage.Deutsch;
         });
         OpenWorkspaceCommand = ReactiveCommand.CreateFromTask(OpenWorkspaceFromPickerAsync,
             _operations.WhenAnyValue(owner => owner.IsBusy).Select(busy => !busy));
+        OpenRecentWorkspaceCommand = ReactiveCommand.CreateFromTask(OpenRecentWorkspaceAsync,
+            _operations.WhenAnyValue(owner => owner.IsBusy)
+                .CombineLatest(this.WhenAnyValue(owner => owner.SelectedRecentWorkspace),
+                    (busy, selected) => !busy && selected is not null));
 
         this.WhenActivated(disposables =>
         {
@@ -55,6 +66,8 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
                     this.RaisePropertyChanged(nameof(Copy));
                     this.RaisePropertyChanged(nameof(WorkspaceHeader));
                     this.RaisePropertyChanged(nameof(OpenWorkspaceLabel));
+                    this.RaisePropertyChanged(nameof(RecentWorkspacesLabel));
+                    this.RaisePropertyChanged(nameof(OpenRecentWorkspaceLabel));
                     this.RaisePropertyChanged(nameof(Status));
                 })
                 .DisposeWith(disposables);
@@ -81,6 +94,9 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
     /// <summary>Opens a folder explicitly selected by the user.</summary>
     public ReactiveCommand<Unit, Unit> OpenWorkspaceCommand { get; }
 
+    /// <summary>Explicitly opens the selected session-local recent workspace.</summary>
+    public ReactiveCommand<Unit, Unit> OpenRecentWorkspaceCommand { get; }
+
     /// <summary>Switches the shared window language between German and English.</summary>
     public ReactiveCommand<Unit, Unit> ToggleLanguage { get; }
 
@@ -102,6 +118,25 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
 
     /// <summary>Localized explicit workspace-open action.</summary>
     public string OpenWorkspaceLabel => Copy.OpenWorkspace;
+
+    /// <summary>Session-local list of workspaces opened successfully by explicit user action.</summary>
+    public ReadOnlyObservableCollection<RecentWorkspaceEntry> RecentWorkspaces => _recentWorkspaces;
+
+    /// <summary>Whether a workspace has been opened successfully during this application session.</summary>
+    public bool HasRecentWorkspaces => _recentWorkspaceItems.Count > 0;
+
+    /// <summary>Currently highlighted recent item; highlighting alone never opens or activates it.</summary>
+    public RecentWorkspaceEntry? SelectedRecentWorkspace
+    {
+        get => _selectedRecentWorkspace;
+        set => this.RaiseAndSetIfChanged(ref _selectedRecentWorkspace, value);
+    }
+
+    /// <summary>Localized heading for recent workspaces held only during the current application session.</summary>
+    public string RecentWorkspacesLabel => Copy.RecentWorkspaces;
+
+    /// <summary>Localized explicit action for opening the selected recent workspace.</summary>
+    public string OpenRecentWorkspaceLabel => Copy.OpenRecentWorkspace;
 
     /// <summary>Whether a workspace owner is currently published.</summary>
     public bool IsWorkspaceOpen => _presentation.CaptureOwner().Session is not null;
@@ -176,8 +211,12 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
                 if (!committed) return;
                 try
                 {
-                    _applyWorkspaceAdoption(new WorkspaceOpenPresentation(preparation.Root,
-                        preparation.RevocationCleanupCandidates, preparation.RevocationCleanupStateUnknown));
+                    try
+                    {
+                        _applyWorkspaceAdoption(new WorkspaceOpenPresentation(preparation.Root,
+                            preparation.RevocationCleanupCandidates, preparation.RevocationCleanupStateUnknown));
+                    }
+                    finally { RecordRecentWorkspace(preparation.Root); }
                 }
                 finally
                 {
@@ -210,6 +249,45 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
             ? WorkspaceOperationError.Expected
             : WorkspaceOperationError.Unexpected;
 
+    private Task OpenRecentWorkspaceAsync(CancellationToken commandToken)
+    {
+        var selected = SelectedRecentWorkspace;
+        if (selected is null) return Task.CompletedTask;
+        return _operations.RunAsync(async (token, session) =>
+        {
+            await OpenWorkspaceCoreAsync(selected.Root, token, session);
+        }, commandToken, (error, session, token) =>
+        {
+            if (!_operations.CanApply(session, token)) return;
+            OperationError = Classify(error);
+        }, () => OperationError = null);
+    }
+
+    private void RecordRecentWorkspace(string root)
+    {
+        var canonicalRoot = Path.GetFullPath(root);
+        var roots = _recentWorkspaceItems.Select(item => item.Root)
+            .Where(existing => !string.Equals(existing, canonicalRoot, StringComparison.Ordinal))
+            .Prepend(canonicalRoot)
+            .Take(RecentWorkspaceLimit)
+            .ToArray();
+        var displayNames = roots.Select(path => Path.GetFileName(Path.TrimEndingDirectorySeparator(path)))
+            .Select(name => string.IsNullOrEmpty(name) ? Copy.EmptyTitle : name)
+            .ToArray();
+        _recentWorkspaceItems.Clear();
+        for (var index = 0; index < roots.Length; index++)
+        {
+            // The position makes every option distinguishable, including real
+            // folder names that resemble generated labels. Keep it first so
+            // ellipsis cannot hide the only distinguishing part.
+            _recentWorkspaceItems.Add(new RecentWorkspaceEntry(roots[index], $"{index + 1} · {displayNames[index]}"));
+        }
+
+        if (_selectedRecentWorkspace is not null)
+            SelectedRecentWorkspace = _recentWorkspaceItems.FirstOrDefault(item =>
+                string.Equals(item.Root, _selectedRecentWorkspace.Root, StringComparison.Ordinal));
+    }
+
     private bool IsCurrentOpenAttempt(int attempt)
     {
         lock (_openGate) return attempt == _openAttempt;
@@ -225,6 +303,9 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
         return Task.CompletedTask;
     }
 }
+
+/// <summary>Safe display name and local root retained only for explicit opening during this application session.</summary>
+public sealed record RecentWorkspaceEntry(string Root, string DisplayName);
 
 /// <summary>Request passed from the workspace command to the window-owned native picker.</summary>
 public sealed record WorkspacePickerRequest(CancellationToken CancellationToken);
