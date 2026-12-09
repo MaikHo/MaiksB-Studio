@@ -31,9 +31,10 @@ public enum OpenSearchHitDisposition
 /// <param name="Document">The exact relative-path document whose revision was checked.</param>
 /// <param name="ScanStatus">A safe scan category for unavailable scans.</param>
 /// <param name="OpenedWorkspaceId">The explicitly validated workspace on a successful open result.</param>
+/// <param name="OpenedDocumentIdentity">Minimal identity and revision emitted by a successful open.</param>
 public sealed record OpenSearchHitResult(OpenSearchHitDisposition Disposition, SourceGrant? Grant = null,
     MarkdownScanResult? Scan = null, MarkdownDocument? Document = null, ScanStatus? ScanStatus = null,
-    string? OpenedWorkspaceId = null);
+    string? OpenedWorkspaceId = null, OpenedSourceDocumentIdentity? OpenedDocumentIdentity = null);
 
 /// <summary>Checks a search hit against explicit workspace/source authority and one complete bounded scan.</summary>
 public sealed class OpenSearchHit
@@ -57,7 +58,7 @@ public sealed class OpenSearchHit
         if (string.IsNullOrWhiteSpace(workspaceId) ||
             !string.Equals(session.WorkspaceId, workspaceId, StringComparison.Ordinal) ||
             !string.Equals(hit.WorkspaceId, workspaceId, StringComparison.Ordinal) ||
-            string.IsNullOrWhiteSpace(hit.SourceId) || string.IsNullOrWhiteSpace(hit.RelativePath) ||
+            string.IsNullOrWhiteSpace(hit.SourceId) || !SourceDocumentPathRules.IsCanonical(hit.RelativePath) ||
             string.IsNullOrWhiteSpace(hit.Revision))
             return new(OpenSearchHitDisposition.NotAuthorized);
 
@@ -92,15 +93,24 @@ public sealed class OpenSearchHit
                 return new(OpenSearchHitDisposition.Unavailable, currentGrant, ScanStatus: ScanStatus.Failed);
 
             var documents = Array.AsReadOnly(scan.Documents.ToArray());
-            var document = documents.FirstOrDefault(item => string.Equals(item.RelativePath, hit.RelativePath, StringComparison.Ordinal));
+            var matchingDocuments = documents.Where(item =>
+                string.Equals(item.RelativePath, hit.RelativePath, StringComparison.Ordinal)).ToArray();
             if (cancellationToken.IsCancellationRequested)
                 return new(OpenSearchHitDisposition.Cancelled);
-            if (document is null || !string.Equals(DocumentRevision.Compute(document.Content), hit.Revision, StringComparison.Ordinal))
+            if (matchingDocuments.Length != 1)
+                return new(OpenSearchHitDisposition.Stale, currentGrant);
+
+            var document = matchingDocuments[0];
+            if (!string.Equals(DocumentRevision.Compute(document.Content), hit.Revision, StringComparison.Ordinal))
+                return new(OpenSearchHitDisposition.Stale, currentGrant);
+            if (!OpenedSourceDocumentIdentity.TryCreate(workspaceId, currentGrant.SourceId,
+                    document.RelativePath, hit.Revision, out var openedDocumentIdentity))
                 return new(OpenSearchHitDisposition.Stale, currentGrant);
 
             var boundScan = scan with { Documents = documents, SourcePath = currentGrant.Root };
             return new(OpenSearchHitDisposition.Opened, currentGrant, boundScan, document,
-                ScanStatus: ScanStatus.Complete, OpenedWorkspaceId: workspaceId);
+                ScanStatus: ScanStatus.Complete, OpenedWorkspaceId: workspaceId,
+                OpenedDocumentIdentity: openedDocumentIdentity);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -141,6 +151,6 @@ public static class DocumentRevision
     public static string Compute(string content)
     {
         ArgumentNullException.ThrowIfNull(content);
-        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(content))).ToLowerInvariant();
+        return OpenedSourceDocumentIdentity.ComputeRevision(content);
     }
 }
