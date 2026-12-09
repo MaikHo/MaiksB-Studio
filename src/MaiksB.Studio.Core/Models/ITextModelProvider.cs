@@ -2,7 +2,7 @@ namespace MaiksB.Studio.Core.Models;
 
 /// <summary>Describes a selectable text-generation model without provider-specific metadata.</summary>
 /// <param name="Id">Opaque identifier understood only by its provider.</param>
-/// <param name="DisplayName">A safe display label supplied by the provider.</param>
+/// <param name="DisplayName">The provider-reported label; consumers must render it as text.</param>
 public sealed record TextModel(string Id, string DisplayName);
 
 /// <summary>Connection status returned by a prompt-free provider check.</summary>
