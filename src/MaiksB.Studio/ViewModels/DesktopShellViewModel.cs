@@ -15,6 +15,7 @@ public sealed class DesktopShellViewModel : ReactiveObject
         Search = search ?? throw new ArgumentNullException(nameof(search));
         Sources = sources ?? throw new ArgumentNullException(nameof(sources));
         Document = document ?? throw new ArgumentNullException(nameof(document));
+        Setup = new WorkspaceSetupViewModel(Workspace);
     }
 
     /// <summary>Workspace module composed into the shell.</summary>
@@ -25,6 +26,9 @@ public sealed class DesktopShellViewModel : ReactiveObject
     public SourceManagerViewModel Sources { get; }
     /// <summary>Document module composed into the shell.</summary>
     public DocumentViewModel Document { get; }
+
+    /// <summary>Explicit two-step workspace setup using the existing workspace and source commands.</summary>
+    public WorkspaceSetupViewModel Setup { get; }
 
     /// <summary>Window-local appearance choice; System is the default on every application launch.</summary>
     public DesktopThemeMode ThemeMode

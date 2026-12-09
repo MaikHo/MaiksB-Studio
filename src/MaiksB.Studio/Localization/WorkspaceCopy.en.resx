@@ -62,6 +62,14 @@
   <data name="ThemeDark" xml:space="preserve"><value>Dark</value></data>
   <data name="RecentWorkspaces" xml:space="preserve"><value>Recent this session</value></data>
   <data name="OpenRecentWorkspace" xml:space="preserve"><value>Open selection</value></data>
+  <data name="SetupEntry" xml:space="preserve"><value>Set up…</value></data>
+  <data name="SetupTitle" xml:space="preserve"><value>Set up workspace</value></data>
+  <data name="SetupWorkspaceStep" xml:space="preserve"><value>1. Choose a workspace</value></data>
+  <data name="SetupSourcesStep" xml:space="preserve"><value>2. Local sources (optional)</value></data>
+  <data name="SetupSourcesExplanation" xml:space="preserve"><value>A workspace that has opened successfully stays open if you cancel setup. Any sources already added are not undone.</value></data>
+  <data name="SetupFinish" xml:space="preserve"><value>Done</value></data>
+  <data name="SetupCancel" xml:space="preserve"><value>Close setup</value></data>
+  <data name="SetupCancelOperation" xml:space="preserve"><value>Cancel active operation</value></data>
   <data name="OpenDocument" xml:space="preserve"><value>Open document</value></data>
   <data name="BrowseLoading" xml:space="preserve"><value>Reading document list …</value></data>
   <data name="BrowseEmpty" xml:space="preserve"><value>This source contains no supported Markdown documents.</value></data>

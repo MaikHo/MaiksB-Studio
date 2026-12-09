@@ -81,6 +81,14 @@ public enum UiLanguage
 /// <param name="ThemeDark">Label for the dark theme.</param>
 /// <param name="RecentWorkspaces">Heading for recently opened workspaces in this application session.</param>
 /// <param name="OpenRecentWorkspace">Explicit action to open the selected recent workspace.</param>
+/// <param name="SetupEntry">Action that opens the guided workspace setup.</param>
+/// <param name="SetupTitle">Title of the setup overlay.</param>
+/// <param name="SetupWorkspaceStep">Heading for explicit workspace selection.</param>
+/// <param name="SetupSourcesStep">Heading for the optional local source step.</param>
+/// <param name="SetupSourcesExplanation">Explains that completed operations are not rolled back by closing setup.</param>
+/// <param name="SetupFinish">Action to finish optional setup.</param>
+/// <param name="SetupCancel">Action to close the setup overlay.</param>
+/// <param name="SetupCancelOperation">Action to cancel the active shared operation.</param>
 public sealed record WorkspaceCopy(
     string AppTitle,
     string WorkspaceLabel,
@@ -152,7 +160,15 @@ public sealed record WorkspaceCopy(
     string ThemeLight,
     string ThemeDark,
     string RecentWorkspaces,
-    string OpenRecentWorkspace)
+    string OpenRecentWorkspace,
+    string SetupEntry,
+    string SetupTitle,
+    string SetupWorkspaceStep,
+    string SetupSourcesStep,
+    string SetupSourcesExplanation,
+    string SetupFinish,
+    string SetupCancel,
+    string SetupCancelOperation)
 {
     /// <summary>Returns the shell text from the localized resources for the requested language.</summary>
     /// <param name="language">The selected interface language.</param>
@@ -237,6 +253,14 @@ public sealed record WorkspaceCopy(
             WorkspaceResources.GetString(nameof(ThemeLight), culture),
             WorkspaceResources.GetString(nameof(ThemeDark), culture),
             WorkspaceResources.GetString(nameof(RecentWorkspaces), culture),
-            WorkspaceResources.GetString(nameof(OpenRecentWorkspace), culture));
+            WorkspaceResources.GetString(nameof(OpenRecentWorkspace), culture),
+            WorkspaceResources.GetString(nameof(SetupEntry), culture),
+            WorkspaceResources.GetString(nameof(SetupTitle), culture),
+            WorkspaceResources.GetString(nameof(SetupWorkspaceStep), culture),
+            WorkspaceResources.GetString(nameof(SetupSourcesStep), culture),
+            WorkspaceResources.GetString(nameof(SetupSourcesExplanation), culture),
+            WorkspaceResources.GetString(nameof(SetupFinish), culture),
+            WorkspaceResources.GetString(nameof(SetupCancel), culture),
+            WorkspaceResources.GetString(nameof(SetupCancelOperation), culture));
     }
 }

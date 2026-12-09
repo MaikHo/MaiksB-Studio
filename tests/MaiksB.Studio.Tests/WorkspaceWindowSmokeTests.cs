@@ -142,6 +142,158 @@ public sealed class WorkspaceWindowSmokeTests
         }
     }
 
+    /// <summary>Guided setup delegates to existing commands and keeps completed steps after later cancellation.</summary>
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task GuidedSetupUsesExistingWorkspaceAndSourceCommandsWithoutUndoingCompletedSteps()
+    {
+        SetupHeadless();
+        using var revokedWorkspace = new TemporaryDirectory();
+        using var revokedSource = new TemporaryDirectory();
+        using var activeWorkspace = new TemporaryDirectory();
+        using var newSource = new TemporaryDirectory();
+        await File.WriteAllTextAsync(Path.Combine(revokedSource.Path, "revoked.md"), "old disabled grant");
+        await File.WriteAllTextAsync(Path.Combine(newSource.Path, "allowed.md"), "new explicit grant");
+
+        var modules = WorkspaceViewModelFixture.Create();
+        var workspace = modules.Workspace;
+        var sources = modules.SourceManager;
+        await workspace.OpenWorkspaceAsync(revokedWorkspace.Path);
+        await sources.ImportFolderAsync(revokedSource.Path);
+        sources.SelectedSource = Assert.Single(sources.Sources);
+        await sources.RevokeSelectedSourceAsync();
+        var revokedOwner = Assert.IsAssignableFrom<IWorkspaceSession>(workspace.Presentation.CaptureOwner().Session);
+        var revokedReader = Assert.IsAssignableFrom<IWorkspaceSourceGrantReader>(revokedOwner);
+        var oldGrant = Assert.Single(await revokedReader.ReadSourceGrantsAsync(revokedOwner.Id, CancellationToken.None));
+        Assert.False(oldGrant.IsEnabled);
+        await workspace.OpenWorkspaceAsync(activeWorkspace.Path);
+
+        var picker = new CancellableFirstFolderPicker(null, revokedWorkspace.Path, null, revokedWorkspace.Path, newSource.Path);
+        var window = new MainWindow(workspace, modules.Search, modules.Document, sources, picker) { Width = 560, Height = 400 };
+        try
+        {
+            window.Show();
+            LayoutWindow(window);
+            var shell = Assert.IsType<DesktopShellViewModel>(window.DataContext);
+            var setup = shell.Setup;
+            var activeBefore = Assert.IsAssignableFrom<IWorkspaceSession>(workspace.Presentation.CaptureOwner().Session);
+            var setupEntry = window.FindControl<Button>("SetupEntryButton")!;
+            AssertControlWithinClient(setupEntry, window);
+            await ExecuteBoundCommand(setupEntry.Command!);
+            LayoutWindow(window);
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+            var setupOverlay = window.FindControl<Border>("SetupOverlay")!;
+            Assert.True(setupOverlay.IsVisible);
+            AssertControlWithinClient(setupOverlay, window);
+            Assert.Same(activeBefore, workspace.Presentation.CaptureOwner().Session);
+            Assert.Empty(sources.Sources);
+            Assert.True(window.FindControl<Button>("SetupChooseWorkspaceButton")!.IsFocused);
+
+            var pendingWorkspaceSelection = ExecuteBoundCommand(window.FindControl<Button>("SetupChooseWorkspaceButton")!.Command!);
+            await picker.FirstPickerEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            var cancelActiveOperation = window.FindControl<Button>("SetupCancelOperationButton")!;
+            Assert.True(cancelActiveOperation.IsVisible);
+            await ExecuteBoundCommand(cancelActiveOperation.Command!);
+            await pendingWorkspaceSelection.WaitAsync(TimeSpan.FromSeconds(3));
+            LayoutWindow(window);
+            Assert.False(workspace.Operations.IsBusy);
+            Assert.True(setup.IsWorkspaceStep);
+            Assert.Same(activeBefore, workspace.Presentation.CaptureOwner().Session);
+
+            await ExecuteBoundCommand(window.FindControl<Button>("SetupCloseButton")!.Command!);
+            LayoutWindow(window);
+            Assert.False(window.FindControl<Border>("SetupOverlay")!.IsVisible);
+            Assert.Same(activeBefore, workspace.Presentation.CaptureOwner().Session);
+            Assert.Equal(Path.GetFullPath(activeWorkspace.Path), workspace.WorkspacePath);
+
+            await ExecuteBoundCommand(setupEntry.Command!);
+            var chooseWorkspace = window.FindControl<Button>("SetupChooseWorkspaceButton")!;
+            await ExecuteBoundCommand(chooseWorkspace.Command!);
+            LayoutWindow(window);
+            Assert.Equal(2, picker.CallCount);
+            Assert.True(setup.IsOpen);
+            Assert.True(setup.IsWorkspaceStep);
+            Assert.Same(activeBefore, workspace.Presentation.CaptureOwner().Session);
+            Assert.Equal(Path.GetFullPath(activeWorkspace.Path), workspace.WorkspacePath);
+
+            await ExecuteBoundCommand(chooseWorkspace.Command!);
+            LayoutWindow(window);
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+            Assert.Equal(3, picker.CallCount);
+            Assert.True(setup.IsSourceStep);
+            Assert.Equal(Path.GetFullPath(revokedWorkspace.Path), workspace.WorkspacePath);
+            Assert.Empty(sources.Sources);
+            var reopened = Assert.IsAssignableFrom<IWorkspaceSession>(workspace.Presentation.CaptureOwner().Session);
+            var reopenedReader = Assert.IsAssignableFrom<IWorkspaceSourceGrantReader>(reopened);
+            var persistedRevokedGrant = Assert.Single(await reopenedReader.ReadSourceGrantsAsync(reopened.Id, CancellationToken.None));
+            Assert.Equal(oldGrant.SourceId, persistedRevokedGrant.SourceId);
+            Assert.False(persistedRevokedGrant.IsEnabled);
+
+            var trustNotice = window.FindControl<TextBlock>("SetupSourceTrustNotice")!;
+            var explanation = window.FindControl<TextBlock>("SetupSourcesExplanation")!;
+            var importButton = window.FindControl<Button>("SetupImportSourceButton")!;
+            Assert.True(trustNotice.IsVisible);
+            AssertControlWithinClient(trustNotice, window);
+            Assert.Equal(workspace.Copy.SourceTrustNotice, trustNotice.Text);
+            Assert.True(explanation.IsVisible);
+            AssertControlWithinClient(explanation, window);
+            Assert.Contains("nicht zurückgenommen", explanation.Text, StringComparison.Ordinal);
+            Assert.True(importButton.IsFocused);
+            AssertControlWithinClient(importButton, window);
+            AssertControlWithinClient(window.FindControl<Button>("SetupLanguageButton")!, window);
+            AssertControlWithinClient(window.FindControl<Button>("SetupCloseButton")!, window);
+
+            await ExecuteBoundCommand(window.FindControl<Button>("SetupLanguageButton")!.Command!);
+            LayoutWindow(window);
+            Assert.Equal(UiLanguage.English, workspace.Language);
+            Assert.Equal("Only folders you control. Untrusted concurrent writes are not detected or prevented.", trustNotice.Text);
+            Assert.Contains("are not undone", explanation.Text, StringComparison.Ordinal);
+            await ExecuteBoundCommand(window.FindControl<Button>("SetupLanguageButton")!.Command!);
+            LayoutWindow(window);
+            Assert.Equal(UiLanguage.Deutsch, workspace.Language);
+            Assert.Equal(workspace.Copy.SourceTrustNotice, trustNotice.Text);
+
+            await ExecuteBoundCommand(importButton.Command!);
+            Assert.Equal(4, picker.CallCount);
+            Assert.True(setup.IsOpen);
+            Assert.True(setup.IsSourceStep);
+            Assert.Empty(sources.Sources);
+            Assert.Equal(reopened.Id, Assert.IsAssignableFrom<IWorkspaceSession>(workspace.Presentation.CaptureOwner().Session).Id);
+
+            await ExecuteBoundCommand(window.FindControl<Button>("SetupCloseButton")!.Command!);
+            LayoutWindow(window);
+            Assert.False(window.FindControl<Border>("SetupOverlay")!.IsVisible);
+            Assert.Equal(reopened.Id, Assert.IsAssignableFrom<IWorkspaceSession>(workspace.Presentation.CaptureOwner().Session).Id);
+            Assert.Empty(sources.Sources);
+
+            await ExecuteBoundCommand(setupEntry.Command!);
+            await ExecuteBoundCommand(window.FindControl<Button>("SetupChooseWorkspaceButton")!.Command!);
+            LayoutWindow(window);
+            Assert.Equal(5, picker.CallCount);
+            Assert.True(setup.IsSourceStep);
+            Assert.Equal(reopened.Id, Assert.IsAssignableFrom<IWorkspaceSession>(workspace.Presentation.CaptureOwner().Session).Id);
+
+            await ExecuteBoundCommand(importButton.Command!);
+            Assert.Equal(6, picker.CallCount);
+            var addedGrant = Assert.Single(sources.Sources);
+            Assert.Equal(Path.GetFullPath(newSource.Path), addedGrant.Root);
+            var finish = window.FindControl<Button>("SetupFinishButton")!;
+            Assert.True(finish.IsVisible);
+            await ExecuteBoundCommand(finish.Command!);
+            LayoutWindow(window);
+            Assert.False(window.FindControl<Border>("SetupOverlay")!.IsVisible);
+            Assert.Equal(reopened.Id, Assert.IsAssignableFrom<IWorkspaceSession>(workspace.Presentation.CaptureOwner().Session).Id);
+            Assert.Equal(addedGrant.SourceId, Assert.Single(sources.Sources).SourceId);
+        }
+        finally
+        {
+            if (window.IsVisible) window.Close();
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            DeactivateWindowOperations(workspace);
+            await sources.DisposeWatchersAsync();
+        }
+    }
+
     /// <summary>The source trust reminder is visible before the picker and follows the live language switch.</summary>
     [AvaloniaFact]
     [Trait("Suite", "Headless")]
@@ -3047,6 +3199,27 @@ public sealed class WorkspaceWindowSmokeTests
         private int _next;
         public FolderPickerOperation PickFolderAsync(string title, CancellationToken cancellationToken) =>
             new(Task.FromResult<string?>(folders[_next++]));
+    }
+
+    private sealed class CancellableFirstFolderPicker(params string?[] folders) : IMarkdownFolderPicker
+    {
+        private int _calls;
+        public int CallCount => _calls;
+        public TaskCompletionSource FirstPickerEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public FolderPickerOperation PickFolderAsync(string title, CancellationToken cancellationToken) =>
+            new(PickFolderCoreAsync(cancellationToken));
+
+        private async Task<string?> PickFolderCoreAsync(CancellationToken cancellationToken)
+        {
+            var call = Interlocked.Increment(ref _calls);
+            if (call == 1)
+            {
+                FirstPickerEntered.TrySetResult();
+                await Task.Delay(Timeout.Infinite, cancellationToken);
+                return null;
+            }
+            return call - 2 < folders.Length ? folders[call - 2] : null;
+        }
     }
 
     private sealed class DelayedFolderPicker : IMarkdownFolderPicker
