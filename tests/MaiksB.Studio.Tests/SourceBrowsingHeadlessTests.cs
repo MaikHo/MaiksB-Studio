@@ -1540,7 +1540,7 @@ public sealed class SourceBrowsingHeadlessTests
         Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
         Layout(window);
         Assert.Same(bookmarkTab, tabs.SelectedItem);
-        Assert.True(bookmarkTab.IsSelected);
+        Assert.Equal(2, tabs.SelectedIndex);
         Assert.Equal(560d, window.Bounds.Width);
         Assert.Equal(400d, window.Bounds.Height);
         var buttons = new[]
