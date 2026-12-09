@@ -10,6 +10,8 @@ using MaiksB.Studio.Core.Sources;
 using MaiksB.Studio.Views;
 using System.Runtime.ExceptionServices;
 using ReactiveUI;
+using MaiksB.Studio.Core.Models;
+using MaiksB.Studio.Infrastructure.Models;
 
 namespace MaiksB.Studio;
 
@@ -35,6 +37,14 @@ public static class DesktopServices
         services.AddSingleton<IWorkspaceResourcesFactory, WorkspaceResourcesFactory>();
         services.AddSingleton<OpenWorkspace>();
         services.AddSingleton<RevokeSource>();
+        // These lazy singleton adapters have no startup request path. The local-provider
+        // presentation module resolves them only when explicitly requested by a host view.
+        services.AddSingleton<ITextModelProvider>(_ => new OllamaTextModelProvider(
+            new LocalModelProviderProfile(new Uri("http://127.0.0.1:11434/"), TimeSpan.FromSeconds(30))));
+        services.AddSingleton<ITextModelProvider>(_ => new LmStudioTextModelProvider(
+            new LocalModelProviderProfile(new Uri("http://127.0.0.1:1234/"), TimeSpan.FromSeconds(30))));
+        services.AddSingleton(provider => new TextModelProviderCatalog(provider.GetServices<ITextModelProvider>()));
+        services.AddTransient<LocalModelProviderViewModel>();
         services.AddTransient<MainWindow>(provider =>
         {
             var dispatcher = provider.GetRequiredService<IUiDispatcher>();

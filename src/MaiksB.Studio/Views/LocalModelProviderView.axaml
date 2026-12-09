@@ -1,0 +1,49 @@
+<rxui:ReactiveUserControl xmlns="https://github.com/avaloniaui"
+                          xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                          xmlns:rxui="using:Avalonia.ReactiveUI"
+                          xmlns:vm="using:MaiksB.Studio.ViewModels"
+                          xmlns:models="using:MaiksB.Studio.Core.Models"
+                          x:Class="MaiksB.Studio.Views.LocalModelProviderView"
+                          x:DataType="vm:LocalModelProviderViewModel">
+  <StackPanel Spacing="8">
+    <TextBlock FontSize="18" FontWeight="SemiBold" Text="{Binding Copy.ChooseProvider}" />
+    <ComboBox x:Name="ProviderSelector" ItemsSource="{Binding Providers}"
+              SelectedItem="{Binding SelectedProvider, Mode=TwoWay}"
+              AutomationProperties.Name="{Binding Copy.ChooseProvider}">
+      <ComboBox.ItemTemplate>
+        <DataTemplate x:DataType="vm:LocalTextModelProviderChoice">
+          <TextBlock Text="{Binding DisplayName}" />
+        </DataTemplate>
+      </ComboBox.ItemTemplate>
+    </ComboBox>
+    <TextBlock Text="{Binding Copy.ProbeNotice}" TextWrapping="Wrap" />
+    <WrapPanel Orientation="Horizontal" ItemSpacing="6" LineSpacing="6">
+      <Button x:Name="CheckConnectionButton" Command="{Binding CheckConnectionCommand}"
+              AutomationProperties.Name="{Binding Copy.CheckConnection}">
+        <TextBlock Text="{Binding Copy.CheckConnection}" />
+      </Button>
+      <Button x:Name="LoadModelsButton" Command="{Binding LoadModelsCommand}"
+              AutomationProperties.Name="{Binding Copy.LoadModels}">
+        <TextBlock Text="{Binding Copy.LoadModels}" />
+      </Button>
+      <Button x:Name="ProbeTextStreamButton" Command="{Binding ProbeTextStreamCommand}"
+              AutomationProperties.Name="{Binding Copy.ProbeTextStream}">
+        <TextBlock Text="{Binding Copy.ProbeTextStream}" />
+      </Button>
+      <Button x:Name="CancelProviderOperationButton" Command="{Binding CancelCommand}"
+              AutomationProperties.Name="{Binding Copy.Cancel}">
+        <TextBlock Text="{Binding Copy.Cancel}" />
+      </Button>
+    </WrapPanel>
+    <ComboBox x:Name="ModelSelector" ItemsSource="{Binding Models}"
+              SelectedItem="{Binding SelectedModel, Mode=TwoWay}"
+              AutomationProperties.Name="{Binding Copy.LoadModels}">
+      <ComboBox.ItemTemplate>
+        <DataTemplate x:DataType="models:TextModel">
+          <TextBlock Text="{Binding DisplayName}" />
+        </DataTemplate>
+      </ComboBox.ItemTemplate>
+    </ComboBox>
+    <TextBlock x:Name="ProviderStatus" Text="{Binding StatusText}" TextWrapping="Wrap" />
+  </StackPanel>
+</rxui:ReactiveUserControl>
