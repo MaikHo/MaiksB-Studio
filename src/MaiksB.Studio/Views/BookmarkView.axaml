@@ -10,7 +10,7 @@
       <Button x:Name="SaveBookmarkButton" Command="{Binding SaveCommand}" Content="{Binding Copy.Save}" />
       <Button x:Name="RefreshBookmarksButton" Command="{Binding RefreshCommand}" Content="{Binding Copy.Refresh}" />
     </WrapPanel>
-    <ListBox x:Name="BookmarkList" ItemsSource="{Binding Items}"
+    <ListBox x:Name="BookmarkList" Focusable="True" ItemsSource="{Binding Items}"
              SelectedItem="{Binding SelectedBookmark, Mode=TwoWay}">
       <ListBox.ItemTemplate>
         <DataTemplate x:DataType="bookmark:BookmarkReference">
