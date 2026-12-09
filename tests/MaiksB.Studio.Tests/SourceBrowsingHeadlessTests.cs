@@ -123,6 +123,7 @@ public sealed class SourceBrowsingHeadlessTests
             var openButton = browserView.FindControl<Button>("OpenDocumentButton")!;
             await ((ReactiveCommand<MarkdownDocumentCandidate, Unit>)openButton.Command!).Execute(candidate)
                 .ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+            await WaitForDocumentAsync(modules.Document, "browse-bookmark.md", "synthetic browser bookmark");
             Assert.Equal("synthetic browser bookmark", modules.Document.SelectedDocument?.Content);
             Assert.True(modules.Bookmarks.CanSave);
 
@@ -230,6 +231,7 @@ public sealed class SourceBrowsingHeadlessTests
             var candidate = Assert.Single(modules.Browser.Candidates);
             SelectCandidate(browserView.FindControl<TreeView>("SourceDocumentList")!, modules.Browser, candidate);
             await modules.Browser.OpenDocumentCommand.Execute(candidate).ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+            await WaitForDocumentAsync(modules.Document, "saved.md", original);
             Assert.Equal(original, modules.Document.SelectedDocument?.Content);
             Assert.True(modules.Bookmarks.CanSave);
 
@@ -242,18 +244,21 @@ public sealed class SourceBrowsingHeadlessTests
             var presenter = documentView.FindControl<MarkdownDocumentPresenter>("MarkdownPreview")!;
 
             await modules.Bookmarks.OpenCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+            await WaitForDocumentAsync(modules.Document, "saved.md", original);
             Assert.Equal(original, modules.Document.SelectedDocument?.Content);
             await AssertBookmarkFailureClearedAsync(modules, presenter, modules.Bookmarks.Copy.Changed,
                 async () => await File.WriteAllTextAsync(documentPath, "changed synthetic content"));
 
             await File.WriteAllTextAsync(documentPath, original);
             await modules.Bookmarks.OpenCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+            await WaitForDocumentAsync(modules.Document, "saved.md", original);
             Assert.Equal(original, modules.Document.SelectedDocument?.Content);
             await AssertBookmarkFailureClearedAsync(modules, presenter, modules.Bookmarks.Copy.Missing,
                 () => { File.Delete(documentPath); return Task.CompletedTask; });
 
             await File.WriteAllTextAsync(documentPath, original);
             await modules.Bookmarks.OpenCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+            await WaitForDocumentAsync(modules.Document, "saved.md", original);
             Assert.Equal(original, modules.Document.SelectedDocument?.Content);
             var session = Assert.IsAssignableFrom<IWorkspaceSession>(modules.Workspace.Presentation.CaptureOwner().Session);
             await session.DisableSourceAsync(saved.SourceId);
@@ -300,6 +305,7 @@ public sealed class SourceBrowsingHeadlessTests
             var candidate = Assert.Single(modules.Browser.Candidates);
             SelectCandidate(browserView.FindControl<TreeView>("SourceDocumentList")!, modules.Browser, candidate);
             await modules.Browser.OpenDocumentCommand.Execute(candidate).ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+            await WaitForDocumentAsync(modules.Document, "saved.md", "synthetic status document");
             var tabs = documentView.FindControl<TabControl>("WorkspaceTabs")!;
             var view = documentView.FindControl<BookmarkView>("BookmarkView")!;
             var save = view.FindControl<Button>("SaveBookmarkButton")!;
@@ -311,13 +317,8 @@ public sealed class SourceBrowsingHeadlessTests
                 BookmarkCopy.For(UiLanguage.English).SaveRejected);
 
             throwOnSave = false;
-            tabs.SelectedIndex = 0;
-            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-            await modules.Browser.OpenDocumentCommand.Execute(candidate).ToTask().WaitAsync(TimeSpan.FromSeconds(5));
             var session = Assert.IsAssignableFrom<IWorkspaceSession>(modules.Workspace.Presentation.CaptureOwner().Session);
             await session.DisableSourceAsync(setup.Grant.SourceId);
-            tabs.SelectedIndex = 2;
-            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
             await modules.Bookmarks.SaveCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
             await WaitForBookmarkStatusAsync(modules.Bookmarks, modules.Bookmarks.Copy.NotAuthorized);
             AssertBookmarkStatusRemainsVisible(modules, view, tabs, modules.Bookmarks.Copy.NotAuthorized,
