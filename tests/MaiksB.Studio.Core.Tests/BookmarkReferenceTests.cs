@@ -115,6 +115,15 @@ public sealed class BookmarkReferenceTests
         Assert.Null(ambiguous.OpenedDocumentIdentity);
         Assert.Equal(0, ambiguousBrowser.OpenCalls);
 
+        var conflictingMetadataBrowser = new SyntheticBrowser(
+            Root, [candidate, candidate with { Length = candidate.Length + 1 }], Content);
+        var conflictingMetadata = await new BrowseSourceDocuments(conflictingMetadataBrowser).OpenAsync(
+            session, Workspace, grant, [grant], candidate);
+        Assert.Equal(BrowseSourceDisposition.Unavailable, conflictingMetadata.Disposition);
+        Assert.Equal("candidate-ambiguous", conflictingMetadata.ErrorCode);
+        Assert.Null(conflictingMetadata.OpenedDocumentIdentity);
+        Assert.Equal(0, conflictingMetadataBrowser.OpenCalls);
+
         var invalidPathBrowser = new SyntheticBrowser(Root, [candidate], Content);
         var invalidPath = await new BrowseSourceDocuments(invalidPathBrowser).OpenAsync(
             session, Workspace, grant, [grant], new("../outside.md", Content.Length));
