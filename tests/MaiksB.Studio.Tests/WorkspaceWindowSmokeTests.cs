@@ -1309,13 +1309,13 @@ public sealed class WorkspaceWindowSmokeTests
         Assert.Null(openButton.CommandParameter);
 
         var browserView = FindDocumentControl<SourceBrowserView>(window, "SourceBrowserView")!;
-        var documentsList = browserView.FindControl<ListBox>("SourceDocumentList")!;
+        var documentsList = browserView.FindControl<TreeView>("SourceDocumentList")!;
         FindSourceControl<ListBox>(window, "SourceListBox").SelectedItem = Assert.Single(modules.SourceManager.Sources);
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
         await WaitForBrowserCandidateAsync(modules.Browser, "z-hit.md");
-        Assert.Same(modules.Browser.Candidates, documentsList.ItemsSource);
+        Assert.Same(modules.Browser.TreeRoots, documentsList.ItemsSource);
         var candidate = modules.Browser.Candidates.Single(document => document.RelativePath == "z-hit.md");
-        documentsList.SelectedItem = candidate;
+        SelectCandidate(documentsList, modules.Browser, candidate);
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
         Assert.Same(candidate, modules.Browser.SelectedCandidate);
         await modules.Browser.OpenDocumentCommand.Execute(candidate).ToTask().WaitAsync(TimeSpan.FromSeconds(5));
@@ -3154,5 +3154,22 @@ public sealed class WorkspaceWindowSmokeTests
     private sealed class InlineProgress(Action<string> report) : IProgress<string>
     {
         public void Report(string value) => report(value);
+    }
+
+    private static void SelectCandidate(TreeView tree, SourceBrowserViewModel browser, MarkdownDocumentCandidate candidate)
+    {
+        static SourceBrowserTreeNode? Find(IEnumerable<SourceBrowserTreeNode> nodes, MarkdownDocumentCandidate target)
+        {
+            foreach (var node in nodes)
+            {
+                if (ReferenceEquals(node.Candidate, target)) return node;
+                var child = Find(node.Children, target);
+                if (child is not null) return child;
+            }
+            return null;
+        }
+        var node = Find(browser.TreeRoots, candidate);
+        Assert.NotNull(node);
+        tree.SelectedItem = node;
     }
 }

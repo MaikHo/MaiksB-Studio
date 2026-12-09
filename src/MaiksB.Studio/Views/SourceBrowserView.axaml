@@ -5,13 +5,23 @@
                           x:Class="MaiksB.Studio.Views.SourceBrowserView"
                           x:DataType="vm:SourceBrowserViewModel">
   <StackPanel Spacing="6">
+    <TextBlock x:Name="BrowseSourceName" Text="{Binding SourceLabel}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
     <Button x:Name="BrowseSourceButton" Command="{Binding BrowseSourceCommand}"><TextBlock Text="{Binding BrowseLabel}" /></Button>
     <TextBlock x:Name="BrowseStatus" Text="{Binding ListingStatus}" TextWrapping="Wrap" />
-    <ListBox x:Name="SourceDocumentList" x:CompileBindings="False" ItemsSource="{Binding Candidates}"
-             IsVisible="{Binding HasSource}"
-             SelectedItem="{Binding SelectedCandidate, Mode=TwoWay}">
-      <ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding RelativePath}" TextWrapping="Wrap" /></DataTemplate></ListBox.ItemTemplate>
-    </ListBox>
+    <TreeView x:Name="SourceDocumentList" x:CompileBindings="False" ItemsSource="{Binding TreeRoots}"
+              SelectedItem="{Binding SelectedTreeNode, Mode=TwoWay}"
+              IsVisible="{Binding HasSource}" Focusable="True" Height="180"
+              ScrollViewer.VerticalScrollBarVisibility="Auto">
+      <TreeView.ItemTemplate>
+        <TreeDataTemplate ItemsSource="{Binding Children}">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <TextBlock Text="{Binding Name}" />
+            <TextBlock Text="{Binding RelativePath}" Opacity="0.65" />
+            <TextBlock Text="{Binding LengthLabel}" Opacity="0.65" />
+          </StackPanel>
+        </TreeDataTemplate>
+      </TreeView.ItemTemplate>
+    </TreeView>
     <Button x:CompileBindings="False" x:Name="OpenDocumentButton" Command="{Binding OpenDocumentCommand}"
             CommandParameter="{Binding SelectedCandidate}"><TextBlock Text="{Binding OpenLabel}" /></Button>
     <TextBlock x:Name="OpenDocumentStatus" Text="{Binding OpeningStatus}" TextWrapping="Wrap" />
