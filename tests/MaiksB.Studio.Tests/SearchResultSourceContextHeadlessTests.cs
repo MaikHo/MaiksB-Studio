@@ -1,5 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Templates;
 using Avalonia.Headless.XUnit;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
@@ -37,45 +39,85 @@ public sealed class SearchResultSourceContextHeadlessTests
             Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
             return window;
         });
-
-        var first = new SourceGrant("filter-source-a", Path.Combine(workspaceRoot, "a", "docs"), true);
-        var second = new SourceGrant("filter-source-b", Path.Combine(workspaceRoot, "b", "docs"), true);
-        modules.Workspace.Presentation.AddVisibleSource(first);
-        modules.Workspace.Presentation.AddVisibleSource(second);
-        await Dispatcher.UIThread.InvokeAsync(() => Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded));
-
-        var searchView = Assert.IsType<SearchView>(window.Content);
-        var filter = searchView.FindControl<CheckBox>("AllGrantedSources")!;
-        var choices = searchView.FindControl<ItemsControl>("SourceFilterOptions")!;
-        Assert.Same(modules.Search.SourceOptions, choices.ItemsSource);
-        Assert.Equal(2, modules.Search.SourceOptions.Count);
-        Assert.Equal("Alle freigegebenen Quellen", filter.Content);
-        Assert.Equal("Quelle: a/docs", modules.Search.SourceOptions[0].Label);
-
-        await Dispatcher.UIThread.InvokeAsync(() =>
+        Window? choicesWindow = null;
+        try
         {
-            filter.IsChecked = false;
-            modules.Search.SourceOptions[1].IsSelected = true;
-            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        });
-        Assert.False(modules.Search.IsAllSources);
-        Assert.False(modules.Search.SourceOptions[0].IsSelected);
-        Assert.True(modules.Search.SourceOptions[1].IsSelected);
+            var first = new SourceGrant("filter-source-a", Path.Combine(workspaceRoot, "a", "docs"), true);
+            var second = new SourceGrant("filter-source-b", Path.Combine(workspaceRoot, "b", "docs"), true);
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                modules.Workspace.Presentation.AddVisibleSource(first);
+                modules.Workspace.Presentation.AddVisibleSource(second);
+            });
+            var searchView = Assert.IsType<SearchView>(window.Content);
+            var filter = searchView.FindControl<CheckBox>("AllGrantedSources")!;
+            var choices = searchView.FindControl<ItemsControl>("SourceFilterOptions")!;
+            var sourceScrollViewer = choices.FindAncestorOfType<ScrollViewer>()!;
+            choicesWindow = await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                sourceScrollViewer.Content = null;
+                choices.DataContext = modules.Search;
+                choices.Height = 72;
+                choices.Template = new FuncControlTemplate<ItemsControl>((_, _) => new ItemsPresenter());
+                var host = new Window { Content = choices, Width = 640, Height = 100 };
+                host.Show();
+                Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+                return host;
+            });
+            var realizedChoicesWindow = choicesWindow;
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                realizedChoicesWindow.Measure(new Size(640, 100));
+                realizedChoicesWindow.Arrange(new Rect(0, 0, 640, 100));
+                choices.Measure(new Size(640, 72));
+                choices.Arrange(new Rect(0, 0, 640, 72));
+                Dispatcher.UIThread.RunJobs();
+            });
 
-        await Dispatcher.UIThread.InvokeAsync(() =>
-        {
-            modules.Workspace.Language = UiLanguage.English;
-            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        });
-        Assert.Equal("All granted sources", filter.Content);
-        Assert.Equal("Source: b/docs", modules.Search.SourceOptions[1].Label);
+            Assert.Same(modules.Search.SourceOptions, choices.ItemsSource);
+            Assert.Equal(2, modules.Search.SourceOptions.Count);
+            Assert.Equal("Alle freigegebenen Quellen", filter.Content);
+            Assert.Equal("Quelle: a/docs", modules.Search.SourceOptions[0].Label);
+            var sourceChoices = await Dispatcher.UIThread.InvokeAsync(() => Enumerable.Range(0, choices.ItemCount)
+                .Select(index =>
+                {
+                    var container = choices.ContainerFromIndex(index);
+                    return Assert.IsAssignableFrom<ContentPresenter>(container);
+                })
+                .Select(container => Assert.IsType<CheckBox>(container.Child))
+                .ToArray());
+            Assert.Equal(2, sourceChoices.Length);
 
-        await Dispatcher.UIThread.InvokeAsync(() =>
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                filter.IsChecked = false;
+                sourceChoices[1].IsChecked = true;
+                Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            });
+            Assert.False(modules.Search.IsAllSources);
+            Assert.False(modules.Search.SourceOptions[0].IsSelected);
+            Assert.True(modules.Search.SourceOptions[1].IsSelected);
+            Assert.True(sourceChoices[1].IsChecked);
+
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                modules.Workspace.Language = UiLanguage.English;
+                Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            });
+            Assert.Equal("All granted sources", filter.Content);
+            Assert.Equal("Source: b/docs", modules.Search.SourceOptions[1].Label);
+
+        }
+        finally
         {
-            window.Close();
-            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        });
-        await modules.SourceManager.DisposeWatchersAsync();
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (choicesWindow?.IsVisible == true) choicesWindow.Close();
+                if (window.IsVisible) window.Close();
+                Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            });
+            await modules.SourceManager.DisposeWatchersAsync();
+        }
     }
 
     [AvaloniaFact]

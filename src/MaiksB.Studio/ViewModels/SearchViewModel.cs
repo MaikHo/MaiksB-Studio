@@ -281,7 +281,9 @@ public sealed class SearchViewModel : ReactiveObject, IActivatableViewModel
         }
 
         var hits = ((SearchSucceeded)outcome).Hits;
-        searchToken.ThrowIfCancellationRequested();
+        // Filter cancellation is nested inside RunAsync's operation token and must be consumed here.
+        try { searchToken.ThrowIfCancellationRequested(); }
+        catch (OperationCanceledException) when (searchToken.IsCancellationRequested) { return; }
         await _dispatcher.InvokeAsync(() =>
         {
             if (!_operations.CanApply(operationSession, searchToken) || request.Generation != _filterGeneration ||
