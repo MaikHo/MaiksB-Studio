@@ -397,8 +397,7 @@ public sealed class WorkspaceStoreTests
                     await (i % 2 == 0 ? first : second).SetAsync($"key-{i}", $"value-{i}");
                     return (Index: i, Busy: false);
                 }
-                catch (SqliteException error) when
-                    (error.SqliteErrorCode == 5 && error.SqliteExtendedErrorCode == 5)
+                catch (Exception error) when (TestSqliteBusyClassification.IsConfirmedBusy(error))
                 {
                     return (Index: i, Busy: true);
                 }

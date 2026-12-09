@@ -45,6 +45,7 @@ public sealed class WorkspaceDatabaseBusyPhaseTests
                     var error = Assert.Throws<SqliteException>(() => schemaVersion.ExecuteScalar());
                     Assert.Equal(5, error.SqliteErrorCode);
                     Assert.Equal(5, error.SqliteExtendedErrorCode);
+                    Assert.True(TestSqliteBusyClassification.IsConfirmedBusy(error));
                 }
 
                 var openError = Assert.Throws<WorkspaceDatabaseException>(() =>
@@ -54,6 +55,7 @@ public sealed class WorkspaceDatabaseBusyPhaseTests
                 var sqliteError = Assert.IsType<SqliteException>(openError.InnerException);
                 Assert.Equal(5, sqliteError.SqliteErrorCode);
                 Assert.Equal(5, sqliteError.SqliteExtendedErrorCode);
+                Assert.True(TestSqliteBusyClassification.IsConfirmedBusy(openError));
             }
             finally
             {
