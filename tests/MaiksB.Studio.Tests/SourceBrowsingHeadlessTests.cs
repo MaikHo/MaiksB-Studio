@@ -120,14 +120,21 @@ public sealed class SourceBrowsingHeadlessTests
             var browserView = documentView.FindControl<SourceBrowserView>("SourceBrowserView")!;
             var tree = browserView.FindControl<TreeView>("SourceDocumentList")!;
             var candidate = Assert.Single(modules.Browser.Candidates);
-            SelectCandidate(tree, modules.Browser, candidate);
             var openButton = browserView.FindControl<Button>("OpenDocumentButton")!;
+            var commandReady = modules.Browser.OpenDocumentCommand.CanExecute
+                .FirstAsync(canExecute => canExecute).ToTask();
+            var buttonReady = WaitForButtonEffectivelyEnabledAsync(openButton);
+            SelectCandidate(tree, modules.Browser, candidate);
+            Assert.Same(modules.Browser.OpenDocumentCommand, openButton.Command);
             Assert.Same(candidate, openButton.CommandParameter);
+            await commandReady.WaitAsync(TimeSpan.FromSeconds(5));
+            await buttonReady.WaitAsync(TimeSpan.FromSeconds(5));
             Assert.True(openButton.Command!.CanExecute(openButton.CommandParameter));
             var openStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             using var startedSubscription = modules.Browser.OpenDocumentCommand.IsExecuting
                 .Where(isExecuting => isExecuting).Take(1).Subscribe(_ => openStarted.TrySetResult());
-            var openTask = modules.Browser.OpenDocumentCommand.Execute((MarkdownDocumentCandidate)openButton.CommandParameter!).ToTask();
+            var openTask = ((ReactiveCommand<MarkdownDocumentCandidate, Unit>)openButton.Command!)
+                .Execute((MarkdownDocumentCandidate)openButton.CommandParameter!).ToTask();
             await openStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
             await openTask.WaitAsync(TimeSpan.FromSeconds(5));
             await WaitForDocumentAsync(modules.Document, "browse-bookmark.md", "synthetic browser bookmark");
@@ -1613,28 +1620,27 @@ public sealed class SourceBrowsingHeadlessTests
         Assert.DoesNotContain("original synthetic bookmark content", VisibleText(presenter.Content));
     }
 
-    private static Task WaitForDocumentAsync(DocumentViewModel document, string path, string content)
+    private static async Task WaitForDocumentAsync(DocumentViewModel document, string path, string content)
     {
         if (document.SelectedDocument is { } current && current.RelativePath == path && current.Content == content)
-            return Task.CompletedTask;
+            return;
         var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        PropertyChangedEventHandler? handler = null;
-        handler = (_, args) =>
+        PropertyChangedEventHandler handler = (_, args) =>
         {
             if (args.PropertyName == nameof(DocumentViewModel.SelectedDocument) &&
                 document.SelectedDocument is { } selected && selected.RelativePath == path && selected.Content == content)
             {
-                document.PropertyChanged -= handler;
                 completion.TrySetResult();
             }
         };
         document.PropertyChanged += handler;
-        if (document.SelectedDocument is { } updated && updated.RelativePath == path && updated.Content == content)
+        try
         {
-            document.PropertyChanged -= handler;
-            completion.TrySetResult();
+            if (document.SelectedDocument is { } updated && updated.RelativePath == path && updated.Content == content)
+                completion.TrySetResult();
+            await completion.Task.WaitAsync(TimeSpan.FromSeconds(5));
         }
-        return completion.Task;
+        finally { document.PropertyChanged -= handler; }
     }
 
     private static Task WaitForPresentedDocumentAsync(MarkdownDocumentPresenter presenter, MarkdownDocument expected) =>
