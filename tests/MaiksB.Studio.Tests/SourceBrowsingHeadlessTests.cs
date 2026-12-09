@@ -156,18 +156,18 @@ public sealed class SourceBrowsingHeadlessTests
             Assert.Same(modules.Bookmarks.Items, bookmarkView.FindControl<ListBox>("BookmarkList")!.ItemsSource);
             Assert.Equal(modules.Bookmarks.Copy.Saved, bookmarkView.FindControl<TextBlock>("BookmarkStatus")!.Text);
             modules.Bookmarks.SelectedBookmark = saved;
-            AssertBookmarkActionsFitAndFollowKeyboardOrder(window, bookmarkView);
+            await AssertBookmarkActionsFitAndFollowKeyboardOrderAsync(window, bookmarkView);
 
             modules.Workspace.Language = UiLanguage.English;
             Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
             Assert.Equal("Bookmarks", documentView.FindControl<TabItem>("BookmarkTab")?.Header);
             Assert.Equal("Bookmark current document", saveButton.Content);
-            AssertBookmarkActionsFitAndFollowKeyboardOrder(window, bookmarkView);
+            await AssertBookmarkActionsFitAndFollowKeyboardOrderAsync(window, bookmarkView);
             modules.Workspace.Language = UiLanguage.Deutsch;
             Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
             Assert.Equal("Lesezeichen", documentView.FindControl<TabItem>("BookmarkTab")?.Header);
             Assert.Equal("Aktuelles Dokument merken", saveButton.Content);
-            AssertBookmarkActionsFitAndFollowKeyboardOrder(window, bookmarkView);
+            await AssertBookmarkActionsFitAndFollowKeyboardOrderAsync(window, bookmarkView);
         }
         finally
         {
@@ -1529,7 +1529,7 @@ public sealed class SourceBrowsingHeadlessTests
         Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Render);
     }
 
-    private static void AssertBookmarkActionsFitAndFollowKeyboardOrder(Window window, BookmarkView view)
+    private static async Task AssertBookmarkActionsFitAndFollowKeyboardOrderAsync(Window window, BookmarkView view)
     {
         var documentView = window.FindControl<DocumentView>("DocumentView")!;
         var tabs = documentView.FindControl<TabControl>("WorkspaceTabs")!;
@@ -1563,7 +1563,8 @@ public sealed class SourceBrowsingHeadlessTests
             foreach (var button in buttons)
             {
                 Assert.True(button.IsEffectivelyVisible);
-                Assert.True(button.IsEffectivelyEnabled);
+                await WaitForButtonEffectivelyEnabledAsync(button).WaitAsync(TimeSpan.FromSeconds(5));
+                Assert.True(button.IsEffectivelyEnabled, $"{button.Name} was not enabled after its command became ready.");
                 Assert.True(button.Bounds.Width > 0 && button.Bounds.Height > 0);
                 button.BringIntoView();
                 Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
