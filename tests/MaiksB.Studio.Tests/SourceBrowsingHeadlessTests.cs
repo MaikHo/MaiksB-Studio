@@ -141,12 +141,16 @@ public sealed class SourceBrowsingHeadlessTests
             Assert.Equal("synthetic browser bookmark", modules.Document.SelectedDocument?.Content);
             Assert.True(modules.Bookmarks.CanSave);
 
+            var refreshFinished = WaitForCommandIdleAfterBusyAsync(modules.Bookmarks.RefreshCommand.IsExecuting);
             documentView.FindControl<TabControl>("WorkspaceTabs")!.SelectedIndex = 2;
             Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
             var bookmarkView = documentView.FindControl<BookmarkView>("BookmarkView")!;
             var saveButton = bookmarkView.FindControl<Button>("SaveBookmarkButton")!;
             Assert.Same(modules.Bookmarks.SaveCommand, saveButton.Command);
-            await modules.Bookmarks.SaveCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+            await refreshFinished.WaitAsync(TimeSpan.FromSeconds(5));
+            await WaitForButtonEffectivelyEnabledAsync(saveButton).WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(saveButton.Command!.CanExecute(saveButton.CommandParameter));
+            await ((ReactiveCommand<Unit, Unit>)saveButton.Command).Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
             var saved = Assert.Single(modules.Bookmarks.Items);
             Assert.Equal("browse-bookmark.md", saved.RelativePath);
             Assert.Same(modules.Bookmarks.Items, bookmarkView.FindControl<ListBox>("BookmarkList")!.ItemsSource);
@@ -268,18 +272,32 @@ public sealed class SourceBrowsingHeadlessTests
             var documentView = window.FindControl<DocumentView>("DocumentView")!;
             var browserView = documentView.FindControl<SourceBrowserView>("SourceBrowserView")!;
             var candidate = Assert.Single(modules.Browser.Candidates);
+            var openButton = browserView.FindControl<Button>("OpenDocumentButton")!;
+            var openReady = modules.Browser.OpenDocumentCommand.CanExecute.FirstAsync(canExecute => canExecute).ToTask();
+            var openButtonReady = WaitForButtonEffectivelyEnabledAsync(openButton);
             SelectCandidate(browserView.FindControl<TreeView>("SourceDocumentList")!, modules.Browser, candidate);
-            await modules.Browser.OpenDocumentCommand.Execute(candidate).ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+            await openReady.WaitAsync(TimeSpan.FromSeconds(5));
+            await openButtonReady.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(openButton.Command!.CanExecute(openButton.CommandParameter));
+            await ((ReactiveCommand<MarkdownDocumentCandidate, Unit>)openButton.Command)
+                .Execute((MarkdownDocumentCandidate)openButton.CommandParameter!).ToTask().WaitAsync(TimeSpan.FromSeconds(5));
             await WaitForDocumentAsync(modules.Document, "saved.md", original);
             Assert.Equal(original, modules.Document.SelectedDocument?.Content);
             Assert.True(modules.Bookmarks.CanSave);
 
-            documentView.FindControl<TabControl>("WorkspaceTabs")!.SelectedIndex = 2;
+            var refreshFinished = WaitForCommandIdleAfterBusyAsync(modules.Bookmarks.RefreshCommand.IsExecuting);
+            var tabs = documentView.FindControl<TabControl>("WorkspaceTabs")!;
+            tabs.SelectedIndex = 2;
             Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-            await modules.Bookmarks.SaveCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+            await refreshFinished.WaitAsync(TimeSpan.FromSeconds(5));
+            var bookmarkView = documentView.FindControl<BookmarkView>("BookmarkView")!;
+            var saveButton = bookmarkView.FindControl<Button>("SaveBookmarkButton")!;
+            await WaitForButtonEffectivelyEnabledAsync(saveButton).WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(saveButton.Command!.CanExecute(saveButton.CommandParameter));
+            await ((ReactiveCommand<Unit, Unit>)saveButton.Command).Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
             var saved = Assert.Single(modules.Bookmarks.Items);
             modules.Bookmarks.SelectedBookmark = saved;
-            var view = documentView.FindControl<BookmarkView>("BookmarkView")!;
+            var view = bookmarkView;
             var presenter = documentView.FindControl<MarkdownDocumentPresenter>("MarkdownPreview")!;
 
             await modules.Bookmarks.OpenCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
@@ -342,16 +360,27 @@ public sealed class SourceBrowsingHeadlessTests
             var documentView = window.FindControl<DocumentView>("DocumentView")!;
             var browserView = documentView.FindControl<SourceBrowserView>("SourceBrowserView")!;
             var candidate = Assert.Single(modules.Browser.Candidates);
+            var openButton = browserView.FindControl<Button>("OpenDocumentButton")!;
+            var openReady = modules.Browser.OpenDocumentCommand.CanExecute.FirstAsync(canExecute => canExecute).ToTask();
+            var openButtonReady = WaitForButtonEffectivelyEnabledAsync(openButton);
             SelectCandidate(browserView.FindControl<TreeView>("SourceDocumentList")!, modules.Browser, candidate);
-            await modules.Browser.OpenDocumentCommand.Execute(candidate).ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+            await openReady.WaitAsync(TimeSpan.FromSeconds(5));
+            await openButtonReady.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(openButton.Command!.CanExecute(openButton.CommandParameter));
+            await ((ReactiveCommand<MarkdownDocumentCandidate, Unit>)openButton.Command)
+                .Execute((MarkdownDocumentCandidate)openButton.CommandParameter!).ToTask().WaitAsync(TimeSpan.FromSeconds(5));
             await WaitForDocumentAsync(modules.Document, "saved.md", "synthetic status document");
             var tabs = documentView.FindControl<TabControl>("WorkspaceTabs")!;
             var view = documentView.FindControl<BookmarkView>("BookmarkView")!;
             var save = view.FindControl<Button>("SaveBookmarkButton")!;
             var presenter = documentView.FindControl<MarkdownDocumentPresenter>("MarkdownPreview")!;
+            var refreshFinished = WaitForCommandIdleAfterBusyAsync(modules.Bookmarks.RefreshCommand.IsExecuting);
             tabs.SelectedIndex = 2;
             Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-            await modules.Bookmarks.SaveCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+            await refreshFinished.WaitAsync(TimeSpan.FromSeconds(5));
+            await WaitForButtonEffectivelyEnabledAsync(save).WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(save.Command!.CanExecute(save.CommandParameter));
+            await ((ReactiveCommand<Unit, Unit>)save.Command).Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
             await WaitForBookmarkStatusAsync(modules.Bookmarks, modules.Bookmarks.Copy.SaveRejected);
             AssertBookmarkStatusRemainsVisible(modules, view, tabs, modules.Bookmarks.Copy.SaveRejected,
                 BookmarkCopy.For(UiLanguage.English).SaveRejected);

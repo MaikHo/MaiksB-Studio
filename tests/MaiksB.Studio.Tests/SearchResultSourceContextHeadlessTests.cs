@@ -480,6 +480,7 @@ public sealed class SearchResultSourceContextHeadlessTests
             await WorkspaceWindowSmokeTests.WaitForDocumentIdleAsync(modules.Document);
 
             var documentView = window.FindControl<DocumentView>("DocumentView")!;
+            var tabs = documentView.FindControl<TabControl>("WorkspaceTabs")!;
             var resultView = documentView.FindControl<SearchResultsView>("EmbeddedSearchResultsView")!;
             var results = resultView.FindControl<ListBox>("SearchResultList")!;
             var row = Assert.Single(modules.Search.PresentedResults);
@@ -493,7 +494,7 @@ public sealed class SearchResultSourceContextHeadlessTests
 
             var refreshStarted = modules.Bookmarks.RefreshCommand.IsExecuting
                 .FirstAsync(isExecuting => isExecuting).ToTask();
-            documentView.FindControl<TabControl>("WorkspaceTabs")!.SelectedIndex = 2;
+            tabs.SelectedIndex = 2;
             Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
             var bookmarkView = documentView.FindControl<BookmarkView>("BookmarkView")!;
             var saveButton = bookmarkView.FindControl<Button>("SaveBookmarkButton")!;
@@ -535,6 +536,10 @@ public sealed class SearchResultSourceContextHeadlessTests
             {
                 await modules.Workspace.OpenWorkspaceAsync(workspaceRoot);
                 Assert.Null(modules.Document.SelectedDocument);
+                tabs.SelectedIndex = 0;
+                Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+                tabs.SelectedIndex = 2;
+                Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
                 await reloaded.Task.WaitAsync(TimeSpan.FromSeconds(5));
             }
             finally { modules.Bookmarks.Items.CollectionChanged -= changed; }
