@@ -14,6 +14,23 @@ namespace MaiksB.Studio.ViewModels;
 /// <summary>Owns the workspace-scoped bookmark list and its explicit, lifecycle-bound commands.</summary>
 public sealed class BookmarkViewModel : ReactiveObject, IActivatableViewModel
 {
+    private enum BookmarkStatus
+    {
+        NoWorkspace,
+        NoOpenedDocument,
+        Saved,
+        Removed,
+        Opened,
+        Changed,
+        Missing,
+        Revoked,
+        NotAuthorized,
+        Unavailable,
+        Cancelled,
+        WorkspaceMismatch,
+        SaveRejected
+    }
+
     private readonly BookmarkOperations _bookmarks;
     private readonly OpenBookmark _openBookmark;
     private readonly WorkspacePresentationContext _presentation;
@@ -22,7 +39,7 @@ public sealed class BookmarkViewModel : ReactiveObject, IActivatableViewModel
     private readonly Action<BookmarkReference, MarkdownDocument?> _presentDocument;
     private BookmarkReference? _currentReference;
     private BookmarkReference? _selectedBookmark;
-    private string _status = string.Empty;
+    private BookmarkStatus? _status;
     private bool _reloadPending;
 
     internal BookmarkViewModel(BookmarkOperations bookmarks, OpenBookmark openBookmark,
@@ -35,26 +52,25 @@ public sealed class BookmarkViewModel : ReactiveObject, IActivatableViewModel
         _operations = operations ?? throw new ArgumentNullException(nameof(operations));
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         _presentDocument = presentDocument ?? throw new ArgumentNullException(nameof(presentDocument));
-        _lastStatusCode = "no-workspace";
-        _status = Copy.NoWorkspace;
+        _status = BookmarkStatus.NoWorkspace;
 
         SaveCommand = ReactiveCommand.CreateFromTask(token => _operations.RunAsync(SaveCoreAsync, token,
-            (error, session, ct) => SetSafeStatus(Copy.SaveRejected, session, ct), () => Status = string.Empty),
+            (error, session, ct) => SetSafeStatus(BookmarkStatus.SaveRejected, session, ct), () => SetStatus(null)),
             _operations.WhenAnyValue(owner => owner.IsBusy).Select(busy => !busy)
                 .CombineLatest(this.WhenAnyValue(owner => owner.CanSave), (idle, available) => idle && available));
         RefreshCommand = ReactiveCommand.CreateFromTask(token => _operations.RunAsync(RefreshCoreAsync, token,
-            (error, session, ct) => SetSafeStatus(Copy.Unavailable, session, ct), () =>
+            (error, session, ct) => SetSafeStatus(BookmarkStatus.Unavailable, session, ct), () =>
             {
-                if (_currentReference is not null) Status = string.Empty;
+                if (_currentReference is not null) SetStatus(null);
             }),
             _operations.WhenAnyValue(owner => owner.IsBusy).Select(busy => !busy)
                 .CombineLatest(this.WhenAnyValue(owner => owner.HasWorkspace), (idle, hasWorkspace) => idle && hasWorkspace));
         OpenCommand = ReactiveCommand.CreateFromTask(token => _operations.RunAsync(OpenCoreAsync, token,
-            (error, session, ct) => SetSafeStatus(Copy.Unavailable, session, ct), () => Status = string.Empty),
+            (error, session, ct) => SetSafeStatus(BookmarkStatus.Unavailable, session, ct), () => SetStatus(null)),
             _operations.WhenAnyValue(owner => owner.IsBusy).Select(busy => !busy)
                 .CombineLatest(this.WhenAnyValue(owner => owner.SelectedBookmark).Select(item => item is not null), (idle, selected) => idle && selected));
         RemoveCommand = ReactiveCommand.CreateFromTask(token => _operations.RunAsync(RemoveCoreAsync, token,
-            (error, session, ct) => SetSafeStatus(Copy.Unavailable, session, ct), () => Status = string.Empty),
+            (error, session, ct) => SetSafeStatus(BookmarkStatus.Unavailable, session, ct), () => SetStatus(null)),
             _operations.WhenAnyValue(owner => owner.IsBusy).Select(busy => !busy)
                 .CombineLatest(this.WhenAnyValue(owner => owner.SelectedBookmark).Select(item => item is not null), (idle, selected) => idle && selected));
 
@@ -64,14 +80,13 @@ public sealed class BookmarkViewModel : ReactiveObject, IActivatableViewModel
             {
                 this.RaisePropertyChanged(nameof(Copy));
                 this.RaisePropertyChanged(nameof(BookmarkLabels));
-                if (!string.IsNullOrEmpty(Status)) Status = StatusForCurrentCode(_lastStatusCode);
+                this.RaisePropertyChanged(nameof(Status));
             }).DisposeWith(disposables);
             _operations.WhenAnyValue(owner => owner.IsBusy).Where(busy => !busy)
                 .Subscribe(_ => TryStartPendingReload()).DisposeWith(disposables);
         });
     }
 
-    private string? _lastStatusCode;
     /// <summary>ReactiveUI activation owner for the module's lifecycle subscription.</summary>
     public ViewModelActivator Activator { get; } = new();
     /// <summary>The references read from the active workspace database.</summary>
@@ -92,8 +107,8 @@ public sealed class BookmarkViewModel : ReactiveObject, IActivatableViewModel
     public bool HasWorkspace => _presentation.CaptureOwner().Session is not null;
     /// <summary>Whether a currently opened authorized document can be saved.</summary>
     public bool CanSave => HasWorkspace && _currentReference is not null;
-    /// <summary>Last typed operation result projected to safe localized text.</summary>
-    public string Status { get => _status; private set => this.RaiseAndSetIfChanged(ref _status, value); }
+    /// <summary>The safe localized projection of the last typed bookmark outcome.</summary>
+    public string Status => _status is { } status ? StatusText(status) : string.Empty;
     /// <summary>The selected saved reference.</summary>
     public BookmarkReference? SelectedBookmark
     {
@@ -113,9 +128,8 @@ public sealed class BookmarkViewModel : ReactiveObject, IActivatableViewModel
             _presentation.CaptureOpenScope().Any(grant => grant.SourceId == reference.SourceId && grant.IsEnabled)
                 ? reference : null;
         if (_currentReference is null)
-            SetStatus(owner.Session is null ? Copy.NoWorkspace : Copy.NoOpenedDocument,
-                owner.Session is null ? "no-workspace" : "no-document");
-        else SetStatus(string.Empty, null);
+            SetStatus(owner.Session is null ? BookmarkStatus.NoWorkspace : BookmarkStatus.NoOpenedDocument);
+        else SetStatus(null);
         this.RaisePropertyChanged(nameof(CanSave));
     }
 
@@ -124,7 +138,7 @@ public sealed class BookmarkViewModel : ReactiveObject, IActivatableViewModel
         Items.Clear();
         SelectedBookmark = null;
         _currentReference = null;
-        SetStatus(Copy.NoOpenedDocument, "no-document");
+        SetStatus(BookmarkStatus.NoOpenedDocument);
         this.RaisePropertyChanged(nameof(BookmarkLabels));
         this.RaisePropertyChanged(nameof(CanSave));
         this.RaisePropertyChanged(nameof(HasWorkspace));
@@ -145,7 +159,7 @@ public sealed class BookmarkViewModel : ReactiveObject, IActivatableViewModel
         if (capture.Session is null || capture.Resources is null || _currentReference is not { } reference ||
             reference.WorkspaceId.Value != capture.Session.Id || !_operations.CanApply(operation, token))
         {
-            await SetResultAsync(Copy.NoOpenedDocument, "no-document", capture, operation, token);
+            await SetResultAsync(BookmarkStatus.NoOpenedDocument, capture, operation, token);
             return;
         }
         var workspaceId = WorkspaceId.TryParse(capture.Session.Id, out var parsedWorkspace) ? parsedWorkspace : default;
@@ -154,14 +168,15 @@ public sealed class BookmarkViewModel : ReactiveObject, IActivatableViewModel
         if (token.IsCancellationRequested) return;
         var status = result switch
         {
-            BookmarkSaveStatus.Saved => Copy.Saved,
-            BookmarkSaveStatus.WorkspaceMismatch => Copy.WorkspaceMismatch,
-            _ => Copy.SaveRejected
+            BookmarkSaveStatus.Saved => BookmarkStatus.Saved,
+            BookmarkSaveStatus.WorkspaceMismatch => BookmarkStatus.WorkspaceMismatch,
+            BookmarkSaveStatus.SourceNotAuthorized => BookmarkStatus.NotAuthorized,
+            _ => BookmarkStatus.SaveRejected
         };
         await _dispatcher.InvokeAsync(() =>
         {
             if (!CanApply(capture, operation, token)) return;
-            SetStatus(status, result.ToString());
+            SetStatus(status);
             if (result == BookmarkSaveStatus.SourceNotAuthorized)
                 _presentDocument(reference, null);
         });
@@ -189,7 +204,7 @@ public sealed class BookmarkViewModel : ReactiveObject, IActivatableViewModel
                 foreach (var item in result.Bookmarks) Items.Add(item);
                 if (SelectedBookmark is not null && !Items.Contains(SelectedBookmark)) SelectedBookmark = null;
             }
-            else SetStatus(Copy.WorkspaceMismatch, result.Status.ToString());
+            else SetStatus(BookmarkStatus.WorkspaceMismatch);
             this.RaisePropertyChanged(nameof(BookmarkLabels));
             this.RaisePropertyChanged(nameof(HasWorkspace));
         });
@@ -202,7 +217,7 @@ public sealed class BookmarkViewModel : ReactiveObject, IActivatableViewModel
         var capture = await CaptureAsync();
         if (capture.Session is null || capture.Resources is null || !_operations.CanApply(operation, token))
         {
-            await SetResultAsync(Copy.NoWorkspace, "no-workspace", capture, operation, token);
+            await SetResultAsync(BookmarkStatus.NoWorkspace, capture, operation, token);
             return;
         }
         var result = await _openBookmark.ExecuteAsync(capture.Session, capture.Session.Id, reference,
@@ -212,7 +227,7 @@ public sealed class BookmarkViewModel : ReactiveObject, IActivatableViewModel
             await _dispatcher.InvokeAsync(() =>
             {
                 if (operation.IsActive && capture.Session is not null && _presentation.IsCurrent(capture.Session, capture.Epoch))
-                    SetStatus(Copy.Cancelled, OpenBookmarkStatus.Cancelled.ToString());
+                    SetStatus(BookmarkStatus.Cancelled);
             });
             return;
         }
@@ -226,15 +241,15 @@ public sealed class BookmarkViewModel : ReactiveObject, IActivatableViewModel
                     _presentDocument(reference, document);
                     _currentReference = reference;
                     this.RaisePropertyChanged(nameof(CanSave));
-                    SetStatus(Copy.Opened, result.Status.ToString());
+                    SetStatus(BookmarkStatus.Opened);
                     break;
-                case OpenBookmarkStatus.Changed: _presentDocument(reference, null); SetStatus(Copy.Changed, result.Status.ToString()); break;
-                case OpenBookmarkStatus.Missing: _presentDocument(reference, null); SetStatus(Copy.Missing, result.Status.ToString()); break;
-                case OpenBookmarkStatus.Revoked: _presentDocument(reference, null); SetStatus(Copy.Revoked, result.Status.ToString()); break;
-                case OpenBookmarkStatus.NotAuthorized: _presentDocument(reference, null); SetStatus(Copy.NotAuthorized, result.Status.ToString()); break;
-                case OpenBookmarkStatus.WorkspaceMismatch: _presentDocument(reference, null); SetStatus(Copy.WorkspaceMismatch, result.Status.ToString()); break;
-                case OpenBookmarkStatus.Cancelled: SetStatus(Copy.Cancelled, result.Status.ToString()); break;
-                default: _presentDocument(reference, null); SetStatus(Copy.Unavailable, result.Status.ToString()); break;
+                case OpenBookmarkStatus.Changed: _presentDocument(reference, null); SetStatus(BookmarkStatus.Changed); break;
+                case OpenBookmarkStatus.Missing: _presentDocument(reference, null); SetStatus(BookmarkStatus.Missing); break;
+                case OpenBookmarkStatus.Revoked: _presentDocument(reference, null); SetStatus(BookmarkStatus.Revoked); break;
+                case OpenBookmarkStatus.NotAuthorized: _presentDocument(reference, null); SetStatus(BookmarkStatus.NotAuthorized); break;
+                case OpenBookmarkStatus.WorkspaceMismatch: _presentDocument(reference, null); SetStatus(BookmarkStatus.WorkspaceMismatch); break;
+                case OpenBookmarkStatus.Cancelled: SetStatus(BookmarkStatus.Cancelled); break;
+                default: _presentDocument(reference, null); SetStatus(BookmarkStatus.Unavailable); break;
             }
         });
     }
@@ -252,7 +267,7 @@ public sealed class BookmarkViewModel : ReactiveObject, IActivatableViewModel
         await _dispatcher.InvokeAsync(() =>
         {
             if (!CanApply(capture, operation, token) || SelectedBookmark != reference) return;
-            SetStatus(result == BookmarkRemoveStatus.Removed ? Copy.Removed : Copy.Unavailable, result.ToString());
+            SetStatus(result == BookmarkRemoveStatus.Removed ? BookmarkStatus.Removed : BookmarkStatus.Unavailable);
         });
         if (result == BookmarkRemoveStatus.Removed) await ReadListAsync(capture, operation, token);
     }
@@ -267,34 +282,36 @@ public sealed class BookmarkViewModel : ReactiveObject, IActivatableViewModel
         _operations.CanApply(operation, token) && capture.Session is not null && capture.Resources is not null &&
         _presentation.IsCurrent(capture.Session, capture.Epoch) && ReferenceEquals(capture.Resources.Session, capture.Session);
 
-    private async Task SetResultAsync(string message, string code, BookmarkCapture capture,
+    private async Task SetResultAsync(BookmarkStatus status, BookmarkCapture capture,
         WorkspaceOperationSession operation, CancellationToken token) => await _dispatcher.InvokeAsync(() =>
     {
-        if (capture.Session is null || _operations.CanApply(operation, token)) SetStatus(message, code);
+        if (capture.Session is null || _operations.CanApply(operation, token)) SetStatus(status);
     });
 
-    private void SetSafeStatus(string message, WorkspaceOperationSession operation, CancellationToken token) =>
-        _dispatcher.Post(() => { if (_operations.CanApply(operation, token)) SetStatus(message, "unavailable"); });
+    private void SetSafeStatus(BookmarkStatus status, WorkspaceOperationSession operation, CancellationToken token) =>
+        _dispatcher.Post(() => { if (_operations.CanApply(operation, token)) SetStatus(status); });
 
-    private void SetStatus(string value, string? code)
+    private void SetStatus(BookmarkStatus? status)
     {
-        _lastStatusCode = code;
-        Status = value;
+        if (_status == status) return;
+        _status = status;
+        this.RaisePropertyChanged(nameof(Status));
     }
 
-    private string StatusForCurrentCode(string? code) => code switch
+    private string StatusText(BookmarkStatus status) => status switch
     {
-        "Saved" => Copy.Saved,
-        "Removed" => Copy.Removed,
-        nameof(OpenBookmarkStatus.Opened) => Copy.Opened,
-        nameof(OpenBookmarkStatus.Changed) => Copy.Changed,
-        nameof(OpenBookmarkStatus.Missing) => Copy.Missing,
-        nameof(OpenBookmarkStatus.Revoked) => Copy.Revoked,
-        nameof(OpenBookmarkStatus.NotAuthorized) => Copy.NotAuthorized,
-        nameof(OpenBookmarkStatus.Cancelled) => Copy.Cancelled,
-        nameof(OpenBookmarkStatus.WorkspaceMismatch) => Copy.WorkspaceMismatch,
-        "no-workspace" => Copy.NoWorkspace,
-        "no-document" => Copy.NoOpenedDocument,
+        BookmarkStatus.NoWorkspace => Copy.NoWorkspace,
+        BookmarkStatus.NoOpenedDocument => Copy.NoOpenedDocument,
+        BookmarkStatus.Saved => Copy.Saved,
+        BookmarkStatus.Removed => Copy.Removed,
+        BookmarkStatus.Opened => Copy.Opened,
+        BookmarkStatus.Changed => Copy.Changed,
+        BookmarkStatus.Missing => Copy.Missing,
+        BookmarkStatus.Revoked => Copy.Revoked,
+        BookmarkStatus.NotAuthorized => Copy.NotAuthorized,
+        BookmarkStatus.Cancelled => Copy.Cancelled,
+        BookmarkStatus.WorkspaceMismatch => Copy.WorkspaceMismatch,
+        BookmarkStatus.SaveRejected => Copy.SaveRejected,
         _ => Copy.Unavailable
     };
 
