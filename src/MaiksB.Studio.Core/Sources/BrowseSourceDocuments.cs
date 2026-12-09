@@ -121,12 +121,11 @@ public sealed class BrowseSourceDocuments(IMarkdownSourceBrowser browser)
                 return new(BrowseSourceDisposition.NotAuthorized, null);
             if (!SourceDocumentPathRules.IsCanonical(candidate.RelativePath))
                 return new(BrowseSourceDisposition.Unavailable, null, "invalid-path");
-            var matchingCandidates = listing.Candidates.Where(item =>
-                string.Equals(item.RelativePath, candidate.RelativePath, StringComparison.Ordinal) &&
-                item.Length == candidate.Length).ToArray();
-            if (matchingCandidates.Length > 1)
+            var matchingPathCandidates = listing.Candidates.Where(item =>
+                string.Equals(item.RelativePath, candidate.RelativePath, StringComparison.Ordinal)).ToArray();
+            if (matchingPathCandidates.Length > 1)
                 return new(BrowseSourceDisposition.Unavailable, null, "candidate-ambiguous");
-            var current = matchingCandidates.SingleOrDefault();
+            var current = matchingPathCandidates.SingleOrDefault(item => item.Length == candidate.Length);
             var immediatelyBeforeOpen = await ReadEnabledGrantAsync(session, workspaceId, selected.SourceId, cancellationToken).ConfigureAwait(false);
             if (immediatelyBeforeOpen is null || !SameGrant(immediatelyBeforeOpen, before))
                 return new(BrowseSourceDisposition.NotAuthorized, null);
