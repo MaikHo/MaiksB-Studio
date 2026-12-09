@@ -1,5 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Templates;
 using Avalonia.Headless.XUnit;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
@@ -19,6 +21,105 @@ namespace MaiksB.Studio.Tests;
 [Collection("Avalonia headless")]
 public sealed class SearchResultSourceContextHeadlessTests
 {
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task SearchSourceFilterBindsCurrentChoicesAndLocalizesItsMode()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        using var temporary = new TemporaryDirectory();
+        var workspaceRoot = Path.Combine(temporary.Path, "workspace");
+        Directory.CreateDirectory(workspaceRoot);
+        var modules = WorkspaceViewModelFixture.Create();
+        await modules.Workspace.OpenWorkspaceAsync(workspaceRoot);
+        var window = await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            var view = new SearchView { DataContext = modules.Search };
+            var window = new Window { Content = view, Width = 640, Height = 300 };
+            window.Show();
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            return window;
+        });
+        Window? choicesWindow = null;
+        try
+        {
+            var first = new SourceGrant("filter-source-a", Path.Combine(workspaceRoot, "a", "docs"), true);
+            var second = new SourceGrant("filter-source-b", Path.Combine(workspaceRoot, "b", "docs"), true);
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                modules.Workspace.Presentation.AddVisibleSource(first);
+                modules.Workspace.Presentation.AddVisibleSource(second);
+            });
+            var searchView = Assert.IsType<SearchView>(window.Content);
+            var filter = searchView.FindControl<CheckBox>("AllGrantedSources")!;
+            var choices = searchView.FindControl<ItemsControl>("SourceFilterOptions")!;
+            var sourceScrollViewer = choices.FindAncestorOfType<ScrollViewer>()!;
+            choicesWindow = await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                sourceScrollViewer.Content = null;
+                choices.DataContext = modules.Search;
+                choices.Height = 72;
+                choices.Template = new FuncControlTemplate<ItemsControl>((_, _) => new ItemsPresenter());
+                var host = new Window { Content = choices, Width = 640, Height = 100 };
+                host.Show();
+                Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+                return host;
+            });
+            var realizedChoicesWindow = choicesWindow;
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                realizedChoicesWindow.Measure(new Size(640, 100));
+                realizedChoicesWindow.Arrange(new Rect(0, 0, 640, 100));
+                choices.Measure(new Size(640, 72));
+                choices.Arrange(new Rect(0, 0, 640, 72));
+                Dispatcher.UIThread.RunJobs();
+            });
+
+            Assert.Same(modules.Search.SourceOptions, choices.ItemsSource);
+            Assert.Equal(2, modules.Search.SourceOptions.Count);
+            Assert.Equal("Alle freigegebenen Quellen", filter.Content);
+            Assert.Equal("Quelle: a/docs", modules.Search.SourceOptions[0].Label);
+            var sourceChoices = await Dispatcher.UIThread.InvokeAsync(() => Enumerable.Range(0, choices.ItemCount)
+                .Select(index =>
+                {
+                    var container = choices.ContainerFromIndex(index);
+                    return Assert.IsAssignableFrom<ContentPresenter>(container);
+                })
+                .Select(container => Assert.IsType<CheckBox>(container.Child))
+                .ToArray());
+            Assert.Equal(2, sourceChoices.Length);
+
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                filter.IsChecked = false;
+                sourceChoices[1].IsChecked = true;
+                Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            });
+            Assert.False(modules.Search.IsAllSources);
+            Assert.False(modules.Search.SourceOptions[0].IsSelected);
+            Assert.True(modules.Search.SourceOptions[1].IsSelected);
+            Assert.True(sourceChoices[1].IsChecked);
+
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                modules.Workspace.Language = UiLanguage.English;
+                Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            });
+            Assert.Equal("All granted sources", filter.Content);
+            Assert.Equal("Source: b/docs", modules.Search.SourceOptions[1].Label);
+
+        }
+        finally
+        {
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (choicesWindow?.IsVisible == true) choicesWindow.Close();
+                if (window.IsVisible) window.Close();
+                Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            });
+            await modules.SourceManager.DisposeWatchersAsync();
+        }
+    }
+
     [AvaloniaFact]
     [Trait("Suite", "Headless")]
     public async Task ActivationRefreshesSourceLabelsAfterUnobservedSourceChanges()
@@ -293,9 +394,26 @@ public sealed class SearchResultSourceContextHeadlessTests
         await ExecuteOpenCommand(openButton, secondHit);
         Assert.Equal("shared search phrase from second source", modules.Document.SelectedDocument?.Content);
 
-        list.SelectedItem = firstRow;
+        modules.Search.IsAllSources = false;
+        modules.Search.SourceOptions.Single(option => option.SourceId == secondHit.SourceId).IsSelected = true;
+        Assert.Empty(modules.Search.Results);
+        modules.Search.SearchQuery = "shared search phrase";
+        await modules.Search.SearchCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+        await WorkspaceWindowSmokeTests.WaitForDocumentIdleAsync(modules.Document);
+        var filteredHit = Assert.Single(modules.Search.Results);
+        Assert.Equal(secondHit.SourceId, filteredHit.SourceId);
+        var filteredRow = Assert.Single(modules.Search.PresentedResults);
+        Assert.Same(filteredHit, filteredRow.Hit);
+        list.SelectedItem = filteredRow;
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-        Assert.Same(firstHit, modules.Search.SelectedHit);
+        Assert.Same(filteredHit, modules.Search.SelectedHit);
+        Assert.Same(filteredHit, openButton.CommandParameter);
+        await WorkspaceWindowSmokeTests.WaitForDocumentIdleAsync(modules.Document);
+        await ExecuteOpenCommand(openButton, filteredHit);
+        Assert.Equal("shared search phrase from second source", modules.Document.SelectedDocument?.Content);
+        Assert.False(await modules.Document.OpenSelectedHitAsync(firstHit));
+        Assert.Equal("shared search phrase from second source", modules.Document.SelectedDocument?.Content);
+
         modules.SourceManager.SelectedSource = modules.SourceManager.Sources.Single(source => source.SourceId == firstHit.SourceId);
         await modules.SourceManager.RevokeSelectedSourceAsync();
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);

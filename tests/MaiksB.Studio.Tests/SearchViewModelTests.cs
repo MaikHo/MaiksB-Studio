@@ -36,6 +36,221 @@ public sealed class SearchViewModelTests
 
     [Fact]
     [Trait("Suite", "Unit")]
+    public async Task SelectedSourceModePassesOnlySelectedCurrentGrantToExistingSearch()
+    {
+        var dispatcher = new InlineSearchDispatcher();
+        var first = new SourceGrant("source-one", "/synthetic/one", true);
+        var second = new SourceGrant("source-two", "/synthetic/two", true);
+        var session = new SearchSession("workspace-one", [first, second]);
+        var hit = new SearchHit(session.Id, second.SourceId, "same.md", "revision-2", "synthetic match");
+        session.Search = (_, _, _, scope, _) =>
+        {
+            Assert.Equal([second.SourceId], scope);
+            return Task.FromResult<IReadOnlyList<SearchHit>>([hit]);
+        };
+        var (viewModel, _, _) = Create(dispatcher, session, first, [second]);
+        viewModel.IsAllSources = false;
+        var selected = viewModel.SourceOptions.Single(option => option.SourceId == second.SourceId);
+        selected.IsSelected = true;
+        Assert.Equal([second.SourceId], viewModel.CaptureOpenScope().Select(grant => grant.SourceId));
+        selected.IsSelected = false;
+        Assert.Empty(viewModel.CaptureOpenScope());
+        selected.IsSelected = true;
+
+        await Execute(viewModel.SearchCommand);
+
+        Assert.Same(hit, Assert.Single(viewModel.Results));
+    }
+
+    [Fact]
+    [Trait("Suite", "Unit")]
+    public async Task EmptySelectedSourceModeDoesNotCallSearchAdapterAndExplainsEmptyScope()
+    {
+        var dispatcher = new InlineSearchDispatcher();
+        var source = new SourceGrant("source-one", "/synthetic/source", true);
+        var session = new SearchSession("workspace-one", [source]);
+        var calls = 0;
+        session.Search = (_, _, _, _, _) =>
+        {
+            calls++;
+            throw new InvalidOperationException("An empty UI scope must not reach the adapter.");
+        };
+        var (viewModel, _, _) = Create(dispatcher, session, source);
+        viewModel.IsAllSources = false;
+
+        await Execute(viewModel.SearchCommand);
+
+        Assert.Equal(0, calls);
+        Assert.Empty(viewModel.Results);
+        Assert.Equal(WorkspaceCopy.For(UiLanguage.Deutsch).SearchNoSourcesSelected, viewModel.Status);
+    }
+
+    [Fact]
+    [Trait("Suite", "Unit")]
+    public async Task ChangingFilterCancelsPendingSearchAndDropsItsResults()
+    {
+        var dispatcher = new InlineSearchDispatcher();
+        var source = new SourceGrant("source-one", "/synthetic/source", true);
+        var session = new SearchSession("workspace-one", [source]);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource<IReadOnlyList<SearchHit>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        session.Search = async (_, _, _, _, token) =>
+        {
+            entered.TrySetResult();
+            return await release.Task.WaitAsync(token);
+        };
+        var (viewModel, _, _) = Create(dispatcher, session, source);
+        var search = viewModel.SearchCommand.Execute().ToTask();
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+
+        viewModel.IsAllSources = false;
+        await search.WaitAsync(TimeSpan.FromSeconds(3));
+
+        Assert.Empty(viewModel.Results);
+        Assert.Empty(viewModel.PresentedResults);
+    }
+
+    [Fact]
+    [Trait("Suite", "Unit")]
+    public async Task FilterChangeAtQueuedSearchCommitIsExpectedAndNextSearchStillWorks()
+    {
+        var dispatcher = new BarrierSearchDispatcher();
+        var source = new SourceGrant("source-one", "/synthetic/source", true);
+        var session = new SearchSession("workspace-one", [source]);
+        var adapterEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFirst = new TaskCompletionSource<IReadOnlyList<SearchHit>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var firstHit = new SearchHit(session.Id, source.SourceId, "old.md", "revision-old", "old result");
+        var nextHit = new SearchHit(session.Id, source.SourceId, "new.md", "revision-new", "new result");
+        var calls = 0;
+        session.Search = async (_, _, _, _, _) =>
+        {
+            if (Interlocked.Increment(ref calls) == 1)
+            {
+                adapterEntered.TrySetResult();
+                return await releaseFirst.Task;
+            }
+            return [nextHit];
+        };
+        var (viewModel, operations, _) = Create(dispatcher, session, source);
+        viewModel.Results.Add(firstHit);
+        viewModel.SelectedHit = firstHit;
+
+        var firstSearch = viewModel.SearchCommand.Execute().ToTask();
+        BarrierSearchDispatcher.Barrier? queuedCommit = null;
+        try
+        {
+            await adapterEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            queuedCommit = dispatcher.PauseNextInvoke();
+            releaseFirst.TrySetResult([firstHit]);
+            await queuedCommit.Entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+
+            viewModel.IsAllSources = false;
+            queuedCommit.Release.TrySetResult();
+            await firstSearch.WaitAsync(TimeSpan.FromSeconds(3));
+
+            Assert.Empty(viewModel.Results);
+            Assert.Null(viewModel.SelectedHit);
+            Assert.Null(viewModel.OperationError);
+            Assert.False(operations.IsBusy);
+
+            viewModel.IsAllSources = true;
+            await Execute(viewModel.SearchCommand);
+
+            Assert.Same(nextHit, Assert.Single(viewModel.Results));
+            Assert.Null(viewModel.OperationError);
+            Assert.Equal(2, calls);
+        }
+        finally
+        {
+            releaseFirst.TrySetResult(Array.Empty<SearchHit>());
+            queuedCommit?.Release.TrySetResult();
+        }
+    }
+
+    [Fact]
+    [Trait("Suite", "Unit")]
+    public async Task FilterCancellationAfterNonCooperativeSearchReturnsIsExpectedAndNextSearchStillWorks()
+    {
+        var dispatcher = new InlineSearchDispatcher();
+        var source = new SourceGrant("source-one", "/synthetic/source", true);
+        var session = new SearchSession("workspace-one", [source]);
+        var adapterEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFirst = new TaskCompletionSource<IReadOnlyList<SearchHit>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var firstHit = new SearchHit(session.Id, source.SourceId, "old.md", "revision-old", "old result");
+        var nextHit = new SearchHit(session.Id, source.SourceId, "new.md", "revision-new", "new result");
+        var calls = 0;
+        session.Search = async (_, _, _, _, _) =>
+        {
+            if (Interlocked.Increment(ref calls) == 1)
+            {
+                adapterEntered.TrySetResult();
+                return await releaseFirst.Task;
+            }
+            return [nextHit];
+        };
+        var (viewModel, operations, _) = Create(dispatcher, session, source);
+        viewModel.Results.Add(firstHit);
+        viewModel.SelectedHit = firstHit;
+
+        var firstSearch = viewModel.SearchCommand.Execute().ToTask();
+        try
+        {
+            await adapterEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            viewModel.IsAllSources = false;
+            releaseFirst.TrySetResult([firstHit]);
+            await firstSearch.WaitAsync(TimeSpan.FromSeconds(3));
+
+            Assert.Empty(viewModel.Results);
+            Assert.Null(viewModel.SelectedHit);
+            Assert.Null(viewModel.OperationError);
+            Assert.False(operations.IsBusy);
+
+            viewModel.IsAllSources = true;
+            await Execute(viewModel.SearchCommand);
+
+            Assert.Same(nextHit, Assert.Single(viewModel.Results));
+            Assert.Null(viewModel.OperationError);
+            Assert.Equal(2, calls);
+        }
+        finally
+        {
+            releaseFirst.TrySetResult(Array.Empty<SearchHit>());
+        }
+    }
+
+    [Fact]
+    [Trait("Suite", "Unit")]
+    public void WorkspaceRoundTripResetsSourceFilterAndOldResults()
+    {
+        var dispatcher = new InlineSearchDispatcher();
+        var sourceA = new SourceGrant("source-a", "/synthetic/a", true);
+        var sessionA = new SearchSession("workspace-a", [sourceA]);
+        var (viewModel, _, workspace) = Create(dispatcher, sessionA, sourceA);
+        viewModel.IsAllSources = false;
+        viewModel.SourceOptions.Single().IsSelected = true;
+        var stale = new SearchHit(sessionA.Id, sourceA.SourceId, "same.md", "revision-a", "old workspace result");
+        viewModel.Results.Add(stale);
+        viewModel.SelectedHit = stale;
+
+        var sourceB = new SourceGrant("source-b", "/synthetic/b", true);
+        workspace.AdoptWorkspace(new SearchSession("workspace-b", [sourceB]), null, [], [sourceB], "/synthetic");
+        viewModel.ClearForWorkspaceChange();
+        Assert.True(viewModel.IsAllSources);
+        Assert.Equal("source-b", Assert.Single(viewModel.SourceOptions).SourceId);
+        Assert.False(viewModel.SourceOptions[0].IsSelected);
+        Assert.Empty(viewModel.Results);
+        Assert.Null(viewModel.SelectedHit);
+
+        workspace.AdoptWorkspace(sessionA, null, [], [sourceA], "/synthetic");
+        viewModel.ClearForWorkspaceChange();
+        Assert.True(viewModel.IsAllSources);
+        Assert.Equal("source-a", Assert.Single(viewModel.SourceOptions).SourceId);
+        Assert.False(viewModel.SourceOptions[0].IsSelected);
+        Assert.DoesNotContain(stale, viewModel.Results);
+    }
+
+    [Fact]
+    [Trait("Suite", "Unit")]
     public async Task MissingWorkspaceIsRejectedWithoutCallingSearchIndex()
     {
         var dispatcher = new InlineSearchDispatcher();
@@ -186,11 +401,13 @@ public sealed class SearchViewModelTests
     }
 
     private static (SearchViewModel ViewModel, WorkspaceOperationLifecycle Operations, WorkspacePresentationContext Workspace)
-        Create(IUiDispatcher dispatcher, SearchSession? session, SourceGrant? source)
+        Create(IUiDispatcher dispatcher, SearchSession? session, SourceGrant? source, IReadOnlyList<SourceGrant>? additionalSources = null)
     {
         var workspace = new WorkspacePresentationContext();
         if (session is not null) workspace.AdoptWorkspace(session, null, []);
         if (source is not null) workspace.AddVisibleSource(source);
+        if (additionalSources is not null)
+            foreach (var additional in additionalSources) workspace.AddVisibleSource(additional);
         var operations = new WorkspaceOperationLifecycle(dispatcher);
         operations.Activate();
         var viewModel = new SearchViewModel(new SearchDocuments(), workspace, operations, dispatcher)

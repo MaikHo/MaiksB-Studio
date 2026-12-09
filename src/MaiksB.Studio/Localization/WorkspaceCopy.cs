@@ -71,6 +71,10 @@ public enum UiLanguage
 /// <param name="MarkdownLinkUnavailable">Status shown when a Markdown link cannot be safely opened.</param>
 /// <param name="BrowseSourcePrefix">Prefix for the safe source name shown above the document tree.</param>
 /// <param name="BrowseSourceFallback">Safe source label when the granted root has no final path segment.</param>
+/// <param name="SearchAllSources">Label for searching all currently granted sources.</param>
+/// <param name="SearchSelectedSources">Label for restricting search to checked sources.</param>
+/// <param name="SearchSourceFilterHeading">Heading for the source filter.</param>
+/// <param name="SearchNoSourcesSelected">Status shown when selected-source mode has no checked source.</param>
 public sealed record WorkspaceCopy(
     string AppTitle,
     string WorkspaceLabel,
@@ -132,7 +136,11 @@ public sealed record WorkspaceCopy(
     string BackDocument,
     string MarkdownLinkUnavailable,
     string BrowseSourcePrefix,
-    string BrowseSourceFallback)
+    string BrowseSourceFallback,
+    string SearchAllSources,
+    string SearchSelectedSources,
+    string SearchSourceFilterHeading,
+    string SearchNoSourcesSelected)
 {
     /// <summary>Returns the shell text from the localized resources for the requested language.</summary>
     /// <param name="language">The selected interface language.</param>
@@ -207,6 +215,10 @@ public sealed record WorkspaceCopy(
             WorkspaceResources.GetString(nameof(BackDocument), culture),
             WorkspaceResources.GetString(nameof(MarkdownLinkUnavailable), culture),
             WorkspaceResources.GetString(nameof(BrowseSourcePrefix), culture),
-            WorkspaceResources.GetString(nameof(BrowseSourceFallback), culture));
+            WorkspaceResources.GetString(nameof(BrowseSourceFallback), culture),
+            WorkspaceResources.GetString(nameof(SearchAllSources), culture),
+            WorkspaceResources.GetString(nameof(SearchSelectedSources), culture),
+            WorkspaceResources.GetString(nameof(SearchSourceFilterHeading), culture),
+            WorkspaceResources.GetString(nameof(SearchNoSourcesSelected), culture));
     }
 }
