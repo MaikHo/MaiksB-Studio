@@ -1531,7 +1531,15 @@ public sealed class SourceBrowsingHeadlessTests
 
     private static void AssertBookmarkActionsFitAndFollowKeyboardOrder(Window window, BookmarkView view)
     {
+        var tabs = window.FindControl<TabControl>("WorkspaceTabs")!;
+        var bookmarkTab = window.FindControl<TabItem>("BookmarkTab")!;
+        tabs.SelectedIndex = 0;
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        tabs.SelectedItem = bookmarkTab;
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
         Layout(window);
+        Assert.Same(bookmarkTab, tabs.SelectedItem);
+        Assert.True(bookmarkTab.IsSelected);
         Assert.Equal(560d, window.Bounds.Width);
         Assert.Equal(400d, window.Bounds.Height);
         var buttons = new[]
