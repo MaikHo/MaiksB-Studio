@@ -244,10 +244,20 @@ public sealed class WorkspaceWindowSmokeTests
         SetupHeadless();
         using var workspaceA = new TemporaryDirectory();
         using var workspaceB = new TemporaryDirectory();
+        using var sourceA = new TemporaryDirectory();
+        await File.WriteAllTextAsync(Path.Combine(sourceA.Path, "synthetic.md"), "synthetic source grant");
         Assert.Empty(WorkspaceViewModelFixture.Create().Workspace.RecentWorkspaces);
         var modules = WorkspaceViewModelFixture.Create();
         var workspace = modules.Workspace;
         await workspace.OpenWorkspaceAsync(workspaceA.Path);
+        await modules.SourceManager.ImportFolderAsync(sourceA.Path);
+        var importedGrant = Assert.Single(modules.SourceManager.Sources);
+        modules.SourceManager.SelectedSource = importedGrant;
+        await modules.SourceManager.RevokeSelectedSourceAsync();
+        var revokedSession = Assert.IsAssignableFrom<IWorkspaceSession>(workspace.Presentation.CaptureOwner().Session);
+        var revokedReader = Assert.IsAssignableFrom<IWorkspaceSourceGrantReader>(revokedSession);
+        var revokedGrant = Assert.Single(await revokedReader.ReadSourceGrantsAsync(revokedSession.Id, CancellationToken.None));
+        Assert.False(revokedGrant.IsEnabled);
         await workspace.OpenWorkspaceAsync(workspaceB.Path);
         Assert.Equal(new[] { Path.GetFullPath(workspaceB.Path), Path.GetFullPath(workspaceA.Path) },
             workspace.RecentWorkspaces.Select(item => item.Root));
@@ -283,6 +293,12 @@ public sealed class WorkspaceWindowSmokeTests
             Assert.Equal(new[] { Path.GetFullPath(workspaceA.Path), Path.GetFullPath(workspaceB.Path) },
                 workspace.RecentWorkspaces.Select(item => item.Root));
             Assert.Empty(modules.SourceManager.Sources);
+            var reopenedSession = Assert.IsAssignableFrom<IWorkspaceSession>(workspace.Presentation.CaptureOwner().Session);
+            var reopenedReader = Assert.IsAssignableFrom<IWorkspaceSourceGrantReader>(reopenedSession);
+            var reopenedGrant = Assert.Single(await reopenedReader.ReadSourceGrantsAsync(reopenedSession.Id, CancellationToken.None));
+            Assert.Equal(revokedGrant.SourceId, reopenedGrant.SourceId);
+            Assert.False(reopenedGrant.IsEnabled);
+            Assert.Empty(await WorkspaceTestGrantReader.ReadEnabledAsync(reopenedSession, CancellationToken.None));
 
             themeSelector.Focus(NavigationMethod.Tab, KeyModifiers.None);
             Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
