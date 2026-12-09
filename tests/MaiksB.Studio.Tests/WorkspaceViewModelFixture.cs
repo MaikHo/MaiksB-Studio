@@ -74,6 +74,7 @@ internal sealed class TestWorkspaceSessionFactory(IWorkspaceSessionFactory inner
     public Func<IWorkspaceSession, ISearchIndex>? SearchIndex { get; set; }
     public Func<IWorkspaceSession, ISourceIndexer>? SourceIndexer { get; set; }
     public Func<IWorkspaceSession, BookmarkReference, CancellationToken, Task<BookmarkSaveStatus>>? SaveBookmark { get; set; }
+    public Func<IWorkspaceSession, string, CancellationToken, Task<IReadOnlyList<BookmarkReference>>>? ListBookmarks { get; set; }
 
     public async Task<IWorkspaceSession> OpenAsync(string root, WorkspaceId id, CancellationToken cancellationToken)
     {
@@ -101,7 +102,8 @@ internal sealed class TestWorkspaceSessionFactory(IWorkspaceSessionFactory inner
             CancellationToken cancellationToken = default) => inner.CleanupRevokedSourceAsync(sourceId, cancellationToken);
         public Task<BookmarkSaveStatus> SaveBookmarkAsync(BookmarkReference reference, CancellationToken cancellationToken = default) =>
             behavior.SaveBookmark?.Invoke(inner, reference, cancellationToken) ?? inner.SaveBookmarkAsync(reference, cancellationToken);
-        public Task<IReadOnlyList<BookmarkReference>> ListBookmarksAsync(string workspaceId, CancellationToken cancellationToken = default) => inner.ListBookmarksAsync(workspaceId, cancellationToken);
+        public Task<IReadOnlyList<BookmarkReference>> ListBookmarksAsync(string workspaceId, CancellationToken cancellationToken = default) =>
+            behavior.ListBookmarks?.Invoke(inner, workspaceId, cancellationToken) ?? inner.ListBookmarksAsync(workspaceId, cancellationToken);
         public Task<bool> RemoveBookmarkAsync(string workspaceId, string sourceId, string relativePath, CancellationToken cancellationToken = default) => inner.RemoveBookmarkAsync(workspaceId, sourceId, relativePath, cancellationToken);
         public Task<IReadOnlyCollection<string>> GetEnabledSourceIdsAsync(string workspaceId, CancellationToken cancellationToken) =>
             inner.GetEnabledSourceIdsAsync(workspaceId, cancellationToken);

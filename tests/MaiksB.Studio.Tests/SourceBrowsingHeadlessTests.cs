@@ -121,8 +121,14 @@ public sealed class SourceBrowsingHeadlessTests
             var candidate = Assert.Single(modules.Browser.Candidates);
             SelectCandidate(tree, modules.Browser, candidate);
             var openButton = browserView.FindControl<Button>("OpenDocumentButton")!;
-            await ((ReactiveCommand<MarkdownDocumentCandidate, Unit>)openButton.Command!).Execute(candidate)
-                .ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Same(candidate, openButton.CommandParameter);
+            Assert.True(openButton.Command!.CanExecute(openButton.CommandParameter));
+            var openStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var startedSubscription = modules.Browser.OpenDocumentCommand.IsExecuting
+                .Where(isExecuting => isExecuting).Take(1).Subscribe(_ => openStarted.TrySetResult());
+            var openTask = modules.Browser.OpenDocumentCommand.Execute((MarkdownDocumentCandidate)openButton.CommandParameter!).ToTask();
+            await openStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await openTask.WaitAsync(TimeSpan.FromSeconds(5));
             await WaitForDocumentAsync(modules.Document, "browse-bookmark.md", "synthetic browser bookmark");
             Assert.Equal("synthetic browser bookmark", modules.Document.SelectedDocument?.Content);
             Assert.True(modules.Bookmarks.CanSave);
@@ -166,10 +172,13 @@ public sealed class SourceBrowsingHeadlessTests
         using var root = new TemporaryDirectory();
         var workspacePath = Path.Combine(root.Path, "bookmark-workspace");
         var sourcePath = Path.Combine(root.Path, "bookmark-source");
+        var additionalSourcePath = Path.Combine(root.Path, "bookmark-additional-source");
         Directory.CreateDirectory(workspacePath);
         Directory.CreateDirectory(sourcePath);
+        Directory.CreateDirectory(additionalSourcePath);
         const string content = "persisted synthetic bookmark";
         await File.WriteAllTextAsync(Path.Combine(sourcePath, "saved.md"), content);
+        await File.WriteAllTextAsync(Path.Combine(additionalSourcePath, "new.md"), "synthetic import");
         var identity = await new WorkspaceIdentityResolver().ResolveAsync(workspacePath, CancellationToken.None);
         var grant = new SourceGrant(WorkspaceId.Create().Value, sourcePath, true);
         var storedSession = await WorkspaceStore.OpenAsync(workspacePath, identity.Id);
@@ -178,7 +187,14 @@ public sealed class SourceBrowsingHeadlessTests
             DocumentRevision.Compute(content), out var reference));
         Assert.Equal(BookmarkSaveStatus.Saved, await storedSession.SaveBookmarkAsync(reference!));
 
-        var modules = WorkspaceViewModelFixture.Create();
+        var listCalls = 0;
+        var sessionFactory = WorkspaceViewModelFixture.CreateSessionFactory();
+        sessionFactory.ListBookmarks = (session, id, token) =>
+        {
+            listCalls++;
+            return session.ListBookmarksAsync(id, token);
+        };
+        var modules = WorkspaceViewModelFixture.Create(sessionFactory: sessionFactory);
         var window = new MainWindow(modules.Workspace, modules.Search, modules.Document, modules.SourceManager);
         try
         {
@@ -188,12 +204,24 @@ public sealed class SourceBrowsingHeadlessTests
             var documentView = window.FindControl<DocumentView>("DocumentView")!;
             var tabs = documentView.FindControl<TabControl>("WorkspaceTabs")!;
             await modules.Workspace.OpenWorkspaceAsync(workspacePath);
+            Assert.Equal(0, listCalls);
+            var pickerCalls = 0;
+            using var picker = modules.SourceManager.PickFolder.RegisterHandler(context =>
+            {
+                pickerCalls++;
+                context.SetOutput(new FolderPickerOperation(Task.FromResult<string?>(additionalSourcePath)));
+            });
+            Assert.True(modules.SourceManager.ImportSourceCommand.CanExecute(Unit.Default));
+            await modules.SourceManager.ImportSourceCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(1, pickerCalls);
+            Assert.Equal(0, listCalls);
             var listLoaded = WaitForBookmarkAsync(modules.Bookmarks, "saved.md");
             tabs.SelectedIndex = 2;
             Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
             await listLoaded.WaitAsync(TimeSpan.FromSeconds(10));
 
             var view = documentView.FindControl<BookmarkView>("BookmarkView")!;
+            Assert.Equal(1, listCalls);
             Assert.Same(modules.Bookmarks.Items, view.FindControl<ListBox>("BookmarkList")!.ItemsSource);
             Assert.Equal("saved.md", Assert.Single(modules.Bookmarks.Items).RelativePath);
             Assert.Null(modules.Document.SelectedDocument);
@@ -309,6 +337,7 @@ public sealed class SourceBrowsingHeadlessTests
             var tabs = documentView.FindControl<TabControl>("WorkspaceTabs")!;
             var view = documentView.FindControl<BookmarkView>("BookmarkView")!;
             var save = view.FindControl<Button>("SaveBookmarkButton")!;
+            var presenter = documentView.FindControl<MarkdownDocumentPresenter>("MarkdownPreview")!;
             tabs.SelectedIndex = 2;
             Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
             await modules.Bookmarks.SaveCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
@@ -323,6 +352,9 @@ public sealed class SourceBrowsingHeadlessTests
             await WaitForBookmarkStatusAsync(modules.Bookmarks, modules.Bookmarks.Copy.NotAuthorized);
             AssertBookmarkStatusRemainsVisible(modules, view, tabs, modules.Bookmarks.Copy.NotAuthorized,
                 BookmarkCopy.For(UiLanguage.English).NotAuthorized);
+            Assert.Null(modules.Document.SelectedDocument);
+            Assert.Null(presenter.Document);
+            Assert.DoesNotContain("synthetic status document", VisibleText(presenter.Content));
             Assert.Same(modules.Bookmarks.SaveCommand, save.Command);
         }
         finally

@@ -41,6 +41,7 @@ public sealed class BookmarkViewModel : ReactiveObject, IActivatableViewModel
     private BookmarkReference? _selectedBookmark;
     private BookmarkStatus? _status;
     private bool _reloadPending;
+    private bool _bookmarkTabVisible;
 
     internal BookmarkViewModel(BookmarkOperations bookmarks, OpenBookmark openBookmark,
         WorkspacePresentationContext presentation, WorkspaceOperationLifecycle operations,
@@ -83,7 +84,7 @@ public sealed class BookmarkViewModel : ReactiveObject, IActivatableViewModel
                 this.RaisePropertyChanged(nameof(Status));
             }).DisposeWith(disposables);
             _operations.WhenAnyValue(owner => owner.IsBusy).Where(busy => !busy)
-                .Subscribe(_ => TryStartPendingReload()).DisposeWith(disposables);
+                .Subscribe(_ => { if (_bookmarkTabVisible) TryStartPendingReload(); }).DisposeWith(disposables);
         });
     }
 
@@ -143,12 +144,17 @@ public sealed class BookmarkViewModel : ReactiveObject, IActivatableViewModel
         this.RaisePropertyChanged(nameof(CanSave));
         this.RaisePropertyChanged(nameof(HasWorkspace));
         _reloadPending = true;
-        TryStartPendingReload();
+    }
+
+    internal void SetBookmarkTabVisible(bool visible)
+    {
+        _bookmarkTabVisible = visible;
+        if (visible) TryStartPendingReload();
     }
 
     private void TryStartPendingReload()
     {
-        if (!_reloadPending || _operations.IsBusy || !_operations.IsActive) return;
+        if (!_reloadPending || !_bookmarkTabVisible || _operations.IsBusy || !_operations.IsActive) return;
         _reloadPending = false;
         RefreshCommand.Execute().Subscribe();
     }
@@ -176,9 +182,9 @@ public sealed class BookmarkViewModel : ReactiveObject, IActivatableViewModel
         await _dispatcher.InvokeAsync(() =>
         {
             if (!CanApply(capture, operation, token)) return;
-            SetStatus(status);
             if (result == BookmarkSaveStatus.SourceNotAuthorized)
                 _presentDocument(reference, null);
+            SetStatus(status);
         });
         if (result == BookmarkSaveStatus.Saved) await ReadListAsync(capture, operation, token);
     }
