@@ -27,6 +27,73 @@ namespace MaiksB.Studio.Tests;
 public sealed class SourceBrowsingHeadlessTests
 {
     [AvaloniaFact, Trait("Suite", "Headless")]
+    public async Task BrowserProjectsBoundedCandidatesAsFocusableTree()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        using var root = new TemporaryDirectory();
+        var setup = await CreateGrantedWorkspaceAsync(root, "tree-source");
+        var browser = new TreeProjectionBrowser(setup.SourcePath, 512);
+        var modules = WorkspaceViewModelFixture.Create(sourceBrowser: browser);
+        var window = new MainWindow(modules.Workspace, modules.Search, modules.Document, modules.SourceManager);
+        try
+        {
+            window.Show();
+            window.Activate();
+            Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+            window.FindControl<DocumentView>("DocumentView")!.FindControl<TabControl>("WorkspaceTabs")!.SelectedIndex = 0;
+            Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+            await modules.Workspace.OpenWorkspaceAsync(setup.WorkspacePath);
+            window.FindControl<SourceManagerView>("SourceManagerView")!.FindControl<ListBox>("SourceListBox")!
+                .SelectedItem = Assert.Single(modules.SourceManager.Sources);
+            await WaitForCandidateAsync(modules.Browser, "docs/document-0500.md");
+            await WorkspaceWindowSmokeTests.WaitForDocumentIdleAsync(modules.Document);
+            Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+
+            var view = window.FindControl<DocumentView>("DocumentView")!.FindControl<SourceBrowserView>("SourceBrowserView")!;
+            var tree = view.FindControl<TreeView>("SourceDocumentList")!;
+            Assert.Equal(modules.Browser.TreeRoots, tree.ItemsSource);
+            Assert.Equal(modules.Workspace.Copy.BrowseSourcePrefix + "tree-source",
+                view.FindControl<TextBlock>("BrowseSourceName")!.Text);
+            Assert.False(view.FindControl<TextBlock>("BrowseSourceName")!.Text!.Contains(setup.SourcePath, StringComparison.Ordinal));
+
+            var folder = Assert.Single(modules.Browser.TreeRoots, node => node.Name == "docs");
+            Assert.Equal("docs", folder.Name);
+            Assert.Null(folder.Candidate);
+            Assert.Equal(512, folder.Children.Count);
+            Assert.Contains(folder.Children, node => node.RelativePath == "docs/document-0500.md" && node.Length == 500);
+            Assert.Equal(modules.Workspace.Copy.BrowseIncomplete, modules.Browser.ListingStatus);
+            Assert.True(tree.Focusable);
+            Assert.True(tree.IsTabStop);
+            tree.SelectedItem = null;
+            tree.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Down });
+            Assert.Same(folder, tree.SelectedItem);
+            Assert.Same(folder, modules.Browser.SelectedTreeNode);
+            Assert.Null(modules.Browser.SelectedCandidate);
+
+            var candidate = modules.Browser.Candidates.Single(item => item.RelativePath == "docs/document-0500.md");
+            SelectCandidate(tree, modules.Browser, candidate);
+            Assert.Same(candidate, modules.Browser.SelectedCandidate);
+            var openButton = view.FindControl<Button>("OpenDocumentButton")!;
+            Assert.True(openButton.Command!.CanExecute(candidate));
+            await ((ReactiveCommand<MarkdownDocumentCandidate, Unit>)openButton.Command).Execute(candidate)
+                .ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(candidate.RelativePath, modules.Document.SelectedDocument?.RelativePath);
+            modules.Workspace.Language = UiLanguage.English;
+            Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+            Assert.Equal("Source: tree-source", view.FindControl<TextBlock>("BrowseSourceName")!.Text);
+            modules.Workspace.Language = UiLanguage.Deutsch;
+            Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+            Assert.Equal("Quelle: tree-source", view.FindControl<TextBlock>("BrowseSourceName")!.Text);
+        }
+        finally
+        {
+            window.Close();
+            Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+            await modules.SourceManager.DisposeWatchersAsync();
+        }
+    }
+
+    [AvaloniaFact, Trait("Suite", "Headless")]
     public async Task RelativeLinkButtonOpensResolvedCandidateAndBackRevalidatesOrigin()
     {
         WorkspaceWindowSmokeTests.SetupHeadless();
@@ -53,10 +120,10 @@ public sealed class SourceBrowsingHeadlessTests
             Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
             await candidatePublicationGate.PublicationApplied.WaitAsync(TimeSpan.FromSeconds(5));
             var browserView = documentView.FindControl<SourceBrowserView>("SourceBrowserView")!;
-            var list = browserView.FindControl<ListBox>("SourceDocumentList")!;
+            var list = browserView.FindControl<TreeView>("SourceDocumentList")!;
             var openButton = browserView.FindControl<Button>("OpenDocumentButton")!;
             var index = Assert.Single(modules.Browser.Candidates, item => item.RelativePath == "docs/index.md");
-            list.SelectedItem = index;
+            SelectCandidate(list, modules.Browser, index);
             Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
             Assert.Same(modules.Browser.OpenDocumentCommand, openButton.Command);
             Assert.Same(index, openButton.CommandParameter);
@@ -164,7 +231,7 @@ public sealed class SourceBrowsingHeadlessTests
 
             // A noncooperative late link-open may not replace a newer presentation.
             var reloadIndex = modules.Browser.Candidates.Single(item => item.RelativePath == "docs/index.md");
-            list.SelectedItem = reloadIndex;
+            SelectCandidate(list, modules.Browser, reloadIndex);
             Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
             await modules.Browser.OpenDocumentCommand.Execute(reloadIndex).ToTask().WaitAsync(TimeSpan.FromSeconds(5));
             Layout(window);
@@ -214,7 +281,7 @@ public sealed class SourceBrowsingHeadlessTests
             Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
             Layout(window);
             var sourceBrowser = documentView.FindControl<SourceBrowserView>("SourceBrowserView")!;
-            var documentList = sourceBrowser.FindControl<ListBox>("SourceDocumentList")!;
+            var documentList = sourceBrowser.FindControl<TreeView>("SourceDocumentList")!;
             var openButton = sourceBrowser.FindControl<Button>("OpenDocumentButton")!;
             await modules.Workspace.OpenWorkspaceAsync(setup.WorkspacePath);
             var sourceList = window.FindControl<SourceManagerView>("SourceManagerView")!.FindControl<ListBox>("SourceListBox")!;
@@ -231,7 +298,7 @@ public sealed class SourceBrowsingHeadlessTests
             await publicationGate.PublicationApplied.WaitAsync(TimeSpan.FromSeconds(5));
             var index = Assert.Single(modules.Browser.Candidates,
                 candidate => candidate.RelativePath == "docs/index.md");
-            documentList.SelectedItem = index;
+            SelectCandidate(documentList, modules.Browser, index);
             Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
             Assert.Same(index, openButton.CommandParameter);
             Assert.Same(modules.Browser.OpenDocumentCommand, openButton.Command);
@@ -335,7 +402,7 @@ public sealed class SourceBrowsingHeadlessTests
         await WaitForCandidateAsync(modules.Browser, "docs/index.md");
         var sourceBrowser = window.FindControl<DocumentView>("DocumentView")!.FindControl<SourceBrowserView>("SourceBrowserView")!;
         var index = modules.Browser.Candidates.Single(item => item.RelativePath == "docs/index.md");
-        sourceBrowser.FindControl<ListBox>("SourceDocumentList")!.SelectedItem = index;
+        SelectCandidate(sourceBrowser.FindControl<TreeView>("SourceDocumentList")!, modules.Browser, index);
         Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
         await modules.Browser.OpenDocumentCommand.Execute(index).ToTask().WaitAsync(TimeSpan.FromSeconds(5));
         Layout(window);
@@ -406,10 +473,10 @@ public sealed class SourceBrowsingHeadlessTests
         await WorkspaceWindowSmokeTests.WaitForDocumentIdleAsync(modules.Document);
 
         var documentView = window.FindControl<DocumentView>("DocumentView")!;
-        var documentList = documentView.FindControl<SourceBrowserView>("SourceBrowserView")!.FindControl<ListBox>("SourceDocumentList")!;
-        Assert.Same(modules.Browser.Candidates, documentList.ItemsSource);
+        var documentList = documentView.FindControl<SourceBrowserView>("SourceBrowserView")!.FindControl<TreeView>("SourceDocumentList")!;
+        Assert.Same(modules.Browser.TreeRoots, documentList.ItemsSource);
         var candidate = modules.Browser.Candidates.Single(item => item.RelativePath == "chosen.md");
-        documentList.SelectedItem = candidate;
+        SelectCandidate(documentList, modules.Browser, candidate);
         Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
         var openButton = documentView.FindControl<SourceBrowserView>("SourceBrowserView")!.FindControl<Button>("OpenDocumentButton")!;
         Assert.Same(modules.Browser.OpenDocumentCommand, openButton.Command);
@@ -498,13 +565,13 @@ public sealed class SourceBrowsingHeadlessTests
         await WorkspaceWindowSmokeTests.WaitForDocumentIdleAsync(modules.Document);
 
         var browserView = window.FindControl<DocumentView>("DocumentView")!.FindControl<SourceBrowserView>("SourceBrowserView")!;
-        var list = browserView.FindControl<ListBox>("SourceDocumentList")!;
+        var list = browserView.FindControl<TreeView>("SourceDocumentList")!;
         Assert.Equal("old.md", Assert.Single(modules.Browser.Candidates).RelativePath);
         var refreshing = modules.Browser.BrowseSourceCommand.Execute().ToTask();
         await browser.RefreshStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal(modules.Workspace.Copy.BrowseLoading, browserView.FindControl<TextBlock>("BrowseStatus")!.Text);
 
-        list.SelectedItem = Assert.Single(modules.Browser.Candidates);
+        SelectCandidate(list, modules.Browser, Assert.Single(modules.Browser.Candidates));
         Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
         browser.ReleaseRefresh(new MarkdownDocumentListResult(ScanStatus.Incomplete,
             [new MarkdownDocumentCandidate("new.md", 7)], "file-count-limit", setup.SourcePath));
@@ -513,7 +580,7 @@ public sealed class SourceBrowsingHeadlessTests
         Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
 
         Assert.Equal("new.md", Assert.Single(modules.Browser.Candidates).RelativePath);
-        Assert.Same(modules.Browser.Candidates, list.ItemsSource);
+        Assert.Same(modules.Browser.TreeRoots, list.ItemsSource);
         Assert.Equal(modules.Workspace.Copy.BrowseIncomplete, browserView.FindControl<TextBlock>("BrowseStatus")!.Text);
         Assert.Null(modules.Browser.SelectedCandidate);
 
@@ -544,7 +611,7 @@ public sealed class SourceBrowsingHeadlessTests
         var documentView = window.FindControl<DocumentView>("DocumentView")!;
         var previewList = documentView.FindControl<ListBox>("ScannedPreviewList")!;
         var sourceView = documentView.FindControl<SourceBrowserView>("SourceBrowserView")!;
-        var sourceList = sourceView.FindControl<ListBox>("SourceDocumentList")!;
+        var sourceList = sourceView.FindControl<TreeView>("SourceDocumentList")!;
         Assert.Equal(ScanStatus.Complete, modules.Document.Scan?.Status);
         Assert.Equal(2, modules.Document.ScannedPreviewDocuments.Count);
         Assert.True(previewList.IsVisible);
@@ -596,9 +663,9 @@ public sealed class SourceBrowsingHeadlessTests
         await WorkspaceWindowSmokeTests.WaitForDocumentIdleAsync(modules.Document);
         var documentView = window.FindControl<DocumentView>("DocumentView")!;
         var browserView = documentView.FindControl<SourceBrowserView>("SourceBrowserView")!;
-        var list = browserView.FindControl<ListBox>("SourceDocumentList")!;
+        var list = browserView.FindControl<TreeView>("SourceDocumentList")!;
         var candidate = modules.Browser.Candidates.Single(item => item.RelativePath == "first.md");
-        list.SelectedItem = candidate;
+        SelectCandidate(list, modules.Browser, candidate);
         Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
         var opening = modules.Browser.OpenDocumentCommand.Execute(candidate).ToTask();
         await browser.FirstOpenStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -610,6 +677,7 @@ public sealed class SourceBrowsingHeadlessTests
         Assert.Equal(Path.GetFullPath(workspaceBPath), modules.Workspace.WorkspacePath);
         Assert.Empty(modules.SourceManager.Sources);
         Assert.Empty(modules.Browser.Candidates);
+        Assert.Empty(modules.Browser.TreeRoots);
         Assert.Null(modules.Document.SelectedDocument);
         Assert.Null(modules.Document.Scan);
         Assert.Empty(modules.Search.Results);
@@ -621,6 +689,7 @@ public sealed class SourceBrowsingHeadlessTests
         Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
         Assert.Equal(Path.GetFullPath(workspaceBPath), modules.Workspace.WorkspacePath);
         Assert.Empty(modules.Browser.Candidates);
+        Assert.Empty(modules.Browser.TreeRoots);
         Assert.Equal(string.Empty, modules.Browser.OpeningStatus);
         Assert.Equal(modules.Workspace.Copy.BrowseUnselected, modules.Browser.ListingStatus);
         Assert.Equal(modules.Workspace.Copy.BrowseUnselected, browserView.FindControl<TextBlock>("BrowseStatus")!.Text);
@@ -656,9 +725,9 @@ public sealed class SourceBrowsingHeadlessTests
 
         var documentView = window.FindControl<DocumentView>("DocumentView")!;
         var browserView = documentView.FindControl<SourceBrowserView>("SourceBrowserView")!;
-        var list = browserView.FindControl<ListBox>("SourceDocumentList")!;
+        var list = browserView.FindControl<TreeView>("SourceDocumentList")!;
         var candidate = modules.Browser.Candidates.Single(item => item.RelativePath == "first.md");
-        list.SelectedItem = candidate;
+        SelectCandidate(list, modules.Browser, candidate);
         Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
         var opening = modules.Browser.OpenDocumentCommand.Execute(candidate).ToTask();
         await browser.FirstOpenStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -677,6 +746,7 @@ public sealed class SourceBrowsingHeadlessTests
 
         await modules.SourceManager.RevokeCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Empty(modules.Browser.Candidates);
+        Assert.Empty(modules.Browser.TreeRoots);
         Assert.Null(modules.Browser.SelectedCandidate);
         Assert.Null(modules.Document.SelectedDocument);
         Assert.Null(documentView.FindControl<MarkdownDocumentPresenter>("MarkdownPreview")!.Document);
@@ -743,8 +813,8 @@ public sealed class SourceBrowsingHeadlessTests
 
         var candidate = Assert.Single(modules.Browser.Candidates);
         var browserView = window.FindControl<DocumentView>("DocumentView")!.FindControl<SourceBrowserView>("SourceBrowserView")!;
-        var documentList = browserView.FindControl<ListBox>("SourceDocumentList")!;
-        documentList.SelectedItem = candidate;
+        var documentList = browserView.FindControl<TreeView>("SourceDocumentList")!;
+        SelectCandidate(documentList, modules.Browser, candidate);
         Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
         var open = modules.Browser.OpenDocumentCommand.Execute(candidate).ToTask();
         await browser.OpenStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -759,7 +829,7 @@ public sealed class SourceBrowsingHeadlessTests
         Assert.Equal(modules.Workspace.Copy.BrowseIncomplete, modules.Browser.ListingStatus);
         await WorkspaceWindowSmokeTests.WaitForDocumentIdleAsync(modules.Document);
         var bCandidate = Assert.Single(modules.Browser.Candidates);
-        documentList.SelectedItem = bCandidate;
+        SelectCandidate(documentList, modules.Browser, bCandidate);
         Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
         await modules.Browser.OpenDocumentCommand.Execute(bCandidate).ToTask().WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal("current", modules.Document.SelectedDocument?.Content);
@@ -809,11 +879,11 @@ public sealed class SourceBrowsingHeadlessTests
         await WorkspaceWindowSmokeTests.WaitForDocumentIdleAsync(modules.Document);
 
         var view = window.FindControl<DocumentView>("DocumentView")!.FindControl<SourceBrowserView>("SourceBrowserView")!;
-        var list = view.FindControl<ListBox>("SourceDocumentList")!;
+        var list = view.FindControl<TreeView>("SourceDocumentList")!;
         var openingText = view.FindControl<TextBlock>("OpenDocumentStatus")!;
         var listingText = view.FindControl<TextBlock>("BrowseStatus")!;
         var first = modules.Browser.Candidates.Single(item => item.RelativePath == "first.md");
-        list.SelectedItem = first;
+        SelectCandidate(list, modules.Browser, first);
         Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
         var openButton = view.FindControl<Button>("OpenDocumentButton")!;
         Assert.Same(first, openButton.CommandParameter);
@@ -830,7 +900,7 @@ public sealed class SourceBrowsingHeadlessTests
         Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
         Assert.Equal("Dokument wird geöffnet …", openingText.Text);
 
-        // Clearing the actual ListBox selection invalidates this open generation while the fake ignores cancellation.
+        // Clearing the actual tree selection invalidates this open generation while the fake ignores cancellation.
         list.SelectedItem = null;
         Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
         Assert.Null(modules.Browser.SelectedCandidate);
@@ -846,7 +916,7 @@ public sealed class SourceBrowsingHeadlessTests
         Assert.Equal(string.Empty, modules.Browser.OpeningStatus);
 
         var second = modules.Browser.Candidates.Single(item => item.RelativePath == "second.md");
-        list.SelectedItem = second;
+        SelectCandidate(list, modules.Browser, second);
         Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
         Assert.Same(second, openButton.CommandParameter);
         Assert.Same(second, modules.Browser.SelectedCandidate);
@@ -930,8 +1000,8 @@ public sealed class SourceBrowsingHeadlessTests
         await WorkspaceWindowSmokeTests.WaitForDocumentIdleAsync(modules.Document);
         await modules.Browser.BrowseSourceCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Contains(modules.Browser.Candidates, item => item.RelativePath == "selected.md");
-        var documentList = view.FindControl<ListBox>("SourceDocumentList")!;
-        documentList.SelectedItem = Assert.Single(modules.Browser.Candidates);
+        var documentList = view.FindControl<TreeView>("SourceDocumentList")!;
+        SelectCandidate(documentList, modules.Browser, Assert.Single(modules.Browser.Candidates));
         Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
         await modules.Browser.OpenDocumentCommand.Execute(modules.Browser.SelectedCandidate!).ToTask().WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal("source preview before revoke", modules.Document.SelectedDocument?.Content);
@@ -939,6 +1009,7 @@ public sealed class SourceBrowsingHeadlessTests
         sourceList.SelectedItem = null;
         Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
         Assert.Empty(modules.Browser.Candidates);
+        Assert.Empty(modules.Browser.TreeRoots);
         Assert.Null(modules.Document.SelectedDocument);
         Assert.Equal(modules.Workspace.Copy.BrowseUnselected, status.Text);
 
@@ -948,12 +1019,13 @@ public sealed class SourceBrowsingHeadlessTests
         await modules.Browser.BrowseSourceCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
         await reloaded.WaitAsync(TimeSpan.FromSeconds(5));
         await WorkspaceWindowSmokeTests.WaitForDocumentIdleAsync(modules.Document);
-        documentList.SelectedItem = Assert.Single(modules.Browser.Candidates);
+        SelectCandidate(documentList, modules.Browser, Assert.Single(modules.Browser.Candidates));
         Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
         await modules.Browser.OpenDocumentCommand.Execute(modules.Browser.SelectedCandidate!).ToTask().WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal("source preview before revoke", modules.Document.SelectedDocument?.Content);
         await modules.SourceManager.RevokeCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Empty(modules.Browser.Candidates);
+        Assert.Empty(modules.Browser.TreeRoots);
         Assert.Null(modules.Browser.SelectedCandidate);
         Assert.Null(modules.Document.SelectedDocument);
         Assert.Equal(modules.Workspace.Copy.BrowseRevoked, modules.Browser.ListingStatus);
@@ -984,9 +1056,9 @@ public sealed class SourceBrowsingHeadlessTests
         await WorkspaceWindowSmokeTests.WaitForDocumentIdleAsync(modules.Document);
 
         var view = window.FindControl<DocumentView>("DocumentView")!.FindControl<SourceBrowserView>("SourceBrowserView")!;
-        var list = view.FindControl<ListBox>("SourceDocumentList")!;
+        var list = view.FindControl<TreeView>("SourceDocumentList")!;
         var first = modules.Browser.Candidates.Single(candidate => candidate.RelativePath == "first.md");
-        list.SelectedItem = first;
+        SelectCandidate(list, modules.Browser, first);
         Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
         var open = modules.Browser.OpenDocumentCommand.Execute(first).ToTask();
         await browser.FirstOpenStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -1022,7 +1094,7 @@ public sealed class SourceBrowsingHeadlessTests
         await WorkspaceWindowSmokeTests.WaitForDocumentIdleAsync(modules.Document);
         var view = window.FindControl<DocumentView>("DocumentView")!.FindControl<SourceBrowserView>("SourceBrowserView")!;
         var candidate = Assert.Single(modules.Browser.Candidates);
-        view.FindControl<ListBox>("SourceDocumentList")!.SelectedItem = candidate;
+        SelectCandidate(view.FindControl<TreeView>("SourceDocumentList")!, modules.Browser, candidate);
         Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
         var opening = modules.Browser.OpenDocumentCommand.Execute(candidate).ToTask();
         await browser.OpenStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -1274,6 +1346,26 @@ public sealed class SourceBrowsingHeadlessTests
             };
             return Task.FromResult<MarkdownDocument?>(new(candidate.RelativePath, content));
         }
+    }
+
+    private sealed class TreeProjectionBrowser(string sourcePath, int count) : IMarkdownSourceBrowser
+    {
+        public Task<MarkdownDocumentListResult> ListAsync(string root, CancellationToken cancellationToken = default)
+        {
+            if (!SourcePathRules.SamePath(root, sourcePath))
+                return Task.FromResult(new MarkdownDocumentListResult(ScanStatus.Failed, [], "wrong-source", root));
+            var candidates = Enumerable.Range(0, count)
+                .Select(index => new MarkdownDocumentCandidate($"docs/document-{index:D4}.md", index))
+                .ToArray();
+            return Task.FromResult(new MarkdownDocumentListResult(ScanStatus.Incomplete, candidates,
+                "file-count-limit", sourcePath));
+        }
+
+        public Task<MarkdownDocument?> OpenAsync(string root, MarkdownDocumentCandidate candidate,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<MarkdownDocument?>(SourcePathRules.SamePath(root, sourcePath)
+                ? new MarkdownDocument(candidate.RelativePath, "synthetic tree preview")
+                : null);
     }
 
     private sealed class ControlledBrowser(string sourceA, string sourceB) : IMarkdownSourceBrowser
@@ -1560,5 +1652,23 @@ public sealed class SourceBrowsingHeadlessTests
             }
             return current;
         }
+    }
+
+    private static void SelectCandidate(TreeView tree, SourceBrowserViewModel browser, MarkdownDocumentCandidate candidate)
+    {
+        var node = FindNode(browser.TreeRoots, candidate);
+        Assert.NotNull(node);
+        tree.SelectedItem = node;
+    }
+
+    private static SourceBrowserTreeNode? FindNode(IEnumerable<SourceBrowserTreeNode> nodes, MarkdownDocumentCandidate candidate)
+    {
+        foreach (var node in nodes)
+        {
+            if (ReferenceEquals(node.Candidate, candidate)) return node;
+            var child = FindNode(node.Children, candidate);
+            if (child is not null) return child;
+        }
+        return null;
     }
 }

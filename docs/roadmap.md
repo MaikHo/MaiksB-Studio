@@ -1,8 +1,35 @@
 # Produktroadmap: kontinuierliche Entwicklung
 
-**Stand 07.12.2026.** #63 und #24 sind integriert und technisch abgenommen. Die [Nachprüfung #69](offline-explorer-nachpruefung-v1.md) und die [native Checkliste](offline-explorer-manuelle-abnahme.md) ergänzen die Nachweise. Die bisherige [Etappenplanung](https://github.com/MaikHo/MaiksB-Studio/blob/663a2ebc962153c9e023acdb211bc380c32fc2f5/docs/roadmap.md) bleibt historischer Bezug. Jetzt laufen kleine, voneinander unabhängige Schritte kontinuierlich innerhalb der [Produktvision](produktvision.md) und der [freigegebenen Architektur](architektur-freigabe.md). Kein Produktiv- oder Release-Votum.
+**Stand 09.12.2026.** #63 und #24 sind integriert und technisch abgenommen. Die [Nachprüfung #69](offline-explorer-nachpruefung-v1.md) und die [native Checkliste](offline-explorer-manuelle-abnahme.md) ergänzen die Nachweise. Die bisherige [Etappenplanung](https://github.com/MaikHo/MaiksB-Studio/blob/663a2ebc962153c9e023acdb211bc380c32fc2f5/docs/roadmap.md) bleibt historischer Bezug. Jetzt laufen kleine, voneinander unabhängige Schritte kontinuierlich innerhalb der [Produktvision](produktvision.md) und der [freigegebenen Architektur](architektur-freigabe.md). Kein Produktiv- oder Release-Votum.
 
-| Strang | Jetzt / nächster nutzbarer Schritt | Abhängigkeiten und Einsatzgrenze |
+## Verbindliche Aufgabenquelle und Wiederanlauf
+
+Das GitHub-Issue-Backlog ist die verbindliche Quelle für Aufgaben. Der neue Backlog-Bereich [#110](https://github.com/MaikHo/MaiksB-Studio/issues/110) bis [#126](https://github.com/MaikHo/MaiksB-Studio/issues/126) bleibt bei seinen Issues; diese Roadmap spiegelt weder Titel noch Kriterien oder Status als Schattenliste.
+
+Die Projektquellen haben getrennte Rollen: Das autorisierte Issue hält Ziel, Akzeptanzkriterien, Bearbeitungsstatus und Blocker fest. Die Produktvision erklärt das Warum. Diese Roadmap ordnet Prioritäten und Abhängigkeiten, ersetzt aber kein Issue. ADRs halten getroffene Architekturentscheidungen samt Alternativen fest. Der PR, der integrierte Code und die Prüfungen/CI am exakten Commit belegen das Ergebnis; ein Entwurf oder Chatstand allein ist kein Integrations- oder Abnahmenachweis.
+
+Vor der Auswahl einer neuen Aufgabe und nach jeder Unterbrechung den Stand neu feststellen, statt Gesprächserinnerungen fortzuschreiben:
+
+1. Repository und Remote prüfen; autorisiertes Issue im aktuellen GitHub-Backlog öffnen und Autorisierung, offenen/aktuellen Status, Kriterien, Blocker sowie verknüpfte Entscheidungen und Abhängigkeiten bestätigen. Roadmap und Produktvision daneben lesen.
+2. Offene PRs zum Issue und im Repository, zugehörige Remote- und lokale Branches, jeweilige Heads sowie lokale Arbeitsbäume prüfen. Bei bestehender Arbeit genau dem dokumentierten Issue-/PR-Stand zuordnen und nicht doppelt anfangen; eine bloß vorhandene alte Branch-Referenz beweist keine aktive Arbeit.
+3. CI und Reviews dem exakten PR-Head zuordnen, nicht dem Branch-Namen oder einem ähnlichen Commit. Laufende Delegationen im verfügbaren Arbeitskontext auf Issue, Branch/Head und überlappende Dateien prüfen; die Delegation ist kein eigener Backlog-Eintrag.
+4. Fortsetzung und Ergebnis am Issue/PR nachführen. Falls Autorisierung, Scope oder aktive Zuständigkeit nicht eindeutig sind, vor dem abhängigen Schritt klären lassen. Gesprächsverlauf kann auf ein Issue verweisen, aber weder Issue-Inhalt noch Status, Entscheidung oder Prüfnachweis ersetzen und dessen Scope nicht still erweitern.
+
+Diese Wiederanlaufregel ändert keine bestehenden Issue-Kriterien, Architekturentscheidungen oder Abnahmen. Insbesondere bleiben die Restore-Proben aus #7, die Entscheidungsvorbereitung zu #64 und das Release-Gate #11 ausschließlich durch ihre jeweiligen Issues und zugehörigen versionierten Entscheidungen/Nachweise begrenzt.
+
+## Aktueller Schwerpunkt · 09.12.2026
+
+**Jetzt:** Die vollständige lokale Wissenswerkbank bleibt das Produktziel. P1 priorisiert nutzbare Funktionen [#110](https://github.com/MaikHo/MaiksB-Studio/issues/110) bis [#116](https://github.com/MaikHo/MaiksB-Studio/issues/116) sowie die fachlichen Voraussetzungen in [#7](https://github.com/MaikHo/MaiksB-Studio/issues/7) und [#64](https://github.com/MaikHo/MaiksB-Studio/issues/64). Unabhängige, lesende Produktschnitte wie der [Quellen-Explorer #111](https://github.com/MaikHo/MaiksB-Studio/issues/111) können vorangehen; Restore bleibt auf der bestehenden Freigabegrenze und ein nötiger Entscheid zu #64 wird nicht durch Folgearbeit umgangen.
+
+**Danach:** P2 baut von Embeddings [#117](https://github.com/MaikHo/MaiksB-Studio/issues/117) über semantische Suche [#118](https://github.com/MaikHo/MaiksB-Studio/issues/118) zu RAG [#119](https://github.com/MaikHo/MaiksB-Studio/issues/119) und Chat [#120](https://github.com/MaikHo/MaiksB-Studio/issues/120) auf; Quellenherkunft und Backlinks [#121](https://github.com/MaikHo/MaiksB-Studio/issues/121) sind als eigener Schnitt planbar. P3 erweitert darauf aufbauend die Werkbank ([#122](https://github.com/MaikHo/MaiksB-Studio/issues/122) bis [#125](https://github.com/MaikHo/MaiksB-Studio/issues/125)); die tatsächlichen Kriterien und Abhängigkeiten stehen in den Issues. Das ist eine Reihenfolge, keine Kopie des Backlogs und keine Qualitäts- oder Nutzungsfreigabe.
+
+**Parallel und getrennt:** [#126](https://github.com/MaikHo/MaiksB-Studio/issues/126) prüft mögliche Framework-Upgrades am echten Projekt im isolierten Branch, ohne sie auf `main` zu übernehmen. [#11](https://github.com/MaikHo/MaiksB-Studio/issues/11) bleibt das separate Release-Gate: keine Binärfreigabe ohne die vollständigen Nachweise, aber kein globaler Stopp für autorisierte, unabhängige Produktentwicklung. [#25](https://github.com/MaikHo/MaiksB-Studio/issues/25) bleibt Eigentümeraufgabe. Tatsächlicher Status und nächster Prüfschritt stehen im jeweiligen Issue und PR.
+
+## Historische Planung · 07.12.2026
+
+Die folgende Tabelle erklärt frühere Abhängigkeiten. Sie ist keine aktuelle Dispatch-Liste; bereits integrierte Migrationen und Nachprüfungen werden nicht erneut beauftragt.
+
+| Strang | Planung vom 07.12.2026 | Abhängigkeiten und Einsatzgrenze |
 | --- | --- | --- |
 | A · Persistenz | [#8](https://github.com/MaikHo/MaiksB-Studio/issues/8): versionierte Migration mit tatsächlich geprüften älteren Rollen-/Datenfixtures, Abbruch und Wiederanlauf. Danach [#6](https://github.com/MaikHo/MaiksB-Studio/issues/6) konsistenter Snapshot der autoritativen Daten, [#7](https://github.com/MaikHo/MaiksB-Studio/issues/7) validierter Restore und Neuaufbau des Index. | Ein Owner für SQLite-Schema und Rollen. Keine allgemeine Migration-Engine, kein Schema-Bump ohne fachlichen Grund. #7 benötigt das Sicherungsformat aus #6. Ein unklarer oder destruktiver Restore setzt eine eigene Entscheidung voraus. |
 | B · Produkt | [#71](https://github.com/MaikHo/MaiksB-Studio/issues/71): Treffer aus gleichnamigen Quellen unterscheidbar machen, ohne Datenformat zu ändern. [#64](https://github.com/MaikHo/MaiksB-Studio/issues/64): Lesezeichen aus tatsächlich geöffneten autorisierten Fundstellen; danach Notizen und unabhängige Explorer-/Backlink-Schnitte nach tatsächlichem Bedarf. | Gute Teile gehen während #8 weiter. #8 vor neuer autoritativer Bookmark-Tabelle; #6/#7 vor regulärer Nutzung mit unersetzlichen eigenen Daten. Kein FTS als Benutzerspeicher, keine stille Wiederbindung nach Änderung oder Widerruf. [#64-Optionen und Tests](lesezeichen-entscheidungsvorbereitung.md). |

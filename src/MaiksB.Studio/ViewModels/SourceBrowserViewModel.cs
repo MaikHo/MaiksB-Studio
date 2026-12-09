@@ -27,7 +27,9 @@ public sealed class SourceBrowserViewModel : ReactiveObject, IActivatableViewMod
     private readonly List<NavigationReference> _backStack = [];
     private SourceGrant? _source;
     private IReadOnlyList<MarkdownDocumentCandidate> _candidates = Array.Empty<MarkdownDocumentCandidate>();
+    private IReadOnlyList<SourceBrowserTreeNode> _treeRoots = Array.Empty<SourceBrowserTreeNode>();
     private MarkdownDocumentCandidate? _selectedCandidate;
+    private SourceBrowserTreeNode? _selectedTreeNode;
     private ListingState _listingState = ListingState.NoWorkspace;
     private OpeningState _openingState;
     private CancellationTokenSource? _selectionLifetime;
@@ -93,6 +95,8 @@ public sealed class SourceBrowserViewModel : ReactiveObject, IActivatableViewMod
 
     /// <summary>The single bounded candidate projection for the selected source.</summary>
     public IReadOnlyList<MarkdownDocumentCandidate> Candidates => _candidates;
+    /// <summary>Hierarchical rows derived only from the current bounded candidate list.</summary>
+    public IReadOnlyList<SourceBrowserTreeNode> TreeRoots => _treeRoots;
     /// <summary>Presentation-bound navigation authority offered to the inert renderer.</summary>
     public PresentedDocumentLinkContext? ActiveLinkContext => _activeLinkContext;
     /// <summary>Whether a prior same-source candidate reference can be revalidated and reopened.</summary>
@@ -106,6 +110,12 @@ public sealed class SourceBrowserViewModel : ReactiveObject, IActivatableViewMod
         {
             VerifyUiThread();
             if (ReferenceEquals(_selectedCandidate, value)) return;
+            var matchingNode = value is null ? null : FindTreeNode(_treeRoots, value);
+            if (!ReferenceEquals(_selectedTreeNode, matchingNode))
+            {
+                _selectedTreeNode = matchingNode;
+                this.RaisePropertyChanged(nameof(SelectedTreeNode));
+            }
             ClearLinkContext();
             _selectedCandidate = value;
             _openingGeneration++;
@@ -118,6 +128,20 @@ public sealed class SourceBrowserViewModel : ReactiveObject, IActivatableViewMod
             this.RaisePropertyChanged();
             if (openingChanged) this.RaisePropertyChanged(nameof(OpeningStatus));
             if (_source is { } source) _presentDocument(source.SourceId, null);
+        }
+    }
+
+    /// <summary>Currently selected native tree row; folders are not openable candidates.</summary>
+    public SourceBrowserTreeNode? SelectedTreeNode
+    {
+        get => _selectedTreeNode;
+        set
+        {
+            VerifyUiThread();
+            if (ReferenceEquals(_selectedTreeNode, value)) return;
+            _selectedTreeNode = value;
+            this.RaisePropertyChanged();
+            SelectedCandidate = value?.Candidate;
         }
     }
 
@@ -158,6 +182,12 @@ public sealed class SourceBrowserViewModel : ReactiveObject, IActivatableViewMod
     public string OpenLabel => Copy.OpenDocument;
     /// <summary>Localized back-navigation action.</summary>
     public string BackLabel => Copy.BackDocument;
+    /// <summary>Localized safe source label using only the granted root's final path segment.</summary>
+    public string SourceLabel => _source is { } source
+        ? Copy.BrowseSourcePrefix + (Path.GetFileName(source.Root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)) is { Length: > 0 } name
+            ? name
+            : Copy.BrowseSourceFallback)
+        : string.Empty;
 
     private WorkspaceCopy Copy => _presentation.Copy;
 
@@ -190,7 +220,9 @@ public sealed class SourceBrowserViewModel : ReactiveObject, IActivatableViewMod
 
         var preserveRevocation = source is null && previousSource is null && _revokedSourceId is not null;
         _candidates = Array.Empty<MarkdownDocumentCandidate>();
+        _treeRoots = Array.Empty<SourceBrowserTreeNode>();
         _selectedCandidate = null;
+        _selectedTreeNode = null;
         _listingState = preserveRevocation
             ? ListingState.Revoked
             : source is null
@@ -206,9 +238,12 @@ public sealed class SourceBrowserViewModel : ReactiveObject, IActivatableViewMod
         catch (Exception error) { (failures ??= []).Add(error); }
 
         Publish(nameof(HasSource), ref failures);
+        Publish(nameof(SourceLabel), ref failures);
         Publish(nameof(Candidates), ref failures);
+        Publish(nameof(TreeRoots), ref failures);
         Publish(nameof(CanGoBack), ref failures);
         Publish(nameof(SelectedCandidate), ref failures);
+        Publish(nameof(SelectedTreeNode), ref failures);
         Publish(nameof(ListingStatus), ref failures);
         Publish(nameof(OpeningStatus), ref failures);
         TryStartPendingBrowse();
@@ -247,8 +282,10 @@ public sealed class SourceBrowserViewModel : ReactiveObject, IActivatableViewMod
                     return;
                 }
                 _candidates = result.Candidates.ToArray();
+                _treeRoots = BuildTree(_candidates);
                 ClearLinkContext();
                 _selectedCandidate = null;
+                _selectedTreeNode = null;
                 _listingState = result.Disposition switch
                 {
                     BrowseSourceDisposition.Complete when _candidates.Count == 0 => ListingState.Empty,
@@ -258,7 +295,9 @@ public sealed class SourceBrowserViewModel : ReactiveObject, IActivatableViewMod
                     _ => ListingState.Failed
                 };
                 this.RaisePropertyChanged(nameof(Candidates));
+                this.RaisePropertyChanged(nameof(TreeRoots));
                 this.RaisePropertyChanged(nameof(SelectedCandidate));
+                this.RaisePropertyChanged(nameof(SelectedTreeNode));
                 this.RaisePropertyChanged(nameof(ListingStatus));
             });
             }, linked.Token, (error, operationSession, token) =>
@@ -323,7 +362,9 @@ public sealed class SourceBrowserViewModel : ReactiveObject, IActivatableViewMod
                                 _backStack.RemoveAt(_backStack.Count - 1);
                             _lastOpenedPath = candidate.RelativePath;
                             _selectedCandidate = candidate;
+                            _selectedTreeNode = FindTreeNode(_treeRoots, candidate);
                             this.RaisePropertyChanged(nameof(SelectedCandidate));
+                            this.RaisePropertyChanged(nameof(SelectedTreeNode));
                             _presentDocument(source.SourceId, document);
                             SetLinkContext(new PresentedDocumentLinkContext(capture.Session!.Id, source.SourceId, capture.WorkspaceEpoch,
                                 capture.SourceEpoch, candidate.RelativePath, ++_presentationGeneration, _candidates));
@@ -497,7 +538,9 @@ public sealed class SourceBrowserViewModel : ReactiveObject, IActivatableViewMod
         _browsePending = false;
         _revokedSourceId = null;
         _candidates = Array.Empty<MarkdownDocumentCandidate>();
+        _treeRoots = Array.Empty<SourceBrowserTreeNode>();
         _selectedCandidate = null;
+        _selectedTreeNode = null;
         _listingState = _presentation.CaptureOwner().Resources is null ? ListingState.NoWorkspace : ListingState.NoSource;
         _openingState = OpeningState.Empty;
 
@@ -511,9 +554,12 @@ public sealed class SourceBrowserViewModel : ReactiveObject, IActivatableViewMod
             catch (Exception error) { (failures ??= []).Add(error); }
         }
         Publish(nameof(HasSource), ref failures);
+        Publish(nameof(SourceLabel), ref failures);
         Publish(nameof(Candidates), ref failures);
+        Publish(nameof(TreeRoots), ref failures);
         Publish(nameof(CanGoBack), ref failures);
         Publish(nameof(SelectedCandidate), ref failures);
+        Publish(nameof(SelectedTreeNode), ref failures);
         Publish(nameof(ListingStatus), ref failures);
         Publish(nameof(OpeningStatus), ref failures);
         ThrowObserverFailures(failures, "Source browser workspace reset observers failed.");
@@ -543,7 +589,9 @@ public sealed class SourceBrowserViewModel : ReactiveObject, IActivatableViewMod
         ClearLinkContext();
         _browsePending = false;
         _candidates = Array.Empty<MarkdownDocumentCandidate>();
+        _treeRoots = Array.Empty<SourceBrowserTreeNode>();
         _selectedCandidate = null;
+        _selectedTreeNode = null;
         var openingChanged = _openingState != OpeningState.Empty;
         _openingState = OpeningState.Empty;
         _listingState = ListingState.Revoked;
@@ -552,9 +600,12 @@ public sealed class SourceBrowserViewModel : ReactiveObject, IActivatableViewMod
         try { openingCancellation?.Cancel(); } catch (ObjectDisposedException) { }
         try { _presentDocument(sourceId, null); } catch (Exception error) { (failures ??= []).Add(error); }
         Publish(nameof(HasSource), ref failures);
+        Publish(nameof(SourceLabel), ref failures);
         Publish(nameof(Candidates), ref failures);
+        Publish(nameof(TreeRoots), ref failures);
         Publish(nameof(CanGoBack), ref failures);
         Publish(nameof(SelectedCandidate), ref failures);
+        Publish(nameof(SelectedTreeNode), ref failures);
         Publish(nameof(ListingStatus), ref failures);
         if (openingChanged) Publish(nameof(OpeningStatus), ref failures);
         ThrowObserverFailures(failures, "Source revocation cancelled browser work with a failure.");
@@ -589,6 +640,7 @@ public sealed class SourceBrowserViewModel : ReactiveObject, IActivatableViewMod
         this.RaisePropertyChanged(nameof(BrowseLabel));
         this.RaisePropertyChanged(nameof(OpenLabel));
         this.RaisePropertyChanged(nameof(BackLabel));
+        this.RaisePropertyChanged(nameof(SourceLabel));
     }
 
     private void VerifyUiThread()
@@ -599,6 +651,51 @@ public sealed class SourceBrowserViewModel : ReactiveObject, IActivatableViewMod
 
     private static bool SameSource(SourceGrant? left, SourceGrant? right) => left is null ? right is null : right is not null &&
         left.IsEnabled == right.IsEnabled && left.SourceId == right.SourceId && SourcePathRules.SamePath(left.Root, right.Root);
+
+    private static IReadOnlyList<SourceBrowserTreeNode> BuildTree(IReadOnlyList<MarkdownDocumentCandidate> candidates)
+    {
+        var roots = new List<SourceBrowserTreeNode>();
+        var rootIndex = new Dictionary<(string Name, bool IsFile), SourceBrowserTreeNode>();
+        var directoryIndexes = new Dictionary<string, Dictionary<(string Name, bool IsFile), SourceBrowserTreeNode>>(StringComparer.Ordinal);
+        foreach (var candidate in candidates.OrderBy(item => item.RelativePath, StringComparer.OrdinalIgnoreCase)
+                     .ThenBy(item => item.RelativePath, StringComparer.Ordinal))
+        {
+            var segments = candidate.RelativePath.Split('/');
+            IList<SourceBrowserTreeNode> level = roots;
+            var childIndex = rootIndex;
+            var relative = string.Empty;
+            for (var segmentIndex = 0; segmentIndex < segments.Length; segmentIndex++)
+            {
+                relative = relative.Length == 0 ? segments[segmentIndex] : relative + "/" + segments[segmentIndex];
+                var isFile = segmentIndex == segments.Length - 1;
+                var key = (segments[segmentIndex], isFile);
+                if (!childIndex.TryGetValue(key, out var node))
+                {
+                    node = new SourceBrowserTreeNode(segments[segmentIndex], relative, isFile ? candidate : null);
+                    level.Add(node);
+                    childIndex.Add(key, node);
+                }
+                if (isFile) break;
+                level = node.Children;
+                if (!directoryIndexes.TryGetValue(relative, out var nextIndex))
+                    directoryIndexes.Add(relative, nextIndex = new Dictionary<(string Name, bool IsFile), SourceBrowserTreeNode>());
+                childIndex = nextIndex;
+            }
+        }
+        return roots;
+    }
+
+    private static SourceBrowserTreeNode? FindTreeNode(IEnumerable<SourceBrowserTreeNode> nodes,
+        MarkdownDocumentCandidate candidate)
+    {
+        foreach (var node in nodes)
+        {
+            if (ReferenceEquals(node.Candidate, candidate)) return node;
+            var nested = FindTreeNode(node.Children, candidate);
+            if (nested is not null) return nested;
+        }
+        return null;
+    }
 
     private static void CancelAndDispose(CancellationTokenSource? cancellation)
     {
