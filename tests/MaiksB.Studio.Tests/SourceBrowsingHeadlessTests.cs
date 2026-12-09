@@ -227,7 +227,8 @@ public sealed class SourceBrowsingHeadlessTests
             Assert.Equal(1, listCalls);
             Assert.Same(modules.Bookmarks.Items, view.FindControl<ListBox>("BookmarkList")!.ItemsSource);
             Assert.Equal("saved.md", Assert.Single(modules.Bookmarks.Items).RelativePath);
-            Assert.Null(modules.Document.SelectedDocument);
+            Assert.Equal("new.md", modules.Document.SelectedDocument?.RelativePath);
+            Assert.Equal("synthetic import", modules.Document.SelectedDocument?.Content);
         }
         finally
         {
