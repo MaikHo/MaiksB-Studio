@@ -13,6 +13,7 @@ using MaiksB.Studio.Core.Search;
 using MaiksB.Studio.Infrastructure.Workspaces;
 using MaiksB.Studio.Localization;
 using MaiksB.Studio.Persistence;
+using MaiksB.Studio.Sources;
 using MaiksB.Studio.ViewModels;
 using MaiksB.Studio.Views;
 using ReactiveUI;
@@ -211,7 +212,9 @@ public sealed class SourceBrowsingHeadlessTests
                 pickerCalls++;
                 context.SetOutput(new FolderPickerOperation(Task.FromResult<string?>(additionalSourcePath)));
             });
-            Assert.True(modules.SourceManager.ImportSourceCommand.CanExecute(Unit.Default));
+            var importButton = window.FindControl<SourceManagerView>("SourceManagerView")!.FindControl<Button>("ImportButton")!;
+            Assert.Same(modules.SourceManager.ImportSourceCommand, importButton.Command);
+            Assert.True(importButton.Command!.CanExecute(importButton.CommandParameter));
             await modules.SourceManager.ImportSourceCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
             Assert.Equal(1, pickerCalls);
             Assert.Equal(0, listCalls);
