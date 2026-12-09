@@ -907,7 +907,7 @@ public sealed class SourceBrowsingHeadlessTests
         var originalScheduler = RxApp.MainThreadScheduler;
         var readinessScheduler = new GatedOutputScheduler(originalScheduler);
         (DocumentViewModel Document, SourceBrowserViewModel Browser, SearchViewModel Search,
-            SourceManagerViewModel SourceManager, WorkspaceViewModel Workspace) modules;
+            SourceManagerViewModel SourceManager, WorkspaceViewModel Workspace, BookmarkViewModel Bookmarks) modules;
         try
         {
             RxApp.MainThreadScheduler = readinessScheduler;
