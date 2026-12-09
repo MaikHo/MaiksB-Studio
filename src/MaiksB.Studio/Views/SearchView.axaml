@@ -4,13 +4,27 @@
                           xmlns:vm="using:MaiksB.Studio.ViewModels"
                           x:Class="MaiksB.Studio.Views.SearchView"
                           x:DataType="vm:SearchViewModel">
-  <Grid RowDefinitions="Auto,Auto" RowSpacing="3">
+  <Grid RowDefinitions="Auto,Auto,Auto" RowSpacing="3">
     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
       <TextBox x:Name="SearchBox" Watermark="{Binding SearchPlaceholder}" Text="{Binding SearchQuery, Mode=TwoWay}" />
       <Button Grid.Column="1" x:Name="SearchButton" Command="{Binding SearchCommand}">
         <TextBlock Text="{Binding SearchLabel}" />
       </Button>
     </Grid>
-    <TextBlock Grid.Row="1" x:Name="SearchStatus" Text="{Binding Status}" TextWrapping="Wrap" />
+    <StackPanel Grid.Row="1" Spacing="2">
+      <CheckBox x:Name="AllGrantedSources" Content="{Binding SearchAllSourcesLabel}" IsChecked="{Binding IsAllSources, Mode=TwoWay}" />
+      <TextBlock Text="{Binding SearchSourceFilterHeading}" FontWeight="SemiBold" />
+      <TextBlock Text="{Binding SearchSelectedSourcesLabel}" />
+      <ScrollViewer MaxHeight="72" VerticalScrollBarVisibility="Auto">
+        <ItemsControl x:Name="SourceFilterOptions" ItemsSource="{Binding SourceOptions}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:SearchSourceFilterOption">
+              <CheckBox Content="{Binding Label}" IsChecked="{Binding IsSelected, Mode=TwoWay}" />
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+    </StackPanel>
+    <TextBlock Grid.Row="2" x:Name="SearchStatus" Text="{Binding Status}" TextWrapping="Wrap" />
   </Grid>
 </rxui:ReactiveUserControl>

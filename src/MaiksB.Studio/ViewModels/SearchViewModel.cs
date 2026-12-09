@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.Reactive.Linq;
 using MaiksB.Studio.Core.Search;
+using MaiksB.Studio.Core.Sources;
 using MaiksB.Studio.Localization;
 using ReactiveUI;
 using System.Reactive.Disposables;
@@ -12,7 +13,7 @@ namespace MaiksB.Studio.ViewModels;
 /// <summary>Owns the local search query, revision-bound results, selection, and their UI-thread handoff.</summary>
 public sealed class SearchViewModel : ReactiveObject, IActivatableViewModel
 {
-    private enum SearchStatusKind { Empty, WorkspaceClosed, Results, ExpectedFailure, UnexpectedFailure }
+    private enum SearchStatusKind { Empty, WorkspaceClosed, NoSourcesSelected, Results, ExpectedFailure, UnexpectedFailure }
     private readonly record struct SearchStatusValue(SearchStatusKind Kind, int ResultCount = 0);
 
     /// <summary>Safe failure category for the most recent admitted search operation.</summary>
@@ -30,12 +31,17 @@ public sealed class SearchViewModel : ReactiveObject, IActivatableViewModel
     private readonly IUiDispatcher _dispatcher;
     private readonly ObservableCollection<SearchResultPresentation> _presentedResults = new();
     private readonly ReadOnlyObservableCollection<SearchResultPresentation> _presentedResultsView;
+    private readonly ObservableCollection<SearchSourceFilterOption> _sourceOptions = [];
+    private readonly ReadOnlyObservableCollection<SearchSourceFilterOption> _sourceOptionsView;
     private IReadOnlyDictionary<string, string>? _sourceContexts;
     private string _searchQuery = string.Empty;
     private SearchHit? _selectedHit;
     private bool _updatingPresentedResults;
     private SearchStatusValue _status;
     private SearchOperationError? _operationError;
+    private bool _isAllSources = true;
+    private int _filterGeneration;
+    private CancellationTokenSource _filterChanged = new();
 
     internal SearchViewModel(SearchDocuments searchDocuments, WorkspacePresentationContext workspace,
         WorkspaceOperationLifecycle operations, IUiDispatcher dispatcher)
@@ -45,11 +51,13 @@ public sealed class SearchViewModel : ReactiveObject, IActivatableViewModel
         _operations = operations ?? throw new ArgumentNullException(nameof(operations));
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         _presentedResultsView = new ReadOnlyObservableCollection<SearchResultPresentation>(_presentedResults);
+        _sourceOptionsView = new ReadOnlyObservableCollection<SearchSourceFilterOption>(_sourceOptions);
         Results.CollectionChanged += OnResultsChanged;
 
         var idle = _operations.WhenAnyValue(owner => owner.IsBusy).Select(busy => !busy);
         SearchCommand = ReactiveCommand.CreateFromTask(token =>
             _operations.RunAsync((ct, session) => SearchAsync(ct, session), token, ReportUnexpected, ClearStatus), idle);
+        RefreshSourceOptions();
 
         this.WhenActivated(disposables =>
         {
@@ -65,6 +73,7 @@ public sealed class SearchViewModel : ReactiveObject, IActivatableViewModel
                 {
                     _sourceContexts = null;
                     RefreshSourceLabels();
+                    RefreshSourceOptions();
                 })
                 .DisposeWith(disposables);
         });
@@ -81,6 +90,28 @@ public sealed class SearchViewModel : ReactiveObject, IActivatableViewModel
 
     /// <summary>UI-only result rows that retain each original SearchHit for selection and opening.</summary>
     public ReadOnlyObservableCollection<SearchResultPresentation> PresentedResults => _presentedResultsView;
+
+    /// <summary>Current granted source choices; identifiers are presentation state and are revalidated before use.</summary>
+    public ReadOnlyObservableCollection<SearchSourceFilterOption> SourceOptions => _sourceOptionsView;
+
+    /// <summary>When true, search uses all currently visible grants. False uses only checked choices.</summary>
+    public bool IsAllSources
+    {
+        get => _isAllSources;
+        set
+        {
+            if (_isAllSources == value) return;
+            this.RaiseAndSetIfChanged(ref _isAllSources, value);
+            OnFilterChanged();
+        }
+    }
+
+    /// <summary>Localized label for all-granted-source mode.</summary>
+    public string SearchAllSourcesLabel => _workspace.Copy.SearchAllSources;
+    /// <summary>Localized label for selected-source mode.</summary>
+    public string SearchSelectedSourcesLabel => _workspace.Copy.SearchSelectedSources;
+    /// <summary>Localized heading for the source choices.</summary>
+    public string SearchSourceFilterHeading => _workspace.Copy.SearchSourceFilterHeading;
 
     /// <summary>The currently selected hit, passed explicitly to the shell's document-opening boundary.</summary>
     public SearchHit? SelectedHit
@@ -133,6 +164,11 @@ public sealed class SearchViewModel : ReactiveObject, IActivatableViewModel
     {
         // Adoption publishes the new root and Sources snapshot atomically without a Sources property event.
         _sourceContexts = null;
+        AdvanceFilterGeneration();
+        _isAllSources = true;
+        foreach (var option in _sourceOptions) option.SetSelectedWithoutNotification(false);
+        _sourceOptions.Clear();
+        RefreshSourceOptions(invalidateIfChanged: false);
         var selectedChanged = _selectedHit is not null;
         var selectedResultChanged = FindPresentation(_selectedHit) is not null;
         var statusChanged = _status.Kind != SearchStatusKind.Empty;
@@ -147,6 +183,8 @@ public sealed class SearchViewModel : ReactiveObject, IActivatableViewModel
             catch (Exception error) { (failures ??= []).Add(error); }
         }
         Publish(Results.Clear);
+        Publish(() => this.RaisePropertyChanged(nameof(IsAllSources)));
+        Publish(() => this.RaisePropertyChanged(nameof(SourceOptions)));
         if (selectedChanged) Publish(() => this.RaisePropertyChanged(nameof(SelectedHit)));
         if (selectedResultChanged) Publish(() => this.RaisePropertyChanged(nameof(SelectedResult)));
         if (statusChanged) Publish(() => this.RaisePropertyChanged(nameof(Status)));
@@ -155,10 +193,19 @@ public sealed class SearchViewModel : ReactiveObject, IActivatableViewModel
         if (failures is not null) throw new AggregateException("Search workspace reset observers failed.", failures);
     }
 
-    internal bool IsSelected(SearchHit hit) => Equals(SelectedHit, hit);
+    internal bool IsSelected(SearchHit hit) => Equals(SelectedHit, hit) && IsWithinCurrentFilter(hit.SourceId);
+
+    internal SourceGrant[] CaptureOpenScope() => _workspace.CaptureOpenScope(CurrentRequestedSourceIds());
 
     internal void RemoveSource(string sourceId)
     {
+        var option = _sourceOptions.FirstOrDefault(item => item.SourceId == sourceId);
+        if (option is not null)
+        {
+            AdvanceFilterGeneration();
+            _sourceOptions.Remove(option);
+            ClearResultsAndSelection();
+        }
         var selectedChanged = _selectedHit?.SourceId == sourceId;
         if (selectedChanged) _selectedHit = null;
         List<Exception>? failures = null;
@@ -181,50 +228,63 @@ public sealed class SearchViewModel : ReactiveObject, IActivatableViewModel
 
     private async Task SearchAsync(CancellationToken cancellationToken, WorkspaceOperationSession operationSession)
     {
-        var capture = await _dispatcher.InvokeAsync(_workspace.CaptureSearchScope);
+        var request = await _dispatcher.InvokeAsync(() =>
+        {
+            var requested = CurrentRequestedSourceIds();
+            return (Capture: _workspace.CaptureSearchScope(requested), Requested: requested,
+                Generation: _filterGeneration, AllSources: _isAllSources,
+                Linked: CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _filterChanged.Token), Query: SearchQuery);
+        });
+        using var linked = request.Linked;
+        var searchToken = linked.Token;
+        var capture = request.Capture;
         if (capture is null)
         {
             await ApplyStatusAsync(SearchStatusKind.WorkspaceClosed, null, operationSession, cancellationToken);
             return;
         }
 
-        var query = await _dispatcher.InvokeAsync(() => SearchQuery);
+        if (!request.AllSources && request.Requested.Length == 0)
+        {
+            await ApplyStatusAsync(SearchStatusKind.NoSourcesSelected, null, operationSession, cancellationToken, capture, request.Generation);
+            return;
+        }
         SearchOutcome outcome;
         try
         {
-            outcome = await _searchDocuments.ExecuteAsync(capture.Session, capture.Session.Id, query, 20,
-                capture.AllowedSourceIds, cancellationToken).ConfigureAwait(false);
+            outcome = await _searchDocuments.ExecuteAsync(capture.Session, capture.Session.Id, request.Query, 20,
+                capture.AllowedSourceIds, searchToken).ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { return; }
+        catch (OperationCanceledException) when (searchToken.IsCancellationRequested) { return; }
         catch
         {
             await ApplyStatusAsync(SearchStatusKind.UnexpectedFailure, SearchOperationError.Unexpected,
-                operationSession, cancellationToken, capture);
+                operationSession, searchToken, capture, request.Generation);
             return;
         }
 
-        if (cancellationToken.IsCancellationRequested) return;
+        if (searchToken.IsCancellationRequested) return;
         switch (outcome)
         {
             case SearchCancelled:
                 return;
             case SearchFailed:
                 await ApplyStatusAsync(SearchStatusKind.ExpectedFailure, SearchOperationError.Expected,
-                    operationSession, cancellationToken, capture);
+                    operationSession, searchToken, capture, request.Generation);
                 return;
             case SearchSucceeded:
                 break;
             default:
                 await ApplyStatusAsync(SearchStatusKind.UnexpectedFailure, SearchOperationError.Unexpected,
-                    operationSession, cancellationToken, capture);
+                    operationSession, searchToken, capture, request.Generation);
                 return;
         }
 
         var hits = ((SearchSucceeded)outcome).Hits;
-        cancellationToken.ThrowIfCancellationRequested();
+        searchToken.ThrowIfCancellationRequested();
         await _dispatcher.InvokeAsync(() =>
         {
-            if (!_operations.CanApply(operationSession, cancellationToken) ||
+            if (!_operations.CanApply(operationSession, searchToken) || request.Generation != _filterGeneration ||
                 !_workspace.TryFilterCurrentHits(capture, hits, out var safeHits)) return;
             Results.Clear();
             foreach (var hit in safeHits.Take(20)) Results.Add(hit);
@@ -235,11 +295,11 @@ public sealed class SearchViewModel : ReactiveObject, IActivatableViewModel
 
     private async Task ApplyStatusAsync(SearchStatusKind status, SearchOperationError? error,
         WorkspaceOperationSession operationSession,
-        CancellationToken cancellationToken, SearchScopeCapture? capture = null)
+        CancellationToken cancellationToken, SearchScopeCapture? capture = null, int? generation = null)
     {
         await _dispatcher.InvokeAsync(() =>
         {
-            if (!_operations.CanApply(operationSession, cancellationToken)) return;
+            if (!_operations.CanApply(operationSession, cancellationToken) || generation is { } expected && expected != _filterGeneration) return;
             if (capture is not null && !_workspace.TryFilterCurrentHits(capture, Array.Empty<SearchHit>(), out _)) return;
             OperationError = error;
             SetStatus(new SearchStatusValue(status));
@@ -272,6 +332,7 @@ public sealed class SearchViewModel : ReactiveObject, IActivatableViewModel
     private static string FormatStatus(WorkspaceCopy copy, SearchStatusValue status) => status.Kind switch
     {
         SearchStatusKind.WorkspaceClosed => copy.WorkspaceClosed,
+        SearchStatusKind.NoSourcesSelected => copy.SearchNoSourcesSelected,
         SearchStatusKind.Results => string.Format(copy.SearchResults, status.ResultCount),
         SearchStatusKind.ExpectedFailure or SearchStatusKind.UnexpectedFailure => copy.ScanFailed,
         _ => string.Empty
@@ -282,6 +343,9 @@ public sealed class SearchViewModel : ReactiveObject, IActivatableViewModel
         this.RaisePropertyChanged(nameof(SearchLabel));
         this.RaisePropertyChanged(nameof(SearchPlaceholder));
         this.RaisePropertyChanged(nameof(ResultsLabel));
+        this.RaisePropertyChanged(nameof(SearchAllSourcesLabel));
+        this.RaisePropertyChanged(nameof(SearchSelectedSourcesLabel));
+        this.RaisePropertyChanged(nameof(SearchSourceFilterHeading));
         this.RaisePropertyChanged(nameof(Status));
     }
 
@@ -330,6 +394,8 @@ public sealed class SearchViewModel : ReactiveObject, IActivatableViewModel
         var contexts = GetSourceContexts();
         foreach (var result in PresentedResults)
             result.UpdateSourceLabel(FormatSourceLabel(result.Hit.SourceId, contexts));
+        foreach (var option in _sourceOptions)
+            option.Label = FormatSourceLabel(option.SourceId, contexts);
     }
 
     private string FormatSourceLabel(string sourceId, IReadOnlyDictionary<string, string> contexts) =>
@@ -413,6 +479,64 @@ public sealed class SearchViewModel : ReactiveObject, IActivatableViewModel
         if (hit is null) return null;
         return PresentedResults.FirstOrDefault(item => ReferenceEquals(item.Hit, hit)) ??
             PresentedResults.FirstOrDefault(item => Equals(item.Hit, hit));
+    }
+
+    private string[] CurrentRequestedSourceIds() => (_isAllSources
+            ? _workspace.Sources.Where(source => source.IsEnabled && !_workspace.IsSourceExcluded(source.SourceId))
+                .Select(source => source.SourceId)
+            : _sourceOptions.Where(option => option.IsSelected).Select(option => option.SourceId))
+        .Distinct(StringComparer.Ordinal).ToArray();
+
+    private bool IsWithinCurrentFilter(string sourceId) => _isAllSources || _sourceOptions.Any(option =>
+        option.SourceId == sourceId && option.IsSelected);
+
+    private void OnFilterChanged()
+    {
+        AdvanceFilterGeneration();
+        ClearResultsAndSelection();
+        OperationError = null;
+        SetStatus(default);
+    }
+
+    private void AdvanceFilterGeneration()
+    {
+        var previous = _filterChanged;
+        _filterChanged = new CancellationTokenSource();
+        _filterGeneration++;
+        previous.Cancel();
+        previous.Dispose();
+    }
+
+    private void ClearResultsAndSelection()
+    {
+        Results.Clear();
+        if (_selectedHit is not null) SelectedHit = null;
+    }
+
+    private void RefreshSourceOptions(bool invalidateIfChanged = true)
+    {
+        var prior = _sourceOptions.ToDictionary(option => option.SourceId, option => option.IsSelected, StringComparer.Ordinal);
+        var active = _workspace.Sources.Where(source => source.IsEnabled && !_workspace.IsSourceExcluded(source.SourceId))
+            .DistinctBy(source => source.SourceId, StringComparer.Ordinal).ToArray();
+        var contexts = GetSourceContexts();
+        var nextLabels = active.ToDictionary(source => source.SourceId,
+            source => FormatSourceLabel(source.SourceId, contexts), StringComparer.Ordinal);
+        if (invalidateIfChanged && (_sourceOptions.Count != active.Length || _sourceOptions.Any(option =>
+                !nextLabels.TryGetValue(option.SourceId, out var nextLabel) || !string.Equals(option.Label, nextLabel, StringComparison.Ordinal))))
+        {
+            AdvanceFilterGeneration();
+            ClearResultsAndSelection();
+            OperationError = null;
+            SetStatus(default);
+        }
+        _sourceOptions.Clear();
+        foreach (var source in active)
+        {
+            var option = new SearchSourceFilterOption(source.SourceId, nextLabels[source.SourceId], OnFilterChanged);
+            option.SetSelectedWithoutNotification(prior.GetValueOrDefault(source.SourceId));
+            _sourceOptions.Add(option);
+        }
+        this.RaisePropertyChanged(nameof(SourceOptions));
     }
 
 }

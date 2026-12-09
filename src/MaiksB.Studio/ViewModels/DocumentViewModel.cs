@@ -31,6 +31,7 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
     private readonly WorkspaceOperationLifecycle _operations;
     private readonly IUiDispatcher _uiDispatcher;
     private readonly Func<SearchHit, bool> _isSelectedHit;
+    private readonly Func<SourceGrant[]> _captureOpenScope;
     private readonly Action<SourceIndexedPresentation> _sourceIndexed;
     private MarkdownScanResult? _scan;
     private MarkdownScanResult? _lastCompleteScan;
@@ -43,12 +44,14 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
     private SourceBrowserViewModel? _browser;
 
     internal DocumentViewModel(IObservable<SearchHit?> selectedHit, Func<SearchHit, bool> isSelectedHit,
+        Func<SourceGrant[]> captureOpenScope,
         IObservable<SourceGrant?> selectedSource, WorkspacePresentationContext presentation,
         WorkspaceOperationLifecycle operations, OpenSearchHit openSearchHit, IUiDispatcher uiDispatcher,
         Action<SourceIndexedPresentation> sourceIndexed)
     {
         ArgumentNullException.ThrowIfNull(selectedHit);
         _isSelectedHit = isSelectedHit ?? throw new ArgumentNullException(nameof(isSelectedHit));
+        _captureOpenScope = captureOpenScope ?? throw new ArgumentNullException(nameof(captureOpenScope));
         _presentation = presentation ?? throw new ArgumentNullException(nameof(presentation));
         _operations = operations ?? throw new ArgumentNullException(nameof(operations));
         _openSearchHit = openSearchHit ?? throw new ArgumentNullException(nameof(openSearchHit));
@@ -281,7 +284,7 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
         {
             var owner = _presentation.CaptureOwner();
             return (owner.Session, owner.Resources, owner.WorkspaceEpoch, SourceEpoch: _presentation.SourceEpoch(hit.SourceId),
-                Scope: _presentation.CaptureOpenScope());
+                Scope: _captureOpenScope());
         });
         if (capture.Session is null || capture.Resources is null || !ReferenceEquals(capture.Resources.Session, capture.Session) ||
             !_operations.CanApply(session, token)) return false;

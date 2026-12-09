@@ -45,7 +45,7 @@ public static class DesktopServices
             var sourceManager = new SourceManagerViewModel(provider.GetRequiredService<ImportMarkdownSource>(),
                 provider.GetRequiredService<RevokeSource>(), presentation, operations, dispatcher,
                 scan => document?.ApplySourceScan(scan), sourceId => ApplySourceRevocation(sourceId, search, document));
-            document = new DocumentViewModel(search.WhenAnyValue(owner => owner.SelectedHit), search.IsSelected,
+            document = new DocumentViewModel(search.WhenAnyValue(owner => owner.SelectedHit), search.IsSelected, search.CaptureOpenScope,
                 sourceManager.WhenAnyValue(owner => owner.SelectedSource), presentation, operations,
                 provider.GetRequiredService<OpenSearchHit>(), dispatcher,
                 indexed => sourceManager?.ConfirmIndexed(indexed));

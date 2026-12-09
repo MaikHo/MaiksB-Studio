@@ -167,19 +167,22 @@ internal sealed class WorkspacePresentationContext : ReactiveObject
             ? owner.GetReconciler(grant.SourceId) : null;
     }
 
-    internal SourceGrant[] CaptureOpenScope()
+    internal SourceGrant[] CaptureOpenScope(IReadOnlyCollection<string>? requestedSourceIds = null)
     {
-        lock (_gate) return _sources.Where(grant => grant.IsEnabled && !_revokingSourceIds.Contains(grant.SourceId) &&
+        var requested = requestedSourceIds?.ToHashSet(StringComparer.Ordinal);
+        lock (_gate) return _sources.Where(grant => (requested is null || requested.Contains(grant.SourceId)) && grant.IsEnabled && !_revokingSourceIds.Contains(grant.SourceId) &&
             !IsExcludedLocked(grant.SourceId)).ToArray();
     }
 
-    /// <summary>Captures the current session, owner, source visibility and source epochs for one read-only search.</summary>
-    internal SearchScopeCapture? CaptureSearchScope()
+    /// <summary>Captures only currently visible grants named by an explicit search scope.</summary>
+    internal SearchScopeCapture? CaptureSearchScope(IReadOnlyCollection<string> requestedSourceIds)
     {
+        ArgumentNullException.ThrowIfNull(requestedSourceIds);
+        var requested = requestedSourceIds.ToHashSet(StringComparer.Ordinal);
         lock (_gate)
         {
             if (_session is not { } session) return null;
-            var sourceEpochs = _sources.Where(source => source.IsEnabled && !IsExcludedLocked(source.SourceId) &&
+            var sourceEpochs = _sources.Where(source => requested.Contains(source.SourceId) && source.IsEnabled && !IsExcludedLocked(source.SourceId) &&
                     !_revokingSourceIds.Contains(source.SourceId))
                 .DistinctBy(source => source.SourceId, StringComparer.Ordinal)
                 .ToDictionary(source => source.SourceId, source => _sourceEpochs.GetValueOrDefault(source.SourceId), StringComparer.Ordinal);
