@@ -30,8 +30,10 @@ public enum OpenSearchHitDisposition
 /// <param name="Scan">The complete root-bound scan for a matching opened document.</param>
 /// <param name="Document">The exact relative-path document whose revision was checked.</param>
 /// <param name="ScanStatus">A safe scan category for unavailable scans.</param>
+/// <param name="OpenedWorkspaceId">The explicitly validated workspace on a successful open result.</param>
 public sealed record OpenSearchHitResult(OpenSearchHitDisposition Disposition, SourceGrant? Grant = null,
-    MarkdownScanResult? Scan = null, MarkdownDocument? Document = null, ScanStatus? ScanStatus = null);
+    MarkdownScanResult? Scan = null, MarkdownDocument? Document = null, ScanStatus? ScanStatus = null,
+    string? OpenedWorkspaceId = null);
 
 /// <summary>Checks a search hit against explicit workspace/source authority and one complete bounded scan.</summary>
 public sealed class OpenSearchHit
@@ -97,7 +99,8 @@ public sealed class OpenSearchHit
                 return new(OpenSearchHitDisposition.Stale, currentGrant);
 
             var boundScan = scan with { Documents = documents, SourcePath = currentGrant.Root };
-            return new(OpenSearchHitDisposition.Opened, currentGrant, boundScan, document, ScanStatus: ScanStatus.Complete);
+            return new(OpenSearchHitDisposition.Opened, currentGrant, boundScan, document,
+                ScanStatus: ScanStatus.Complete, OpenedWorkspaceId: workspaceId);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
