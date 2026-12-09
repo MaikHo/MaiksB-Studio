@@ -15,6 +15,7 @@ using ReactiveUI;
 using System.Reactive;
 using System.Reactive.Linq;
 using System.Reactive.Threading.Tasks;
+using System.Collections.Specialized;
 
 namespace MaiksB.Studio.Tests;
 
@@ -437,6 +438,134 @@ public sealed class SearchResultSourceContextHeadlessTests
         window.Close();
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
         await modules.SourceManager.DisposeWatchersAsync();
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task SearchOpenedDocumentBookmarkSurvivesWorkspaceSessionAndCanBeReopenedAndRemoved()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        using var temporary = new TemporaryDirectory();
+        var workspaceRoot = Path.Combine(temporary.Path, "workspace");
+        var sourceRoot = Path.Combine(temporary.Path, "source");
+        Directory.CreateDirectory(workspaceRoot);
+        Directory.CreateDirectory(sourceRoot);
+        const string content = "synthetic saved bookmark from search";
+        await File.WriteAllTextAsync(Path.Combine(sourceRoot, "guide.md"), content);
+
+        var listingStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseListing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var listCalls = 0;
+        var sessionFactory = WorkspaceViewModelFixture.CreateSessionFactory();
+        sessionFactory.ListBookmarks = async (session, id, token) =>
+        {
+            if (Interlocked.Increment(ref listCalls) == 1)
+            {
+                listingStarted.TrySetResult();
+                await releaseListing.Task.WaitAsync(token);
+            }
+            return await session.ListBookmarksAsync(id, token);
+        };
+        var modules = WorkspaceViewModelFixture.Create(sessionFactory: sessionFactory);
+        var window = new MainWindow(modules.Workspace, modules.Search, modules.Document, modules.SourceManager);
+        try
+        {
+            window.Show();
+            window.Activate();
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            await modules.Workspace.OpenWorkspaceAsync(workspaceRoot);
+            await modules.SourceManager.ImportFolderAsync(sourceRoot);
+            modules.Search.SearchQuery = "saved bookmark search";
+            await modules.Search.SearchCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+            await WorkspaceWindowSmokeTests.WaitForDocumentIdleAsync(modules.Document);
+
+            var documentView = window.FindControl<DocumentView>("DocumentView")!;
+            var tabs = documentView.FindControl<TabControl>("WorkspaceTabs")!;
+            var resultView = documentView.FindControl<SearchResultsView>("EmbeddedSearchResultsView")!;
+            var results = resultView.FindControl<ListBox>("SearchResultList")!;
+            var row = Assert.Single(modules.Search.PresentedResults);
+            results.SelectedItem = row;
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            var openResultButton = documentView.FindControl<Button>("OpenResultButton")!;
+            Assert.Same(row.Hit, openResultButton.CommandParameter);
+            await ExecuteOpenCommand(openResultButton, row.Hit);
+            Assert.Equal(content, modules.Document.SelectedDocument?.Content);
+            Assert.True(modules.Bookmarks.CanSave);
+
+            var refreshStarted = modules.Bookmarks.RefreshCommand.IsExecuting
+                .FirstAsync(isExecuting => isExecuting).ToTask();
+            tabs.SelectedIndex = 2;
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            var bookmarkView = documentView.FindControl<BookmarkView>("BookmarkView")!;
+            var saveButton = bookmarkView.FindControl<Button>("SaveBookmarkButton")!;
+            Assert.Same(modules.Bookmarks.SaveCommand, saveButton.Command);
+            await refreshStarted.WaitAsync(TimeSpan.FromSeconds(5));
+            await listingStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(modules.Workspace.Operations.IsBusy);
+            Assert.False(saveButton.Command!.CanExecute(saveButton.CommandParameter));
+            Assert.False(saveButton.IsEffectivelyEnabled);
+            Assert.Empty(modules.Bookmarks.Items);
+
+            var saveReady = modules.Bookmarks.SaveCommand.CanExecute.FirstAsync(canExecute => canExecute).ToTask();
+            var saveButtonReady = saveButton.WhenAnyValue(button => button.IsEffectivelyEnabled)
+                .FirstAsync(isEnabled => isEnabled).ToTask();
+            releaseListing.TrySetResult();
+            await saveReady.WaitAsync(TimeSpan.FromSeconds(5));
+            await saveButtonReady.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(saveButton.Command.CanExecute(saveButton.CommandParameter));
+            await ((ReactiveCommand<Unit, Unit>)saveButton.Command).Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(2, listCalls);
+            var saved = Assert.Single(modules.Bookmarks.Items);
+            Assert.Equal("guide.md", saved.RelativePath);
+            Assert.Equal("Lesezeichen gespeichert.", bookmarkView.FindControl<TextBlock>("BookmarkStatus")!.Text);
+
+            var list = bookmarkView.FindControl<ListBox>("BookmarkList")!;
+            list.SelectedItem = saved;
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            Assert.Same(modules.Bookmarks.OpenCommand, bookmarkView.FindControl<Button>("OpenBookmarkButton")!.Command);
+
+            var sawEmpty = false;
+            var reloaded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            NotifyCollectionChangedEventHandler changed = (_, _) =>
+            {
+                if (modules.Bookmarks.Items.Count == 0) sawEmpty = true;
+                else if (sawEmpty && modules.Bookmarks.Items.Count == 1) reloaded.TrySetResult();
+            };
+            modules.Bookmarks.Items.CollectionChanged += changed;
+            try
+            {
+                await modules.Workspace.OpenWorkspaceAsync(workspaceRoot);
+                Assert.Null(modules.Document.SelectedDocument);
+                tabs.SelectedIndex = 0;
+                Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+                tabs.SelectedIndex = 2;
+                Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+                await reloaded.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            }
+            finally { modules.Bookmarks.Items.CollectionChanged -= changed; }
+
+            var restored = Assert.Single(modules.Bookmarks.Items);
+            Assert.Equal(saved, restored);
+            list = bookmarkView.FindControl<ListBox>("BookmarkList")!;
+            list.SelectedItem = restored;
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            var openBookmarkButton = bookmarkView.FindControl<Button>("OpenBookmarkButton")!;
+            await ((ReactiveCommand<Unit, Unit>)openBookmarkButton.Command!).Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(content, modules.Document.SelectedDocument?.Content);
+            Assert.Equal("Gespeicherte Revision geöffnet.", bookmarkView.FindControl<TextBlock>("BookmarkStatus")!.Text);
+
+            var removeButton = bookmarkView.FindControl<Button>("RemoveBookmarkButton")!;
+            await ((ReactiveCommand<Unit, Unit>)removeButton.Command!).Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Empty(modules.Bookmarks.Items);
+            Assert.Equal("Lesezeichen entfernt.", bookmarkView.FindControl<TextBlock>("BookmarkStatus")!.Text);
+        }
+        finally
+        {
+            releaseListing.TrySetResult();
+            window.Close();
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            await modules.SourceManager.DisposeWatchersAsync();
+        }
     }
 
     private sealed class TemporaryDirectory : IDisposable

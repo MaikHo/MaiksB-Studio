@@ -1,5 +1,6 @@
 using MaiksB.Studio.Core.Search;
 using MaiksB.Studio.Core.Sources;
+using MaiksB.Studio.Core.Bookmarks;
 
 namespace MaiksB.Studio.Core.Workspaces;
 
@@ -44,6 +45,15 @@ public interface IWorkspaceSession : ISearchIndex, IWorkspaceReconciliationSessi
 
     /// <summary>Removes derived records following a committed source disable.</summary>
     Task<SourceIndexCleanupDisposition> CleanupRevokedSourceAsync(string sourceId, CancellationToken cancellationToken = default);
+
+    /// <summary>Saves a reference only if this session and its active source grant still authorize it.</summary>
+    Task<BookmarkSaveStatus> SaveBookmarkAsync(BookmarkReference reference, CancellationToken cancellationToken = default);
+
+    /// <summary>Lists references stored in this explicitly bound workspace.</summary>
+    Task<IReadOnlyList<BookmarkReference>> ListBookmarksAsync(string workspaceId, CancellationToken cancellationToken = default);
+
+    /// <summary>Removes one reference from this workspace; removal remains possible after source revocation.</summary>
+    Task<bool> RemoveBookmarkAsync(string workspaceId, string sourceId, string relativePath, CancellationToken cancellationToken = default);
 }
 
 /// <summary>Workspace-bound capability for creating an explicit local snapshot of authoritative state.</summary>

@@ -7,6 +7,7 @@ using MaiksB.Studio.Sources;
 using MaiksB.Studio.Core.Workspaces;
 using MaiksB.Studio.Core.Search;
 using MaiksB.Studio.Core.Sources;
+using MaiksB.Studio.Core.Bookmarks;
 using System.Runtime.ExceptionServices;
 
 namespace MaiksB.Studio.ViewModels;
@@ -42,6 +43,7 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
     private SourceGrant? _selectedSourceGrant;
     private bool _hasExplicitlyOpenedDocument;
     private SourceBrowserViewModel? _browser;
+    private BookmarkViewModel? _bookmarks;
 
     internal DocumentViewModel(IObservable<SearchHit?> selectedHit, Func<SearchHit, bool> isSelectedHit,
         Func<SourceGrant[]> captureOpenScope,
@@ -90,6 +92,7 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
             _selectedDocumentSourceId = null;
             _hasExplicitlyOpenedDocument = false;
             _selectedDocument = null;
+            _bookmarks?.SetCurrentDocument(null);
         }
         List<Exception>? failures = null;
         void Publish(string property)
@@ -123,6 +126,15 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
     public ReactiveCommand<SearchHit, Unit> OpenResultCommand { get; }
     /// <summary>The separately owned bounded source-browser presentation component.</summary>
     public SourceBrowserViewModel? Browser => _browser;
+    /// <summary>The separately owned workspace bookmark presentation.</summary>
+    public BookmarkViewModel? Bookmarks => _bookmarks;
+
+    internal void AttachBookmarks(BookmarkViewModel bookmarks)
+    {
+        if (_bookmarks is not null) throw new InvalidOperationException("A bookmark module is already attached.");
+        _bookmarks = bookmarks ?? throw new ArgumentNullException(nameof(bookmarks));
+        this.RaisePropertyChanged(nameof(Bookmarks));
+    }
 
     /// <summary>Attaches the single source-browser component composed for this document module.</summary>
     internal void AttachBrowser(SourceBrowserViewModel browser)
@@ -152,6 +164,8 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
         {
             _browser?.InvalidateDocumentNavigation();
             _hasExplicitlyOpenedDocument = false;
+            _selectedDocumentSourceId = null;
+            _bookmarks?.SetCurrentDocument(null);
             this.RaiseAndSetIfChanged(ref _selectedDocument, value);
         }
     }
@@ -240,6 +254,7 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
             _selectedDocumentSourceId = null;
             _hasExplicitlyOpenedDocument = false;
             _lastCompleteScan = null;
+            _bookmarks?.SetCurrentDocument(null);
         }
         try { _browser?.OnSourceRevoked(sourceId); }
         catch (Exception error) { (failures ??= []).Add(error); }
@@ -299,7 +314,7 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
                         hit.SourceId, capture.SourceEpoch, requireVisible: true) || !_isSelectedHit(hit) ||
                     !_presentation.Sources.Any(source => source.SourceId == hit.SourceId && SourcePathRules.SamePath(source.Root, grant.Root))) return;
                 SetScan(scan, false); _lastCompleteScan = scan;
-                this.RaisePropertyChanged(nameof(LastCompleteScan)); SetExplicitlyOpenedDocument(hit.SourceId, document); committed = true;
+                this.RaisePropertyChanged(nameof(LastCompleteScan)); SetExplicitlyOpenedDocument(hit.SourceId, document, opened.OpenedDocumentIdentity); committed = true;
             });
             return committed;
         }
@@ -429,11 +444,32 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
         if (selectFirstDocument && value?.Status == ScanStatus.Complete) SelectedDocument = value.Documents.FirstOrDefault();
     }
 
-    private void SetExplicitlyOpenedDocument(string sourceId, MarkdownDocument document)
+    internal void ApplyBookmarkedDocument(BookmarkReference reference, MarkdownDocument document)
+    {
+        if (!_uiDispatcher.CheckAccess()) throw new InvalidOperationException("Bookmark document projection must be committed on the UI thread.");
+        _browser?.InvalidateDocumentNavigation();
+        _selectedDocumentSourceId = reference.SourceId;
+        _hasExplicitlyOpenedDocument = true;
+        this.RaiseAndSetIfChanged(ref _selectedDocument, document, nameof(SelectedDocument));
+    }
+
+    internal void ClearForBookmarkFailure(BookmarkReference reference)
+    {
+        if (!_uiDispatcher.CheckAccess()) throw new InvalidOperationException("Bookmark document reset must be committed on the UI thread.");
+        if (_selectedDocumentSourceId != reference.SourceId || _selectedDocument?.RelativePath != reference.RelativePath) return;
+        _browser?.InvalidateDocumentNavigation();
+        _selectedDocumentSourceId = null;
+        _hasExplicitlyOpenedDocument = false;
+        this.RaiseAndSetIfChanged(ref _selectedDocument, null, nameof(SelectedDocument));
+        _bookmarks?.SetCurrentDocument(null);
+    }
+
+    private void SetExplicitlyOpenedDocument(string sourceId, MarkdownDocument document, OpenedSourceDocumentIdentity? identity = null)
     {
         _browser?.InvalidateDocumentNavigation();
         _selectedDocumentSourceId = sourceId;
         _hasExplicitlyOpenedDocument = true;
         this.RaiseAndSetIfChanged(ref _selectedDocument, document, nameof(SelectedDocument));
+        _bookmarks?.SetCurrentDocument(identity);
     }
 }

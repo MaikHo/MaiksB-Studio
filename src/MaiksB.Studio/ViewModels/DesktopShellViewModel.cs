@@ -9,12 +9,13 @@ public sealed class DesktopShellViewModel : ReactiveObject
 
     /// <summary>Composes the feature modules used by the desktop shell.</summary>
     public DesktopShellViewModel(WorkspaceViewModel workspace, SearchViewModel search,
-        SourceManagerViewModel sources, DocumentViewModel document)
+        SourceManagerViewModel sources, DocumentViewModel document, BookmarkViewModel? bookmarks = null)
     {
         Workspace = workspace ?? throw new ArgumentNullException(nameof(workspace));
         Search = search ?? throw new ArgumentNullException(nameof(search));
         Sources = sources ?? throw new ArgumentNullException(nameof(sources));
         Document = document ?? throw new ArgumentNullException(nameof(document));
+        Bookmarks = bookmarks;
     }
 
     /// <summary>Workspace module composed into the shell.</summary>
@@ -25,6 +26,8 @@ public sealed class DesktopShellViewModel : ReactiveObject
     public SourceManagerViewModel Sources { get; }
     /// <summary>Document module composed into the shell.</summary>
     public DocumentViewModel Document { get; }
+    /// <summary>Workspace bookmark feature composed into the desktop shell.</summary>
+    public BookmarkViewModel? Bookmarks { get; }
 
     /// <summary>Window-local appearance choice; System is the default on every application launch.</summary>
     public DesktopThemeMode ThemeMode

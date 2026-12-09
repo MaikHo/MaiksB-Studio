@@ -2,6 +2,7 @@ using MaiksB.Studio.Localization;
 using MaiksB.Studio.Core.Search;
 using MaiksB.Studio.Core.Sources;
 using MaiksB.Studio.Core.Workspaces;
+using MaiksB.Studio.Core.Bookmarks;
 using MaiksB.Studio.ViewModels;
 using System.Reactive.Threading.Tasks;
 
@@ -437,6 +438,12 @@ public sealed class SearchViewModelTests
         public Task DisableSourceAsync(string sourceId, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task<SourceIndexCleanupDisposition> CleanupRevokedSourceAsync(string sourceId, CancellationToken cancellationToken = default) =>
             Task.FromResult(SourceIndexCleanupDisposition.Completed);
+        public Task<BookmarkSaveStatus> SaveBookmarkAsync(BookmarkReference reference, CancellationToken cancellationToken = default) =>
+            Task.FromResult(BookmarkSaveStatus.SourceNotAuthorized);
+        public Task<IReadOnlyList<BookmarkReference>> ListBookmarksAsync(string workspaceId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<BookmarkReference>>([]);
+        public Task<bool> RemoveBookmarkAsync(string workspaceId, string sourceId, string relativePath, CancellationToken cancellationToken = default) =>
+            Task.FromResult(false);
     }
 
     private class InlineSearchDispatcher : IUiDispatcher

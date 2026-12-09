@@ -23,6 +23,7 @@ public sealed class SourceBrowserViewModel : ReactiveObject, IActivatableViewMod
     private readonly WorkspaceOperationLifecycle _operations;
     private readonly IUiDispatcher _dispatcher;
     private readonly Action<string, MarkdownDocument?> _presentDocument;
+    private readonly Action<OpenedSourceDocumentIdentity?>? _documentOpened;
     private readonly Func<string?> _currentDocumentPath;
     private readonly List<NavigationReference> _backStack = [];
     private SourceGrant? _source;
@@ -45,7 +46,8 @@ public sealed class SourceBrowserViewModel : ReactiveObject, IActivatableViewMod
 
     internal SourceBrowserViewModel(BrowseSourceDocuments browse, IObservable<SourceGrant?> selectedSource,
         WorkspacePresentationContext presentation, WorkspaceOperationLifecycle operations, IUiDispatcher dispatcher,
-        Action<string, MarkdownDocument?> presentDocument, Func<string?>? currentDocumentPath = null)
+        Action<string, MarkdownDocument?> presentDocument, Func<string?>? currentDocumentPath = null,
+        Action<OpenedSourceDocumentIdentity?>? documentOpened = null)
     {
         _browse = browse ?? throw new ArgumentNullException(nameof(browse));
         _selectedSource = selectedSource ?? throw new ArgumentNullException(nameof(selectedSource));
@@ -53,6 +55,7 @@ public sealed class SourceBrowserViewModel : ReactiveObject, IActivatableViewMod
         _operations = operations ?? throw new ArgumentNullException(nameof(operations));
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         _presentDocument = presentDocument ?? throw new ArgumentNullException(nameof(presentDocument));
+        _documentOpened = documentOpened;
         _currentDocumentPath = currentDocumentPath ?? (() => null);
 
         BrowseSourceCommand = ReactiveCommand.CreateFromTask(token => RunBrowseAsync(token),
@@ -366,6 +369,7 @@ public sealed class SourceBrowserViewModel : ReactiveObject, IActivatableViewMod
                             this.RaisePropertyChanged(nameof(SelectedCandidate));
                             this.RaisePropertyChanged(nameof(SelectedTreeNode));
                             _presentDocument(source.SourceId, document);
+                            _documentOpened?.Invoke(result.OpenedDocumentIdentity);
                             SetLinkContext(new PresentedDocumentLinkContext(capture.Session!.Id, source.SourceId, capture.WorkspaceEpoch,
                                 capture.SourceEpoch, candidate.RelativePath, ++_presentationGeneration, _candidates));
                             this.RaisePropertyChanged(nameof(CanGoBack));

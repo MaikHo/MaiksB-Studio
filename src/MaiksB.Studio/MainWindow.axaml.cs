@@ -22,22 +22,24 @@ public sealed partial class MainWindow : ReactiveWindow<DesktopShellViewModel>
     /// <summary>Creates the production window from the specialized module instances.</summary>
     public MainWindow(WorkspaceViewModel workspace, SearchViewModel search, DocumentViewModel document,
         SourceManagerViewModel sourceManager)
-        : this(workspace, search, document, sourceManager, window => new AvaloniaMarkdownFolderPicker(window)) { }
+        : this(workspace, search, document, sourceManager, true, window => new AvaloniaMarkdownFolderPicker(window)) { }
 
     internal MainWindow(WorkspaceViewModel workspace, SearchViewModel search, DocumentViewModel document,
         SourceManagerViewModel sourceManager, IMarkdownFolderPicker folderPicker)
-        : this(workspace, search, document, sourceManager,
+        : this(workspace, search, document, sourceManager, false,
             _ => folderPicker ?? throw new ArgumentNullException(nameof(folderPicker))) { }
 
     private MainWindow(WorkspaceViewModel workspace, SearchViewModel search, DocumentViewModel document,
-        SourceManagerViewModel sourceManager, Func<MainWindow, IMarkdownFolderPicker> folderPickerFactory)
+        SourceManagerViewModel sourceManager, bool requireBookmarks, Func<MainWindow, IMarkdownFolderPicker> folderPickerFactory)
     {
         ArgumentNullException.ThrowIfNull(workspace);
         ArgumentNullException.ThrowIfNull(search);
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(sourceManager);
+        if (requireBookmarks && document.Bookmarks is null)
+            throw new InvalidOperationException("The production desktop composition must provide the bookmark module.");
         AvaloniaXamlLoader.Load(this);
-        ViewModel = new DesktopShellViewModel(workspace, search, sourceManager, document);
+        ViewModel = new DesktopShellViewModel(workspace, search, sourceManager, document, document.Bookmarks);
         DataContext = ViewModel;
         var workspaceView = this.FindControl<WorkspaceView>("WorkspaceSelectionView")!;
         workspaceView.ViewModel = workspace;
@@ -52,6 +54,11 @@ public sealed partial class MainWindow : ReactiveWindow<DesktopShellViewModel>
         documentView.ViewModel = document;
         documentView.DataContext = document;
         documentView.Search = search;
+        var bookmarkView = documentView.FindControl<BookmarkView>("BookmarkView")!;
+        bookmarkView.ViewModel = document.Bookmarks;
+        bookmarkView.DataContext = document.Bookmarks;
+        if (document.Bookmarks is null)
+            documentView.FindControl<TabItem>("BookmarkTab")!.IsVisible = false;
         var sourceBrowserView = documentView.FindControl<SourceBrowserView>("SourceBrowserView")!;
         sourceBrowserView.ViewModel = document.Browser ?? throw new InvalidOperationException("The document module has no source browser.");
         sourceBrowserView.DataContext = document.Browser;

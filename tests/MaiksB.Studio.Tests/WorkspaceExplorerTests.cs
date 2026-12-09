@@ -1,6 +1,7 @@
 using MaiksB.Studio.Infrastructure.Sources;
 using MaiksB.Studio.Persistence;
 using MaiksB.Studio.Core.Workspaces;
+using MaiksB.Studio.Core.Bookmarks;
 using MaiksB.Studio.Core.Search;
 using MaiksB.Studio.Core.Sources;
 using MaiksB.Studio.Sources;
@@ -593,6 +594,9 @@ public sealed class WorkspaceExplorerTests
         public Task IndexCompleteSourceAsync(string workspaceId, string id, MarkdownScanResult scan, CancellationToken cancellationToken) => ((ISourceIndexer)inner).IndexCompleteSourceAsync(workspaceId, id, scan, cancellationToken);
         public Task<IReadOnlyCollection<string>> GetEnabledSourceIdsAsync(string workspaceId, CancellationToken cancellationToken) => inner.GetEnabledSourceIdsAsync(workspaceId, cancellationToken);
         public Task<IReadOnlyList<SearchHit>> SearchAsync(string workspaceId, string query, int limit, IReadOnlyCollection<string> sourceScope, CancellationToken cancellationToken) => inner.SearchAsync(workspaceId, query, limit, sourceScope, cancellationToken);
+        public Task<BookmarkSaveStatus> SaveBookmarkAsync(BookmarkReference reference, CancellationToken cancellationToken = default) => inner.SaveBookmarkAsync(reference, cancellationToken);
+        public Task<IReadOnlyList<BookmarkReference>> ListBookmarksAsync(string workspaceId, CancellationToken cancellationToken = default) => inner.ListBookmarksAsync(workspaceId, cancellationToken);
+        public Task<bool> RemoveBookmarkAsync(string workspaceId, string bookmarkSourceId, string relativePath, CancellationToken cancellationToken = default) => inner.RemoveBookmarkAsync(workspaceId, bookmarkSourceId, relativePath, cancellationToken);
         void IWorkspaceIndexWriteRetirement.RetireIndexWrites() => ((IWorkspaceIndexWriteRetirement)inner).RetireIndexWrites();
 
         private async Task<SourceIndexCleanupDisposition> ReauthorizeThenCleanAsync(string id, CancellationToken cancellationToken)
