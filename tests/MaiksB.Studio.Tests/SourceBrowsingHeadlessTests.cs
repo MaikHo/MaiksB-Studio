@@ -1535,6 +1535,9 @@ public sealed class SourceBrowsingHeadlessTests
         var tabs = documentView.FindControl<TabControl>("WorkspaceTabs")!;
         Assert.Equal(2, tabs.SelectedIndex);
         var bookmarkTab = documentView.FindControl<TabItem>("BookmarkTab")!;
+        tabs.SelectedIndex = 0;
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        Layout(window);
         var originalContent = bookmarkTab.Content;
         bookmarkTab.Content = null;
         Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
