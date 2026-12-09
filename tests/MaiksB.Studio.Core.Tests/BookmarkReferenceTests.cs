@@ -86,6 +86,11 @@ public sealed class BookmarkReferenceTests
                 [new(RelativePath, Content), new(RelativePath, Content)], SourcePath: Root));
         Assert.Equal(OpenSearchHitDisposition.Stale, ambiguous.Disposition);
         Assert.Null(ambiguous.OpenedDocumentIdentity);
+
+        var invalidPath = await OpenSearch(Hit("../outside.md"), [new(SourceId, Root, true)],
+            new MarkdownScanResult(ScanStatus.Complete, [new("../outside.md", Content)], SourcePath: Root));
+        Assert.Equal(OpenSearchHitDisposition.NotAuthorized, invalidPath.Disposition);
+        Assert.Null(invalidPath.OpenedDocumentIdentity);
     }
 
     [Fact]
@@ -109,6 +114,13 @@ public sealed class BookmarkReferenceTests
         Assert.Equal("candidate-ambiguous", ambiguous.ErrorCode);
         Assert.Null(ambiguous.OpenedDocumentIdentity);
         Assert.Equal(0, ambiguousBrowser.OpenCalls);
+
+        var invalidPathBrowser = new SyntheticBrowser(Root, [candidate], Content);
+        var invalidPath = await new BrowseSourceDocuments(invalidPathBrowser).OpenAsync(
+            session, Workspace, grant, [grant], new("../outside.md", Content.Length));
+        Assert.Equal(BrowseSourceDisposition.Unavailable, invalidPath.Disposition);
+        Assert.Null(invalidPath.OpenedDocumentIdentity);
+        Assert.Equal(0, invalidPathBrowser.OpenCalls);
     }
 
     [Fact]
