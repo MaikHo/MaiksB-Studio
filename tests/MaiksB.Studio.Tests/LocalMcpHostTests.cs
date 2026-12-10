@@ -91,7 +91,7 @@ public sealed class LocalMcpHostTests
         process.StandardInput.Close();
         await process.WaitForExitAsync(new CancellationTokenSource(TimeSpan.FromSeconds(10)).Token);
         Assert.Equal(0, process.ExitCode);
-        Assert.Equal(string.Empty, await process.StandardError.ReadToEndAsync());
+        Assert.Equal(string.Empty, await process.StandardError.ReadToEndAsync(cancellationToken: TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -120,8 +120,8 @@ public sealed class LocalMcpHostTests
             process.StandardInput.Close();
             await process.WaitForExitAsync(new CancellationTokenSource(TimeSpan.FromSeconds(10)).Token);
             Assert.Equal(0, process.ExitCode);
-            Assert.Equal(string.Empty, await process.StandardOutput.ReadToEndAsync());
-            Assert.Equal(string.Empty, await process.StandardError.ReadToEndAsync());
+            Assert.Equal(string.Empty, await process.StandardOutput.ReadToEndAsync(cancellationToken: TestContext.Current.CancellationToken));
+            Assert.Equal(string.Empty, await process.StandardError.ReadToEndAsync(cancellationToken: TestContext.Current.CancellationToken));
         }
 
         using (var process = StartHostProcess())
@@ -141,9 +141,9 @@ public sealed class LocalMcpHostTests
             process.StandardInput.Close();
             await process.WaitForExitAsync(new CancellationTokenSource(TimeSpan.FromSeconds(10)).Token);
             Assert.Equal(1, process.ExitCode);
-            Assert.Equal(string.Empty, await process.StandardOutput.ReadToEndAsync());
+            Assert.Equal(string.Empty, await process.StandardOutput.ReadToEndAsync(cancellationToken: TestContext.Current.CancellationToken));
             Assert.Equal("The local MCP research host stopped safely." + Environment.NewLine,
-                await process.StandardError.ReadToEndAsync());
+                await process.StandardError.ReadToEndAsync(cancellationToken: TestContext.Current.CancellationToken));
         }
     }
 
@@ -159,7 +159,7 @@ public sealed class LocalMcpHostTests
             [allowedHit, foreignHit], respectScope: true);
         var tool = CreateTool(index, [SyntheticSearchIndex.AllowedSourceId]);
 
-        var result = await tool.SearchDocumentsAsync("synthetic", 50);
+        var result = await tool.SearchDocumentsAsync("synthetic", 50, cancellationToken: TestContext.Current.CancellationToken);
         Assert.False(result.IsError is true);
         var json = Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text;
 
@@ -184,7 +184,7 @@ public sealed class LocalMcpHostTests
             [allowed, foreign], respectScope: false);
         var tool = CreateTool(index, [SyntheticSearchIndex.AllowedSourceId]);
 
-        var result = await tool.SearchDocumentsAsync("synthetic", 10);
+        var result = await tool.SearchDocumentsAsync("synthetic", 10, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.True(result.IsError is true);
         var errorText = Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text;
@@ -200,7 +200,7 @@ public sealed class LocalMcpHostTests
         var hit = new SearchHit(SyntheticSearchIndex.WorkspaceId, SyntheticSearchIndex.AllowedSourceId,
             "docs/overview.md", "revision-allowed", "synthetic match");
         var emptyIndex = new FakeIndex([SyntheticSearchIndex.AllowedSourceId], [hit], respectScope: true);
-        var emptyResult = await CreateTool(emptyIndex, []).SearchDocumentsAsync("synthetic", 10);
+        var emptyResult = await CreateTool(emptyIndex, []).SearchDocumentsAsync("synthetic", 10, cancellationToken: TestContext.Current.CancellationToken);
         Assert.False(emptyResult.IsError is true);
         Assert.Equal("[]", Assert.IsType<TextContentBlock>(Assert.Single(emptyResult.Content)).Text);
         Assert.Equal(0, emptyIndex.SearchCalls);
@@ -215,8 +215,8 @@ public sealed class LocalMcpHostTests
                 searchStarted.TrySetResult();
                 await releaseSearch.Task.WaitAsync(token);
             });
-        var pending = CreateTool(revokingIndex, [SyntheticSearchIndex.AllowedSourceId]).SearchDocumentsAsync("synthetic", 10);
-        await searchStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var pending = CreateTool(revokingIndex, [SyntheticSearchIndex.AllowedSourceId]).SearchDocumentsAsync("synthetic", 10, cancellationToken: TestContext.Current.CancellationToken);
+        await searchStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken: TestContext.Current.CancellationToken);
         active = false;
         releaseSearch.TrySetResult();
 
@@ -232,9 +232,9 @@ public sealed class LocalMcpHostTests
     {
         var index = new FakeIndex([SyntheticSearchIndex.AllowedSourceId], [], respectScope: true);
         var tool = CreateTool(index, [SyntheticSearchIndex.AllowedSourceId]);
-        var invalidQuery = await tool.SearchDocumentsAsync(new string('a', 129), 10);
+        var invalidQuery = await tool.SearchDocumentsAsync(new string('a', 129), 10, cancellationToken: TestContext.Current.CancellationToken);
         Assert.True(invalidQuery.IsError is true);
-        var invalidLimit = await tool.SearchDocumentsAsync("synthetic", 51);
+        var invalidLimit = await tool.SearchDocumentsAsync("synthetic", 51, cancellationToken: TestContext.Current.CancellationToken);
         Assert.True(invalidLimit.IsError is true);
         Assert.Equal(0, index.SearchCalls);
 
@@ -242,7 +242,7 @@ public sealed class LocalMcpHostTests
             SyntheticSearchIndex.WorkspaceId, SyntheticSearchIndex.AllowedSourceId,
             $"{number:D2}-{new string('a', 500)}.md", new string('b', 128), "synthetic" )).ToArray();
         var largeIndex = new FakeIndex([SyntheticSearchIndex.AllowedSourceId], largeHits, respectScope: true);
-        var largeResult = await CreateTool(largeIndex, [SyntheticSearchIndex.AllowedSourceId]).SearchDocumentsAsync("synthetic", 50);
+        var largeResult = await CreateTool(largeIndex, [SyntheticSearchIndex.AllowedSourceId]).SearchDocumentsAsync("synthetic", 50, cancellationToken: TestContext.Current.CancellationToken);
         Assert.True(largeResult.IsError is true);
         Assert.Contains("UTF-8 payload limit", Assert.IsType<TextContentBlock>(Assert.Single(largeResult.Content)).Text,
             StringComparison.Ordinal);
@@ -257,7 +257,7 @@ public sealed class LocalMcpHostTests
         using var cancellation = new CancellationTokenSource();
         var pending = CreateTool(blockingIndex, [SyntheticSearchIndex.AllowedSourceId])
             .SearchDocumentsAsync("synthetic", 10, cancellation.Token);
-        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken: TestContext.Current.CancellationToken);
         cancellation.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
     }
@@ -274,10 +274,10 @@ public sealed class LocalMcpHostTests
                 await Task.Delay(Timeout.InfiniteTimeSpan, token);
             });
         var pending = CreateTool(blockingIndex, [SyntheticSearchIndex.AllowedSourceId])
-            .SearchDocumentsAsync("synthetic", 10);
-        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            .SearchDocumentsAsync("synthetic", 10, cancellationToken: TestContext.Current.CancellationToken);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken: TestContext.Current.CancellationToken);
 
-        var result = await pending.WaitAsync(TimeSpan.FromSeconds(10));
+        var result = await pending.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.True(result.IsError is true);
         Assert.Contains("cooperative time limit", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text,
@@ -318,8 +318,8 @@ public sealed class LocalMcpHostTests
         var pending = client.CallToolAsync(toolInfo.Name,
             new Dictionary<string, object?> { ["query"] = "synthetic", ["limit"] = 10 },
             cancellationToken: callerDeadline.Token).AsTask();
-        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        var result = await pending.WaitAsync(TimeSpan.FromSeconds(10));
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken: TestContext.Current.CancellationToken);
+        var result = await pending.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken: TestContext.Current.CancellationToken);
         var elapsed = Stopwatch.GetElapsedTime(startedAt);
 
         Assert.InRange(elapsed, TimeSpan.FromSeconds(4), TimeSpan.FromSeconds(9));
@@ -329,7 +329,7 @@ public sealed class LocalMcpHostTests
         Assert.True(fakeIndex.LastSearchToken.IsCancellationRequested);
 
         serverCancellation.Cancel();
-        await serverTask.WaitAsync(TimeSpan.FromSeconds(5));
+        await serverTask.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken: TestContext.Current.CancellationToken);
     }
 
     private static SearchDocumentsTool CreateTool(FakeIndex index, IReadOnlyCollection<string> sourceScope)

@@ -34,18 +34,18 @@ public sealed class WorkspaceResourcesTests
         var resources = (InfrastructureWorkspaceResources)new WorkspaceResourcesFactory(new MarkdownSourceScanner())
             .Create(session, [], CancellationToken.None);
 
-        var first = Task.Run(resources.Retire);
-        await session.FirstEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
-        var second = Task.Run(async () => await resources.DisposeAsync());
+        var first = Task.Run(resources.Retire, cancellationToken: TestContext.Current.CancellationToken);
+        await session.FirstEntered.Task.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken);
+        var second = Task.Run(async () => await resources.DisposeAsync(), cancellationToken: TestContext.Current.CancellationToken);
         try
         {
-            await session.SecondEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            await session.SecondEntered.Task.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken);
         }
         finally
         {
             session.Release.TrySetResult();
         }
-        await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(3));
+        await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken);
         Assert.True(session.AdmissionClosed);
         Assert.Equal(2, session.RetireCalls);
         Assert.True(resources.IsDisposed);

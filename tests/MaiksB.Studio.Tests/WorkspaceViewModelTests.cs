@@ -103,7 +103,7 @@ public sealed class WorkspaceViewModelTests
         Assert.Equal(5, viewModel.DeliveredValues);
     }
 
-    private sealed class SubscriptionProbeViewModel : ReactiveObject, IActivatableViewModel
+    internal sealed class SubscriptionProbeViewModel : ReactiveObject, IActivatableViewModel
     {
         private int _state;
 

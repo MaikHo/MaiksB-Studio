@@ -26,10 +26,10 @@ public sealed class WorkspaceMigrationTests
             CreateLegacyDatabase(workspacePath, id, "workspace", version, "profile", "preserved-authority");
             CreateLegacyDatabase(indexPath, id, "index", version, "old-index-entry", "preserved-derived-entry");
 
-            var store = await WorkspaceStore.OpenAsync(dataRoot, id);
+            var store = await WorkspaceStore.OpenAsync(dataRoot, id, cancellationToken: TestContext.Current.CancellationToken);
 
-            Assert.Equal("preserved-authority", await store.GetAsync("profile"));
-            Assert.Equal("preserved-derived-entry", await store.GetIndexEntryAsync("old-index-entry"));
+            Assert.Equal("preserved-authority", await store.GetAsync("profile", cancellationToken: TestContext.Current.CancellationToken));
+            Assert.Equal("preserved-derived-entry", await store.GetIndexEntryAsync("old-index-entry", cancellationToken: TestContext.Current.CancellationToken));
             AssertMigratedRole(workspacePath, id, "workspace");
             AssertMigratedRole(indexPath, id, "index");
             Assert.True(ObjectExists(workspacePath, "source_grants"));
@@ -38,11 +38,11 @@ public sealed class WorkspaceMigrationTests
 
             var sourceId = Guid.NewGuid().ToString("N");
             Directory.CreateDirectory(sourceRoot);
-            await store.GrantSourceAsync(sourceId, sourceRoot);
-            store = await WorkspaceStore.OpenAsync(dataRoot, id);
+            await store.GrantSourceAsync(sourceId, sourceRoot, cancellationToken: TestContext.Current.CancellationToken);
+            store = await WorkspaceStore.OpenAsync(dataRoot, id, cancellationToken: TestContext.Current.CancellationToken);
 
-            Assert.Equal("preserved-authority", await store.GetAsync("profile"));
-            Assert.Equal("preserved-derived-entry", await store.GetIndexEntryAsync("old-index-entry"));
+            Assert.Equal("preserved-authority", await store.GetAsync("profile", cancellationToken: TestContext.Current.CancellationToken));
+            Assert.Equal("preserved-derived-entry", await store.GetIndexEntryAsync("old-index-entry", cancellationToken: TestContext.Current.CancellationToken));
             var grant = Assert.Single(await ((ISourceGrantStore)store).GetSourceGrantsAsync(id.Value, CancellationToken.None));
             Assert.Equal(sourceId, grant.SourceId);
             Assert.Equal(Path.GetFullPath(sourceRoot), grant.Root);
@@ -66,18 +66,18 @@ public sealed class WorkspaceMigrationTests
         {
             Directory.CreateDirectory(sourceRoot);
             var id = WorkspaceId.Create();
-            var store = await WorkspaceStore.OpenAsync(dataRoot, id);
-            await store.SetAsync("authoritative", "keep-this-value");
+            var store = await WorkspaceStore.OpenAsync(dataRoot, id, cancellationToken: TestContext.Current.CancellationToken);
+            await store.SetAsync("authoritative", "keep-this-value", cancellationToken: TestContext.Current.CancellationToken);
             var sourceId = Guid.NewGuid().ToString("N");
-            await store.GrantSourceAsync(sourceId, sourceRoot);
-            await store.SetIndexEntryAsync("derived", "keep-this-index-value");
+            await store.GrantSourceAsync(sourceId, sourceRoot, cancellationToken: TestContext.Current.CancellationToken);
+            await store.SetIndexEntryAsync("derived", "keep-this-index-value", cancellationToken: TestContext.Current.CancellationToken);
             var workspacePath = Path.Combine(dataRoot, id.Value, "workspace.sqlite");
             var indexPath = Path.Combine(dataRoot, id.Value, "index.sqlite");
 
-            store = await WorkspaceStore.OpenAsync(dataRoot, id);
+            store = await WorkspaceStore.OpenAsync(dataRoot, id, cancellationToken: TestContext.Current.CancellationToken);
 
-            Assert.Equal("keep-this-value", await store.GetAsync("authoritative"));
-            Assert.Equal("keep-this-index-value", await store.GetIndexEntryAsync("derived"));
+            Assert.Equal("keep-this-value", await store.GetAsync("authoritative", cancellationToken: TestContext.Current.CancellationToken));
+            Assert.Equal("keep-this-index-value", await store.GetIndexEntryAsync("derived", cancellationToken: TestContext.Current.CancellationToken));
             var grant = Assert.Single(await ((ISourceGrantStore)store).GetSourceGrantsAsync(id.Value, CancellationToken.None));
             Assert.Equal(sourceId, grant.SourceId);
             Assert.Equal(Path.GetFullPath(sourceRoot), grant.Root);
@@ -123,10 +123,10 @@ public sealed class WorkspaceMigrationTests
                 command.ExecuteNonQuery();
             }
 
-            var store = await WorkspaceStore.OpenAsync(dataRoot, id);
+            var store = await WorkspaceStore.OpenAsync(dataRoot, id, cancellationToken: TestContext.Current.CancellationToken);
 
-            Assert.Equal("schema-three-value", await store.GetAsync("profile"));
-            Assert.Equal("derived-value", await store.GetIndexEntryAsync("old-index"));
+            Assert.Equal("schema-three-value", await store.GetAsync("profile", cancellationToken: TestContext.Current.CancellationToken));
+            Assert.Equal("derived-value", await store.GetIndexEntryAsync("old-index", cancellationToken: TestContext.Current.CancellationToken));
             Assert.Equal(4, ReadVersion(workspacePath));
             Assert.Equal(4, ReadVersion(indexPath));
             Assert.True(ObjectExists(workspacePath, "bookmarks"));
@@ -134,8 +134,8 @@ public sealed class WorkspaceMigrationTests
             Assert.Equal(1L, ReadScalar(workspacePath, "SELECT COUNT(*) FROM source_grants WHERE enabled=1;"));
             Assert.Equal(0L, ReadScalar(workspacePath, "SELECT COUNT(*) FROM bookmarks;"));
 
-            store = await WorkspaceStore.OpenAsync(dataRoot, id);
-            Assert.Equal("schema-three-value", await store.GetAsync("profile"));
+            store = await WorkspaceStore.OpenAsync(dataRoot, id, cancellationToken: TestContext.Current.CancellationToken);
+            Assert.Equal("schema-three-value", await store.GetAsync("profile", cancellationToken: TestContext.Current.CancellationToken));
             Assert.Equal(1L, ReadScalar(workspacePath, "SELECT COUNT(*) FROM source_grants WHERE enabled=1;"));
             Assert.Equal(4, ReadVersion(workspacePath));
         }
@@ -159,13 +159,13 @@ public sealed class WorkspaceMigrationTests
             var indexPath = Path.Combine(directory, "index.sqlite");
             CreateLegacyDatabase(workspacePath, id, "workspace", 1, "profile", "still-v1");
             CreateFutureDatabase(indexPath, 42);
-            var workspaceBefore = await File.ReadAllBytesAsync(workspacePath);
-            var indexBefore = await File.ReadAllBytesAsync(indexPath);
+            var workspaceBefore = await File.ReadAllBytesAsync(workspacePath, cancellationToken: TestContext.Current.CancellationToken);
+            var indexBefore = await File.ReadAllBytesAsync(indexPath, cancellationToken: TestContext.Current.CancellationToken);
 
-            await Assert.ThrowsAsync<WorkspaceDatabaseException>(() => WorkspaceStore.OpenAsync(dataRoot, id));
+            await Assert.ThrowsAsync<WorkspaceDatabaseException>(() => WorkspaceStore.OpenAsync(dataRoot, id, cancellationToken: TestContext.Current.CancellationToken));
 
-            Assert.Equal(workspaceBefore, await File.ReadAllBytesAsync(workspacePath));
-            Assert.Equal(indexBefore, await File.ReadAllBytesAsync(indexPath));
+            Assert.Equal(workspaceBefore, await File.ReadAllBytesAsync(workspacePath, cancellationToken: TestContext.Current.CancellationToken));
+            Assert.Equal(indexBefore, await File.ReadAllBytesAsync(indexPath, cancellationToken: TestContext.Current.CancellationToken));
             Assert.Equal(1, ReadVersion(workspacePath));
             Assert.False(ObjectExists(workspacePath, "source_grants"));
         }
@@ -181,18 +181,18 @@ public sealed class WorkspaceMigrationTests
         {
             Directory.CreateDirectory(sourceRoot);
             var id = WorkspaceId.Create();
-            var store = await WorkspaceStore.OpenAsync(dataRoot, id);
-            await store.SetAsync("authoritative", "committed-before-index-upgrade");
+            var store = await WorkspaceStore.OpenAsync(dataRoot, id, cancellationToken: TestContext.Current.CancellationToken);
+            await store.SetAsync("authoritative", "committed-before-index-upgrade", cancellationToken: TestContext.Current.CancellationToken);
             var sourceId = Guid.NewGuid().ToString("N");
-            await store.GrantSourceAsync(sourceId, sourceRoot);
+            await store.GrantSourceAsync(sourceId, sourceRoot, cancellationToken: TestContext.Current.CancellationToken);
             var indexPath = Path.Combine(dataRoot, id.Value, "index.sqlite");
             File.Delete(indexPath);
             CreateLegacyDatabase(indexPath, id, "index", 2, "old-index-entry", "resumable-index-value");
 
-            store = await WorkspaceStore.OpenAsync(dataRoot, id);
+            store = await WorkspaceStore.OpenAsync(dataRoot, id, cancellationToken: TestContext.Current.CancellationToken);
 
-            Assert.Equal("committed-before-index-upgrade", await store.GetAsync("authoritative"));
-            Assert.Equal("resumable-index-value", await store.GetIndexEntryAsync("old-index-entry"));
+            Assert.Equal("committed-before-index-upgrade", await store.GetAsync("authoritative", cancellationToken: TestContext.Current.CancellationToken));
+            Assert.Equal("resumable-index-value", await store.GetIndexEntryAsync("old-index-entry", cancellationToken: TestContext.Current.CancellationToken));
             var grant = Assert.Single(await ((ISourceGrantStore)store).GetSourceGrantsAsync(id.Value, CancellationToken.None));
             Assert.Equal(sourceId, grant.SourceId);
             Assert.True(grant.IsEnabled);
@@ -263,9 +263,9 @@ public sealed class WorkspaceMigrationTests
             Assert.False(ObjectExists(workspacePath, "bookmarks"));
             Assert.Equal("preserve-on-rollback", ReadLegacyValue(workspacePath, "workspace_values", "profile"));
 
-            var store = await WorkspaceStore.OpenAsync(dataRoot, id);
+            var store = await WorkspaceStore.OpenAsync(dataRoot, id, cancellationToken: TestContext.Current.CancellationToken);
 
-            Assert.Equal("preserve-on-rollback", await store.GetAsync("profile"));
+            Assert.Equal("preserve-on-rollback", await store.GetAsync("profile", cancellationToken: TestContext.Current.CancellationToken));
             AssertMigratedRole(workspacePath, id, "workspace");
             Assert.True(ObjectExists(workspacePath, "source_grants"));
         }

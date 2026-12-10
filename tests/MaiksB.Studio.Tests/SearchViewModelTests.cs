@@ -102,10 +102,10 @@ public sealed class SearchViewModelTests
         };
         var (viewModel, _, _) = Create(dispatcher, session, source);
         var search = viewModel.SearchCommand.Execute().ToTask();
-        await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken);
 
         viewModel.IsAllSources = false;
-        await search.WaitAsync(TimeSpan.FromSeconds(3));
+        await search.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Empty(viewModel.Results);
         Assert.Empty(viewModel.PresentedResults);
@@ -140,14 +140,14 @@ public sealed class SearchViewModelTests
         BarrierSearchDispatcher.Barrier? queuedCommit = null;
         try
         {
-            await adapterEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            await adapterEntered.Task.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken);
             queuedCommit = dispatcher.PauseNextInvoke();
             releaseFirst.TrySetResult([firstHit]);
-            await queuedCommit.Entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            await queuedCommit.Entered.Task.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken);
 
             viewModel.IsAllSources = false;
             queuedCommit.Release.TrySetResult();
-            await firstSearch.WaitAsync(TimeSpan.FromSeconds(3));
+            await firstSearch.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken);
 
             Assert.Empty(viewModel.Results);
             Assert.Null(viewModel.SelectedHit);
@@ -196,10 +196,10 @@ public sealed class SearchViewModelTests
         var firstSearch = viewModel.SearchCommand.Execute().ToTask();
         try
         {
-            await adapterEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            await adapterEntered.Task.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken);
             viewModel.IsAllSources = false;
             releaseFirst.TrySetResult([firstHit]);
-            await firstSearch.WaitAsync(TimeSpan.FromSeconds(3));
+            await firstSearch.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken);
 
             Assert.Empty(viewModel.Results);
             Assert.Null(viewModel.SelectedHit);
@@ -303,10 +303,10 @@ public sealed class SearchViewModelTests
         var activated = viewModel.Activator.Activate();
 
         var searching = Execute(viewModel.SearchCommand);
-        await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken);
         workspace.Language = UiLanguage.English;
         release.TrySetResult([new SearchHit(session.Id, source.SourceId, "note.md", "revision-1", "match")]);
-        await searching.WaitAsync(TimeSpan.FromSeconds(3));
+        await searching.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal("Search results: 1", viewModel.Status);
 
         session.Search = (_, _, _, _, _) =>
@@ -352,14 +352,14 @@ public sealed class SearchViewModelTests
             entered.TrySetResult();
             await release.Task.WaitAsync(token);
         }, CancellationToken.None, (_, _, _) => { });
-        await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken);
 
         await Execute(viewModel.SearchCommand);
 
         Assert.Equal(expectedMessage, viewModel.Status);
         Assert.Equal(SearchViewModel.SearchOperationError.Expected, viewModel.OperationError);
         release.TrySetResult();
-        await busyOperation.WaitAsync(TimeSpan.FromSeconds(3));
+        await busyOperation.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -383,17 +383,17 @@ public sealed class SearchViewModelTests
         viewModel.SelectedHit = retained;
 
         var searching = viewModel.SearchCommand.Execute().ToTask();
-        await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken);
         var queuedCommit = dispatcher.PauseNextInvoke();
         release.TrySetResult([hitA]);
-        await queuedCommit.Entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        await queuedCommit.Entered.Task.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken);
 
         operations.Deactivate();
         operations.Activate();
         var nextSession = new SearchSession("workspace-b", [new SourceGrant("source-b", "/synthetic/b", true)]);
         workspace.AdoptWorkspace(nextSession, null, []);
         queuedCommit.Release.TrySetResult();
-        await searching.WaitAsync(TimeSpan.FromSeconds(3));
+        await searching.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Same(retained, Assert.Single(viewModel.Results));
         Assert.Same(retained, viewModel.SelectedHit);

@@ -66,7 +66,7 @@ public sealed class LocalModelProviderPresentationTests
             Assert.Equal(LocalModelProviderPresentationState.ModelsAvailable, vm.State);
 
             await vm.ProbeTextStreamCommand.CanExecute.FirstAsync(canExecute => canExecute)
-                .ToTask().WaitAsync(TimeSpan.FromSeconds(2));
+                .ToTask().WaitAsync(TimeSpan.FromSeconds(2), cancellationToken: TestContext.Current.CancellationToken);
             await vm.ProbeTextStreamCommand.Execute().ToTask();
             Assert.Equal(1, stub.StreamCalls);
             Assert.Equal("local-model", stub.LastModelId);
@@ -107,9 +107,9 @@ public sealed class LocalModelProviderPresentationTests
         var cancelled = CreateViewModel(cancellationProvider);
         cancelled.SelectedProviderId = "synthetic";
         var check = cancelled.CheckConnectionCommand.Execute().ToTask();
-        await entered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(2), cancellationToken: TestContext.Current.CancellationToken);
         await cancelled.CancelCommand.Execute().ToTask();
-        await check.WaitAsync(TimeSpan.FromSeconds(2));
+        await check.WaitAsync(TimeSpan.FromSeconds(2), cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(LocalModelProviderPresentationState.Cancelled, cancelled.State);
         Assert.False(cancelled.IsBusy);
         Assert.Equal(1, cancellationProvider.ConnectionCalls);
@@ -149,10 +149,10 @@ public sealed class LocalModelProviderPresentationTests
 
         Assert.Equal(0, stub.StreamCalls);
         var probe = vm.ProbeTextStreamCommand.Execute().ToTask();
-        await entered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(2), cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(LocalModelProviderPresentationState.StreamingProbe, vm.State);
         await vm.CancelCommand.Execute().ToTask();
-        await probe.WaitAsync(TimeSpan.FromSeconds(2));
+        await probe.WaitAsync(TimeSpan.FromSeconds(2), cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(LocalModelProviderPresentationState.Cancelled, vm.State);
         Assert.Equal("Vorgang abgebrochen.", vm.StatusText);
@@ -197,10 +197,10 @@ public sealed class LocalModelProviderPresentationTests
         var vm = CreateViewModel(first, second);
         vm.SelectedProviderId = "first";
         var check = vm.CheckConnectionCommand.Execute().ToTask();
-        await entered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(2), cancellationToken: TestContext.Current.CancellationToken);
 
         vm.SelectedProviderId = "second";
-        await check.WaitAsync(TimeSpan.FromSeconds(2));
+        await check.WaitAsync(TimeSpan.FromSeconds(2), cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(LocalModelProviderPresentationState.NotChecked, vm.State);
         Assert.False(vm.IsBusy);
         Assert.Equal(0, second.ConnectionCalls);

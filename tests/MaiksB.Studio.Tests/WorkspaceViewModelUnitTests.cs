@@ -32,7 +32,7 @@ public sealed class WorkspaceViewModelUnitTests
 
         Assert.Null(modules.Workspace.WorkspacePath);
         Assert.False(modules.Workspace.IsWorkspaceOpen);
-        await modules.Workspace.OpenWorkspaceAsync(workspaceRoot.Path);
+        await modules.Workspace.OpenWorkspaceAsync(workspaceRoot.Path, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(Path.GetFullPath(workspaceRoot.Path), modules.Workspace.WorkspacePath);
         Assert.Equal(Path.GetFileName(Path.GetFullPath(workspaceRoot.Path)), modules.Workspace.WorkspaceHeader);
@@ -88,7 +88,7 @@ public sealed class WorkspaceViewModelUnitTests
         var modules = WorkspaceViewModelFixture.Create(scanner: scanner, openHitScanner: scanner,
             sessionFactory: sessionFactory, resourcesFactory: new EmptyWorkspaceResourcesFactory(),
             uiDispatcher: new InlineUiDispatcher());
-        await modules.Workspace.OpenWorkspaceAsync(workspaceRoot.Path);
+        await modules.Workspace.OpenWorkspaceAsync(workspaceRoot.Path, cancellationToken: TestContext.Current.CancellationToken);
         ActivateWindowOperations(modules.Workspace);
 
         var hit = new SearchHit(session!.Id, grant.SourceId, document.RelativePath,
@@ -129,7 +129,7 @@ public sealed class WorkspaceViewModelUnitTests
         var viewModelSources = viewModelModules.SourceManager;
         var viewModelWorkspace = viewModelModules.Workspace;
 
-        await viewModelSources.ImportFolderAsync(source.Path);
+        await viewModelSources.ImportFolderAsync(source.Path, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(ScanStatus.Complete, viewModel.Scan?.Status);
         Assert.Equal(document, Assert.Single(viewModel.Scan!.Documents));
@@ -155,7 +155,7 @@ public sealed class WorkspaceViewModelUnitTests
         var viewModelSources = viewModelModules.SourceManager;
         var viewModelWorkspace = viewModelModules.Workspace;
 
-        await viewModelSources.ImportFolderAsync(source.Path);
+        await viewModelSources.ImportFolderAsync(source.Path, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(ScanStatus.Unreachable, viewModel.Scan?.Status);
         Assert.Equal(viewModel.Copy.ScanUnreachable, viewModel.ScanSummary);
@@ -181,7 +181,7 @@ public sealed class WorkspaceViewModelUnitTests
         Assert.False(CanExecute(modules.SourceManager.RevokeCommand));
         Assert.False(CanExecute(modules.SourceManager.RetryRevocationCleanupCommand));
 
-        await modules.Workspace.OpenWorkspaceAsync(workspaceRoot.Path);
+        await modules.Workspace.OpenWorkspaceAsync(workspaceRoot.Path, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Same(grant, Assert.Single(modules.SourceManager.Sources));
         Assert.False(CanExecute(modules.SourceManager.ReindexCommand));
         modules.SourceManager.SelectedSource = grant;
@@ -219,7 +219,7 @@ public sealed class WorkspaceViewModelUnitTests
         var viewModelSources = viewModelModules.SourceManager;
         var viewModelWorkspace = viewModelModules.Workspace;
 
-        await viewModelWorkspace.OpenWorkspaceAsync(workspaceA.Path);
+        await viewModelWorkspace.OpenWorkspaceAsync(workspaceA.Path, cancellationToken: TestContext.Current.CancellationToken);
         var oldSession = Assert.IsType<FakeWorkspaceSession>(sessionA);
         var oldHit = new SearchHit(oldSession.Id, sourceGrantA.SourceId, "old.md", "old", "old result");
         oldSession.Search = (_, _, _, _) =>
@@ -237,7 +237,7 @@ public sealed class WorkspaceViewModelUnitTests
 
         DeactivateWindowOperations(viewModelWorkspace);
         ActivateWindowOperations(viewModelWorkspace);
-        await viewModelWorkspace.OpenWorkspaceAsync(workspaceB.Path);
+        await viewModelWorkspace.OpenWorkspaceAsync(workspaceB.Path, cancellationToken: TestContext.Current.CancellationToken);
         var newSession = Assert.IsType<FakeWorkspaceSession>(sessionB);
         var newHit = new SearchHit(newSession.Id, sourceGrantB.SourceId, "new.md", "new", "new result");
         newSession.Search = (_, _, _, _) => Task.FromResult<IReadOnlyList<SearchHit>>([newHit]);
@@ -281,7 +281,7 @@ public sealed class WorkspaceViewModelUnitTests
         var viewModelSources = viewModelModules.SourceManager;
         var viewModelWorkspace = viewModelModules.Workspace;
 
-        await viewModelWorkspace.OpenWorkspaceAsync(workspaceA.Path);
+        await viewModelWorkspace.OpenWorkspaceAsync(workspaceA.Path, cancellationToken: TestContext.Current.CancellationToken);
         var oldOwner = Assert.Single(resources.Created);
         var throwOnSourcesNotification = true;
         viewModelSources.PropertyChanged += (_, args) =>
@@ -293,7 +293,7 @@ public sealed class WorkspaceViewModelUnitTests
             }
         };
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => viewModelWorkspace.OpenWorkspaceAsync(workspaceB.Path));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => viewModelWorkspace.OpenWorkspaceAsync(workspaceB.Path, cancellationToken: TestContext.Current.CancellationToken));
 
         Assert.Equal(2, resources.Created.Count);
         Assert.Equal(1, oldOwner.DisposeCalls);

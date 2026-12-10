@@ -32,7 +32,6 @@ public sealed class SourceBrowsingHeadlessTests
     [AvaloniaFact, Trait("Suite", "Headless")]
     public async Task BrowserProjectsBoundedCandidatesAsFocusableTree()
     {
-        WorkspaceWindowSmokeTests.SetupHeadless();
         using var root = new TemporaryDirectory();
         var setup = await CreateGrantedWorkspaceAsync(root, "tree-source");
         var browser = new TreeProjectionBrowser(setup.SourcePath, 512);
@@ -99,7 +98,6 @@ public sealed class SourceBrowsingHeadlessTests
     [AvaloniaFact, Trait("Suite", "Headless")]
     public async Task BrowserOpenedDocumentCanBeBookmarkedFromTheRealLocalizedView()
     {
-        WorkspaceWindowSmokeTests.SetupHeadless();
         using var root = new TemporaryDirectory();
         var setup = await CreateGrantedWorkspaceAsync(root, "bookmark-browser-source");
         await File.WriteAllTextAsync(Path.Combine(setup.SourcePath, "browse-bookmark.md"), "synthetic browser bookmark");
@@ -180,7 +178,6 @@ public sealed class SourceBrowsingHeadlessTests
     [AvaloniaFact, Trait("Suite", "Headless"), Trait("Suite", "Integration")]
     public async Task BookmarkTabLoadsPersistedListOnFirstActivationOfANewWorkspaceSession()
     {
-        WorkspaceWindowSmokeTests.SetupHeadless();
         using var root = new TemporaryDirectory();
         var workspacePath = Path.Combine(root.Path, "bookmark-workspace");
         var sourcePath = Path.Combine(root.Path, "bookmark-source");
@@ -252,7 +249,6 @@ public sealed class SourceBrowsingHeadlessTests
     [AvaloniaFact, Trait("Suite", "Headless")]
     public async Task BookmarkOpenFailureClearsPreviouslyOpenedContentForChangedMissingAndRevokedTargets()
     {
-        WorkspaceWindowSmokeTests.SetupHeadless();
         using var root = new TemporaryDirectory();
         var setup = await CreateGrantedWorkspaceAsync(root, "bookmark-failure-source");
         const string original = "original synthetic bookmark content";
@@ -337,7 +333,6 @@ public sealed class SourceBrowsingHeadlessTests
     [AvaloniaFact, Trait("Suite", "Headless")]
     public async Task RejectedBookmarkSaveStatusRemainsTypedAcrossLanguageAndTabActivation()
     {
-        WorkspaceWindowSmokeTests.SetupHeadless();
         using var root = new TemporaryDirectory();
         var setup = await CreateGrantedWorkspaceAsync(root, "bookmark-save-status-source");
         await File.WriteAllTextAsync(Path.Combine(setup.SourcePath, "saved.md"), "synthetic status document");
@@ -408,7 +403,6 @@ public sealed class SourceBrowsingHeadlessTests
     [AvaloniaFact, Trait("Suite", "Headless")]
     public async Task RelativeLinkButtonOpensResolvedCandidateAndBackRevalidatesOrigin()
     {
-        WorkspaceWindowSmokeTests.SetupHeadless();
         using var root = new TemporaryDirectory();
         var setup = await CreateGrantedWorkspaceAsync(root, "link-source");
         var browser = new RelativeLinkBrowser(setup.SourcePath);
@@ -575,7 +569,6 @@ public sealed class SourceBrowsingHeadlessTests
     [AvaloniaFact, Trait("Suite", "Headless"), Trait("Suite", "Integration")]
     public async Task MissingLinkTargetStaysUnavailableAndARealRevokeRemovesAuthority()
     {
-        WorkspaceWindowSmokeTests.SetupHeadless();
         using var root = new TemporaryDirectory();
         var setup = await CreateGrantedWorkspaceAsync(root, "missing-link-source");
         var browser = new RelativeLinkBrowser(setup.SourcePath);
@@ -696,7 +689,6 @@ public sealed class SourceBrowsingHeadlessTests
     [AvaloniaFact, Trait("Suite", "Headless")]
     public async Task DelayedBackOpenCannotReplaceNewSameNamedUnscopedPresentation()
     {
-        WorkspaceWindowSmokeTests.SetupHeadless();
         using var root = new TemporaryDirectory();
         var setup = await CreateGrantedWorkspaceAsync(root, "delayed-back-source");
         var browser = new RelativeLinkBrowser(setup.SourcePath);
@@ -745,7 +737,6 @@ public sealed class SourceBrowsingHeadlessTests
     [AvaloniaFact, Trait("Suite", "Headless"), Trait("Suite", "Integration")]
     public async Task ReopenedWorkspaceListsAndOpensOnlySelectedDocumentWithoutIndexing()
     {
-        WorkspaceWindowSmokeTests.SetupHeadless();
         using var root = new TemporaryDirectory();
         var workspacePath = Path.Combine(root.Path, "workspace");
         var sourcePath = Path.Combine(root.Path, "approved-source");
@@ -860,7 +851,6 @@ public sealed class SourceBrowsingHeadlessTests
     [AvaloniaFact, Trait("Suite", "Headless")]
     public async Task SelectingOldListItemDuringRefreshDoesNotDiscardFreshList()
     {
-        WorkspaceWindowSmokeTests.SetupHeadless();
         using var root = new TemporaryDirectory();
         var setup = await CreateGrantedWorkspaceAsync(root, "refresh-source");
         var browser = new RefreshingBrowser(setup.SourcePath);
@@ -904,7 +894,6 @@ public sealed class SourceBrowsingHeadlessTests
     [AvaloniaFact, Trait("Suite", "Headless"), Trait("Suite", "Integration")]
     public async Task NoWorkspaceImportSnapshotAllowsSelectingEitherScannedPreviewOnly()
     {
-        WorkspaceWindowSmokeTests.SetupHeadless();
         using var root = new TemporaryDirectory();
         var importPath = Path.Combine(root.Path, "imported-folder");
         var workspacePath = Path.Combine(root.Path, "workspace");
@@ -956,7 +945,6 @@ public sealed class SourceBrowsingHeadlessTests
     [AvaloniaFact, Trait("Suite", "Headless")]
     public async Task WorkspaceAdoptionRejectsLateNoncooperativeOpenFromPreviousWorkspace()
     {
-        WorkspaceWindowSmokeTests.SetupHeadless();
         using var root = new TemporaryDirectory();
         var setup = await CreateGrantedWorkspaceAsync(root, "workspace-a-source");
         var workspaceBPath = Path.Combine(root.Path, "workspace-b");
@@ -1019,7 +1007,6 @@ public sealed class SourceBrowsingHeadlessTests
     [AvaloniaFact, Trait("Suite", "Headless"), Trait("Suite", "Integration")]
     public async Task RevocationCommandIsSerializedAgainstActiveBrowserOpen()
     {
-        WorkspaceWindowSmokeTests.SetupHeadless();
         using var root = new TemporaryDirectory();
         var setup = await CreateGrantedWorkspaceAsync(root, "serialized-revoke-source");
         var browser = new BlockedFirstDocumentBrowser(setup.SourcePath);
@@ -1075,7 +1062,6 @@ public sealed class SourceBrowsingHeadlessTests
     [AvaloniaFact, Trait("Suite", "Headless")]
     public async Task AtoBtoAAndLateNoncooperativeOpenCannotReplaceTheCurrentSource()
     {
-        WorkspaceWindowSmokeTests.SetupHeadless();
         using var root = new TemporaryDirectory();
         var workspacePath = Path.Combine(root.Path, "workspace");
         var sourceAPath = Path.Combine(root.Path, "source-a");
@@ -1154,7 +1140,6 @@ public sealed class SourceBrowsingHeadlessTests
     [AvaloniaFact, Trait("Suite", "Headless")]
     public async Task DeselectingBlockedCandidateDoesNotLeaveListingInLoadingAndNextCandidateOpensVisibly()
     {
-        WorkspaceWindowSmokeTests.SetupHeadless();
         using var root = new TemporaryDirectory();
         var setup = await CreateGrantedWorkspaceAsync(root, "two-document-source");
         Directory.CreateDirectory(setup.SourcePath);
@@ -1278,7 +1263,6 @@ public sealed class SourceBrowsingHeadlessTests
     [AvaloniaFact, Trait("Suite", "Headless"), Trait("Suite", "Integration")]
     public async Task UnavailableDeselectedAndRevokedSourceStatusesAreDistinctAndClearPreview()
     {
-        WorkspaceWindowSmokeTests.SetupHeadless();
         using var root = new TemporaryDirectory();
         var setup = await CreateGrantedWorkspaceAsync(root, "source-status-checks");
         Directory.CreateDirectory(setup.SourcePath);
@@ -1351,7 +1335,6 @@ public sealed class SourceBrowsingHeadlessTests
     [AvaloniaFact, Trait("Suite", "Headless")]
     public async Task ShutdownDiscardsANoncooperativeDocumentOpenAfterViewDeactivation()
     {
-        WorkspaceWindowSmokeTests.SetupHeadless();
         using var root = new TemporaryDirectory();
         var setup = await CreateGrantedWorkspaceAsync(root, "shutdown-source");
         var browser = new BlockedFirstDocumentBrowser(setup.SourcePath);
@@ -1390,7 +1373,6 @@ public sealed class SourceBrowsingHeadlessTests
     [AvaloniaFact, Trait("Suite", "Headless")]
     public async Task UserCancellationIsVisibleWithoutReplacingTheCurrentListing()
     {
-        WorkspaceWindowSmokeTests.SetupHeadless();
         using var root = new TemporaryDirectory();
         var setup = await CreateGrantedWorkspaceAsync(root, "cancel-open-source");
         var browser = new CancellationAwareDocumentBrowser(setup.SourcePath);

@@ -41,9 +41,6 @@ public sealed class AvaloniaHeadlessCollection { }
 [Collection("Avalonia headless")]
 public sealed class WorkspaceWindowSmokeTests
 {
-    private static readonly object AvaloniaSetupLock = new();
-    private static bool _avaloniaReady;
-
     private static bool CanExecute(System.Windows.Input.ICommand command) => command.CanExecute(Unit.Default);
 
     private static Task WaitForCanExecute(System.Windows.Input.ICommand command, bool expected)
@@ -131,25 +128,11 @@ public sealed class WorkspaceWindowSmokeTests
         else Dispatcher.UIThread.InvokeAsync(Execute).GetAwaiter().GetResult();
     }
 
-    internal static void SetupHeadless()
-    {
-        lock (AvaloniaSetupLock)
-        {
-            if (_avaloniaReady) return;
-            AppBuilder.Configure<App>()
-                .UseHeadless(new AvaloniaHeadlessPlatformOptions())
-                .UseReactiveUI(_ => { })
-                .SetupWithoutStarting();
-            _avaloniaReady = true;
-        }
-    }
-
     /// <summary>The source trust reminder is visible before the picker and follows the live language switch.</summary>
     [AvaloniaFact]
     [Trait("Suite", "Headless")]
     public void SourceTrustNoticeAndImportRemainReachableAtMinimumWindowSizeWithLongSourceList()
     {
-        SetupHeadless();
         var modules = WorkspaceViewModelFixture.Create();
         var window = new MainWindow(modules.Workspace, modules.Search, modules.Document, modules.SourceManager);
         window.Width = 560;
@@ -244,7 +227,6 @@ public sealed class WorkspaceWindowSmokeTests
     [Trait("Suite", "Headless")]
     public async Task RecentWorkspaceRequiresExplicitOpenAndThemeSelectorIsLocalizedAndFocusable()
     {
-        SetupHeadless();
         using var workspaceA = new TemporaryDirectory();
         using var workspaceB = new TemporaryDirectory();
         using var workspaceC = new TemporaryDirectory();
@@ -480,7 +462,6 @@ public sealed class WorkspaceWindowSmokeTests
     [Trait("Suite", "Headless")]
     public async Task ImportPreviewCompletingAfterWorkspaceChangeIsDiscarded()
     {
-        SetupHeadless();
         using var source = new TemporaryDirectory();
         using var workspace = new TemporaryDirectory();
         var scanner = new BlockingMarkdownScanner();
@@ -509,7 +490,6 @@ public sealed class WorkspaceWindowSmokeTests
     [Trait("Suite", "Headless")]
     public async Task SuccessfulWorkspaceSwitchClearsPreviousExplorerError()
     {
-        SetupHeadless();
         using var workspace = new TemporaryDirectory();
         var picker = new ControlledFolderPicker(workspace.Path)
         {
@@ -546,7 +526,6 @@ public sealed class WorkspaceWindowSmokeTests
     [Trait("Suite", "Headless")]
     public async Task WorkspacePickerErrorTracksLanguageAndClearsOnNextExplorerOperation()
     {
-        SetupHeadless();
         using var workspace = new TemporaryDirectory();
         using var source = new TemporaryDirectory();
         await File.WriteAllTextAsync(Path.Combine(source.Path, "note.md"), "synthetic content");
@@ -612,7 +591,6 @@ public sealed class WorkspaceWindowSmokeTests
     [Trait("Suite", "Headless")]
     public async Task ThrowingErrorStatusObserverCannotRetainPreviousWorkspaceProjection()
     {
-        SetupHeadless();
         using var workspaceA = new TemporaryDirectory();
         using var workspaceB = new TemporaryDirectory();
         using var sourceA = new TemporaryDirectory();
@@ -755,7 +733,6 @@ public sealed class WorkspaceWindowSmokeTests
     [Trait("Suite", "Headless")]
     public async Task CompositionRootResolvesWindowAndViewModelWithExpectedLifetimes()
     {
-        SetupHeadless();
 
         var viewModelConstructors = typeof(WorkspaceViewModel).GetConstructors(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
         var viewModelConstructor = Assert.Single(viewModelConstructors);
@@ -847,7 +824,6 @@ public sealed class WorkspaceWindowSmokeTests
     [Trait("Suite", "Headless")]
     public async Task ThrowingShutdownStatusObserverCannotBypassCancelledWindowClose()
     {
-        SetupHeadless();
 
         using var services = DesktopServices.CreateProvider();
         var window = services.GetRequiredService<MainWindow>();
@@ -895,7 +871,6 @@ public sealed class WorkspaceWindowSmokeTests
     [Trait("Suite", "Headless")]
     public async Task WindowLoadsAndShowsEmptyWorkspace()
     {
-        SetupHeadless();
 
         using var services = DesktopServices.CreateProvider();
         var window = services.GetRequiredService<MainWindow>();
@@ -1198,7 +1173,6 @@ public sealed class WorkspaceWindowSmokeTests
     [Trait("Suite", "Headless")]
     public async Task RevocationClearsVisibleContentAndDelayedSearchCannotCrossWorkspaceSwitch()
     {
-        SetupHeadless();
 
         using var workspace = new TemporaryDirectory();
         using var nextWorkspace = new TemporaryDirectory();
@@ -1312,7 +1286,6 @@ public sealed class WorkspaceWindowSmokeTests
     [Trait("Suite", "Headless")]
     public async Task ThrowingSourceStatusObserverCannotRetainRevokedDocumentOrSearchResults()
     {
-        SetupHeadless();
         using var workspace = new TemporaryDirectory();
         using var source = new TemporaryDirectory();
         await File.WriteAllTextAsync(Path.Combine(source.Path, "revoked.md"), "revocation status observer phrase");
@@ -1375,7 +1348,6 @@ public sealed class WorkspaceWindowSmokeTests
     [Trait("Suite", "Headless")]
     public async Task SearchStatusStaysVisibleAndCategorizedWhileMarkdownTabRemainsSelected()
     {
-        SetupHeadless();
         using var workspace = new TemporaryDirectory();
         using var source = new TemporaryDirectory();
         await File.WriteAllTextAsync(Path.Combine(source.Path, "note.md"), "synthetic query result");
@@ -1458,7 +1430,6 @@ public sealed class WorkspaceWindowSmokeTests
     [Trait("Suite", "Headless")]
     public void SearchResultsViewBindsItemsAndSelectionToSearchViewModel()
     {
-        SetupHeadless();
         var viewModelModules = WorkspaceViewModelFixture.Create(uiDispatcher: new InlineTestUiDispatcher());
         var viewModel = viewModelModules.Document;
         var viewModelSearch = viewModelModules.Search;
@@ -1487,7 +1458,6 @@ public sealed class WorkspaceWindowSmokeTests
     [Trait("Suite", "Headless")]
     public async Task DocumentViewBindsSelectionPreviewAndRevisionCheckedHitCommand()
     {
-        SetupHeadless();
         using var workspaceRoot = new TemporaryDirectory();
         using var sourceRoot = new TemporaryDirectory();
         await File.WriteAllTextAsync(Path.Combine(sourceRoot.Path, "a-first.md"), "first local preview");
@@ -1599,7 +1569,6 @@ public sealed class WorkspaceWindowSmokeTests
     [Trait("Suite", "Headless")]
     public async Task OpeningSecondDocumentPublishesOnlyTheHitPreview()
     {
-        SetupHeadless();
 
         using var workspace = new TemporaryDirectory();
         using var source = new TemporaryDirectory();
@@ -1645,7 +1614,6 @@ public sealed class WorkspaceWindowSmokeTests
     [Trait("Suite", "Headless")]
     public async Task ReadOnlyHitOpenDoesNotClearPendingIndexFromFailedSameSourceReimport()
     {
-        SetupHeadless();
 
         using var workspace = new TemporaryDirectory();
         using var source = new TemporaryDirectory();
@@ -1699,7 +1667,6 @@ public sealed class WorkspaceWindowSmokeTests
     [Trait("Suite", "Headless")]
     public async Task DelayedOpenHitAfterWorkspaceSwitchCannotPublishOldDocumentOrScan()
     {
-        SetupHeadless();
 
         using var workspaceA = new TemporaryDirectory();
         using var workspaceB = new TemporaryDirectory();
@@ -1745,7 +1712,6 @@ public sealed class WorkspaceWindowSmokeTests
     [Trait("Suite", "Headless")]
     public async Task ReopenedWorkspaceOffersRetryForDisabledGrantCleanup()
     {
-        SetupHeadless();
         using var workspace = new TemporaryDirectory();
         using var source = new TemporaryDirectory();
         await File.WriteAllTextAsync(Path.Combine(source.Path, "pending.md"), "persisted pending cleanup");
@@ -1790,7 +1756,6 @@ public sealed class WorkspaceWindowSmokeTests
     [Trait("Suite", "Headless")]
     public async Task RetryContinuesPastAnUnconfirmedCandidateAndReopenShowsOnlyRealResidualRows()
     {
-        SetupHeadless();
         using var workspace = new TemporaryDirectory();
         using var sourceA = new TemporaryDirectory();
         using var sourceB = new TemporaryDirectory();
@@ -1842,7 +1807,6 @@ public sealed class WorkspaceWindowSmokeTests
     [Trait("Suite", "Headless")]
     public async Task BoundCommandsSerializeWorkAndReportSafeUnexpectedFailures()
     {
-        SetupHeadless();
         using var workspace = new TemporaryDirectory();
         using var source = new TemporaryDirectory();
         await File.WriteAllTextAsync(Path.Combine(source.Path, "note.md"), "synthetic search text");
@@ -1918,7 +1882,6 @@ public sealed class WorkspaceWindowSmokeTests
     [Trait("Suite", "Headless")]
     public async Task CancellationCallbackFailureIsContainedAndReportedSafely()
     {
-        SetupHeadless();
         using var workspace = new TemporaryDirectory();
         using var source = new TemporaryDirectory();
         await File.WriteAllTextAsync(Path.Combine(source.Path, "search.md"), "synthetic searchable text");
@@ -1970,7 +1933,6 @@ public sealed class WorkspaceWindowSmokeTests
     [Trait("Suite", "Headless")]
     public async Task OldOperationFailureAfterReactivationCannotReplaceNewState()
     {
-        SetupHeadless();
         using var workspace = new TemporaryDirectory();
         using var source = new TemporaryDirectory();
         await File.WriteAllTextAsync(Path.Combine(source.Path, "search.md"), "synthetic searchable text");
@@ -2018,7 +1980,6 @@ public sealed class WorkspaceWindowSmokeTests
     [Trait("Suite", "Headless")]
     public async Task OldOperationSuccessAfterReactivationCannotReplaceNewResults()
     {
-        SetupHeadless();
         using var workspace = new TemporaryDirectory();
         using var source = new TemporaryDirectory();
         await File.WriteAllTextAsync(Path.Combine(source.Path, "current.md"), "synthetic searchable text");
@@ -2069,7 +2030,6 @@ public sealed class WorkspaceWindowSmokeTests
     [Trait("Suite", "Headless")]
     public async Task QueuedCancelAfterReactivationCannotCancelNewOperation()
     {
-        SetupHeadless();
         using var workspace = new TemporaryDirectory();
         using var source = new TemporaryDirectory();
         await File.WriteAllTextAsync(Path.Combine(source.Path, "current.md"), "synthetic searchable text");
@@ -2135,7 +2095,6 @@ public sealed class WorkspaceWindowSmokeTests
     [Trait("Suite", "Headless")]
     public async Task QueuedSearchResultAfterReactivationCannotReplaceNewResults()
     {
-        SetupHeadless();
         using var workspace = new TemporaryDirectory();
         using var source = new TemporaryDirectory();
         await File.WriteAllTextAsync(Path.Combine(source.Path, "current.md"), "synthetic searchable text");
@@ -2180,7 +2139,6 @@ public sealed class WorkspaceWindowSmokeTests
     [Trait("Suite", "Headless")]
     public async Task LatePickerSelectionAfterDeactivationIsIgnoredAndReactivationWorks()
     {
-        SetupHeadless();
         using var lateSource = new TemporaryDirectory();
         using var currentSource = new TemporaryDirectory();
         await File.WriteAllTextAsync(Path.Combine(lateSource.Path, "late.md"), "late selection must be ignored");
@@ -2226,7 +2184,6 @@ public sealed class WorkspaceWindowSmokeTests
     [Trait("Suite", "Headless")]
     public async Task CancelledPickerRemainsExclusiveUntilLateResultThenAllowsRetry()
     {
-        SetupHeadless();
         using var workspace = new TemporaryDirectory();
         using var lateSource = new TemporaryDirectory();
         using var retrySource = new TemporaryDirectory();
@@ -2283,7 +2240,6 @@ public sealed class WorkspaceWindowSmokeTests
     [Trait("Suite", "Headless")]
     public async Task CancelledPickerFaultAfterDeactivationIsObservedAndCannotChangeNewActivation()
     {
-        SetupHeadless();
         using var workspace = new TemporaryDirectory();
         using var currentSource = new TemporaryDirectory();
         await File.WriteAllTextAsync(Path.Combine(currentSource.Path, "current.md"), "new activation stays current");
@@ -2329,7 +2285,6 @@ public sealed class WorkspaceWindowSmokeTests
     [Trait("Suite", "Headless")]
     public async Task LateWorkspacePickerFaultIsObservedWithoutChangingNewActivation()
     {
-        SetupHeadless();
         using var workspaceA = new TemporaryDirectory();
         using var currentSource = new TemporaryDirectory();
         await File.WriteAllTextAsync(Path.Combine(currentSource.Path, "current.md"), "new activation stays current");
@@ -2379,7 +2334,6 @@ public sealed class WorkspaceWindowSmokeTests
     [Trait("Suite", "Headless")]
     public async Task MissingPickerHandlerFailsSafelyAndAllowsRetry()
     {
-        SetupHeadless();
         using var source = new TemporaryDirectory();
         await File.WriteAllTextAsync(Path.Combine(source.Path, "retry.md"), "retry succeeds");
         var viewModelModules = WorkspaceViewModelFixture.Create();
@@ -2426,7 +2380,6 @@ public sealed class WorkspaceWindowSmokeTests
     [Trait("Suite", "Headless")]
     public async Task CancelledWorkspacePreparationKeepsPreviousWorkspaceAndWatchers()
     {
-        SetupHeadless();
         using var currentWorkspace = new TemporaryDirectory();
         using var currentSource = new TemporaryDirectory();
         using var nextWorkspace = new TemporaryDirectory();
@@ -2482,7 +2435,6 @@ public sealed class WorkspaceWindowSmokeTests
     [Trait("Suite", "Headless")]
     public async Task NewerWorkspacePublicationWinsAndDisposesOlderPreparedOwner()
     {
-        SetupHeadless();
         using var currentWorkspace = new TemporaryDirectory();
         using var currentSource = new TemporaryDirectory();
         using var staleWorkspace = new TemporaryDirectory();
@@ -2547,7 +2499,6 @@ public sealed class WorkspaceWindowSmokeTests
     [Trait("Suite", "Headless")]
     public async Task WorkspacePublicationCallbackFaultDisposesPreparationAndKeepsActiveOwner()
     {
-        SetupHeadless();
         using var currentWorkspace = new TemporaryDirectory();
         using var currentSource = new TemporaryDirectory();
         using var rejectedWorkspace = new TemporaryDirectory();
@@ -2596,7 +2547,6 @@ public sealed class WorkspaceWindowSmokeTests
     [Trait("Suite", "Headless")]
     public async Task WorkspaceSwitchCancelsImportAuthorizationBeforeOldWorkspaceCommit()
     {
-        SetupHeadless();
         using var workspaceA = new TemporaryDirectory();
         using var workspaceB = new TemporaryDirectory();
         using var source = new TemporaryDirectory();
@@ -2632,7 +2582,6 @@ public sealed class WorkspaceWindowSmokeTests
     [Trait("Suite", "Headless")]
     public async Task IndexCancellationAfterGrantKeepsPartStateWithoutReturningDocuments()
     {
-        SetupHeadless();
         using var workspace = new TemporaryDirectory();
         using var source = new TemporaryDirectory();
         using var pendingSource = new TemporaryDirectory();
@@ -2678,7 +2627,6 @@ public sealed class WorkspaceWindowSmokeTests
     [Trait("Suite", "Headless")]
     public async Task CancellationAfterRealIndexCommitSuppressesLatePreviewButReportsPersistence()
     {
-        SetupHeadless();
         using var workspace = new TemporaryDirectory();
         using var previousSource = new TemporaryDirectory();
         using var committedSource = new TemporaryDirectory();
@@ -2745,7 +2693,6 @@ public sealed class WorkspaceWindowSmokeTests
 
     private async Task AssertRejectedManualReindexKeepsLastCompleteScanHitsAndIndex(ScanStatus status)
     {
-        SetupHeadless();
 
         using var workspace = new TemporaryDirectory();
         using var source = new TemporaryDirectory();
@@ -2785,7 +2732,6 @@ public sealed class WorkspaceWindowSmokeTests
     [Trait("Suite", "Headless")]
     public async Task StaleHitWithRejectedReconciliationDoesNotReportRefreshOrReplaceIndex()
     {
-        SetupHeadless();
 
         using var workspace = new TemporaryDirectory();
         using var source = new TemporaryDirectory();
@@ -2841,7 +2787,6 @@ public sealed class WorkspaceWindowSmokeTests
 
     private async Task AssertHeldReconciliationCannotCommitAfterOwnerHandoffAsync(bool watcherTriggered)
     {
-        SetupHeadless();
         using var workspaceA = new TemporaryDirectory();
         using var workspaceB = new TemporaryDirectory();
         using var source = new TemporaryDirectory();
@@ -2952,7 +2897,6 @@ public sealed class WorkspaceWindowSmokeTests
     [Trait("Suite", "Headless")]
     public async Task UnavailableSavedSourceDoesNotBlockWorkspaceOrOtherSourceAndStorageCannotBeImported()
     {
-        SetupHeadless();
 
         using var workspace = new TemporaryDirectory();
         using var allowed = new TemporaryDirectory();
