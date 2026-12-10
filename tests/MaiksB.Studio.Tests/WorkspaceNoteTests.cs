@@ -161,6 +161,66 @@ public sealed class WorkspaceNoteTests
         finally { Directory.Delete(dataRoot, recursive: true); }
     }
 
+    [Theory]
+    [InlineData(0L)]
+    [InlineData(-1L)]
+    [Trait("Suite", "Integration")]
+    public async Task StoredHigherRevisionRejectsStaleUpdateWhenUpdatedAtIsEqualOrEarlier(long tickOffset)
+    {
+        var dataRoot = NewRoot();
+        try
+        {
+            var workspaceId = WorkspaceId.Create();
+            var firstSession = await WorkspaceStore.OpenAsync(dataRoot, workspaceId);
+            var secondSession = await WorkspaceStore.OpenAsync(dataRoot, workspaceId);
+            var firstStore = ((IWorkspaceSession)firstSession).Notes;
+            var secondStore = ((IWorkspaceSession)secondSession).Notes;
+            var operations = new NoteOperations();
+            var createdTicks = new DateTimeOffset(2026, 12, 9, 12, 30, 0, TimeSpan.Zero).UtcTicks;
+            var originalUpdatedTicks = new DateTimeOffset(2026, 12, 10, 12, 30, 0, TimeSpan.Zero).UtcTicks;
+            const string noteId = "30000000000000000000000000000001";
+            Assert.True(WorkspaceNote.TryCreateStored(noteId, "original", createdTicks, originalUpdatedTicks, 0,
+                out var note));
+            await firstStore.CreateNoteAsync(note!);
+
+            var winningSnapshot = (await operations.GetAsync(workspaceId, firstStore, noteId)).Note!;
+            var staleSnapshot = (await operations.GetAsync(workspaceId, secondStore, noteId)).Note!;
+            Assert.Equal(winningSnapshot.UpdatedAtUtc, staleSnapshot.UpdatedAtUtc);
+            Assert.Equal(winningSnapshot.Revision, staleSnapshot.Revision);
+            Assert.Equal(NoteOperationStatus.Completed,
+                await operations.UpdateAsync(workspaceId, firstStore, winningSnapshot, "committed newer revision"));
+
+            // Infrastructure fixture changes only the persisted clock value after the committed revision.
+            // No production clock hook or timing assumption is involved.
+            var workspacePath = Path.Combine(dataRoot, workspaceId.Value, "workspace.sqlite");
+            using (var connection = SqliteTestConnectionFactory.Open(workspacePath))
+            using (var command = connection.CreateCommand())
+            {
+                command.CommandText = "UPDATE notes SET updated_utc_ticks=$updated WHERE note_id=$id AND revision=$revision;";
+                command.Parameters.AddWithValue("$updated", originalUpdatedTicks + tickOffset);
+                command.Parameters.AddWithValue("$id", noteId);
+                command.Parameters.AddWithValue("$revision", winningSnapshot.Revision + 1);
+                Assert.Equal(1, command.ExecuteNonQuery());
+            }
+
+            var storedNewer = (await operations.GetAsync(workspaceId, firstStore, noteId)).Note!;
+            Assert.True(storedNewer.Revision > staleSnapshot.Revision);
+            Assert.Equal(originalUpdatedTicks + tickOffset, storedNewer.UpdatedAtUtc.UtcTicks);
+            Assert.Equal(tickOffset == 0
+                    ? staleSnapshot.UpdatedAtUtc
+                    : staleSnapshot.UpdatedAtUtc.AddTicks(tickOffset),
+                storedNewer.UpdatedAtUtc);
+
+            Assert.Equal(NoteOperationStatus.Conflict,
+                await operations.UpdateAsync(workspaceId, secondStore, staleSnapshot, "stale overwrite"));
+            var persisted = (await operations.GetAsync(workspaceId, firstStore, noteId)).Note!;
+            Assert.Equal("committed newer revision", persisted.Content);
+            Assert.Equal(storedNewer.Revision, persisted.Revision);
+            Assert.Equal(storedNewer.UpdatedAtUtc, persisted.UpdatedAtUtc);
+        }
+        finally { Directory.Delete(dataRoot, recursive: true); }
+    }
+
     private static string NewRoot()
     {
         var path = Path.Combine(Path.GetTempPath(), "maiksb-note-tests", Guid.NewGuid().ToString("N"));
