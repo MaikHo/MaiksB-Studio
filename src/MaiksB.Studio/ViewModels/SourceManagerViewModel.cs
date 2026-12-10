@@ -6,6 +6,7 @@ using MaiksB.Studio.Core.Sources;
 using MaiksB.Studio.Core.Workspaces;
 using MaiksB.Studio.Sources;
 using ReactiveUI.Reactive;
+using ReactiveUI.Primitives.Reactive;
 using System.Reactive.Disposables;
 using System.Runtime.ExceptionServices;
 
