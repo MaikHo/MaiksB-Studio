@@ -15,6 +15,7 @@ namespace MaiksB.Studio;
 public sealed partial class MainWindow : ReactiveWindow<DesktopShellViewModel>
 {
     private readonly IMarkdownFolderPicker _folderPicker;
+    private IDisposable? _localProviderLanguageBinding;
     private bool _closeApproved;
 
     internal event Action? CloseRequested;
@@ -75,6 +76,17 @@ public sealed partial class MainWindow : ReactiveWindow<DesktopShellViewModel>
         var localProviderView = this.FindControl<LocalModelProviderView>("LocalProviderView")!;
         localProviderView.ViewModel = localProviders;
         localProviderView.DataContext = localProviders;
+        if (localProviders is not null)
+        {
+            _localProviderLanguageBinding = workspace.WhenAnyValue(owner => owner.Language)
+                .DistinctUntilChanged()
+                .Subscribe(language => localProviders.Language = language);
+            Closed += (_, _) =>
+            {
+                _localProviderLanguageBinding?.Dispose();
+                _localProviderLanguageBinding = null;
+            };
+        }
         _folderPicker = folderPickerFactory(this);
         this.WhenActivated(disposables =>
         {
@@ -85,10 +97,6 @@ public sealed partial class MainWindow : ReactiveWindow<DesktopShellViewModel>
             ViewModel.Operations.Activate();
             ViewModel.Presentation.CaptureOwner().Resources?.Activate();
             Disposable.Create(ViewModel.Operations.Deactivate).DisposeWith(disposables);
-            if (localProviders is not null)
-                workspace.WhenAnyValue(owner => owner.Language)
-                    .Subscribe(language => localProviders.Language = language)
-                    .DisposeWith(disposables);
             workspace.PickFolder.RegisterHandler(context =>
             {
                 var pending = _folderPicker.PickFolderAsync(workspace.OpenWorkspaceLabel, context.Input.CancellationToken);
