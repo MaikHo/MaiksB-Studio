@@ -45,14 +45,23 @@ public sealed class NoteOperations
     public async Task<NoteOperationStatus> UpdateAsync(WorkspaceId activeWorkspace, IWorkspaceNoteStore session,
         WorkspaceNote snapshot, string content, CancellationToken cancellationToken = default)
     {
+        return (await UpdateWithResultAsync(activeWorkspace, session, snapshot, content, cancellationToken)
+            .ConfigureAwait(false)).Status;
+    }
+
+    /// <summary>Updates a note and returns the exact replacement snapshot committed by this operation.</summary>
+    public async Task<NoteUpdateResult> UpdateWithResultAsync(WorkspaceId activeWorkspace, IWorkspaceNoteStore session,
+        WorkspaceNote snapshot, string content, CancellationToken cancellationToken = default)
+    {
         ArgumentNullException.ThrowIfNull(session);
-        if (!WorkspaceMatches(activeWorkspace, session)) return NoteOperationStatus.WorkspaceMismatch;
+        if (!WorkspaceMatches(activeWorkspace, session)) return new NoteUpdateResult(NoteOperationStatus.WorkspaceMismatch, null);
         ArgumentNullException.ThrowIfNull(snapshot);
-        if (!IsNoteId(snapshot.Id)) return NoteOperationStatus.NotFound;
+        if (!IsNoteId(snapshot.Id)) return new NoteUpdateResult(NoteOperationStatus.NotFound, null);
         var replacement = snapshot.WithContent(content);
-        return await session.UpdateNoteAsync(replacement, snapshot, cancellationToken).ConfigureAwait(false)
-            ? NoteOperationStatus.Completed
-            : NoteOperationStatus.Conflict;
+        var updated = await session.UpdateNoteAsync(replacement, snapshot, cancellationToken).ConfigureAwait(false);
+        return updated
+            ? new NoteUpdateResult(NoteOperationStatus.Completed, replacement)
+            : new NoteUpdateResult(NoteOperationStatus.Conflict, null);
     }
 
     /// <summary>Deletes one note only if its revision still matches the supplied workspace snapshot.</summary>
@@ -81,6 +90,9 @@ public sealed record NoteCreateResult(NoteOperationStatus Status, WorkspaceNote?
 
 /// <summary>Result of reading one note.</summary>
 public sealed record NoteReadResult(NoteOperationStatus Status, WorkspaceNote? Note);
+
+/// <summary>Result of updating a note, carrying the exact revision snapshot supplied to the committed write.</summary>
+public sealed record NoteUpdateResult(NoteOperationStatus Status, WorkspaceNote? Note);
 
 /// <summary>Result of listing workspace-local notes.</summary>
 public sealed record NoteListResult(NoteOperationStatus Status, IReadOnlyList<WorkspaceNote> Notes);

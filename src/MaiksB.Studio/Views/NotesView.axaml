@@ -1,0 +1,32 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:MaiksB.Studio.ViewModels"
+             xmlns:notes="using:MaiksB.Studio.Core.Notes"
+             x:Class="MaiksB.Studio.Views.NotesView"
+             x:Name="NotesRoot"
+             x:DataType="vm:NotesViewModel">
+  <StackPanel Spacing="8" Margin="12">
+    <TextBlock Text="{Binding Copy.Heading}" FontSize="20" FontWeight="SemiBold" />
+    <StackPanel Orientation="Horizontal" Spacing="8">
+      <Button x:Name="NotesRefreshButton" Content="{Binding Copy.Refresh}" Command="{Binding RefreshCommand}" />
+      <Button x:Name="NotesNewButton" Content="{Binding Copy.NewNote}" Command="{Binding NewNoteCommand}" />
+    </StackPanel>
+    <ListBox x:CompileBindings="False" x:Name="NotesList" ItemsSource="{Binding Notes}" SelectedItem="{Binding SelectedNote, Mode=TwoWay}"
+             IsEnabled="{Binding CanSelect}" MinHeight="100">
+      <ListBox.ItemTemplate>
+        <DataTemplate x:DataType="notes:WorkspaceNote">
+          <TextBlock Text="{Binding Content}" TextTrimming="CharacterEllipsis" MaxLines="2" />
+        </DataTemplate>
+      </ListBox.ItemTemplate>
+    </ListBox>
+    <TextBox x:Name="NotesEditor" Text="{Binding EditorText, Mode=TwoWay}" Watermark="{Binding Copy.EditorPlaceholder}"
+             AcceptsReturn="True" TextWrapping="Wrap" MinHeight="180" IsEnabled="{Binding CanEdit}" />
+    <StackPanel Orientation="Horizontal" Spacing="8">
+      <Button x:Name="NotesSaveButton" Content="{Binding Copy.Save}" Command="{Binding SaveCommand}" />
+      <Button x:Name="NotesRemoveButton" Content="{Binding Copy.Remove}" Command="{Binding RemoveCommand}" />
+      <Button x:Name="NotesDiscardButton" Content="{Binding Copy.Discard}" Command="{Binding DiscardCommand}" />
+    </StackPanel>
+    <TextBlock x:Name="NotesStatus" Text="{Binding Status}" TextWrapping="Wrap" />
+    <TextBlock x:Name="NotesListStatus" Text="{Binding ListRefreshStatus}" TextWrapping="Wrap" />
+  </StackPanel>
+</UserControl>
