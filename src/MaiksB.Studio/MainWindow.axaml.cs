@@ -24,22 +24,29 @@ public sealed partial class MainWindow : ReactiveWindow<DesktopShellViewModel>
     /// <summary>Creates the production window from the specialized module instances.</summary>
     public MainWindow(WorkspaceViewModel workspace, SearchViewModel search, DocumentViewModel document,
         SourceManagerViewModel sourceManager, LocalModelProviderViewModel localProviders)
-        : this(workspace, search, document, sourceManager, localProviders, true,
+        : this(workspace, search, document, sourceManager, localProviders, null, true,
+            window => new AvaloniaMarkdownFolderPicker(window)) { }
+
+    /// <summary>Creates the production window including the workspace-bound notes module.</summary>
+    internal MainWindow(WorkspaceViewModel workspace, SearchViewModel search, DocumentViewModel document,
+        SourceManagerViewModel sourceManager, LocalModelProviderViewModel localProviders, NotesViewModel notes)
+        : this(workspace, search, document, sourceManager, localProviders, notes, true,
             window => new AvaloniaMarkdownFolderPicker(window)) { }
 
     /// <summary>Creates a provider-free headless fixture window; production composition supplies the provider module.</summary>
     internal MainWindow(WorkspaceViewModel workspace, SearchViewModel search, DocumentViewModel document,
         SourceManagerViewModel sourceManager)
-        : this(workspace, search, document, sourceManager, null, false,
+        : this(workspace, search, document, sourceManager, null, null, false,
             window => new AvaloniaMarkdownFolderPicker(window)) { }
 
     internal MainWindow(WorkspaceViewModel workspace, SearchViewModel search, DocumentViewModel document,
         SourceManagerViewModel sourceManager, IMarkdownFolderPicker folderPicker)
-        : this(workspace, search, document, sourceManager, null, false,
+        : this(workspace, search, document, sourceManager, null, null, false,
             _ => folderPicker ?? throw new ArgumentNullException(nameof(folderPicker))) { }
 
     private MainWindow(WorkspaceViewModel workspace, SearchViewModel search, DocumentViewModel document,
-        SourceManagerViewModel sourceManager, LocalModelProviderViewModel? localProviders, bool requireBookmarks,
+        SourceManagerViewModel sourceManager, LocalModelProviderViewModel? localProviders, NotesViewModel? notes,
+        bool requireBookmarks,
         Func<MainWindow, IMarkdownFolderPicker> folderPickerFactory)
     {
         ArgumentNullException.ThrowIfNull(workspace);
@@ -51,7 +58,7 @@ public sealed partial class MainWindow : ReactiveWindow<DesktopShellViewModel>
         if (requireBookmarks && localProviders is null)
             throw new InvalidOperationException("The production desktop composition must provide the local-provider module.");
         AvaloniaXamlLoader.Load(this);
-        ViewModel = new DesktopShellViewModel(workspace, search, sourceManager, document, document.Bookmarks, localProviders);
+        ViewModel = new DesktopShellViewModel(workspace, search, sourceManager, document, document.Bookmarks, localProviders, notes);
         DataContext = ViewModel;
         var workspaceView = this.FindControl<WorkspaceView>("WorkspaceSelectionView")!;
         workspaceView.ViewModel = workspace;
@@ -88,6 +95,9 @@ public sealed partial class MainWindow : ReactiveWindow<DesktopShellViewModel>
                 _localProviderLanguageBinding = null;
             };
         }
+        var notesView = this.FindControl<NotesView>("NotesView")!;
+        notesView.ViewModel = notes;
+        notesView.DataContext = notes;
         _folderPicker = folderPickerFactory(this);
         this.WhenActivated(disposables =>
         {
@@ -124,6 +134,7 @@ public sealed partial class MainWindow : ReactiveWindow<DesktopShellViewModel>
     private void OnClosing(object? sender, WindowClosingEventArgs args)
     {
         if (ViewModel is not null) ViewModel.IsLocalProviderPanelOpen = false;
+        if (ViewModel is not null) ViewModel.IsNotesPanelOpen = false;
         ViewModel?.LocalProviders?.CancelPendingOperation();
         if (_closeApproved) return;
         if (CloseRequested is null)

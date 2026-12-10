@@ -8,6 +8,7 @@ using MaiksB.Studio.Persistence;
 using MaiksB.Studio.Core.Workspaces;
 using MaiksB.Studio.Core.Sources;
 using MaiksB.Studio.Core.Bookmarks;
+using MaiksB.Studio.Core.Notes;
 using MaiksB.Studio.Views;
 using System.Runtime.ExceptionServices;
 using ReactiveUI;
@@ -74,10 +75,12 @@ public static class DesktopServices
                 sourceManager.WhenAnyValue(owner => owner.SelectedSource), presentation, operations, dispatcher,
                 document.ApplyBrowsedDocument, () => document.SelectedDocument?.RelativePath,
                 bookmarks.SetCurrentDocument));
+            var notes = new NotesViewModel(new NoteOperations(), presentation, operations, dispatcher);
             var workspace = new WorkspaceViewModel(provider.GetRequiredService<OpenWorkspace>(), presentation,
-                operations, dispatcher, opened => ApplyWorkspaceAdoption(opened, document, search, sourceManager, bookmarks));
+                operations, dispatcher, opened => ApplyWorkspaceAdoption(opened, document, search, sourceManager, bookmarks, notes));
+            workspace.SetWorkspaceSwitchGuard(notes.CanSwitchWorkspace);
             return new MainWindow(workspace, search, document, sourceManager,
-                provider.GetRequiredService<LocalModelProviderViewModel>());
+                provider.GetRequiredService<LocalModelProviderViewModel>(), notes);
         });
         return services.BuildServiceProvider(new ServiceProviderOptions
         {
@@ -88,7 +91,8 @@ public static class DesktopServices
 
     /// <summary>Resets each workspace-scoped presentation even if one module's synchronous observer throws.</summary>
     internal static void ApplyWorkspaceAdoption(WorkspaceOpenPresentation opened,
-        DocumentViewModel document, SearchViewModel search, SourceManagerViewModel sourceManager, BookmarkViewModel? bookmarks = null)
+        DocumentViewModel document, SearchViewModel search, SourceManagerViewModel sourceManager,
+        BookmarkViewModel? bookmarks = null, NotesViewModel? notes = null)
     {
         List<Exception>? failures = null;
         try { document.Browser?.ApplyWorkspaceAdoption(opened); }
@@ -100,6 +104,8 @@ public static class DesktopServices
         try { sourceManager.ApplyWorkspaceAdoption(opened); }
         catch (Exception error) { (failures ??= []).Add(error); }
         try { bookmarks?.ApplyWorkspaceAdoption(); }
+        catch (Exception error) { (failures ??= []).Add(error); }
+        try { notes?.ApplyWorkspaceAdoption(); }
         catch (Exception error) { (failures ??= []).Add(error); }
 
         if (failures is null) return;

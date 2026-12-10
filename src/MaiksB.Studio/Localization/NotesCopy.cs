@@ -5,7 +5,7 @@ public sealed record NotesCopy(string Heading, string Refresh, string NewNote, s
     string EditorPlaceholder, string NoWorkspace, string Empty, string Ready, string Draft, string Created,
     string Updated, string RemovedStatus, string Conflict, string UnsavedChanges, string InputRejected, string WorkspaceMismatch,
     string Unavailable, string UnexpectedFailure, string ListNotLoaded, string ListLoading, string ListCurrent,
-    string ListUnavailable, string ListCancelled)
+    string ListUnavailable, string ListCancelled, string WorkspaceSwitchBlocked)
 {
     /// <summary>Returns display text for the selected interface language.</summary>
     public static NotesCopy For(UiLanguage language) => language switch
@@ -18,7 +18,8 @@ public sealed record NotesCopy(string Heading, string Refresh, string NewNote, s
             "Der Notiztext ist ungültig oder zu lang.", "Der Arbeitsbereich stimmt nicht mehr mit der Notiz überein.",
             "Die Notizen sind derzeit nicht verfügbar.", "Unerwarteter Fehler bei den Notizen.",
             "Notizenliste noch nicht geladen.", "Notizenliste wird aktualisiert.", "Notizenliste ist aktuell.",
-            "Listenaktualisierung fehlgeschlagen.", "Listenaktualisierung abgebrochen."),
+            "Listenaktualisierung fehlgeschlagen.", "Listenaktualisierung abgebrochen.",
+            "Speichern Sie die Notiz oder verwenden Sie ausdrücklich „Änderungen verwerfen“, bevor Sie den Arbeitsbereich wechseln."),
         UiLanguage.English => new("Notes", "Refresh", "New note", "Save", "Remove", "Discard changes", "Note text in Markdown",
             "No workspace is open.", "There are no notes yet.", "Notes are ready.", "Editing a new note.",
             "Note created.", "Note updated.", "Note removed.",
@@ -27,7 +28,8 @@ public sealed record NotesCopy(string Heading, string Refresh, string NewNote, s
             "The note text is invalid or too long.", "The workspace no longer matches this note.",
             "Notes are currently unavailable.", "Unexpected notes error.", "Notes list has not been loaded.",
             "Refreshing notes list.", "Notes list is current.", "Notes list refresh failed.",
-            "Notes list refresh was cancelled."),
+            "Notes list refresh was cancelled.",
+            "Save the note or explicitly use “Discard changes” before switching workspaces."),
         _ => throw new ArgumentOutOfRangeException(nameof(language), language, "Unknown interface language.")
     };
 }

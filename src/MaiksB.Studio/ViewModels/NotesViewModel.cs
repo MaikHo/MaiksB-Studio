@@ -66,6 +66,7 @@ public sealed class NotesViewModel : ReactiveObject, IActivatableViewModel
     private string _editorText = string.Empty;
     private NotesPresentationState _state = NotesPresentationState.NoWorkspace;
     private bool _isDraft;
+    private bool _workspaceSwitchBlocked;
     private bool _preservingSelectionDuringListUpdate;
     private bool _preservingEditorDuringListUpdate;
     private NotesListRefreshState _listRefreshState = NotesListRefreshState.NotLoaded;
@@ -148,6 +149,18 @@ public sealed class NotesViewModel : ReactiveObject, IActivatableViewModel
     /// <summary>Whether there is local text that the user can explicitly discard.</summary>
     public bool CanDiscard => HasUnsavedChanges;
 
+    /// <summary>Allows workspace adoption only when no local note edit or draft would be lost.</summary>
+    internal bool CanSwitchWorkspace()
+    {
+        if (!HasUnsavedChanges) return true;
+        if (!_workspaceSwitchBlocked)
+        {
+            _workspaceSwitchBlocked = true;
+            this.RaisePropertyChanged(nameof(Status));
+        }
+        return false;
+    }
+
     /// <summary>Independent localized status for the visible-list readback.</summary>
     public string ListRefreshStatus => _listRefreshState switch
     {
@@ -172,7 +185,7 @@ public sealed class NotesViewModel : ReactiveObject, IActivatableViewModel
     }
 
     /// <summary>The localized projection of the language-neutral operation state.</summary>
-    public string Status => _state switch
+    public string Status => _workspaceSwitchBlocked && HasUnsavedChanges ? Copy.WorkspaceSwitchBlocked : _state switch
     {
         NotesPresentationState.NoWorkspace => Copy.NoWorkspace,
         NotesPresentationState.Empty => Copy.Empty,
@@ -269,6 +282,11 @@ public sealed class NotesViewModel : ReactiveObject, IActivatableViewModel
             if (_preservingEditorDuringListUpdate && HasUnsavedChanges) return;
             if (_editorText == value) return;
             this.RaiseAndSetIfChanged(ref _editorText, value);
+            if (!HasUnsavedChanges && _workspaceSwitchBlocked)
+            {
+                _workspaceSwitchBlocked = false;
+                this.RaisePropertyChanged(nameof(Status));
+            }
             this.RaisePropertyChanged(nameof(HasUnsavedChanges));
             this.RaisePropertyChanged(nameof(CanSelect));
             this.RaisePropertyChanged(nameof(CanSelectNotes));
@@ -285,6 +303,7 @@ public sealed class NotesViewModel : ReactiveObject, IActivatableViewModel
     /// <summary>Resets all note projections after the owner publishes a different workspace epoch.</summary>
     internal void ApplyWorkspaceAdoption()
     {
+        _workspaceSwitchBlocked = false;
         Notes.Clear();
         _selectedNote = null;
         _isDraft = false;
@@ -326,6 +345,7 @@ public sealed class NotesViewModel : ReactiveObject, IActivatableViewModel
     private void DiscardChanges()
     {
         if (!HasUnsavedChanges) return;
+        _workspaceSwitchBlocked = false;
         var wasConflict = State == NotesPresentationState.Conflict;
         if (_isDraft)
         {
@@ -600,10 +620,12 @@ public sealed class NotesViewModel : ReactiveObject, IActivatableViewModel
             _selectedNote = note;
             _isDraft = false;
             _editorText = note.Content;
+            _workspaceSwitchBlocked = false;
             this.RaisePropertyChanged(nameof(SelectedNote));
             this.RaisePropertyChanged(nameof(EditorText));
             this.RaisePropertyChanged(nameof(IsDraft));
             this.RaisePropertyChanged(nameof(HasUnsavedChanges));
+            this.RaisePropertyChanged(nameof(Status));
             this.RaisePropertyChanged(nameof(CanSelect));
             this.RaisePropertyChanged(nameof(CanBeginNew));
             this.RaisePropertyChanged(nameof(CanDiscard));
