@@ -1,7 +1,6 @@
 using Avalonia.ReactiveUI;
 using Avalonia.Markup.Xaml;
 using Avalonia.Controls;
-using Avalonia.Controls.Primitives;
 using Avalonia.Styling;
 using MaiksB.Studio.Sources;
 using MaiksB.Studio.ViewModels;
@@ -52,8 +51,6 @@ public sealed partial class MainWindow : ReactiveWindow<DesktopShellViewModel>
         AvaloniaXamlLoader.Load(this);
         ViewModel = new DesktopShellViewModel(workspace, search, sourceManager, document, document.Bookmarks, localProviders);
         DataContext = ViewModel;
-        var localProviderPopup = this.FindControl<Popup>("LocalProviderPopup")!;
-        localProviderPopup.DataContext = ViewModel;
         var workspaceView = this.FindControl<WorkspaceView>("WorkspaceSelectionView")!;
         workspaceView.ViewModel = workspace;
         workspaceView.DataContext = workspace;
@@ -88,9 +85,6 @@ public sealed partial class MainWindow : ReactiveWindow<DesktopShellViewModel>
             ViewModel.Operations.Activate();
             ViewModel.Presentation.CaptureOwner().Resources?.Activate();
             Disposable.Create(ViewModel.Operations.Deactivate).DisposeWith(disposables);
-            ViewModel.WhenAnyValue(shell => shell.IsLocalProviderPanelOpen)
-                .Subscribe(isOpen => localProviderPopup.IsOpen = isOpen)
-                .DisposeWith(disposables);
             if (localProviders is not null)
                 workspace.WhenAnyValue(owner => owner.Language)
                     .Subscribe(language => localProviders.Language = language)

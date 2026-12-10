@@ -1,6 +1,5 @@
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Controls.Primitives;
 using Avalonia.Automation;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
@@ -32,7 +31,7 @@ public sealed class LocalModelProviderHeadlessTests
             window.Show();
             Layout(window);
             var toggle = window.FindControl<Button>("LocalProviderToggle")!;
-            var popup = window.FindControl<Popup>("LocalProviderPopup")!;
+            var panel = window.FindControl<Border>("LocalProviderPanel")!;
             var viewModel = window.ViewModel!.LocalProviders!;
 
             Assert.True(toggle.IsVisible);
@@ -43,8 +42,12 @@ public sealed class LocalModelProviderHeadlessTests
             await ExecuteBoundCommandAsync(toggle);
             Layout(window);
             Assert.True(window.ViewModel!.IsLocalProviderPanelOpen);
-            Assert.Same(window.ViewModel, popup.DataContext);
-            Assert.True(popup.IsOpen);
+            Assert.True(panel.IsVisible);
+            var localProviderView = window.FindControl<LocalModelProviderView>("LocalProviderView")!;
+            Assert.True(localProviderView.IsVisible);
+            Assert.True(panel.Bounds.Width > 0);
+            Assert.True(panel.Bounds.Height > 0);
+            Assert.Same(viewModel, localProviderView.DataContext);
             Assert.Equal("Local models", Assert.IsType<TextBlock>(toggle.Content).Text);
             Assert.Equal(LocalModelProviderPresentationState.NotChecked, viewModel.State);
             Assert.Null(viewModel.SelectedProviderId);
@@ -82,19 +85,21 @@ public sealed class LocalModelProviderHeadlessTests
             Layout(window);
 
             var toggle = window.FindControl<Button>("LocalProviderToggle")!;
-            var popup = window.FindControl<Popup>("LocalProviderPopup")!;
+            var panel = window.FindControl<Border>("LocalProviderPanel")!;
             var windowLanguage = window.FindControl<Button>("LanguageButton")!;
             Assert.True(toggle.IsVisible);
-            Assert.False(popup.IsOpen);
+            Assert.False(panel.IsVisible);
             Assert.Equal(LocalModelProviderPresentationState.NotChecked, viewModel.State);
             Assert.Equal(0, provider.ConnectionCalls + provider.ModelCalls + provider.StreamCalls);
 
             await ExecuteBoundCommandAsync(toggle);
             Layout(window);
             Assert.True(window.ViewModel!.IsLocalProviderPanelOpen);
-            Assert.Same(window.ViewModel, popup.DataContext);
-            Assert.True(popup.IsOpen);
+            Assert.True(panel.IsVisible);
             var view = window.FindControl<LocalModelProviderView>("LocalProviderView")!;
+            Assert.True(view.IsVisible);
+            Assert.True(panel.Bounds.Width > 0);
+            Assert.True(panel.Bounds.Height > 0);
             var providerSelector = view.FindControl<ComboBox>("ProviderSelector")!;
             var checkButton = view.FindControl<Button>("CheckConnectionButton")!;
             var loadButton = view.FindControl<Button>("LoadModelsButton")!;
@@ -135,7 +140,7 @@ public sealed class LocalModelProviderHeadlessTests
             await provider.BlockedConnectionCancelled.Task.WaitAsync(TimeSpan.FromSeconds(2));
             await pendingCheck.WaitAsync(TimeSpan.FromSeconds(2));
             await WaitForStateAsync(viewModel, LocalModelProviderPresentationState.Cancelled);
-            Assert.False(popup.IsOpen);
+            Assert.False(panel.IsVisible);
             Assert.False(viewModel.IsBusy);
             Assert.Equal(LocalModelProviderPresentationState.Cancelled, viewModel.State);
         }
