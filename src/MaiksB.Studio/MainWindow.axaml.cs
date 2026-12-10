@@ -21,16 +21,24 @@ public sealed partial class MainWindow : ReactiveWindow<DesktopShellViewModel>
 
     /// <summary>Creates the production window from the specialized module instances.</summary>
     public MainWindow(WorkspaceViewModel workspace, SearchViewModel search, DocumentViewModel document,
+        SourceManagerViewModel sourceManager, LocalModelProviderViewModel localProviders)
+        : this(workspace, search, document, sourceManager, localProviders, true,
+            window => new AvaloniaMarkdownFolderPicker(window)) { }
+
+    /// <summary>Creates a provider-free headless fixture window; production composition supplies the provider module.</summary>
+    internal MainWindow(WorkspaceViewModel workspace, SearchViewModel search, DocumentViewModel document,
         SourceManagerViewModel sourceManager)
-        : this(workspace, search, document, sourceManager, true, window => new AvaloniaMarkdownFolderPicker(window)) { }
+        : this(workspace, search, document, sourceManager, null, false,
+            window => new AvaloniaMarkdownFolderPicker(window)) { }
 
     internal MainWindow(WorkspaceViewModel workspace, SearchViewModel search, DocumentViewModel document,
         SourceManagerViewModel sourceManager, IMarkdownFolderPicker folderPicker)
-        : this(workspace, search, document, sourceManager, false,
+        : this(workspace, search, document, sourceManager, null, false,
             _ => folderPicker ?? throw new ArgumentNullException(nameof(folderPicker))) { }
 
     private MainWindow(WorkspaceViewModel workspace, SearchViewModel search, DocumentViewModel document,
-        SourceManagerViewModel sourceManager, bool requireBookmarks, Func<MainWindow, IMarkdownFolderPicker> folderPickerFactory)
+        SourceManagerViewModel sourceManager, LocalModelProviderViewModel? localProviders, bool requireBookmarks,
+        Func<MainWindow, IMarkdownFolderPicker> folderPickerFactory)
     {
         ArgumentNullException.ThrowIfNull(workspace);
         ArgumentNullException.ThrowIfNull(search);
@@ -38,8 +46,10 @@ public sealed partial class MainWindow : ReactiveWindow<DesktopShellViewModel>
         ArgumentNullException.ThrowIfNull(sourceManager);
         if (requireBookmarks && document.Bookmarks is null)
             throw new InvalidOperationException("The production desktop composition must provide the bookmark module.");
+        if (requireBookmarks && localProviders is null)
+            throw new InvalidOperationException("The production desktop composition must provide the local-provider module.");
         AvaloniaXamlLoader.Load(this);
-        ViewModel = new DesktopShellViewModel(workspace, search, sourceManager, document, document.Bookmarks);
+        ViewModel = new DesktopShellViewModel(workspace, search, sourceManager, document, document.Bookmarks, localProviders);
         DataContext = ViewModel;
         var workspaceView = this.FindControl<WorkspaceView>("WorkspaceSelectionView")!;
         workspaceView.ViewModel = workspace;
@@ -62,6 +72,9 @@ public sealed partial class MainWindow : ReactiveWindow<DesktopShellViewModel>
         var sourceBrowserView = documentView.FindControl<SourceBrowserView>("SourceBrowserView")!;
         sourceBrowserView.ViewModel = document.Browser ?? throw new InvalidOperationException("The document module has no source browser.");
         sourceBrowserView.DataContext = document.Browser;
+        var localProviderView = this.FindControl<LocalModelProviderView>("LocalProviderView")!;
+        localProviderView.ViewModel = localProviders;
+        localProviderView.DataContext = localProviders;
         _folderPicker = folderPickerFactory(this);
         this.WhenActivated(disposables =>
         {
@@ -72,6 +85,10 @@ public sealed partial class MainWindow : ReactiveWindow<DesktopShellViewModel>
             ViewModel.Operations.Activate();
             ViewModel.Presentation.CaptureOwner().Resources?.Activate();
             Disposable.Create(ViewModel.Operations.Deactivate).DisposeWith(disposables);
+            if (localProviders is not null)
+                workspace.WhenAnyValue(owner => owner.Language)
+                    .Subscribe(language => localProviders.Language = language)
+                    .DisposeWith(disposables);
             workspace.PickFolder.RegisterHandler(context =>
             {
                 var pending = _folderPicker.PickFolderAsync(workspace.OpenWorkspaceLabel, context.Input.CancellationToken);
@@ -97,6 +114,7 @@ public sealed partial class MainWindow : ReactiveWindow<DesktopShellViewModel>
 
     private void OnClosing(object? sender, WindowClosingEventArgs args)
     {
+        ViewModel?.LocalProviders?.CancelPendingOperation();
         if (_closeApproved) return;
         if (CloseRequested is null)
         {

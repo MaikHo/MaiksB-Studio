@@ -76,7 +76,8 @@ public static class DesktopServices
                 bookmarks.SetCurrentDocument));
             var workspace = new WorkspaceViewModel(provider.GetRequiredService<OpenWorkspace>(), presentation,
                 operations, dispatcher, opened => ApplyWorkspaceAdoption(opened, document, search, sourceManager, bookmarks));
-            return new MainWindow(workspace, search, document, sourceManager);
+            return new MainWindow(workspace, search, document, sourceManager,
+                provider.GetRequiredService<LocalModelProviderViewModel>());
         });
         return services.BuildServiceProvider(new ServiceProviderOptions
         {

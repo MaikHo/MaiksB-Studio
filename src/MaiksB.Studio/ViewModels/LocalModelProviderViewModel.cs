@@ -36,7 +36,7 @@ public sealed class LocalModelProviderViewModel : ReactiveObject
         CheckConnectionCommand = ReactiveCommand.CreateFromTask(token => CheckConnectionAsync(token), canOperate);
         LoadModelsCommand = ReactiveCommand.CreateFromTask(token => LoadModelsAsync(token), canOperate);
         ProbeTextStreamCommand = ReactiveCommand.CreateFromTask(token => ProbeTextStreamAsync(token), canProbeStream);
-        CancelCommand = ReactiveCommand.Create(CancelActiveOperation, this.WhenAnyValue(owner => owner.IsBusy));
+        CancelCommand = ReactiveCommand.Create(CancelPendingOperation, this.WhenAnyValue(owner => owner.IsBusy));
     }
 
     /// <summary>Stable, provider-neutral choices; selecting one never performs a request.</summary>
@@ -135,6 +135,9 @@ public sealed class LocalModelProviderViewModel : ReactiveObject
 
     /// <summary>Cancels the active status or model-list operation.</summary>
     public ReactiveCommand<Unit, Unit> CancelCommand { get; }
+
+    /// <summary>Cancels an active request when its host panel or window closes.</summary>
+    public void CancelPendingOperation() => _activeOperation?.Cancel();
 
     private async Task CheckConnectionAsync(CancellationToken commandToken)
     {
@@ -239,8 +242,6 @@ public sealed class LocalModelProviderViewModel : ReactiveObject
         provider = null!;
         return false;
     }
-
-    private void CancelActiveOperation() => _activeOperation?.Cancel();
 
     private void AdvanceGeneration()
     {
