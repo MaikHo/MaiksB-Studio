@@ -14,7 +14,7 @@
     </Grid>
     <StackPanel Grid.Row="1" Spacing="2">
       <CheckBox x:Name="AllGrantedSources" Content="{Binding SearchAllSourcesLabel}" IsChecked="{Binding IsAllSources, Mode=TwoWay}" />
-      <TextBlock Text="{Binding SearchSourceFilterHeading}" FontWeight="SemiBold" />
+      <TextBlock x:Name="SearchSourceFilterHeading" Text="{Binding SearchSourceFilterHeading}" FontWeight="SemiBold" />
       <TextBlock Text="{Binding SearchSelectedSourcesLabel}" />
       <ScrollViewer MaxHeight="72" VerticalScrollBarVisibility="Auto">
         <ItemsControl x:Name="SourceFilterOptions" ItemsSource="{Binding SourceOptions}">
