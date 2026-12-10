@@ -54,6 +54,7 @@ public sealed class NotesDesktopEntryHeadlessTests
             var refresh = notesView.FindControl<Button>("NotesRefreshButton")!;
             var createNote = notesView.FindControl<Button>("NotesNewButton")!;
             var saveNote = notesView.FindControl<Button>("NotesSaveButton")!;
+            var exportNote = notesView.FindControl<Button>("NotesExportButton")!;
             var discardNote = notesView.FindControl<Button>("NotesDiscardButton")!;
             var notesStatus = notesView.FindControl<TextBlock>("NotesStatus")!;
 
@@ -83,6 +84,7 @@ public sealed class NotesDesktopEntryHeadlessTests
             Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
             Assert.True(notes.HasUnsavedChanges);
             Assert.Equal("unsaved A editor text", notes.EditorText);
+            Assert.False(exportNote.IsEnabled);
             Assert.Same(notes.Notes.Single(), notes.SelectedNote);
             await ExecuteButtonAsync(refresh);
             Assert.True(notes.HasUnsavedChanges);
@@ -107,6 +109,7 @@ public sealed class NotesDesktopEntryHeadlessTests
             // Saving is an explicit user action; it clears the guard and allows the recent-workspace entry.
             await ExecuteButtonAsync(saveNote);
             Assert.False(notes.HasUnsavedChanges);
+            Assert.True(exportNote.IsEnabled);
             Assert.Equal("unsaved A editor text", Assert.Single(notes.Notes).Content);
             await OpenRecentWorkspaceAsync(recent, openRecent, workspace, workspaceB);
             Assert.Equal(Path.GetFullPath(workspaceB), workspace.WorkspacePath);
@@ -307,6 +310,88 @@ public sealed class NotesDesktopEntryHeadlessTests
         }
     }
 
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task NotesExportWaitsForExplicitDestinationAndLeavesExistingOrManagedFilesAlone()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        using var root = new TemporaryDirectory();
+        var workspaceRoot = Path.Combine(root.Path, "workspace");
+        var sourceRoot = Path.Combine(root.Path, "source");
+        var outputRoot = Path.Combine(root.Path, "output");
+        Directory.CreateDirectory(sourceRoot);
+        Directory.CreateDirectory(outputRoot);
+        var managedSourceTarget = Path.Combine(sourceRoot, "managed-source.md");
+        const string sourceContent = "preserve known managed source";
+        await File.WriteAllTextAsync(managedSourceTarget, sourceContent);
+        const string noteContent = "# synthetic export\n\nUnicode: Grüße 世界\n";
+        await SeedWorkspaceAsync(workspaceRoot, noteContent);
+        var identity = await new WorkspaceIdentityResolver().ResolveAsync(workspaceRoot, CancellationToken.None);
+        var store = await WorkspaceStore.OpenAsync(workspaceRoot, identity.Id);
+        await store.GrantSourceAsync(Guid.NewGuid().ToString("N"), sourceRoot);
+
+        using var services = DesktopServices.CreateProvider();
+        var window = services.GetRequiredService<MainWindow>();
+        window.Width = 900;
+        window.Height = 640;
+        var view = window.FindControl<NotesView>("NotesView")!;
+        var picker = new SyntheticMarkdownNoteSaveFilePicker();
+        view.SavePickerFactory = _ => picker;
+        try
+        {
+            window.Show();
+            Layout(window);
+            var workspace = window.ViewModel!.Workspace;
+            await workspace.OpenWorkspaceAsync(workspaceRoot);
+            PressEnter(window, window.FindControl<Button>("NotesToggle")!);
+            Layout(window);
+            var export = view.FindControl<Button>("NotesExportButton")!;
+            var notes = window.ViewModel.Notes!;
+            Assert.False(export.IsEnabled);
+            Assert.Equal(0, picker.Calls);
+
+            await ExecuteButtonAsync(view.FindControl<Button>("NotesRefreshButton")!);
+            view.FindControl<ListBox>("NotesList")!.SelectedItem = Assert.Single(notes.Notes);
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            Assert.True(export.IsEnabled);
+
+            var cancelledPath = Path.Combine(outputRoot, "cancelled.md");
+            picker.Enqueue(null);
+            await ExecuteButtonAsync(export);
+            Assert.False(File.Exists(cancelledPath));
+            Assert.Empty(Directory.GetFiles(outputRoot));
+            Assert.Equal(notes.Copy.ExportCancelled, view.FindControl<TextBlock>("NotesStatus")!.Text);
+            Assert.Equal(1, picker.Calls);
+
+            var destination = Path.Combine(outputRoot, "selected.md");
+            picker.Enqueue(destination);
+            await ExecuteButtonAsync(export);
+            Assert.Equal(noteContent, await File.ReadAllTextAsync(destination, new System.Text.UTF8Encoding(false, true)));
+            Assert.Equal(notes.Copy.Exported, view.FindControl<TextBlock>("NotesStatus")!.Text);
+
+            var existing = Path.Combine(outputRoot, "existing.md");
+            const string preserved = "leave this synthetic destination untouched";
+            await File.WriteAllTextAsync(existing, preserved);
+            picker.Enqueue(existing);
+            await ExecuteButtonAsync(export);
+            Assert.Equal(preserved, await File.ReadAllTextAsync(existing));
+            Assert.Equal(notes.Copy.ExportDestinationExists, view.FindControl<TextBlock>("NotesStatus")!.Text);
+
+            picker.Enqueue(managedSourceTarget);
+            await ExecuteButtonAsync(export);
+            Assert.Equal(sourceContent, await File.ReadAllTextAsync(managedSourceTarget));
+            Assert.Equal(notes.Copy.ExportDestinationNotAllowed, view.FindControl<TextBlock>("NotesStatus")!.Text);
+            Assert.Equal(4, picker.Calls);
+        }
+        finally
+        {
+            window.Close();
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            var resources = window.ViewModel!.Presentation.CaptureOwner().Resources;
+            if (resources is not null) await resources.DisposeAsync();
+        }
+    }
+
     private static void Layout(Window window)
     {
         var size = new Size(window.Width, window.Height);
@@ -363,6 +448,21 @@ public sealed class NotesDesktopEntryHeadlessTests
         public void Dispose()
         {
             if (Directory.Exists(Path)) Directory.Delete(Path, recursive: true);
+        }
+    }
+
+    private sealed class SyntheticMarkdownNoteSaveFilePicker : IMarkdownNoteSaveFilePicker
+    {
+        private readonly Queue<string?> _selections = new();
+        public int Calls { get; private set; }
+        public void Enqueue(string? selection) => _selections.Enqueue(selection);
+
+        public MarkdownNoteFilePickerOperation PickFileAsync(string title, CancellationToken cancellationToken)
+        {
+            Assert.NotEmpty(title);
+            cancellationToken.ThrowIfCancellationRequested();
+            Calls++;
+            return new MarkdownNoteFilePickerOperation(Task.FromResult(_selections.Dequeue()));
         }
     }
 
