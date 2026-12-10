@@ -6,7 +6,6 @@ using ReactiveUI.Reactive;
 using ReactiveUI.Primitives.Reactive;
 using System.Reactive;
 using System.Reactive.Disposables;
-using System.Reactive.Linq;
 using System.Runtime.ExceptionServices;
 
 namespace MaiksB.Studio.ViewModels;
