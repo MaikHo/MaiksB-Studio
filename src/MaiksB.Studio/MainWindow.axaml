@@ -59,7 +59,7 @@
             MaxWidth="430" MaxHeight="440" Padding="12" CornerRadius="10"
             Background="{DynamicResource ThemeControlLowBrush}"
             BorderThickness="1" BorderBrush="{DynamicResource ThemeBorderLowBrush}"
-            Panel.ZIndex="1" IsVisible="{Binding IsLocalProviderPanelOpen}">
+            IsVisible="{Binding IsLocalProviderPanelOpen}">
       <ScrollViewer MaxHeight="410" VerticalScrollBarVisibility="Auto">
         <views:LocalModelProviderView x:Name="LocalProviderView" />
       </ScrollViewer>
