@@ -1,4 +1,5 @@
 using MaiksB.Studio.Core.Sources;
+using MaiksB.Studio.Core.Notes;
 using MaiksB.Studio.Core.Workspaces;
 using MaiksB.Studio.Infrastructure.Sources;
 using MaiksB.Studio.Persistence;
@@ -28,6 +29,9 @@ public sealed class WorkspaceRestoreProbeTests
             var workspaceId = WorkspaceId.Create();
             var live = await WorkspaceStore.OpenAsync(liveRoot, workspaceId);
             await live.SetAsync("profile", "snapshot-value");
+            var createdNote = await new NoteOperations().CreateAsync(workspaceId,
+                live.Notes, "synthetic note retained by snapshot probe");
+            var snapshotNote = Assert.IsType<WorkspaceNote>(createdNote.Note);
             var inheritedSourceId = Guid.NewGuid().ToString("N");
             await live.GrantSourceAsync(inheritedSourceId, Path.Combine(root, "old-source-root"));
             await live.SetIndexEntryAsync("old-index-only", "must-not-be-restored");
@@ -109,12 +113,20 @@ public sealed class WorkspaceRestoreProbeTests
 
             var target = await WorkspaceStore.OpenAsync(restoredRoot, workspaceId);
             Assert.Equal("snapshot-value", await target.GetAsync("profile"));
+            var restoredNote = Assert.Single(await target.Notes.ListNotesAsync());
+            Assert.Equal(snapshotNote.Id, restoredNote.Id);
+            Assert.Equal(snapshotNote.Content, restoredNote.Content);
             Assert.Null(await target.GetIndexEntryAsync("old-index-only"));
             var inheritedGrants = await ((ISourceGrantStore)target).GetSourceGrantsAsync(workspaceId.Value,
                 CancellationToken.None);
             Assert.False(Assert.Single(inheritedGrants).IsEnabled);
             Assert.Empty(await target.GetEnabledSourceIdsAsync(workspaceId.Value, CancellationToken.None));
             Assert.Empty(await target.GetIndexedSourceIdsAsync(workspaceId.Value, CancellationToken.None));
+
+            await target.RebuildIndexAsync();
+            restoredNote = Assert.Single(await target.Notes.ListNotesAsync());
+            Assert.Equal(snapshotNote.Id, restoredNote.Id);
+            Assert.Equal(snapshotNote.Content, restoredNote.Content);
 
             var freshSourceId = Guid.NewGuid().ToString("N");
             const string documentContent = "newly authorized restore reconstruction marker";
