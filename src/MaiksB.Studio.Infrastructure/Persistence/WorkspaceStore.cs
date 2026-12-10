@@ -21,6 +21,7 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IWorkspaceNoteStore, I
     internal Action? NoteExportReadCheckpointOverride { get; set; }
     internal Action? NoteExportGrantReadCheckpointOverride { get; set; }
     internal Action? NoteExportStagedCheckpointOverride { get; set; }
+    internal Action? NoteExportCleanupCheckpointOverride { get; set; }
 
     private WorkspaceStore(WorkspaceDatabaseFiles databases, WorkspaceId workspaceId)
     {
@@ -61,7 +62,7 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IWorkspaceNoteStore, I
             var grants = _values.GetGrants(cancellationToken, NoteExportGrantReadCheckpointOverride);
             cancellationToken.ThrowIfCancellationRequested();
             return _databases.ExportWorkspaceNoteMarkdown(note, destinationPath, grants, cancellationToken,
-                NoteExportStagedCheckpointOverride);
+                NoteExportStagedCheckpointOverride, NoteExportCleanupCheckpointOverride);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
