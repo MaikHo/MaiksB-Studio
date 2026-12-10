@@ -3,6 +3,7 @@ using Avalonia.Markup.Xaml;
 using ReactiveUI.Avalonia.Reactive;
 using MaiksB.Studio.ViewModels;
 using ReactiveUI.Reactive;
+using ReactiveUI.Primitives.Reactive;
 using System.Reactive.Disposables;
 
 namespace MaiksB.Studio.Views;
