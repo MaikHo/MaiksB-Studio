@@ -6,7 +6,7 @@ Der lokale SQLite-Persistenzadapter ist in [Lokale Workspace-Persistenz](persist
 
 ### Ein gespeichertes Lesezeichen erneut öffnen
 
-Die Referenz enthält Workspace, Quelle, relativen Pfad und die beim Speichern gelesene Revision, aber keine fortdauernde Leseberechtigung. Beim Öffnen prüft `BookmarkViewModel` die aktuelle Workspace-Epoche und ruft Core `OpenBookmark` mit dem aktuellen Hostscope auf. Core prüft den autoritativen Grant, listet die aktuelle Quelle begrenzt, öffnet nur den exakt passenden relativen Pfad und gibt den Inhalt nur bei passender Identität und Revision zurück. Infrastructure stellt die Workspace-Grants und den read-only Dateisystembrowser bereit; FTS wird nicht gelesen. Der UI-Commit erfolgt nur für die weiterhin aktuelle Auswahl und Workspace-Epoche.
+Die Referenz enthält Workspace, Quelle, relativen Pfad und die beim Speichern gelesene Revision, aber keine fortdauernde Leseberechtigung. Beim Öffnen prüft `BookmarkViewModel` die aktuelle Workspace-Epoche und ruft Core `OpenBookmark` mit dem aktuellen Hostscope auf. Core prüft den autoritativen Grant, listet die aktuelle Quelle begrenzt und öffnet nur den exakt passenden relativen Pfad. Der Quellenbrowser gibt lediglich das Dokument zurück; Core erzeugt daraus nach erneuter Grantprüfung die aktuelle Identität samt Revision und vergleicht sie mit der gespeicherten Referenz. Infrastructure stellt die Workspace-Grants und den read-only Dateisystembrowser bereit; FTS wird nicht gelesen. Nur wenn Auswahl und Workspace-Epoche beim UI-Übergang weiter aktuell sind, übernimmt das `DocumentViewModel` das Dokument zur Anzeige in `DocumentView`.
 
 ```mermaid
 sequenceDiagram
@@ -24,28 +24,38 @@ sequenceDiagram
     Core->>Store: aktuelle Grants lesen
     Store-->>Core: autoritative Grantliste
     Note over Core,Store: Workspace, aktiver Grant und Hostscope müssen passen
-    Core->>Store: Grant vor dem Listen prüfen
+    Core->>Store: Grant vor der ersten Liste frisch prüfen
     Core->>Source: begrenzte Kandidatenliste für freigegebenen Root
     Source-->>Core: relative Pfade, kein Dokumenttext
-    Core->>Store: Grant nach dem Listen erneut prüfen
-    Note over Core: Nur ein eindeutiger exakter Pfad wird weiterverwendet
-    Core->>Source: Quelle erneut listen und Kandidat validieren
-    Core->>Store: Grant unmittelbar vor dem Lesen prüfen
-    Core->>Source: genau den ausgewählten Kandidaten lesen
-    Source-->>Core: Dokument und aktuelle Identität/Revision
-    Core->>Store: Grant nach dem Lesen erneut prüfen
-    alt Pfad/Grant/Workspace ungültig oder Ergebnis unsicher
-        Core-->>VM: Status ohne neues Dokument
-    else Revision weicht ab
-        Core-->>VM: Changed, ohne Dokumentinhalt
-    else Identität und Revision stimmen exakt
-        Core-->>VM: Opened mit Dokument
-        VM->>Doc: committen, falls Auswahl und Workspace-Epoche aktuell
-        Doc-->>View: gebundene Dokumentprojektion
+    Core->>Store: Grant nach der ersten Liste erneut prüfen
+    alt Vollständige erste Liste ohne passenden Pfad
+        Core-->>VM: Missing, ohne Dokumentinhalt
+    else Unvollständige erste Liste ohne passenden Pfad
+        Core-->>VM: Unavailable, ohne Dokumentinhalt
+    else Mehr als ein passender Pfad
+        Core-->>VM: Ambiguous, ohne Dokumentinhalt
+    else Genau ein passender Pfad
+        Note over Core: Auch ein Treffer in einer unvollständigen Liste darf weiter geprüft werden
+        Core->>Store: Grant vor der zweiten Liste frisch prüfen
+        Core->>Source: Quelle erneut listen und Kandidat validieren
+        Source-->>Core: aktueller Kandidat, weiterhin ohne Dokumenttext
+        Core->>Store: Grant unmittelbar vor dem Lesen frisch prüfen
+        Core->>Source: genau den ausgewählten Kandidaten lesen
+        Source-->>Core: MarkdownDocument mit Inhalt
+        Core->>Store: Grant nach dem Lesen erneut prüfen
+        Note over Core: Core erzeugt die gelesene Identität/Revision aus dem Inhalt und vergleicht die gespeicherte Referenz
+        alt Identität oder Pfad ungültig
+            Core-->>VM: Unavailable, ohne Dokumentinhalt
+        else Revision weicht ab
+            Core-->>VM: Changed, ohne Dokumentinhalt
+        else Identität und Revision stimmen exakt
+            Core-->>VM: Opened mit Dokument
+            VM->>Doc: Dokument übernehmen, falls Auswahl und Workspace-Epoche aktuell
+        end
     end
 ```
 
-**Textalternative:** Die Oberfläche übergibt das ausgewählte Lesezeichen an das ViewModel. Core vergleicht Workspace und aktuellen Hostscope mit dem autoritativen Grant, lässt den begrenzten Quellenbrowser die freigegebene Quelle auflisten, prüft den Grant erneut und öffnet erst dann den eindeutigen gespeicherten relativen Pfad. Der Browser listet und prüft den Kandidaten erneut, liest nur dieses Dokument und Core prüft danach nochmals den Grant sowie Workspace-, Quellen-, Pfad- und Revisionsidentität. Nur eine exakte Revisionsübereinstimmung liefert Inhalt für die noch aktuelle UI-Auswahl. Widerruf, fehlende Berechtigung, fehlender oder mehrdeutiger Pfad, geänderte Revision, Abbruch oder unvollständige/unverfügbare Ergebnisse liefern keinen neuen Dokumentinhalt. Ein fehlender Pfad gilt nur nach einer vollständigen Liste als `Missing`; bei unvollständiger Liste bleibt das Ergebnis `Unavailable`.
+**Textalternative:** Die Oberfläche übergibt das ausgewählte Lesezeichen an das ViewModel. Core prüft Workspace, Hostscope und aktuellen Grant, lässt den begrenzten Quellenbrowser die freigegebene Quelle auflisten und prüft den Grant danach erneut. Fehlt der Pfad in einer vollständigen Liste, ist das Ergebnis `Missing`; fehlt er in einer unvollständigen Liste, ist es `Unavailable`. Ein einzelner Treffer darf auch aus einer unvollständigen Liste in den nächsten Prüfschritt gehen, mehrere Treffer bleiben `Ambiguous`. Vor der zweiten Liste prüft Core den Grant erneut; nach dieser Liste prüft es ihn unmittelbar vor dem Lesen und danach erneut. Der Quellenbrowser gibt nur den Text des ausgewählten Dokuments zurück. Core erzeugt aus diesem Inhalt die aktuelle Workspace-/Quellen-/Pfadidentität und Revision und vergleicht sie mit der gespeicherten Referenz. Nur bei exakter Übereinstimmung wird das Dokument über `DocumentViewModel` in die `DocumentView` übernommen, sofern Auswahl und Workspace-Epoche noch aktuell sind. Widerruf, fehlende Berechtigung, geänderte Revision, Abbruch und unsichere Ergebnisse liefern keinen neuen Dokumentinhalt.
 
 Das Diagramm beschreibt die bestehende Wiederöffnungsstrecke aus [BookmarkViewModel](../src/MaiksB.Studio/ViewModels/BookmarkViewModel.cs), [OpenBookmark](../src/MaiksB.Studio.Core/Bookmarks/OpenBookmark.cs), [BrowseSourceDocuments](../src/MaiksB.Studio.Core/Sources/BrowseSourceDocuments.cs) und dem [MarkdownSourceBrowser](../src/MaiksB.Studio.Infrastructure/Sources/MarkdownSourceBrowser.cs). Es ist Dokumentation für Markdown-Renderer mit Mermaid-Unterstützung, kein ausführbarer Inhalt in B-Studio; der sichere lokale Renderer behandelt Mermaid als wörtlichen Code.
 
