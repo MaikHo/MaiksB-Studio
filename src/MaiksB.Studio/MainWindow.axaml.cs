@@ -52,7 +52,8 @@ public sealed partial class MainWindow : ReactiveWindow<DesktopShellViewModel>
         AvaloniaXamlLoader.Load(this);
         ViewModel = new DesktopShellViewModel(workspace, search, sourceManager, document, document.Bookmarks, localProviders);
         DataContext = ViewModel;
-        this.FindControl<Popup>("LocalProviderPopup")!.DataContext = ViewModel;
+        var localProviderPopup = this.FindControl<Popup>("LocalProviderPopup")!;
+        localProviderPopup.DataContext = ViewModel;
         var workspaceView = this.FindControl<WorkspaceView>("WorkspaceSelectionView")!;
         workspaceView.ViewModel = workspace;
         workspaceView.DataContext = workspace;
@@ -87,6 +88,9 @@ public sealed partial class MainWindow : ReactiveWindow<DesktopShellViewModel>
             ViewModel.Operations.Activate();
             ViewModel.Presentation.CaptureOwner().Resources?.Activate();
             Disposable.Create(ViewModel.Operations.Deactivate).DisposeWith(disposables);
+            ViewModel.WhenAnyValue(shell => shell.IsLocalProviderPanelOpen)
+                .Subscribe(isOpen => localProviderPopup.IsOpen = isOpen)
+                .DisposeWith(disposables);
             if (localProviders is not null)
                 workspace.WhenAnyValue(owner => owner.Language)
                     .Subscribe(language => localProviders.Language = language)
@@ -116,6 +120,7 @@ public sealed partial class MainWindow : ReactiveWindow<DesktopShellViewModel>
 
     private void OnClosing(object? sender, WindowClosingEventArgs args)
     {
+        if (ViewModel is not null) ViewModel.IsLocalProviderPanelOpen = false;
         ViewModel?.LocalProviders?.CancelPendingOperation();
         if (_closeApproved) return;
         if (CloseRequested is null)

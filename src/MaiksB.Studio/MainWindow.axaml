@@ -54,8 +54,7 @@
       </StackPanel>
       <TextBlock x:Name="ShutdownStatus" Grid.Column="1" IsVisible="False" TextWrapping="Wrap" />
     </Grid>
-    <Popup x:Name="LocalProviderPopup" IsOpen="{Binding IsLocalProviderPanelOpen}"
-           PlacementTarget="{Binding #LocalProviderToggle}" Placement="Bottom">
+    <Popup x:Name="LocalProviderPopup" PlacementTarget="{Binding #LocalProviderToggle}" Placement="Bottom">
       <Border MaxWidth="430" MaxHeight="440" Padding="12" CornerRadius="10"
               Background="{DynamicResource ThemeControlLowBrush}"
               BorderThickness="1" BorderBrush="{DynamicResource ThemeBorderLowBrush}">
