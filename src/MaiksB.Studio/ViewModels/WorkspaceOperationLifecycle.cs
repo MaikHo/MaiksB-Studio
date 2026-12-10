@@ -1,7 +1,7 @@
 using System.Reactive;
 using System.Reactive.Linq;
 using System.Runtime.ExceptionServices;
-using ReactiveUI;
+using ReactiveUI.Reactive;
 using MaiksB.Studio.Sources;
 
 namespace MaiksB.Studio.ViewModels;

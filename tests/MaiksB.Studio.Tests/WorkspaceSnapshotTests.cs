@@ -16,12 +16,12 @@ public sealed class WorkspaceSnapshotTests
         try
         {
             var id = WorkspaceId.Create();
-            var store = await WorkspaceStore.OpenAsync(root, id);
+            var store = await WorkspaceStore.OpenAsync(root, id, cancellationToken: TestContext.Current.CancellationToken);
             var destination = Path.Combine(NewRoot(), "private.sqlite");
             try
             {
                 var result = await new CreateWorkspaceSnapshot().ExecuteAsync(id,
-                    (IWorkspaceSnapshotStore)store, destination);
+                    (IWorkspaceSnapshotStore)store, destination, cancellationToken: TestContext.Current.CancellationToken);
 
                 Assert.Equal(WorkspaceSnapshotStatus.Created, result.Status);
                 Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(destination));
@@ -40,10 +40,10 @@ public sealed class WorkspaceSnapshotTests
         try
         {
             var id = WorkspaceId.Create();
-            var store = await WorkspaceStore.OpenAsync(root, id);
+            var store = await WorkspaceStore.OpenAsync(root, id, cancellationToken: TestContext.Current.CancellationToken);
             var inCurrentWorkspace = Path.Combine(root, id.Value, "user-named.sqlite");
             var currentRejected = await new CreateWorkspaceSnapshot().ExecuteAsync(id,
-                (IWorkspaceSnapshotStore)store, inCurrentWorkspace);
+                (IWorkspaceSnapshotStore)store, inCurrentWorkspace, cancellationToken: TestContext.Current.CancellationToken);
             Assert.Equal(WorkspaceSnapshotStatus.DestinationNotAllowed, currentRejected.Status);
             Assert.False(File.Exists(inCurrentWorkspace));
 
@@ -52,7 +52,7 @@ public sealed class WorkspaceSnapshotTests
             var inManagedRoot = Path.Combine(otherWorkspaceDirectory, "user-named.sqlite");
 
             var rejected = await new CreateWorkspaceSnapshot().ExecuteAsync(id,
-                (IWorkspaceSnapshotStore)store, inManagedRoot);
+                (IWorkspaceSnapshotStore)store, inManagedRoot, cancellationToken: TestContext.Current.CancellationToken);
 
             Assert.Equal(WorkspaceSnapshotStatus.DestinationNotAllowed, rejected.Status);
             Assert.False(File.Exists(inManagedRoot));
@@ -63,7 +63,7 @@ public sealed class WorkspaceSnapshotTests
                     Path.GetFileName(otherWorkspaceDirectory).ToUpperInvariant(), "case-variant.sqlite");
                 Assert.True(Directory.Exists(Path.GetDirectoryName(caseVariant)));
                 var caseRejected = await new CreateWorkspaceSnapshot().ExecuteAsync(id,
-                    (IWorkspaceSnapshotStore)store, caseVariant);
+                    (IWorkspaceSnapshotStore)store, caseVariant, cancellationToken: TestContext.Current.CancellationToken);
                 Assert.Equal(WorkspaceSnapshotStatus.DestinationNotAllowed, caseRejected.Status);
                 Assert.False(File.Exists(caseVariant));
             }
@@ -71,7 +71,7 @@ public sealed class WorkspaceSnapshotTests
             Directory.CreateDirectory(neighbor);
             var neighboringFile = Path.Combine(neighbor, "snapshot.sqlite");
             var accepted = await new CreateWorkspaceSnapshot().ExecuteAsync(id,
-                (IWorkspaceSnapshotStore)store, neighboringFile);
+                (IWorkspaceSnapshotStore)store, neighboringFile, cancellationToken: TestContext.Current.CancellationToken);
 
             Assert.Equal(WorkspaceSnapshotStatus.Created, accepted.Status);
             Assert.True(File.Exists(neighboringFile));
@@ -91,22 +91,22 @@ public sealed class WorkspaceSnapshotTests
         try
         {
             var id = WorkspaceId.Create();
-            var store = await WorkspaceStore.OpenAsync(root, id);
-            await store.SetAsync("profile", "workspace-value");
+            var store = await WorkspaceStore.OpenAsync(root, id, cancellationToken: TestContext.Current.CancellationToken);
+            await store.SetAsync("profile", "workspace-value", cancellationToken: TestContext.Current.CancellationToken);
             var activeId = Guid.NewGuid().ToString("N");
             var disabledId = Guid.NewGuid().ToString("N");
             var activeRoot = Path.Combine(root, "active-source");
             var disabledRoot = Path.Combine(root, "disabled-source");
             Directory.CreateDirectory(activeRoot);
             Directory.CreateDirectory(disabledRoot);
-            await store.GrantSourceAsync(activeId, activeRoot);
-            await store.GrantSourceAsync(disabledId, disabledRoot);
+            await store.GrantSourceAsync(activeId, activeRoot, cancellationToken: TestContext.Current.CancellationToken);
+            await store.GrantSourceAsync(disabledId, disabledRoot, cancellationToken: TestContext.Current.CancellationToken);
             const string bookmarkPath = "notes/snapshot.md";
             var bookmarkRevision = new string('a', 64);
             Assert.True(BookmarkReference.TryCreate(id, disabledId, bookmarkPath, bookmarkRevision, out var bookmark));
-            Assert.Equal(BookmarkSaveStatus.Saved, await store.SaveBookmarkAsync(bookmark!));
-            await store.DisableSourceAsync(disabledId);
-            await store.SetIndexEntryAsync("index-only-secret", "rebuildable-index-value");
+            Assert.Equal(BookmarkSaveStatus.Saved, await store.SaveBookmarkAsync(bookmark!, cancellationToken: TestContext.Current.CancellationToken));
+            await store.DisableSourceAsync(disabledId, cancellationToken: TestContext.Current.CancellationToken);
+            await store.SetIndexEntryAsync("index-only-secret", "rebuildable-index-value", cancellationToken: TestContext.Current.CancellationToken);
 
             var sourcePath = Path.Combine(root, id.Value, "workspace.sqlite");
             using var walWriter = SqliteTestConnectionFactory.Open(sourcePath);
@@ -122,7 +122,7 @@ public sealed class WorkspaceSnapshotTests
                 command.CommandText = "SELECT value FROM workspace_values WHERE key='profile';";
                 Assert.Equal("workspace-value", command.ExecuteScalar());
             }
-            await store.SetAsync("wal-committed", "visible-after-backup");
+            await store.SetAsync("wal-committed", "visible-after-backup", cancellationToken: TestContext.Current.CancellationToken);
             Assert.True(File.Exists(sourcePath + "-wal"));
 
             var outputDirectory = root + "-chosen-output";
@@ -156,8 +156,8 @@ public sealed class WorkspaceSnapshotTests
             }
             Assert.Equal(0L, Scalar(snapshot, "SELECT count(*) FROM sqlite_schema WHERE name='index_entries';"));
             Assert.Equal(0L, Scalar(snapshot, "SELECT count(*) FROM sqlite_schema WHERE name LIKE 'search_fts%';"));
-            Assert.Equal("rebuildable-index-value", await store.GetIndexEntryAsync("index-only-secret"));
-            Assert.Equal("workspace-value", await store.GetAsync("profile"));
+            Assert.Equal("rebuildable-index-value", await store.GetIndexEntryAsync("index-only-secret", cancellationToken: TestContext.Current.CancellationToken));
+            Assert.Equal("workspace-value", await store.GetAsync("profile", cancellationToken: TestContext.Current.CancellationToken));
         }
         finally
         {
@@ -175,30 +175,30 @@ public sealed class WorkspaceSnapshotTests
         try
         {
             var id = WorkspaceId.Create();
-            var store = await WorkspaceStore.OpenAsync(root, id);
-            await store.SetAsync("preserve", "unchanged");
+            var store = await WorkspaceStore.OpenAsync(root, id, cancellationToken: TestContext.Current.CancellationToken);
+            await store.SetAsync("preserve", "unchanged", cancellationToken: TestContext.Current.CancellationToken);
             var destination = Path.Combine(root + "-output", "wrong-workspace.sqlite");
             Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
             var mismatch = await new CreateWorkspaceSnapshot().ExecuteAsync(WorkspaceId.Create(),
-                (IWorkspaceSnapshotStore)store, destination);
+                (IWorkspaceSnapshotStore)store, destination, cancellationToken: TestContext.Current.CancellationToken);
             Assert.Equal(WorkspaceSnapshotStatus.WorkspaceMismatch, mismatch.Status);
             Assert.False(File.Exists(destination));
 
             var indexPath = Path.Combine(root, id.Value, "index.sqlite");
             var sourcePath = store.WorkspaceFilePath;
-            var sourceBytes = await File.ReadAllBytesAsync(sourcePath);
-            var indexBytes = await File.ReadAllBytesAsync(indexPath);
+            var sourceBytes = await File.ReadAllBytesAsync(sourcePath, cancellationToken: TestContext.Current.CancellationToken);
+            var indexBytes = await File.ReadAllBytesAsync(indexPath, cancellationToken: TestContext.Current.CancellationToken);
             var swap = Path.Combine(root, "swap.tmp");
             File.Move(sourcePath, swap);
             File.Move(indexPath, sourcePath);
             File.Move(swap, indexPath);
 
             var wrongRole = await new CreateWorkspaceSnapshot().ExecuteAsync(id,
-                (IWorkspaceSnapshotStore)store, destination);
+                (IWorkspaceSnapshotStore)store, destination, cancellationToken: TestContext.Current.CancellationToken);
             Assert.Equal(WorkspaceSnapshotStatus.Failed, wrongRole.Status);
             Assert.False(File.Exists(destination));
-            Assert.Equal(indexBytes, await File.ReadAllBytesAsync(sourcePath));
-            Assert.Equal(sourceBytes, await File.ReadAllBytesAsync(indexPath));
+            Assert.Equal(indexBytes, await File.ReadAllBytesAsync(sourcePath, cancellationToken: TestContext.Current.CancellationToken));
+            Assert.Equal(sourceBytes, await File.ReadAllBytesAsync(indexPath, cancellationToken: TestContext.Current.CancellationToken));
         }
         finally
         {
@@ -216,19 +216,19 @@ public sealed class WorkspaceSnapshotTests
         try
         {
             var id = WorkspaceId.Create();
-            var store = await WorkspaceStore.OpenAsync(root, id);
-            await store.SetAsync("preserve", "source-value");
+            var store = await WorkspaceStore.OpenAsync(root, id, cancellationToken: TestContext.Current.CancellationToken);
+            await store.SetAsync("preserve", "source-value", cancellationToken: TestContext.Current.CancellationToken);
             var sourcePath = store.WorkspaceFilePath;
-            var sourceBefore = await File.ReadAllBytesAsync(sourcePath);
+            var sourceBefore = await File.ReadAllBytesAsync(sourcePath, cancellationToken: TestContext.Current.CancellationToken);
             var useCase = new CreateWorkspaceSnapshot();
             var outputDirectory = root + "-output";
             Directory.CreateDirectory(outputDirectory);
             var target = Path.Combine(outputDirectory, "existing.sqlite");
             var sentinel = new byte[] { 4, 8, 15, 16, 23, 42 };
-            await File.WriteAllBytesAsync(target, sentinel);
-            var existing = await useCase.ExecuteAsync(id, (IWorkspaceSnapshotStore)store, target);
+            await File.WriteAllBytesAsync(target, sentinel, cancellationToken: TestContext.Current.CancellationToken);
+            var existing = await useCase.ExecuteAsync(id, (IWorkspaceSnapshotStore)store, target, cancellationToken: TestContext.Current.CancellationToken);
             Assert.Equal(WorkspaceSnapshotStatus.DestinationExists, existing.Status);
-            Assert.Equal(sentinel, await File.ReadAllBytesAsync(target));
+            Assert.Equal(sentinel, await File.ReadAllBytesAsync(target, cancellationToken: TestContext.Current.CancellationToken));
 
             using var cancellation = new CancellationTokenSource();
             cancellation.Cancel();
@@ -241,12 +241,12 @@ public sealed class WorkspaceSnapshotTests
             // A directory at the selected file path survives copying and validation but rejects publication.
             var invalidFilePath = Path.Combine(outputDirectory, "cannot-be-a-file");
             Directory.CreateDirectory(invalidFilePath);
-            var failure = await useCase.ExecuteAsync(id, (IWorkspaceSnapshotStore)store, invalidFilePath);
+            var failure = await useCase.ExecuteAsync(id, (IWorkspaceSnapshotStore)store, invalidFilePath, cancellationToken: TestContext.Current.CancellationToken);
             Assert.Equal(WorkspaceSnapshotStatus.Failed, failure.Status);
             Assert.Empty(Directory.GetFiles(outputDirectory, ".maiksb-snapshot-*.tmp*"));
-            Assert.Equal("source-value", await store.GetAsync("preserve"));
-            Assert.Equal(sentinel, await File.ReadAllBytesAsync(target));
-            Assert.Equal(sourceBefore, await File.ReadAllBytesAsync(sourcePath));
+            Assert.Equal("source-value", await store.GetAsync("preserve", cancellationToken: TestContext.Current.CancellationToken));
+            Assert.Equal(sentinel, await File.ReadAllBytesAsync(target, cancellationToken: TestContext.Current.CancellationToken));
+            Assert.Equal(sourceBefore, await File.ReadAllBytesAsync(sourcePath, cancellationToken: TestContext.Current.CancellationToken));
         }
         finally
         {

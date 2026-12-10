@@ -1,9 +1,10 @@
 <rxui:ReactiveUserControl xmlns="https://github.com/avaloniaui"
                           xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-                          xmlns:rxui="using:Avalonia.ReactiveUI"
+                          xmlns:rxui="using:ReactiveUI.Avalonia.Reactive"
                           xmlns:vm="using:MaiksB.Studio.ViewModels"
                           xmlns:models="using:MaiksB.Studio.Core.Models"
                           x:Class="MaiksB.Studio.Views.LocalModelProviderView"
+                          x:TypeArguments="vm:LocalModelProviderViewModel"
                           x:DataType="vm:LocalModelProviderViewModel">
   <StackPanel Spacing="8">
     <TextBlock FontSize="18" FontWeight="SemiBold" Text="{Binding Copy.ChooseProvider}" />

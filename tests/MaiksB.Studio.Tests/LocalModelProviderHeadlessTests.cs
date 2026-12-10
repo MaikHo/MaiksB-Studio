@@ -11,7 +11,7 @@ using MaiksB.Studio.Localization;
 using MaiksB.Studio.ViewModels;
 using MaiksB.Studio.Views;
 using Microsoft.Extensions.DependencyInjection;
-using ReactiveUI;
+using ReactiveUI.Reactive;
 using System.Reactive.Linq;
 using System.Reactive.Threading.Tasks;
 
@@ -23,7 +23,6 @@ public sealed class LocalModelProviderHeadlessTests
     [AvaloniaFact, Trait("Suite", "Headless")]
     public async Task ProductionCompositionReachesTheLocalProviderPanelWithoutStartingRequests()
     {
-        WorkspaceWindowSmokeTests.SetupHeadless();
         using var services = DesktopServices.CreateProvider();
         var window = services.GetRequiredService<MainWindow>();
         try
@@ -72,7 +71,6 @@ public sealed class LocalModelProviderHeadlessTests
     [AvaloniaFact, Trait("Suite", "Headless")]
     public async Task MainWindowExposesExplicitLocalProviderActionsAndCancelsWhenPanelCloses()
     {
-        WorkspaceWindowSmokeTests.SetupHeadless();
         var modules = WorkspaceViewModelFixture.Create();
         var provider = new ControlledProvider();
         var viewModel = new LocalModelProviderViewModel(new TextModelProviderCatalog([provider]));
@@ -160,7 +158,6 @@ public sealed class LocalModelProviderHeadlessTests
     [AvaloniaFact, Trait("Suite", "Headless")]
     public async Task ClosingMainWindowCancelsAnActiveProviderRequest()
     {
-        WorkspaceWindowSmokeTests.SetupHeadless();
         var modules = WorkspaceViewModelFixture.Create();
         var provider = new ControlledProvider { BlockConnection = true };
         var viewModel = new LocalModelProviderViewModel(new TextModelProviderCatalog([provider]));
@@ -196,7 +193,6 @@ public sealed class LocalModelProviderHeadlessTests
     [AvaloniaFact, Trait("Suite", "Headless")]
     public async Task ExplicitControlsSelectAndTestOnlyTheBoundSyntheticLocalProvider()
     {
-        WorkspaceWindowSmokeTests.SetupHeadless();
         var provider = new ControlledProvider();
         var viewModel = new LocalModelProviderViewModel(new TextModelProviderCatalog([provider]));
         var view = new LocalModelProviderView { ViewModel = viewModel, DataContext = viewModel };

@@ -12,7 +12,7 @@ public sealed class ImportMarkdownSourceTests
         var grants = new FakeGrants(events);
         var index = new FakeIndexer(events);
 
-        var result = await source.ExecuteAsync("workspace", "/workspace", "/source", grants, index);
+        var result = await source.ExecuteAsync("workspace", "/workspace", "/source", grants, index, TestContext.Current.CancellationToken);
 
         Assert.Equal(["read-grants", "scan", "read-grants", "grant", "index"], events);
         Assert.Equal(SourceImportDisposition.GrantCommittedIndexed, result.Disposition);
@@ -30,7 +30,7 @@ public sealed class ImportMarkdownSourceTests
         var events = new List<string>();
         var partial = new MarkdownScanResult(status, [new("partial.md", "partial")], "safe", "/source");
         var result = await new ImportMarkdownSource(new FakeScanner(partial, events)).ExecuteAsync(
-            "workspace", "/workspace", "/source", new FakeGrants(events), new FakeIndexer(events));
+            "workspace", "/workspace", "/source", new FakeGrants(events), new FakeIndexer(events), TestContext.Current.CancellationToken);
 
         Assert.DoesNotContain("grant", events);
         Assert.Empty(result.Documents);
@@ -91,7 +91,7 @@ public sealed class ImportMarkdownSourceTests
         var events = new List<string>();
         var scan = new MarkdownScanResult(ScanStatus.Complete, [new("foreign.md", "synthetic")], SourcePath: scanRoot);
         var result = await new ImportMarkdownSource(new FakeScanner(scan, events)).ExecuteAsync(
-            "workspace", "/workspace", "/source", new FakeGrants(events), new FakeIndexer(events));
+            "workspace", "/workspace", "/source", new FakeGrants(events), new FakeIndexer(events), TestContext.Current.CancellationToken);
 
         Assert.Equal(SourceImportDisposition.ScanRejected, result.Disposition);
         Assert.Empty(result.Documents);
@@ -105,7 +105,7 @@ public sealed class ImportMarkdownSourceTests
         var events = new List<string>();
         var result = await new ImportMarkdownSource(new FakeScanner(
             new MarkdownScanResult(ScanStatus.Complete, [new("foreign.md", "synthetic")], SourcePath: "/other"), events))
-            .ExecuteAsync(null, null, "/source", null, null);
+            .ExecuteAsync(null, null, "/source", null, null, TestContext.Current.CancellationToken);
         Assert.Equal(SourceImportDisposition.ScanRejected, result.Disposition);
         Assert.Empty(result.Documents);
     }
@@ -117,7 +117,7 @@ public sealed class ImportMarkdownSourceTests
         var grants = new FakeGrants(events);
         var scanner = new FakeScanner(Complete("/source/child"), events, () => grants.Grants.Add(new("late", "/source", true)));
         var result = await new ImportMarkdownSource(scanner).ExecuteAsync(
-            "workspace", "/workspace", "/source/child", grants, new FakeIndexer(events));
+            "workspace", "/workspace", "/source/child", grants, new FakeIndexer(events), TestContext.Current.CancellationToken);
 
         Assert.Equal(SourceImportDisposition.OverlapRejected, result.Disposition);
         Assert.DoesNotContain("grant", events);
@@ -132,7 +132,7 @@ public sealed class ImportMarkdownSourceTests
         var grants = new FakeGrants(events);
         var index = new FakeIndexer(events, unexpected: true);
         var result = await new ImportMarkdownSource(new FakeScanner(Complete("/source"), events)).ExecuteAsync(
-            "workspace", "/workspace", "/source", grants, index);
+            "workspace", "/workspace", "/source", grants, index, TestContext.Current.CancellationToken);
 
         Assert.Single(grants.Grants, grant => grant.IsEnabled);
         Assert.Equal(SourceImportDisposition.GrantCommittedIndexUnexpectedFailure, result.Disposition);
@@ -158,7 +158,7 @@ public sealed class ImportMarkdownSourceTests
         Assert.Equal(["read-grants", "scan", "read-grants", "grant", "index"], events);
 
         index.Fail = false;
-        var retry = await source.ExecuteAsync("workspace", "/workspace", "/source", grants, index);
+        var retry = await source.ExecuteAsync("workspace", "/workspace", "/source", grants, index, TestContext.Current.CancellationToken);
         Assert.Equal(SourceImportDisposition.AlreadyGrantedIndexed, retry.Disposition);
         Assert.Equal("index", events[^1]);
     }
@@ -169,7 +169,7 @@ public sealed class ImportMarkdownSourceTests
         var events = new List<string>();
         var docs = Complete("/source").Documents;
         var result = await new ImportMarkdownSource(new FakeScanner(Complete("/source"), events)).ExecuteAsync(
-            null, null, "/source", null, null);
+            null, null, "/source", null, null, TestContext.Current.CancellationToken);
 
         Assert.Equal(SourceImportDisposition.Preview, result.Disposition);
         Assert.Equal(docs, result.Documents);
@@ -183,19 +183,19 @@ public sealed class ImportMarkdownSourceTests
         var source = new ImportMarkdownSource(new FakeScanner(Complete("/workspace/source"), events));
         var grants = new FakeGrants(events, [new("existing", "/other", true)]);
         var index = new FakeIndexer(events);
-        var workspaceOverlap = await source.ExecuteAsync("workspace", "/workspace", "/workspace/source", grants, index);
+        var workspaceOverlap = await source.ExecuteAsync("workspace", "/workspace", "/workspace/source", grants, index, TestContext.Current.CancellationToken);
         Assert.Equal(SourceImportDisposition.OverlapRejected, workspaceOverlap.Disposition);
         Assert.DoesNotContain("scan", events);
 
         grants.Grants.Clear();
         grants.Grants.Add(new("other", "/shared", true));
-        var sourceOverlap = await source.ExecuteAsync("workspace", "/unrelated-workspace", "/shared/child", grants, index);
+        var sourceOverlap = await source.ExecuteAsync("workspace", "/unrelated-workspace", "/shared/child", grants, index, TestContext.Current.CancellationToken);
         Assert.Equal(SourceImportDisposition.OverlapRejected, sourceOverlap.Disposition);
         Assert.DoesNotContain("scan", events);
 
         grants.Grants.Clear();
         grants.Grants.Add(new("existing", "/workspace/source", true));
-        var duplicate = await source.ExecuteAsync("workspace", "/unrelated-workspace", "/workspace/source", grants, index);
+        var duplicate = await source.ExecuteAsync("workspace", "/unrelated-workspace", "/workspace/source", grants, index, TestContext.Current.CancellationToken);
         Assert.Equal(SourceImportDisposition.AlreadyGrantedIndexed, duplicate.Disposition);
         Assert.DoesNotContain("grant", events);
     }
@@ -207,7 +207,7 @@ public sealed class ImportMarkdownSourceTests
         var grants = new FakeGrants(events, [new("prior", "/source", false)]);
         var index = new FakeIndexer(events);
         var result = await new ImportMarkdownSource(new FakeScanner(Complete("/source"), events)).ExecuteAsync(
-            "chosen-workspace", "/workspace", "/source", grants, index);
+            "chosen-workspace", "/workspace", "/source", grants, index, TestContext.Current.CancellationToken);
 
         Assert.Equal("prior", result.SourceId);
         Assert.Equal("chosen-workspace", grants.WorkspaceId);
@@ -240,7 +240,7 @@ public sealed class ImportMarkdownSourceTests
         var selected = root.ToUpperInvariant();
         var grants = new FakeGrants(events, [new("existing", root, true)]);
         var result = await new ImportMarkdownSource(new FakeScanner(Complete(selected), events)).ExecuteAsync(
-            "workspace", Path.Combine(Path.GetTempPath(), "OtherWorkspace"), selected, grants, new FakeIndexer(events));
+            "workspace", Path.Combine(Path.GetTempPath(), "OtherWorkspace"), selected, grants, new FakeIndexer(events), TestContext.Current.CancellationToken);
 
         if (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS())
         {
@@ -261,7 +261,7 @@ public sealed class ImportMarkdownSourceTests
         var workspaceRoot = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "MaiksB", "Workspace"));
         var selected = Path.Combine(workspaceRoot.ToUpperInvariant(), "source");
         var result = await new ImportMarkdownSource(new FakeScanner(Complete(selected), events)).ExecuteAsync(
-            "workspace", workspaceRoot, selected, new FakeGrants(events), new FakeIndexer(events));
+            "workspace", workspaceRoot, selected, new FakeGrants(events), new FakeIndexer(events), TestContext.Current.CancellationToken);
 
         if (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS())
         {

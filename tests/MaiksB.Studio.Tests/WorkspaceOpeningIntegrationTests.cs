@@ -21,17 +21,17 @@ public sealed class WorkspaceOpeningIntegrationTests
 
             var identity = Assert.Single(identities.Select(item => item.Id.Value).Distinct(StringComparer.Ordinal));
             Assert.All(identities, item => Assert.Equal(root, item.Root));
-            Assert.Equal(identity, (await File.ReadAllTextAsync(Path.Combine(root, ".maiksb-workspace-id"))).Trim());
+            Assert.Equal(identity, (await File.ReadAllTextAsync(Path.Combine(root, ".maiksb-workspace-id"), cancellationToken: TestContext.Current.CancellationToken)).Trim());
             Assert.True(File.Exists(Path.Combine(root, ".maiksb-workspace-id.lock")));
             Assert.Empty(Directory.EnumerateFiles(root, ".maiksb-workspace-id.*.tmp"));
 
             var openWorkspace = CreateOpenWorkspace();
-            await using var first = await openWorkspace.PrepareAsync(root);
+            await using var first = await openWorkspace.PrepareAsync(root, cancellationToken: TestContext.Current.CancellationToken);
             var firstSessionId = first.Resources.Session.Id;
             Assert.Equal(identity, firstSessionId);
             Assert.True(File.Exists(Path.Combine(root, identity, "workspace.sqlite")));
             Assert.True(File.Exists(Path.Combine(root, identity, "index.sqlite")));
-            await using var reopened = await openWorkspace.PrepareAsync(root);
+            await using var reopened = await openWorkspace.PrepareAsync(root, cancellationToken: TestContext.Current.CancellationToken);
             Assert.Equal(firstSessionId, reopened.Resources.Session.Id);
 
             // Repeat first-publication races on fresh roots so callers exercise both marker-missing
@@ -46,7 +46,7 @@ public sealed class WorkspaceOpeningIntegrationTests
                     var concurrentIdentity = Assert.Single(concurrent.Select(item => item.Id.Value).Distinct(StringComparer.Ordinal));
                     Assert.All(concurrent, item => Assert.Equal(competingRoot, item.Root));
                     Assert.Equal(concurrentIdentity,
-                        (await File.ReadAllTextAsync(Path.Combine(competingRoot, ".maiksb-workspace-id"))).Trim());
+                        (await File.ReadAllTextAsync(Path.Combine(competingRoot, ".maiksb-workspace-id"), cancellationToken: TestContext.Current.CancellationToken)).Trim());
                     Assert.Empty(Directory.EnumerateFiles(competingRoot, ".maiksb-workspace-id.*.tmp"));
                 }
                 finally { Directory.Delete(competingRoot, recursive: true); }
@@ -63,24 +63,24 @@ public sealed class WorkspaceOpeningIntegrationTests
         try
         {
             var id = WorkspaceId.Create();
-            var store = await WorkspaceStore.OpenAsync(root, id);
-            await store.SetAsync("preserve", "synthetic-value");
+            var store = await WorkspaceStore.OpenAsync(root, id, cancellationToken: TestContext.Current.CancellationToken);
+            await store.SetAsync("preserve", "synthetic-value", cancellationToken: TestContext.Current.CancellationToken);
             var workspaceFile = store.WorkspaceFilePath;
-            var before = await File.ReadAllBytesAsync(workspaceFile);
+            var before = await File.ReadAllBytesAsync(workspaceFile, cancellationToken: TestContext.Current.CancellationToken);
             Assert.False(File.Exists(Path.Combine(root, ".maiksb-workspace-id")));
 
             await Assert.ThrowsAsync<WorkspaceOpenRejectedException>(() => new WorkspaceIdentityResolver()
                 .ResolveAsync(root, CancellationToken.None));
 
-            Assert.Equal(before, await File.ReadAllBytesAsync(workspaceFile));
+            Assert.Equal(before, await File.ReadAllBytesAsync(workspaceFile, cancellationToken: TestContext.Current.CancellationToken));
             Assert.False(File.Exists(Path.Combine(root, ".maiksb-workspace-id")));
             Assert.False(File.Exists(Path.Combine(root, ".maiksb-workspace-id.lock")));
 
             // A stale non-authoritative lock sidecar does not turn marker-less stores into an adoptable workspace.
-            await File.WriteAllTextAsync(Path.Combine(root, ".maiksb-workspace-id.lock"), string.Empty);
+            await File.WriteAllTextAsync(Path.Combine(root, ".maiksb-workspace-id.lock"), string.Empty, cancellationToken: TestContext.Current.CancellationToken);
             await Assert.ThrowsAsync<WorkspaceOpenRejectedException>(() => new WorkspaceIdentityResolver()
                 .ResolveAsync(root, CancellationToken.None));
-            Assert.Equal(before, await File.ReadAllBytesAsync(workspaceFile));
+            Assert.Equal(before, await File.ReadAllBytesAsync(workspaceFile, cancellationToken: TestContext.Current.CancellationToken));
             Assert.False(File.Exists(Path.Combine(root, ".maiksb-workspace-id")));
         }
         finally { Directory.Delete(root, recursive: true); }
@@ -94,27 +94,27 @@ public sealed class WorkspaceOpeningIntegrationTests
         try
         {
             var marker = Path.Combine(root, ".maiksb-workspace-id");
-            await File.WriteAllTextAsync(marker, "../not-an-id");
+            await File.WriteAllTextAsync(marker, "../not-an-id", cancellationToken: TestContext.Current.CancellationToken);
             await Assert.ThrowsAsync<WorkspaceOpenRejectedException>(() => new WorkspaceIdentityResolver()
                 .ResolveAsync(root, CancellationToken.None));
-            Assert.Equal("../not-an-id", await File.ReadAllTextAsync(marker));
+            Assert.Equal("../not-an-id", await File.ReadAllTextAsync(marker, cancellationToken: TestContext.Current.CancellationToken));
             Assert.Empty(Directory.EnumerateDirectories(root));
 
             File.Delete(marker);
             var originalId = WorkspaceId.Create();
             var foreignId = WorkspaceId.Create();
-            var original = await WorkspaceStore.OpenAsync(root, originalId);
-            await original.SetAsync("foreign", "must-remain-byte-identical");
+            var original = await WorkspaceStore.OpenAsync(root, originalId, cancellationToken: TestContext.Current.CancellationToken);
+            await original.SetAsync("foreign", "must-remain-byte-identical", cancellationToken: TestContext.Current.CancellationToken);
             var foreignDirectory = Path.Combine(root, foreignId.Value);
             Directory.CreateDirectory(foreignDirectory);
             var foreignWorkspaceFile = Path.Combine(foreignDirectory, "workspace.sqlite");
             File.Copy(original.WorkspaceFilePath, foreignWorkspaceFile);
-            var before = await File.ReadAllBytesAsync(foreignWorkspaceFile);
-            await File.WriteAllTextAsync(marker, foreignId.Value);
+            var before = await File.ReadAllBytesAsync(foreignWorkspaceFile, cancellationToken: TestContext.Current.CancellationToken);
+            await File.WriteAllTextAsync(marker, foreignId.Value, cancellationToken: TestContext.Current.CancellationToken);
 
-            await Assert.ThrowsAsync<WorkspaceOpenRejectedException>(() => CreateOpenWorkspace().PrepareAsync(root));
+            await Assert.ThrowsAsync<WorkspaceOpenRejectedException>(() => CreateOpenWorkspace().PrepareAsync(root, cancellationToken: TestContext.Current.CancellationToken));
 
-            Assert.Equal(before, await File.ReadAllBytesAsync(foreignWorkspaceFile));
+            Assert.Equal(before, await File.ReadAllBytesAsync(foreignWorkspaceFile, cancellationToken: TestContext.Current.CancellationToken));
             Assert.False(File.Exists(Path.Combine(foreignDirectory, "index.sqlite")));
         }
         finally { Directory.Delete(root, recursive: true); }
@@ -150,17 +150,17 @@ public sealed class WorkspaceOpeningIntegrationTests
         {
             var expected = WorkspaceId.Create();
             var validMarker = Path.Combine(validRoot, ".maiksb-workspace-id");
-            await File.WriteAllTextAsync(validMarker, expected.Value + "\r\n");
+            await File.WriteAllTextAsync(validMarker, expected.Value + "\r\n", cancellationToken: TestContext.Current.CancellationToken);
             var resolved = await new WorkspaceIdentityResolver().ResolveAsync(validRoot, CancellationToken.None);
             Assert.Equal(expected, resolved.Id);
             Assert.False(File.Exists(Path.Combine(validRoot, ".maiksb-workspace-id.lock")));
 
             var oversizedMarker = Path.Combine(oversizedRoot, ".maiksb-workspace-id");
             var bytes = System.Text.Encoding.UTF8.GetBytes(expected.Value + new string(' ', 256));
-            await File.WriteAllBytesAsync(oversizedMarker, bytes);
+            await File.WriteAllBytesAsync(oversizedMarker, bytes, cancellationToken: TestContext.Current.CancellationToken);
             await Assert.ThrowsAsync<WorkspaceOpenRejectedException>(() => new WorkspaceIdentityResolver()
                 .ResolveAsync(oversizedRoot, CancellationToken.None));
-            Assert.Equal(bytes, await File.ReadAllBytesAsync(oversizedMarker));
+            Assert.Equal(bytes, await File.ReadAllBytesAsync(oversizedMarker, cancellationToken: TestContext.Current.CancellationToken));
             Assert.False(File.Exists(Path.Combine(oversizedRoot, ".maiksb-workspace-id.lock")));
         }
         finally
@@ -180,7 +180,7 @@ public sealed class WorkspaceOpeningIntegrationTests
         try
         {
             var id = WorkspaceId.Create();
-            var store = await WorkspaceStore.OpenAsync(workspaceRoot, id);
+            var store = await WorkspaceStore.OpenAsync(workspaceRoot, id, cancellationToken: TestContext.Current.CancellationToken);
             var grant = new SourceGrant(WorkspaceId.Create().Value, sourceRoot, true);
             await ((ISourceGrantStore)store).GrantSourceAsync(id.Value, grant.SourceId, sourceRoot, CancellationToken.None);
             var scanner = new DelayedScanner();
@@ -192,7 +192,7 @@ public sealed class WorkspaceOpeningIntegrationTests
             resources.Activate();
             resources.Activate();
             reconciler.SignalForReconciliation();
-            await scanner.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await scanner.Started.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken: TestContext.Current.CancellationToken);
             Assert.Equal(1, scanner.Calls);
 
             var stop = resources.StopWatchersAsync().AsTask();
@@ -202,7 +202,7 @@ public sealed class WorkspaceOpeningIntegrationTests
             reconciler.SignalForReconciliation();
             Assert.Equal(1, scanner.Calls);
             scanner.Complete(new MarkdownScanResult(ScanStatus.Cancelled, Array.Empty<MarkdownDocument>(), "cancelled", sourceRoot));
-            await Task.WhenAll(stop, dispose).WaitAsync(TimeSpan.FromSeconds(5));
+            await Task.WhenAll(stop, dispose).WaitAsync(TimeSpan.FromSeconds(5), cancellationToken: TestContext.Current.CancellationToken);
             Assert.True(resources.IsDisposed);
             Assert.Equal(1, scanner.Calls);
         }
@@ -219,7 +219,7 @@ public sealed class WorkspaceOpeningIntegrationTests
         try
         {
             var id = WorkspaceId.Create();
-            var store = await WorkspaceStore.OpenAsync(workspaceRoot, id);
+            var store = await WorkspaceStore.OpenAsync(workspaceRoot, id, cancellationToken: TestContext.Current.CancellationToken);
             var grant = new SourceGrant(WorkspaceId.Create().Value, sourceRoot, true);
             await ((ISourceGrantStore)store).GrantSourceAsync(id.Value, grant.SourceId, sourceRoot, CancellationToken.None);
             var scanner = new DelayedScanner();

@@ -3,6 +3,7 @@
              xmlns:vm="using:MaiksB.Studio.ViewModels"
              xmlns:bookmark="using:MaiksB.Studio.Core.Bookmarks"
              x:Class="MaiksB.Studio.Views.BookmarkView"
+             x:TypeArguments="vm:BookmarkViewModel"
              x:DataType="vm:BookmarkViewModel">
   <StackPanel Spacing="8">
     <TextBlock FontSize="18" FontWeight="SemiBold" Text="{Binding Copy.Heading}" />
@@ -21,10 +22,10 @@
         </DataTemplate>
       </ListBox.ItemTemplate>
     </ListBox>
-    <StackPanel Orientation="Horizontal" Spacing="6">
+    <WrapPanel Orientation="Horizontal" ItemSpacing="6" LineSpacing="6">
       <Button x:Name="OpenBookmarkButton" Command="{Binding OpenCommand}" Content="{Binding Copy.Open}" />
       <Button x:Name="RemoveBookmarkButton" Command="{Binding RemoveCommand}" Content="{Binding Copy.Remove}" />
-    </StackPanel>
+    </WrapPanel>
     <TextBlock x:Name="BookmarkStatus" Text="{Binding Status}" TextWrapping="Wrap" />
   </StackPanel>
 </UserControl>

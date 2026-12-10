@@ -10,7 +10,7 @@ using MaiksB.Studio.Core.Sources;
 using MaiksB.Studio.Core.Bookmarks;
 using MaiksB.Studio.Views;
 using System.Runtime.ExceptionServices;
-using ReactiveUI;
+using ReactiveUI.Reactive;
 using MaiksB.Studio.Core.Models;
 using MaiksB.Studio.Infrastructure.Models;
 

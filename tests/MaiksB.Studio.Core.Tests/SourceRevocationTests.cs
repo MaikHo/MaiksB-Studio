@@ -18,9 +18,9 @@ public sealed class SourceRevocationTests
         var useCase = new RevokeSource();
         var publications = 0;
 
-        var wrongOwner = await useCase.ExecuteAsync(session, owner, Grant, _ => { publications++; return Task.CompletedTask; });
+        var wrongOwner = await useCase.ExecuteAsync(session, owner, Grant, _ => { publications++; return Task.CompletedTask; }, TestContext.Current.CancellationToken);
         var wrongRoot = await useCase.ExecuteAsync(session, new FakeOwner(session), Grant with { Root = "/sources/other" },
-            _ => { publications++; return Task.CompletedTask; });
+            _ => { publications++; return Task.CompletedTask; }, TestContext.Current.CancellationToken);
 
         Assert.False(wrongOwner.ScopeMatched);
         Assert.False(wrongRoot.ScopeMatched);
@@ -50,15 +50,15 @@ public sealed class SourceRevocationTests
         {
             events.Add("ui-hide");
             return Task.CompletedTask;
-        });
-        await drainStarted.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        }, TestContext.Current.CancellationToken);
+        await drainStarted.Task.WaitAsync(TimeSpan.FromSeconds(3), TestContext.Current.CancellationToken);
 
         Assert.Equal(new[] { "read-grants", "disable", "ui-hide", "drain" }, events);
         Assert.False(operation.IsCompleted);
         Assert.DoesNotContain("cleanup", events);
 
         releaseDrain.TrySetResult();
-        var result = await operation.WaitAsync(TimeSpan.FromSeconds(3));
+        var result = await operation.WaitAsync(TimeSpan.FromSeconds(3), TestContext.Current.CancellationToken);
 
         Assert.Equal(SourceRevocationCommitState.Confirmed, result.CommitState);
         Assert.Equal(SourceRevocationCleanupState.Completed, result.CleanupState);
@@ -73,7 +73,7 @@ public sealed class SourceRevocationTests
         var publications = 0;
 
         var result = await new RevokeSource().ExecuteAsync(session, owner, Grant,
-            _ => { publications++; return Task.CompletedTask; });
+            _ => { publications++; return Task.CompletedTask; }, TestContext.Current.CancellationToken);
 
         Assert.Equal(SourceRevocationCommitState.NotCommitted, result.CommitState);
         Assert.Equal(SourceRevocationFailureKind.ExpectedPersistence, result.FailureKind);
@@ -97,7 +97,7 @@ public sealed class SourceRevocationTests
         SourceRevocationCommitState? published = null;
 
         var result = await new RevokeSource().ExecuteAsync(session, owner, Grant,
-            state => { published = state; return Task.CompletedTask; });
+            state => { published = state; return Task.CompletedTask; }, TestContext.Current.CancellationToken);
 
         Assert.Equal(SourceRevocationCommitState.Unknown, result.CommitState);
         Assert.Equal(SourceRevocationCommitState.Unknown, published);
@@ -117,7 +117,7 @@ public sealed class SourceRevocationTests
         };
         var owner = new FakeOwner(session);
 
-        var result = await new RevokeSource().ExecuteAsync(session, owner, Grant, _ => Task.CompletedTask);
+        var result = await new RevokeSource().ExecuteAsync(session, owner, Grant, _ => Task.CompletedTask, TestContext.Current.CancellationToken);
 
         Assert.Equal(SourceRevocationCommitState.Confirmed, result.CommitState);
         Assert.Equal(SourceRevocationCleanupState.Pending, result.CleanupState);
@@ -156,8 +156,8 @@ public sealed class SourceRevocationTests
         var owner = new FakeOwner(session);
         var useCase = new RevokeSource();
 
-        var first = await useCase.ExecuteAsync(session, owner, Grant with { IsEnabled = false }, _ => Task.CompletedTask);
-        var second = await useCase.ExecuteAsync(session, owner, Grant with { IsEnabled = false }, _ => Task.CompletedTask);
+        var first = await useCase.ExecuteAsync(session, owner, Grant with { IsEnabled = false }, _ => Task.CompletedTask, TestContext.Current.CancellationToken);
+        var second = await useCase.ExecuteAsync(session, owner, Grant with { IsEnabled = false }, _ => Task.CompletedTask, TestContext.Current.CancellationToken);
         Assert.Equal(SourceRevocationCommitState.AlreadyDisabled, first.CommitState);
         Assert.Equal(SourceRevocationCleanupState.Completed, first.CleanupState);
         Assert.Equal(SourceRevocationCleanupState.Completed, second.CleanupState);
@@ -170,7 +170,7 @@ public sealed class SourceRevocationTests
             return Task.CompletedTask;
         });
         var reauthorized = await useCase.ExecuteAsync(reauthorizedSession, reauthorizedOwner,
-            Grant with { IsEnabled = false }, _ => Task.CompletedTask);
+            Grant with { IsEnabled = false }, _ => Task.CompletedTask, TestContext.Current.CancellationToken);
         Assert.Equal(SourceRevocationCleanupState.SkippedAfterReauthorization, reauthorized.CleanupState);
         Assert.DoesNotContain("cleanup", reauthorizedSession.Events);
     }
@@ -184,7 +184,7 @@ public sealed class SourceRevocationTests
         var owner = new FakeOwner(session);
 
         var result = await new RevokeSource().ExecuteAsync(session, owner, Grant with { IsEnabled = false },
-            _ => Task.CompletedTask);
+            _ => Task.CompletedTask, TestContext.Current.CancellationToken);
 
         Assert.Equal(SourceRevocationCleanupState.SkippedAfterReauthorization, result.CleanupState);
         Assert.Equal(SourceRevocationCommitState.AlreadyDisabled, result.CommitState);

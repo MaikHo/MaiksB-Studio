@@ -1,13 +1,13 @@
-using Avalonia.ReactiveUI;
+using ReactiveUI.Avalonia.Reactive;
 using Avalonia.Markup.Xaml;
 using Avalonia.Controls;
 using Avalonia.Styling;
 using MaiksB.Studio.Sources;
 using MaiksB.Studio.ViewModels;
 using MaiksB.Studio.Views;
-using ReactiveUI;
+using ReactiveUI.Reactive;
+using ReactiveUI.Primitives.Reactive;
 using System.Reactive.Disposables;
-using System.Reactive.Linq;
 using System.Diagnostics;
 
 namespace MaiksB.Studio;

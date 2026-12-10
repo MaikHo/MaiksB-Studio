@@ -26,29 +26,29 @@ public sealed class WorkspaceRestoreProbeTests
         try
         {
             var workspaceId = WorkspaceId.Create();
-            var live = await WorkspaceStore.OpenAsync(liveRoot, workspaceId);
-            await live.SetAsync("profile", "snapshot-value");
+            var live = await WorkspaceStore.OpenAsync(liveRoot, workspaceId, cancellationToken: TestContext.Current.CancellationToken);
+            await live.SetAsync("profile", "snapshot-value", cancellationToken: TestContext.Current.CancellationToken);
             var inheritedSourceId = Guid.NewGuid().ToString("N");
-            await live.GrantSourceAsync(inheritedSourceId, Path.Combine(root, "old-source-root"));
-            await live.SetIndexEntryAsync("old-index-only", "must-not-be-restored");
+            await live.GrantSourceAsync(inheritedSourceId, Path.Combine(root, "old-source-root"), cancellationToken: TestContext.Current.CancellationToken);
+            await live.SetIndexEntryAsync("old-index-only", "must-not-be-restored", cancellationToken: TestContext.Current.CancellationToken);
 
             var snapshot = await new CreateWorkspaceSnapshot().ExecuteAsync(workspaceId,
-                (IWorkspaceSnapshotStore)live, snapshotPath);
+                (IWorkspaceSnapshotStore)live, snapshotPath, cancellationToken: TestContext.Current.CancellationToken);
             Assert.Equal(WorkspaceSnapshotStatus.Created, snapshot.Status);
 
-            var originalWorkspaceBytes = await File.ReadAllBytesAsync(live.WorkspaceFilePath);
-            var snapshotBytes = await File.ReadAllBytesAsync(snapshotPath);
+            var originalWorkspaceBytes = await File.ReadAllBytesAsync(live.WorkspaceFilePath, cancellationToken: TestContext.Current.CancellationToken);
+            var snapshotBytes = await File.ReadAllBytesAsync(snapshotPath, cancellationToken: TestContext.Current.CancellationToken);
             Assert.True(IsValidWorkspaceSnapshotReadOnly(snapshotPath, workspaceId));
-            Assert.Equal(snapshotBytes, await File.ReadAllBytesAsync(snapshotPath));
+            Assert.Equal(snapshotBytes, await File.ReadAllBytesAsync(snapshotPath, cancellationToken: TestContext.Current.CancellationToken));
 
             // An already populated target models current state. Every rejection below must leave both roles byte-identical.
-            var existing = await WorkspaceStore.OpenAsync(existingRoot, workspaceId);
-            await existing.SetAsync("profile", "keep-current-value");
-            await existing.SetIndexEntryAsync("existing-index", "keep-derived-state");
+            var existing = await WorkspaceStore.OpenAsync(existingRoot, workspaceId, cancellationToken: TestContext.Current.CancellationToken);
+            await existing.SetAsync("profile", "keep-current-value", cancellationToken: TestContext.Current.CancellationToken);
+            await existing.SetIndexEntryAsync("existing-index", "keep-derived-state", cancellationToken: TestContext.Current.CancellationToken);
             var existingWorkspacePath = existing.WorkspaceFilePath;
             var existingIndexPath = Path.Combine(existingRoot, workspaceId.Value, "index.sqlite");
-            var existingWorkspaceBytes = await File.ReadAllBytesAsync(existingWorkspacePath);
-            var existingIndexBytes = await File.ReadAllBytesAsync(existingIndexPath);
+            var existingWorkspaceBytes = await File.ReadAllBytesAsync(existingWorkspacePath, cancellationToken: TestContext.Current.CancellationToken);
+            var existingIndexBytes = await File.ReadAllBytesAsync(existingIndexPath, cancellationToken: TestContext.Current.CancellationToken);
 
             Assert.Equal(RestoreProbeDisposition.ExistingTarget,
                 await RestoreProbeAsync(snapshotPath, workspaceId, existingRoot));
@@ -62,7 +62,7 @@ public sealed class WorkspaceRestoreProbeTests
                 await RestoreProbeAsync(wrongRolePath, workspaceId, existingRoot));
 
             var incompletePath = Path.Combine(root, "incomplete.sqlite");
-            await File.WriteAllBytesAsync(incompletePath, snapshotBytes[..Math.Min(96, snapshotBytes.Length)]);
+            await File.WriteAllBytesAsync(incompletePath, snapshotBytes[..Math.Min(96, snapshotBytes.Length)], cancellationToken: TestContext.Current.CancellationToken);
             Assert.Equal(RestoreProbeDisposition.Rejected,
                 await RestoreProbeAsync(incompletePath, workspaceId, existingRoot));
 
@@ -87,19 +87,19 @@ public sealed class WorkspaceRestoreProbeTests
                 command.CommandText = "PRAGMA user_version = 999;";
                 command.ExecuteNonQuery();
             }
-            var futureSchemaBytes = await File.ReadAllBytesAsync(futureSchemaPath);
+            var futureSchemaBytes = await File.ReadAllBytesAsync(futureSchemaPath, cancellationToken: TestContext.Current.CancellationToken);
             var futureTargetRoot = Path.Combine(root, "future-schema-target");
             Assert.Equal(RestoreProbeDisposition.Rejected,
                 await RestoreProbeAsync(futureSchemaPath, workspaceId, futureTargetRoot));
             Assert.False(Directory.Exists(futureTargetRoot));
             Assert.Empty(Directory.EnumerateFileSystemEntries(root,
                 Path.GetFileName(futureTargetRoot) + ".restore-staging-*"));
-            Assert.Equal(futureSchemaBytes, await File.ReadAllBytesAsync(futureSchemaPath));
+            Assert.Equal(futureSchemaBytes, await File.ReadAllBytesAsync(futureSchemaPath, cancellationToken: TestContext.Current.CancellationToken));
 
-            Assert.Equal(existingWorkspaceBytes, await File.ReadAllBytesAsync(existingWorkspacePath));
-            Assert.Equal(existingIndexBytes, await File.ReadAllBytesAsync(existingIndexPath));
-            Assert.Equal(originalWorkspaceBytes, await File.ReadAllBytesAsync(live.WorkspaceFilePath));
-            Assert.Equal(snapshotBytes, await File.ReadAllBytesAsync(snapshotPath));
+            Assert.Equal(existingWorkspaceBytes, await File.ReadAllBytesAsync(existingWorkspacePath, cancellationToken: TestContext.Current.CancellationToken));
+            Assert.Equal(existingIndexBytes, await File.ReadAllBytesAsync(existingIndexPath, cancellationToken: TestContext.Current.CancellationToken));
+            Assert.Equal(originalWorkspaceBytes, await File.ReadAllBytesAsync(live.WorkspaceFilePath, cancellationToken: TestContext.Current.CancellationToken));
+            Assert.Equal(snapshotBytes, await File.ReadAllBytesAsync(snapshotPath, cancellationToken: TestContext.Current.CancellationToken));
 
             // This probe clones into an unmarked, separate test root with the embedded ID intact.
             // It deliberately does not call OpenWorkspace or create resources/watchers.
@@ -107,9 +107,9 @@ public sealed class WorkspaceRestoreProbeTests
             Assert.Equal(RestoreProbeDisposition.Restored, restored);
             Assert.False(File.Exists(Path.Combine(restoredRoot, ".maiksb-workspace-id")));
 
-            var target = await WorkspaceStore.OpenAsync(restoredRoot, workspaceId);
-            Assert.Equal("snapshot-value", await target.GetAsync("profile"));
-            Assert.Null(await target.GetIndexEntryAsync("old-index-only"));
+            var target = await WorkspaceStore.OpenAsync(restoredRoot, workspaceId, cancellationToken: TestContext.Current.CancellationToken);
+            Assert.Equal("snapshot-value", await target.GetAsync("profile", cancellationToken: TestContext.Current.CancellationToken));
+            Assert.Null(await target.GetIndexEntryAsync("old-index-only", cancellationToken: TestContext.Current.CancellationToken));
             var inheritedGrants = await ((ISourceGrantStore)target).GetSourceGrantsAsync(workspaceId.Value,
                 CancellationToken.None);
             Assert.False(Assert.Single(inheritedGrants).IsEnabled);
@@ -118,19 +118,19 @@ public sealed class WorkspaceRestoreProbeTests
 
             var freshSourceId = Guid.NewGuid().ToString("N");
             const string documentContent = "newly authorized restore reconstruction marker";
-            await File.WriteAllTextAsync(Path.Combine(sourceRoot, "restored.md"), documentContent);
+            await File.WriteAllTextAsync(Path.Combine(sourceRoot, "restored.md"), documentContent, cancellationToken: TestContext.Current.CancellationToken);
             var freshGrant = new SourceGrant(freshSourceId, sourceRoot, IsEnabled: true);
-            await target.GrantSourceAsync(freshGrant.SourceId, freshGrant.Root);
+            await target.GrantSourceAsync(freshGrant.SourceId, freshGrant.Root, cancellationToken: TestContext.Current.CancellationToken);
             var reconciled = await new ReconcileSource(new MarkdownSourceScanner())
-                .ExecuteAsync(target, workspaceId.Value, freshGrant);
+                .ExecuteAsync(target, workspaceId.Value, freshGrant, cancellationToken: TestContext.Current.CancellationToken);
 
             Assert.Equal(SourceReconciliationDisposition.Indexed, reconciled.Disposition);
             Assert.Equal([freshSourceId], await target.GetIndexedSourceIdsAsync(workspaceId.Value, CancellationToken.None));
             var hits = await target.SearchAsync(workspaceId.Value, "newly authorized restore reconstruction marker", 10,
                 [freshSourceId], CancellationToken.None);
             Assert.Equal("restored.md", Assert.Single(hits).RelativePath);
-            Assert.Equal(originalWorkspaceBytes, await File.ReadAllBytesAsync(live.WorkspaceFilePath));
-            Assert.Equal(snapshotBytes, await File.ReadAllBytesAsync(snapshotPath));
+            Assert.Equal(originalWorkspaceBytes, await File.ReadAllBytesAsync(live.WorkspaceFilePath, cancellationToken: TestContext.Current.CancellationToken));
+            Assert.Equal(snapshotBytes, await File.ReadAllBytesAsync(snapshotPath, cancellationToken: TestContext.Current.CancellationToken));
         }
         finally
         {

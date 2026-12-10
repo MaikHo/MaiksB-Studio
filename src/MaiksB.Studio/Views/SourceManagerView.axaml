@@ -1,10 +1,11 @@
 <rxui:ReactiveUserControl xmlns="https://github.com/avaloniaui"
                          xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-                         xmlns:rxui="using:Avalonia.ReactiveUI"
+                         xmlns:rxui="using:ReactiveUI.Avalonia.Reactive"
                          xmlns:vm="using:MaiksB.Studio.ViewModels"
                          x:Class="MaiksB.Studio.Views.SourceManagerView"
+                         x:TypeArguments="vm:SourceManagerViewModel"
                          x:DataType="vm:SourceManagerViewModel">
-  <Grid ClipToBounds="True" RowDefinitions="*,Auto,Auto" RowSpacing="4">
+  <Grid ClipToBounds="True" RowDefinitions="*,Auto" RowSpacing="4">
     <ScrollViewer x:Name="SourceManagerScrollViewer" VerticalScrollBarVisibility="Auto">
       <StackPanel Spacing="4">
         <TextBlock x:Name="SourcesHeading" Text="{Binding SourcesLabel}" FontWeight="SemiBold" />
@@ -27,7 +28,6 @@
                    IsVisible="{Binding HasOperationError}" />
       </StackPanel>
     </ScrollViewer>
-    <TextBlock Grid.Row="1" x:Name="SourceTrustNotice" Text="{Binding SourceTrustNotice}" TextWrapping="Wrap" />
-    <Button Grid.Row="2" x:Name="ImportButton" Command="{Binding ImportSourceCommand}"><TextBlock Text="{Binding ImportLabel}" /></Button>
+    <Button Grid.Row="1" x:Name="ImportButton" Command="{Binding ImportSourceCommand}"><TextBlock Text="{Binding ImportLabel}" /></Button>
   </Grid>
 </rxui:ReactiveUserControl>

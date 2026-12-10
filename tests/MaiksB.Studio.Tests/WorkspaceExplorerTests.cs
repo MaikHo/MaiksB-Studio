@@ -18,20 +18,20 @@ public sealed class WorkspaceExplorerTests
         var data = NewRoot(); var sourceRoot = NewRoot();
         try
         {
-            await File.WriteAllTextAsync(Path.Combine(sourceRoot, "note.md"), "separate boundary phrase");
+            await File.WriteAllTextAsync(Path.Combine(sourceRoot, "note.md"), "separate boundary phrase", cancellationToken: TestContext.Current.CancellationToken);
             var workspaceId = WorkspaceId.Create();
-            var store = await WorkspaceStore.OpenAsync(data, workspaceId);
+            var store = await WorkspaceStore.OpenAsync(data, workspaceId, cancellationToken: TestContext.Current.CancellationToken);
             var importer = new ImportMarkdownSource(new MarkdownSourceScanner());
 
-            var first = await importer.ExecuteAsync(workspaceId.Value, data, sourceRoot, store, new FailingIndexer());
+            var first = await importer.ExecuteAsync(workspaceId.Value, data, sourceRoot, store, new FailingIndexer(), cancellationToken: TestContext.Current.CancellationToken);
 
             Assert.Equal(SourceImportDisposition.GrantCommittedIndexPending, first.Disposition);
-            var committed = Assert.Single(await WorkspaceTestGrantReader.ReadEnabledAsync(store));
+            var committed = Assert.Single(await WorkspaceTestGrantReader.ReadEnabledAsync(store, cancellationToken: TestContext.Current.CancellationToken));
             Assert.Equal(sourceRoot, committed.Root);
             Assert.Empty(await SearchScopeAsync(store, "separate boundary"));
 
-            store = await WorkspaceStore.OpenAsync(data, workspaceId);
-            var retry = await importer.ExecuteAsync(workspaceId.Value, data, sourceRoot, store, store);
+            store = await WorkspaceStore.OpenAsync(data, workspaceId, cancellationToken: TestContext.Current.CancellationToken);
+            var retry = await importer.ExecuteAsync(workspaceId.Value, data, sourceRoot, store, store, cancellationToken: TestContext.Current.CancellationToken);
 
             Assert.Equal(SourceImportDisposition.AlreadyGrantedIndexed, retry.Disposition);
             var hit = Assert.Single(await SearchScopeAsync(store, "separate boundary"));
@@ -50,10 +50,10 @@ public sealed class WorkspaceExplorerTests
             var id = WorkspaceId.Create(); var directory = Path.Combine(data, id.Value); Directory.CreateDirectory(directory);
             CreateVersionTwo(Path.Combine(directory, "workspace.sqlite"), id.Value, "workspace", "workspace_values");
             CreateVersionTwo(Path.Combine(directory, "index.sqlite"), id.Value, "index", "index_entries");
-            var store = await WorkspaceStore.OpenAsync(data, id);
-            await File.WriteAllTextAsync(Path.Combine(source, "note.md"), "sqlite fts5 ready");
-            var sourceId = Guid.NewGuid().ToString("N"); await store.GrantSourceAsync(sourceId, source);
-            await store.IndexCompleteSourceAsync(sourceId, await CompleteScan(source));
+            var store = await WorkspaceStore.OpenAsync(data, id, cancellationToken: TestContext.Current.CancellationToken);
+            await File.WriteAllTextAsync(Path.Combine(source, "note.md"), "sqlite fts5 ready", cancellationToken: TestContext.Current.CancellationToken);
+            var sourceId = Guid.NewGuid().ToString("N"); await store.GrantSourceAsync(sourceId, source, cancellationToken: TestContext.Current.CancellationToken);
+            await store.IndexCompleteSourceAsync(sourceId, await CompleteScan(source), cancellationToken: TestContext.Current.CancellationToken);
             Assert.Single(await SearchScopeAsync(store, "fts5"));
         }
         finally { Directory.Delete(data, true); Directory.Delete(source, true); }
@@ -66,43 +66,43 @@ public sealed class WorkspaceExplorerTests
         var data = NewRoot(); var sourceA = NewRoot(); var sourceB = NewRoot();
         try
         {
-            await File.WriteAllTextAsync(Path.Combine(sourceA, "same.md"), "cobalt notebook alpha");
-            await File.WriteAllTextAsync(Path.Combine(sourceB, "same.md"), "cobalt notebook beta");
-            var a = await WorkspaceStore.OpenAsync(data, WorkspaceId.Create());
-            var b = await WorkspaceStore.OpenAsync(data, WorkspaceId.Create());
-            await a.SetAsync("authoritative", "preserve");
+            await File.WriteAllTextAsync(Path.Combine(sourceA, "same.md"), "cobalt notebook alpha", cancellationToken: TestContext.Current.CancellationToken);
+            await File.WriteAllTextAsync(Path.Combine(sourceB, "same.md"), "cobalt notebook beta", cancellationToken: TestContext.Current.CancellationToken);
+            var a = await WorkspaceStore.OpenAsync(data, WorkspaceId.Create(), cancellationToken: TestContext.Current.CancellationToken);
+            var b = await WorkspaceStore.OpenAsync(data, WorkspaceId.Create(), cancellationToken: TestContext.Current.CancellationToken);
+            await a.SetAsync("authoritative", "preserve", cancellationToken: TestContext.Current.CancellationToken);
             var idA = Guid.NewGuid().ToString("N"); var idB = Guid.NewGuid().ToString("N");
-            await a.GrantSourceAsync(idA, sourceA); await b.GrantSourceAsync(idB, sourceB);
+            await a.GrantSourceAsync(idA, sourceA, cancellationToken: TestContext.Current.CancellationToken); await b.GrantSourceAsync(idB, sourceB, cancellationToken: TestContext.Current.CancellationToken);
             var scanA = await CompleteScan(sourceA);
             var scanB = await CompleteScan(sourceB);
-            await a.IndexCompleteSourceAsync(idA, scanA); await b.IndexCompleteSourceAsync(idB, scanB);
+            await a.IndexCompleteSourceAsync(idA, scanA, cancellationToken: TestContext.Current.CancellationToken); await b.IndexCompleteSourceAsync(idB, scanB, cancellationToken: TestContext.Current.CancellationToken);
             var hitsA = await SearchScopeAsync(a, "cobalt notebook"); var hitsB = await SearchScopeAsync(b, "cobalt notebook");
             Assert.Single(hitsA); Assert.Single(hitsB);
             Assert.NotEqual(hitsA[0].SourceId, hitsB[0].SourceId);
             Assert.Equal(Path.GetFileName(Path.GetDirectoryName(a.WorkspaceFilePath)!), hitsA[0].WorkspaceId);
             Assert.NotEqual(hitsA[0].Revision, hitsB[0].Revision);
             Assert.Contains("[cobalt]", hitsA[0].Snippet);
-            await File.WriteAllTextAsync(Path.Combine(sourceA, "same.md"), "cobalt notebook revised");
+            await File.WriteAllTextAsync(Path.Combine(sourceA, "same.md"), "cobalt notebook revised", cancellationToken: TestContext.Current.CancellationToken);
             var changed = await CompleteScan(sourceA);
-            await a.IndexCompleteSourceAsync(idA, changed);
+            await a.IndexCompleteSourceAsync(idA, changed, cancellationToken: TestContext.Current.CancellationToken);
             var revised = Assert.Single(await SearchScopeAsync(a, "revised"));
             Assert.NotEqual(hitsA[0].Revision, revised.Revision);
 
-            await a.DisableSourceAsync(idA);
+            await a.DisableSourceAsync(idA, cancellationToken: TestContext.Current.CancellationToken);
             using var interrupted = new CancellationTokenSource(); interrupted.Cancel();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => a.CleanupRevokedSourceAsync(idA, interrupted.Token));
-            a = await WorkspaceStore.OpenAsync(data, WorkspaceId.Parse(await ReadWorkspaceId(a)));
+            a = await WorkspaceStore.OpenAsync(data, WorkspaceId.Parse(await ReadWorkspaceId(a)), cancellationToken: TestContext.Current.CancellationToken);
             Assert.Empty(await SearchScopeAsync(a, "revised"));
-            await a.GrantSourceAsync(idA, sourceA);
+            await a.GrantSourceAsync(idA, sourceA, cancellationToken: TestContext.Current.CancellationToken);
             Assert.Empty(await SearchScopeAsync(a, "revised"));
             var owner = new WorkspaceResourcesFactory(new MarkdownSourceScanner()).Create(a,
                 [new SourceGrant(idA, sourceA, true)], CancellationToken.None);
             var revoked = await new MaiksB.Studio.Core.Sources.RevokeSource().ExecuteAsync(a, owner,
-                new SourceGrant(idA, sourceA, true), _ => Task.CompletedTask);
+                new SourceGrant(idA, sourceA, true), _ => Task.CompletedTask, cancellationToken: TestContext.Current.CancellationToken);
             Assert.Equal(MaiksB.Studio.Core.Sources.SourceRevocationCleanupState.Completed, revoked.CleanupState);
             await owner.DisposeAsync();
             Assert.Empty(await SearchScopeAsync(a, "revised"));
-            Assert.Equal("preserve", await a.GetAsync("authoritative"));
+            Assert.Equal("preserve", await a.GetAsync("authoritative", cancellationToken: TestContext.Current.CancellationToken));
         }
         finally { Directory.Delete(data, true); Directory.Delete(sourceA, true); Directory.Delete(sourceB, true); }
     }
@@ -114,20 +114,20 @@ public sealed class WorkspaceExplorerTests
         var data = NewRoot(); var sourceA = NewRoot(); var sourceB = NewRoot();
         try
         {
-            await File.WriteAllTextAsync(Path.Combine(sourceA, "a.md"), "revocation pending private marker");
-            await File.WriteAllTextAsync(Path.Combine(sourceB, "b.md"), "other workspace preserved marker");
+            await File.WriteAllTextAsync(Path.Combine(sourceA, "a.md"), "revocation pending private marker", cancellationToken: TestContext.Current.CancellationToken);
+            await File.WriteAllTextAsync(Path.Combine(sourceB, "b.md"), "other workspace preserved marker", cancellationToken: TestContext.Current.CancellationToken);
             var idA = WorkspaceId.Create(); var idB = WorkspaceId.Create();
-            var a = await WorkspaceStore.OpenAsync(data, idA);
-            var b = await WorkspaceStore.OpenAsync(data, idB);
+            var a = await WorkspaceStore.OpenAsync(data, idA, cancellationToken: TestContext.Current.CancellationToken);
+            var b = await WorkspaceStore.OpenAsync(data, idB, cancellationToken: TestContext.Current.CancellationToken);
             var sourceIdA = Guid.NewGuid().ToString("N"); var sourceIdB = Guid.NewGuid().ToString("N");
-            await a.GrantSourceAsync(sourceIdA, sourceA);
-            await b.GrantSourceAsync(sourceIdB, sourceB);
-            await a.IndexCompleteSourceAsync(sourceIdA, await CompleteScan(sourceA));
-            await b.IndexCompleteSourceAsync(sourceIdB, await CompleteScan(sourceB));
-            await a.DisableSourceAsync(sourceIdA); // Simulates the grant commit followed by an interrupted cleanup.
+            await a.GrantSourceAsync(sourceIdA, sourceA, cancellationToken: TestContext.Current.CancellationToken);
+            await b.GrantSourceAsync(sourceIdB, sourceB, cancellationToken: TestContext.Current.CancellationToken);
+            await a.IndexCompleteSourceAsync(sourceIdA, await CompleteScan(sourceA), cancellationToken: TestContext.Current.CancellationToken);
+            await b.IndexCompleteSourceAsync(sourceIdB, await CompleteScan(sourceB), cancellationToken: TestContext.Current.CancellationToken);
+            await a.DisableSourceAsync(sourceIdA, cancellationToken: TestContext.Current.CancellationToken); // Simulates the grant commit followed by an interrupted cleanup.
 
-            a = await WorkspaceStore.OpenAsync(data, idA);
-            b = await WorkspaceStore.OpenAsync(data, idB);
+            a = await WorkspaceStore.OpenAsync(data, idA, cancellationToken: TestContext.Current.CancellationToken);
+            b = await WorkspaceStore.OpenAsync(data, idB, cancellationToken: TestContext.Current.CancellationToken);
             Assert.Empty(await SearchScopeAsync(a, "private marker"));
             Assert.Equal(sourceIdB, Assert.Single(await SearchScopeAsync(b, "preserved marker")).SourceId);
 
@@ -135,8 +135,8 @@ public sealed class WorkspaceExplorerTests
             var disabled = Assert.Single(await session.GetSourceGrantsAsync(idA.Value, CancellationToken.None), grant => !grant.IsEnabled);
             var owner = new WorkspaceResourcesFactory(new MarkdownSourceScanner()).Create(a, [], CancellationToken.None);
             var useCase = new RevokeSource();
-            var retry = await useCase.ExecuteAsync(session, owner, disabled, _ => Task.CompletedTask);
-            var repeatedRetry = await useCase.ExecuteAsync(session, owner, disabled, _ => Task.CompletedTask);
+            var retry = await useCase.ExecuteAsync(session, owner, disabled, _ => Task.CompletedTask, cancellationToken: TestContext.Current.CancellationToken);
+            var repeatedRetry = await useCase.ExecuteAsync(session, owner, disabled, _ => Task.CompletedTask, cancellationToken: TestContext.Current.CancellationToken);
             await owner.DisposeAsync();
 
             Assert.Equal(SourceRevocationCommitState.AlreadyDisabled, retry.CommitState);
@@ -156,17 +156,17 @@ public sealed class WorkspaceExplorerTests
         try
         {
             var id = WorkspaceId.Create();
-            var store = await WorkspaceStore.OpenAsync(data, id);
+            var store = await WorkspaceStore.OpenAsync(data, id, cancellationToken: TestContext.Current.CancellationToken);
             var sourceId = Guid.NewGuid().ToString("N");
-            await File.WriteAllTextAsync(Path.Combine(source, "note.md"), "old authorization content");
-            await store.GrantSourceAsync(sourceId, source);
-            await store.IndexCompleteSourceAsync(sourceId, await CompleteScan(source));
-            await store.DisableSourceAsync(sourceId);
-            await store.GrantSourceAsync(sourceId, source); // Reactivation clears old rows before enabling the same immutable ID.
-            await File.WriteAllTextAsync(Path.Combine(source, "note.md"), "new authorization content");
-            await store.IndexCompleteSourceAsync(sourceId, await CompleteScan(source));
+            await File.WriteAllTextAsync(Path.Combine(source, "note.md"), "old authorization content", cancellationToken: TestContext.Current.CancellationToken);
+            await store.GrantSourceAsync(sourceId, source, cancellationToken: TestContext.Current.CancellationToken);
+            await store.IndexCompleteSourceAsync(sourceId, await CompleteScan(source), cancellationToken: TestContext.Current.CancellationToken);
+            await store.DisableSourceAsync(sourceId, cancellationToken: TestContext.Current.CancellationToken);
+            await store.GrantSourceAsync(sourceId, source, cancellationToken: TestContext.Current.CancellationToken); // Reactivation clears old rows before enabling the same immutable ID.
+            await File.WriteAllTextAsync(Path.Combine(source, "note.md"), "new authorization content", cancellationToken: TestContext.Current.CancellationToken);
+            await store.IndexCompleteSourceAsync(sourceId, await CompleteScan(source), cancellationToken: TestContext.Current.CancellationToken);
 
-            await store.CleanupRevokedSourceAsync(sourceId);
+            await store.CleanupRevokedSourceAsync(sourceId, cancellationToken: TestContext.Current.CancellationToken);
 
             Assert.Equal(sourceId, Assert.Single(await SearchScopeAsync(store, "new authorization")).SourceId);
             Assert.Empty(await SearchScopeAsync(store, "old authorization"));
@@ -181,15 +181,15 @@ public sealed class WorkspaceExplorerTests
         var data = NewRoot(); var sourceA = NewRoot(); var sourceB = NewRoot();
         try
         {
-            await File.WriteAllTextAsync(Path.Combine(sourceA, "a.md"), "drain pending marker");
-            await File.WriteAllTextAsync(Path.Combine(sourceB, "b.md"), "independent source marker");
-            var store = await WorkspaceStore.OpenAsync(data, WorkspaceId.Create());
+            await File.WriteAllTextAsync(Path.Combine(sourceA, "a.md"), "drain pending marker", cancellationToken: TestContext.Current.CancellationToken);
+            await File.WriteAllTextAsync(Path.Combine(sourceB, "b.md"), "independent source marker", cancellationToken: TestContext.Current.CancellationToken);
+            var store = await WorkspaceStore.OpenAsync(data, WorkspaceId.Create(), cancellationToken: TestContext.Current.CancellationToken);
             var sourceIdA = Guid.NewGuid().ToString("N"); var sourceIdB = Guid.NewGuid().ToString("N");
-            await store.GrantSourceAsync(sourceIdA, sourceA); await store.GrantSourceAsync(sourceIdB, sourceB);
-            await store.IndexCompleteSourceAsync(sourceIdA, await CompleteScan(sourceA));
-            await store.IndexCompleteSourceAsync(sourceIdB, await CompleteScan(sourceB));
-            var grantA = Assert.Single(await WorkspaceTestGrantReader.ReadEnabledAsync(store), grant => grant.SourceId == sourceIdA);
-            var grantB = Assert.Single(await WorkspaceTestGrantReader.ReadEnabledAsync(store), grant => grant.SourceId == sourceIdB);
+            await store.GrantSourceAsync(sourceIdA, sourceA, cancellationToken: TestContext.Current.CancellationToken); await store.GrantSourceAsync(sourceIdB, sourceB, cancellationToken: TestContext.Current.CancellationToken);
+            await store.IndexCompleteSourceAsync(sourceIdA, await CompleteScan(sourceA), cancellationToken: TestContext.Current.CancellationToken);
+            await store.IndexCompleteSourceAsync(sourceIdB, await CompleteScan(sourceB), cancellationToken: TestContext.Current.CancellationToken);
+            var grantA = Assert.Single(await WorkspaceTestGrantReader.ReadEnabledAsync(store, cancellationToken: TestContext.Current.CancellationToken), grant => grant.SourceId == sourceIdA);
+            var grantB = Assert.Single(await WorkspaceTestGrantReader.ReadEnabledAsync(store, cancellationToken: TestContext.Current.CancellationToken), grant => grant.SourceId == sourceIdB);
             var drains = new Dictionary<string, AsyncDrainFailureReconciler>(StringComparer.Ordinal);
             var owner = new WorkspaceResourcesFactory(new MarkdownSourceScanner(), (_, grant, _) =>
             {
@@ -199,9 +199,9 @@ public sealed class WorkspaceExplorerTests
             }).Create(store, [grantA, grantB], CancellationToken.None);
             var useCase = new RevokeSource();
 
-            var first = await useCase.ExecuteAsync(store, owner, grantA, _ => Task.CompletedTask);
-            var second = await useCase.ExecuteAsync(store, owner, grantA with { IsEnabled = false }, _ => Task.CompletedTask);
-            var otherSource = await useCase.ExecuteAsync(store, owner, grantB, _ => Task.CompletedTask);
+            var first = await useCase.ExecuteAsync(store, owner, grantA, _ => Task.CompletedTask, cancellationToken: TestContext.Current.CancellationToken);
+            var second = await useCase.ExecuteAsync(store, owner, grantA with { IsEnabled = false }, _ => Task.CompletedTask, cancellationToken: TestContext.Current.CancellationToken);
+            var otherSource = await useCase.ExecuteAsync(store, owner, grantB, _ => Task.CompletedTask, cancellationToken: TestContext.Current.CancellationToken);
 
             Assert.Equal(SourceRevocationCommitState.Confirmed, first.CommitState);
             Assert.Equal(SourceRevocationCleanupState.QuiescenceUnconfirmed, first.CleanupState);
@@ -213,7 +213,7 @@ public sealed class WorkspaceExplorerTests
             Assert.Equal(0, await CountSourceIndexRowsAsync(store, sourceIdB));
 
             drains[sourceIdA].FailuresRemaining = 0;
-            var retry = await useCase.ExecuteAsync(store, owner, grantA with { IsEnabled = false }, _ => Task.CompletedTask);
+            var retry = await useCase.ExecuteAsync(store, owner, grantA with { IsEnabled = false }, _ => Task.CompletedTask, cancellationToken: TestContext.Current.CancellationToken);
             Assert.Equal(SourceRevocationCleanupState.Completed, retry.CleanupState);
             Assert.Equal(0, await CountSourceIndexRowsAsync(store, sourceIdA));
             await owner.DisposeAsync();
@@ -228,16 +228,16 @@ public sealed class WorkspaceExplorerTests
         var data = NewRoot(); var source = NewRoot();
         try
         {
-            await File.WriteAllTextAsync(Path.Combine(source, "note.md"), "old indexed grant");
-            var store = await WorkspaceStore.OpenAsync(data, WorkspaceId.Create());
+            await File.WriteAllTextAsync(Path.Combine(source, "note.md"), "old indexed grant", cancellationToken: TestContext.Current.CancellationToken);
+            var store = await WorkspaceStore.OpenAsync(data, WorkspaceId.Create(), cancellationToken: TestContext.Current.CancellationToken);
             var sourceId = Guid.NewGuid().ToString("N");
-            await store.GrantSourceAsync(sourceId, source);
-            var grant = Assert.Single(await WorkspaceTestGrantReader.ReadEnabledAsync(store));
-            await store.IndexCompleteSourceAsync(sourceId, await CompleteScan(source));
+            await store.GrantSourceAsync(sourceId, source, cancellationToken: TestContext.Current.CancellationToken);
+            var grant = Assert.Single(await WorkspaceTestGrantReader.ReadEnabledAsync(store, cancellationToken: TestContext.Current.CancellationToken));
+            await store.IndexCompleteSourceAsync(sourceId, await CompleteScan(source), cancellationToken: TestContext.Current.CancellationToken);
             var racingSession = new ReauthorizingCleanupSession(store, sourceId, source);
             var owner = new WorkspaceResourcesFactory(new MarkdownSourceScanner()).Create(racingSession, [grant], CancellationToken.None);
 
-            var result = await new RevokeSource().ExecuteAsync(racingSession, owner, grant, _ => Task.CompletedTask);
+            var result = await new RevokeSource().ExecuteAsync(racingSession, owner, grant, _ => Task.CompletedTask, cancellationToken: TestContext.Current.CancellationToken);
 
             Assert.True(racingSession.ReauthorizedDuringCleanup);
             Assert.Equal(SourceRevocationCleanupState.SkippedAfterReauthorization, result.CleanupState);
@@ -254,22 +254,22 @@ public sealed class WorkspaceExplorerTests
         var data = NewRoot(); var source = NewRoot();
         try
         {
-            await File.WriteAllTextAsync(Path.Combine(source, "note.md"), "persistent phrase " + new string('x', 1000));
-            var id = WorkspaceId.Create(); var store = await WorkspaceStore.OpenAsync(data, id); var sourceId = Guid.NewGuid().ToString("N");
-            await store.SetAsync("user-note", "must-survive-index-rebuild");
-            await store.GrantSourceAsync(sourceId, source);
-            await store.IndexCompleteSourceAsync(sourceId, await CompleteScan(source));
+            await File.WriteAllTextAsync(Path.Combine(source, "note.md"), "persistent phrase " + new string('x', 1000), cancellationToken: TestContext.Current.CancellationToken);
+            var id = WorkspaceId.Create(); var store = await WorkspaceStore.OpenAsync(data, id, cancellationToken: TestContext.Current.CancellationToken); var sourceId = Guid.NewGuid().ToString("N");
+            await store.SetAsync("user-note", "must-survive-index-rebuild", cancellationToken: TestContext.Current.CancellationToken);
+            await store.GrantSourceAsync(sourceId, source, cancellationToken: TestContext.Current.CancellationToken);
+            await store.IndexCompleteSourceAsync(sourceId, await CompleteScan(source), cancellationToken: TestContext.Current.CancellationToken);
             var partial = new MarkdownScanResult(ScanStatus.Incomplete, Array.Empty<MarkdownDocument>(), "test", Path.GetFullPath(source));
-            await Assert.ThrowsAsync<InvalidOperationException>(() => store.IndexCompleteSourceAsync(sourceId, partial));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => store.IndexCompleteSourceAsync(sourceId, partial, cancellationToken: TestContext.Current.CancellationToken));
             Assert.True(Assert.Single(await SearchScopeAsync(store, "persistent")).Snippet.Length <= 320);
             await Assert.ThrowsAsync<ArgumentException>(() => SearchScopeAsync(store, "cobalt*"));
             await Assert.ThrowsAsync<ArgumentException>(() => SearchScopeAsync(store, new string('a', 129)));
             await Assert.ThrowsAsync<ArgumentException>(() => SearchScopeAsync(store, "one two three four five six seven eight nine"));
             await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => SearchScopeAsync(store, "persistent", 51));
-            await store.RebuildIndexAsync();
+            await store.RebuildIndexAsync(cancellationToken: TestContext.Current.CancellationToken);
             Assert.Empty(await SearchScopeAsync(store, "persistent"));
-            Assert.Equal("must-survive-index-rebuild", await store.GetAsync("user-note"));
-            Assert.NotNull(await WorkspaceTestGrantReader.ReadEnabledAsync(store));
+            Assert.Equal("must-survive-index-rebuild", await store.GetAsync("user-note", cancellationToken: TestContext.Current.CancellationToken));
+            Assert.NotNull(await WorkspaceTestGrantReader.ReadEnabledAsync(store, cancellationToken: TestContext.Current.CancellationToken));
         }
         finally { Directory.Delete(data, true); Directory.Delete(source, true); }
     }
@@ -282,14 +282,14 @@ public sealed class WorkspaceExplorerTests
         try
         {
             for (var i = 0; i < 30; i++)
-                await File.WriteAllTextAsync(Path.Combine(stale, $"stale-{i:D2}.md"), "opal scope sentinel stale");
-            await File.WriteAllTextAsync(Path.Combine(allowed, "allowed.md"), "opal scope sentinel allowed");
-            var store = await WorkspaceStore.OpenAsync(data, WorkspaceId.Create());
+                await File.WriteAllTextAsync(Path.Combine(stale, $"stale-{i:D2}.md"), "opal scope sentinel stale", cancellationToken: TestContext.Current.CancellationToken);
+            await File.WriteAllTextAsync(Path.Combine(allowed, "allowed.md"), "opal scope sentinel allowed", cancellationToken: TestContext.Current.CancellationToken);
+            var store = await WorkspaceStore.OpenAsync(data, WorkspaceId.Create(), cancellationToken: TestContext.Current.CancellationToken);
             var staleId = Guid.NewGuid().ToString("N"); var allowedId = Guid.NewGuid().ToString("N");
-            await store.GrantSourceAsync(staleId, stale); await store.GrantSourceAsync(allowedId, allowed);
-            await store.IndexCompleteSourceAsync(staleId, await CompleteScan(stale));
-            await store.IndexCompleteSourceAsync(allowedId, await CompleteScan(allowed));
-            await store.DisableSourceAsync(staleId); // Deliberately leave its thirty derived rows behind.
+            await store.GrantSourceAsync(staleId, stale, cancellationToken: TestContext.Current.CancellationToken); await store.GrantSourceAsync(allowedId, allowed, cancellationToken: TestContext.Current.CancellationToken);
+            await store.IndexCompleteSourceAsync(staleId, await CompleteScan(stale), cancellationToken: TestContext.Current.CancellationToken);
+            await store.IndexCompleteSourceAsync(allowedId, await CompleteScan(allowed), cancellationToken: TestContext.Current.CancellationToken);
+            await store.DisableSourceAsync(staleId, cancellationToken: TestContext.Current.CancellationToken); // Deliberately leave its thirty derived rows behind.
 
             var hits = await store.SearchAsync(store.Id, "opal scope sentinel", 1, [staleId, allowedId], CancellationToken.None);
             var hit = Assert.Single(hits);
@@ -313,11 +313,11 @@ public sealed class WorkspaceExplorerTests
         var data = NewRoot(); var source = NewRoot();
         try
         {
-            await File.WriteAllTextAsync(Path.Combine(source, "note.md"), "revocation window sentinel");
-            var store = await WorkspaceStore.OpenAsync(data, WorkspaceId.Create());
+            await File.WriteAllTextAsync(Path.Combine(source, "note.md"), "revocation window sentinel", cancellationToken: TestContext.Current.CancellationToken);
+            var store = await WorkspaceStore.OpenAsync(data, WorkspaceId.Create(), cancellationToken: TestContext.Current.CancellationToken);
             var sourceId = Guid.NewGuid().ToString("N");
-            await store.GrantSourceAsync(sourceId, source);
-            await store.IndexCompleteSourceAsync(sourceId, await CompleteScan(source));
+            await store.GrantSourceAsync(sourceId, source, cancellationToken: TestContext.Current.CancellationToken);
+            await store.IndexCompleteSourceAsync(sourceId, await CompleteScan(source), cancellationToken: TestContext.Current.CancellationToken);
             Assert.Single(await store.SearchAsync(store.Id, "revocation window", 20, [sourceId], CancellationToken.None));
 
             var revalidated = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -329,9 +329,9 @@ public sealed class WorkspaceExplorerTests
 
             var hits = await store.SearchAsync(store.Id, "revocation window", 20, [sourceId], CancellationToken.None);
 
-            await revalidated.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            await revalidated.Task.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken);
             Assert.Empty(hits);
-            Assert.Empty(await WorkspaceTestGrantReader.ReadEnabledAsync(store));
+            Assert.Empty(await WorkspaceTestGrantReader.ReadEnabledAsync(store, cancellationToken: TestContext.Current.CancellationToken));
         }
         finally { Directory.Delete(data, true); Directory.Delete(source, true); }
     }
@@ -344,32 +344,32 @@ public sealed class WorkspaceExplorerTests
         MarkdownSourceReconciler? reconciler = null; MarkdownSourceReconciler? limited = null;
         try
         {
-            await File.WriteAllTextAsync(Path.Combine(source, "note.md"), "initial content");
-            var store = await WorkspaceStore.OpenAsync(data, WorkspaceId.Create()); var sourceId = Guid.NewGuid().ToString("N");
-            await store.GrantSourceAsync(sourceId, source);
-            var grant = Assert.Single(await WorkspaceTestGrantReader.ReadEnabledAsync(store));
+            await File.WriteAllTextAsync(Path.Combine(source, "note.md"), "initial content", cancellationToken: TestContext.Current.CancellationToken);
+            var store = await WorkspaceStore.OpenAsync(data, WorkspaceId.Create(), cancellationToken: TestContext.Current.CancellationToken); var sourceId = Guid.NewGuid().ToString("N");
+            await store.GrantSourceAsync(sourceId, source, cancellationToken: TestContext.Current.CancellationToken);
+            var grant = Assert.Single(await WorkspaceTestGrantReader.ReadEnabledAsync(store, cancellationToken: TestContext.Current.CancellationToken));
             var reconciliation = new ReconcileSource(new MarkdownSourceScanner());
             reconciler = new MarkdownSourceReconciler(store, grant, reconciliation);
-            var initial = await reconciler.ReconcileAsync(grant);
+            var initial = await reconciler.ReconcileAsync(grant, cancellationToken: TestContext.Current.CancellationToken);
             Assert.Equal(SourceReconciliationDisposition.Indexed, initial.Disposition);
             Assert.Single(await SearchScopeAsync(store, "initial"));
 
-            await File.WriteAllTextAsync(Path.Combine(source, "note.md"), "updated content");
+            await File.WriteAllTextAsync(Path.Combine(source, "note.md"), "updated content", cancellationToken: TestContext.Current.CancellationToken);
             reconciler.SignalForReconciliation(); reconciler.SignalForReconciliation();
-            var afterDuplicateHints = await reconciler.ReconcileAsync(grant);
+            var afterDuplicateHints = await reconciler.ReconcileAsync(grant, cancellationToken: TestContext.Current.CancellationToken);
             Assert.Equal(SourceReconciliationDisposition.Indexed, afterDuplicateHints.Disposition);
             Assert.Equal(ScanStatus.Complete, afterDuplicateHints.Status);
             Assert.Empty(await SearchScopeAsync(store, "initial")); Assert.Single(await SearchScopeAsync(store, "updated"));
 
-            await File.WriteAllTextAsync(Path.Combine(source, "unannounced.md"), "unannounced content");
+            await File.WriteAllTextAsync(Path.Combine(source, "unannounced.md"), "unannounced content", cancellationToken: TestContext.Current.CancellationToken);
             // Simulates a lost event: startup/manual reconciliation scans the same complete root.
-            await reconciler.ReconcileAsync(grant);
+            await reconciler.ReconcileAsync(grant, cancellationToken: TestContext.Current.CancellationToken);
             Assert.Single(await SearchScopeAsync(store, "unannounced"));
 
-            await File.WriteAllTextAsync(Path.Combine(source, "too-large.md"), "123456789");
+            await File.WriteAllTextAsync(Path.Combine(source, "too-large.md"), "123456789", cancellationToken: TestContext.Current.CancellationToken);
             var limitedScanner = new MarkdownSourceScanner(new MarkdownScanLimits(MaxFileBytes: 4));
             limited = new MarkdownSourceReconciler(store, grant, new ReconcileSource(limitedScanner));
-            var incomplete = await limited.ReconcileAsync(grant);
+            var incomplete = await limited.ReconcileAsync(grant, cancellationToken: TestContext.Current.CancellationToken);
             Assert.Equal(SourceReconciliationDisposition.ScanRejected, incomplete.Disposition);
             Assert.Empty(incomplete.Documents);
             Assert.Equal(ScanStatus.Incomplete, incomplete.Status);
@@ -392,23 +392,23 @@ public sealed class WorkspaceExplorerTests
         var data = NewRoot(); var source = NewRoot();
         try
         {
-            var store = await WorkspaceStore.OpenAsync(data, WorkspaceId.Create());
+            var store = await WorkspaceStore.OpenAsync(data, WorkspaceId.Create(), cancellationToken: TestContext.Current.CancellationToken);
             var sourceId = Guid.NewGuid().ToString("N");
-            await store.GrantSourceAsync(sourceId, source);
-            var grant = Assert.Single(await WorkspaceTestGrantReader.ReadEnabledAsync(store));
+            await store.GrantSourceAsync(sourceId, source, cancellationToken: TestContext.Current.CancellationToken);
+            var grant = Assert.Single(await WorkspaceTestGrantReader.ReadEnabledAsync(store, cancellationToken: TestContext.Current.CancellationToken));
             await store.IndexCompleteSourceAsync(sourceId, new MarkdownScanResult(ScanStatus.Complete,
-                [new MarkdownDocument("old.md", "legacy marker preexistingdocument")], SourcePath: source));
+                [new MarkdownDocument("old.md", "legacy marker preexistingdocument")], SourcePath: source), cancellationToken: TestContext.Current.CancellationToken);
 
             var scanner = new FixedResultScanner(new MarkdownScanResult(status,
                 [new MarkdownDocument("partial.md", "partial marker rejecteddocument")], "synthetic", source));
-            var result = await new ReconcileSource(scanner).ExecuteAsync(store, store.Id, grant);
+            var result = await new ReconcileSource(scanner).ExecuteAsync(store, store.Id, grant, cancellationToken: TestContext.Current.CancellationToken);
 
             Assert.Equal(SourceReconciliationDisposition.ScanRejected, result.Disposition);
             Assert.Empty(result.Documents);
             var oldHit = Assert.Single(await SearchScopeAsync(store, "preexistingdocument"));
             Assert.Contains("[preexistingdocument]", oldHit.Snippet);
             Assert.Empty(await SearchScopeAsync(store, "rejecteddocument"));
-            Assert.Equal(grant, Assert.Single(await WorkspaceTestGrantReader.ReadEnabledAsync(store)));
+            Assert.Equal(grant, Assert.Single(await WorkspaceTestGrantReader.ReadEnabledAsync(store, cancellationToken: TestContext.Current.CancellationToken)));
         }
         finally { Directory.Delete(data, true); Directory.Delete(source, true); }
     }
@@ -420,23 +420,23 @@ public sealed class WorkspaceExplorerTests
         var data = NewRoot(); var source = NewRoot();
         try
         {
-            var store = await WorkspaceStore.OpenAsync(data, WorkspaceId.Create());
+            var store = await WorkspaceStore.OpenAsync(data, WorkspaceId.Create(), cancellationToken: TestContext.Current.CancellationToken);
             var sourceId = Guid.NewGuid().ToString("N");
-            await store.GrantSourceAsync(sourceId, source);
-            var grant = Assert.Single(await WorkspaceTestGrantReader.ReadEnabledAsync(store));
+            await store.GrantSourceAsync(sourceId, source, cancellationToken: TestContext.Current.CancellationToken);
+            var grant = Assert.Single(await WorkspaceTestGrantReader.ReadEnabledAsync(store, cancellationToken: TestContext.Current.CancellationToken));
             await store.IndexCompleteSourceAsync(sourceId, new MarkdownScanResult(ScanStatus.Complete,
-                [new MarkdownDocument("old.md", "legacy marker preexistingdocument")], SourcePath: source));
+                [new MarkdownDocument("old.md", "legacy marker preexistingdocument")], SourcePath: source), cancellationToken: TestContext.Current.CancellationToken);
 
             var scanner = new FixedResultScanner(new MarkdownScanResult(ScanStatus.Complete,
                 [new MarkdownDocument("new.md", "replacement marker completedocument")], SourcePath: source));
-            var result = await new ReconcileSource(scanner).ExecuteAsync(store, store.Id, grant);
+            var result = await new ReconcileSource(scanner).ExecuteAsync(store, store.Id, grant, cancellationToken: TestContext.Current.CancellationToken);
 
             Assert.Equal(SourceReconciliationDisposition.Indexed, result.Disposition);
             Assert.Equal("completedocument", Assert.Single(result.Documents).Content.Split(' ').Last());
             Assert.Empty(await SearchScopeAsync(store, "preexistingdocument"));
             var newHit = Assert.Single(await SearchScopeAsync(store, "completedocument"));
             Assert.Contains("[completedocument]", newHit.Snippet);
-            Assert.Equal(grant, Assert.Single(await WorkspaceTestGrantReader.ReadEnabledAsync(store)));
+            Assert.Equal(grant, Assert.Single(await WorkspaceTestGrantReader.ReadEnabledAsync(store, cancellationToken: TestContext.Current.CancellationToken)));
         }
         finally { Directory.Delete(data, true); Directory.Delete(source, true); }
     }
@@ -450,23 +450,23 @@ public sealed class WorkspaceExplorerTests
         MarkdownSourceReconciler? reconciler = null;
         try
         {
-            await File.WriteAllTextAsync(Path.Combine(source, "note.md"), "previous indexed phrase");
-            var store = await WorkspaceStore.OpenAsync(data, WorkspaceId.Create());
+            await File.WriteAllTextAsync(Path.Combine(source, "note.md"), "previous indexed phrase", cancellationToken: TestContext.Current.CancellationToken);
+            var store = await WorkspaceStore.OpenAsync(data, WorkspaceId.Create(), cancellationToken: TestContext.Current.CancellationToken);
             var sourceId = Guid.NewGuid().ToString("N");
-            await store.GrantSourceAsync(sourceId, source);
-            var grant = Assert.Single(await WorkspaceTestGrantReader.ReadEnabledAsync(store));
-            await store.IndexCompleteSourceAsync(sourceId, await new MarkdownSourceScanner().ScanAsync(source));
+            await store.GrantSourceAsync(sourceId, source, cancellationToken: TestContext.Current.CancellationToken);
+            var grant = Assert.Single(await WorkspaceTestGrantReader.ReadEnabledAsync(store, cancellationToken: TestContext.Current.CancellationToken));
+            await store.IndexCompleteSourceAsync(sourceId, await new MarkdownSourceScanner().ScanAsync(source, cancellationToken: TestContext.Current.CancellationToken), cancellationToken: TestContext.Current.CancellationToken);
             var rowsBefore = await CountIndexedRowsAsync(data, store.Id, sourceId);
-            await File.WriteAllTextAsync(Path.Combine(source, "note.md"), "replacement phrase");
+            await File.WriteAllTextAsync(Path.Combine(source, "note.md"), "replacement phrase", cancellationToken: TestContext.Current.CancellationToken);
             var scanner = new ActionAfterScanScanner(new MarkdownSourceScanner(), () => store.DisableSourceAsync(sourceId));
             reconciler = new MarkdownSourceReconciler(store, grant, new ReconcileSource(scanner));
 
-            var result = await reconciler.ReconcileAsync(grant);
+            var result = await reconciler.ReconcileAsync(grant, cancellationToken: TestContext.Current.CancellationToken);
 
             Assert.Equal(SourceReconciliationDisposition.NotAuthorized, result.Disposition);
             Assert.Empty(result.Documents);
             Assert.Equal(rowsBefore, await CountIndexedRowsAsync(data, store.Id, sourceId));
-            Assert.Empty(await WorkspaceTestGrantReader.ReadEnabledAsync(store));
+            Assert.Empty(await WorkspaceTestGrantReader.ReadEnabledAsync(store, cancellationToken: TestContext.Current.CancellationToken));
         }
         finally
         {

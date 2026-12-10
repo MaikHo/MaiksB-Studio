@@ -11,7 +11,7 @@ using MaiksB.Studio.Core.Sources;
 using MaiksB.Studio.Localization;
 using MaiksB.Studio.ViewModels;
 using MaiksB.Studio.Views;
-using ReactiveUI;
+using ReactiveUI.Reactive;
 using System.Reactive;
 using System.Reactive.Linq;
 using System.Reactive.Threading.Tasks;
@@ -26,7 +26,6 @@ public sealed class SearchResultSourceContextHeadlessTests
     [Trait("Suite", "Headless")]
     public async Task SearchSourceFilterBindsCurrentChoicesAndLocalizesItsMode()
     {
-        WorkspaceWindowSmokeTests.SetupHeadless();
         using var temporary = new TemporaryDirectory();
         var workspaceRoot = Path.Combine(temporary.Path, "workspace");
         Directory.CreateDirectory(workspaceRoot);
@@ -125,7 +124,6 @@ public sealed class SearchResultSourceContextHeadlessTests
     [Trait("Suite", "Headless")]
     public async Task ActivationRefreshesSourceLabelsAfterUnobservedSourceChanges()
     {
-        WorkspaceWindowSmokeTests.SetupHeadless();
         using var temporary = new TemporaryDirectory();
         var workspaceRoot = Path.Combine(temporary.Path, "workspace");
         Directory.CreateDirectory(workspaceRoot);
@@ -169,7 +167,6 @@ public sealed class SearchResultSourceContextHeadlessTests
     [Trait("Suite", "Headless")]
     public async Task ReturningToWorkspaceRebuildsSourceLabelsWithoutReimportingItsSources()
     {
-        WorkspaceWindowSmokeTests.SetupHeadless();
         using var temporary = new TemporaryDirectory();
         var workspaceA = Path.Combine(temporary.Path, "workspace-a");
         var workspaceB = Path.Combine(temporary.Path, "workspace-b");
@@ -233,7 +230,6 @@ public sealed class SearchResultSourceContextHeadlessTests
     [Trait("Suite", "Headless")]
     public async Task CollidingSourceSuffixFallbackRemainsUniqueAndRendersTheSelectedOriginalHit()
     {
-        WorkspaceWindowSmokeTests.SetupHeadless();
         using var temporary = new TemporaryDirectory();
         var workspaceRoot = Path.Combine(temporary.Path, "workspace");
         Directory.CreateDirectory(workspaceRoot);
@@ -332,7 +328,6 @@ public sealed class SearchResultSourceContextHeadlessTests
     [Trait("Suite", "Headless")]
     public async Task SamePathAndRootNamesRemainDistinctAcrossSearchOpenRevocationAndWorkspaceChange()
     {
-        WorkspaceWindowSmokeTests.SetupHeadless();
         using var temporary = new TemporaryDirectory();
         var workspaceRoot = Path.Combine(temporary.Path, "workspace");
         var firstRoot = Path.Combine(temporary.Path, "first", "docs");
@@ -444,7 +439,6 @@ public sealed class SearchResultSourceContextHeadlessTests
     [Trait("Suite", "Headless")]
     public async Task SearchOpenedDocumentBookmarkSurvivesWorkspaceSessionAndCanBeReopenedAndRemoved()
     {
-        WorkspaceWindowSmokeTests.SetupHeadless();
         using var temporary = new TemporaryDirectory();
         var workspaceRoot = Path.Combine(temporary.Path, "workspace");
         var sourceRoot = Path.Combine(temporary.Path, "source");

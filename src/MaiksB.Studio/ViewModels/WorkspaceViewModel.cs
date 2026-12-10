@@ -1,8 +1,8 @@
 using MaiksB.Studio.Localization;
 using MaiksB.Studio.Core.Sources;
 using System.Reactive;
-using System.Reactive.Linq;
-using ReactiveUI;
+using ReactiveUI.Reactive;
+using ReactiveUI.Primitives.Reactive;
 using System.Reactive.Disposables;
 using MaiksB.Studio.Core.Workspaces;
 using MaiksB.Studio.Sources;

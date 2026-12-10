@@ -197,7 +197,6 @@ public sealed class MarkdownThemeContrastHeadlessTests
     [Trait("Suite", "Headless")]
     public void CodeAndTableTextKeepReadableContrastInLightAndDarkThemes()
     {
-        WorkspaceWindowSmokeTests.SetupHeadless();
         var failures = new List<string>();
         foreach (var theme in new[] { ThemeVariant.Light, ThemeVariant.Dark })
         {

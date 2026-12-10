@@ -21,12 +21,12 @@ public sealed class DesktopShutdownCoordinatorTests
             entered.TrySetResult();
             await releaseOperation.Task;
         }, CancellationToken.None, (_, _, _) => { });
-        await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken);
 
         var resources = new ControlledResources();
         var coordinator = new DesktopShutdownCoordinator(operations, () => resources, dispatcher, TimeSpan.FromSeconds(8));
         var firstClose = coordinator.RequestShutdownAsync();
-        await resources.StopStarted.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        await resources.StopStarted.Task.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken);
         var repeatedClose = coordinator.RequestShutdownAsync();
 
         Assert.Same(firstClose, repeatedClose);
@@ -35,8 +35,8 @@ public sealed class DesktopShutdownCoordinatorTests
 
         releaseOperation.TrySetResult();
         resources.ReleaseStop.TrySetResult();
-        Assert.Equal(DesktopShutdownResult.ReadyToExit, await firstClose.WaitAsync(TimeSpan.FromSeconds(3)));
-        await operation.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal(DesktopShutdownResult.ReadyToExit, await firstClose.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken));
+        await operation.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(1, resources.DisposeAsyncCalls);
         Assert.True(resources.IsDisposed);
         Assert.Equal(DesktopShutdownResult.ReadyToExit, await coordinator.RequestShutdownAsync());
@@ -61,24 +61,24 @@ public sealed class DesktopShutdownCoordinatorTests
             await releaseOperation.Task;
             if (operations.CanApply(capturedSession, token)) applied++;
         }, CancellationToken.None, (_, _, _) => { });
-        await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken);
 
         var resources = new ControlledResources();
         var coordinator = new DesktopShutdownCoordinator(operations, () => resources, dispatcher,
             TimeSpan.FromSeconds(10), time);
         var shutdown = coordinator.RequestShutdownAsync();
-        await resources.StopStarted.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        await resources.StopStarted.Task.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken);
         resources.ReleaseStop.TrySetResult();
         time.Advance(TimeSpan.FromSeconds(11));
 
-        Assert.Equal(DesktopShutdownResult.WaitingForCleanup, await shutdown.WaitAsync(TimeSpan.FromSeconds(3)));
+        Assert.Equal(DesktopShutdownResult.WaitingForCleanup, await shutdown.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken));
         Assert.True(operations.IsActive);
         Assert.True(resources.ActivateCalls >= 1);
         Assert.Equal(0, resources.DisposeAsyncCalls);
         Assert.False(session.IsActive);
 
         releaseOperation.TrySetResult();
-        await operation.WaitAsync(TimeSpan.FromSeconds(3));
+        await operation.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(0, applied);
         Assert.True(session.IsDisposed);
     }
@@ -98,7 +98,7 @@ public sealed class DesktopShutdownCoordinatorTests
             entered.TrySetResult();
             await releaseOperation.Task;
         }, CancellationToken.None, (_, _, _) => { });
-        await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken);
 
         // This generation is already inactive when shutdown begins, but still owns live work.
         operations.Deactivate();
@@ -110,20 +110,20 @@ public sealed class DesktopShutdownCoordinatorTests
 
         var firstClose = coordinator.RequestShutdownAsync();
         time.Advance(TimeSpan.FromSeconds(11));
-        Assert.Equal(DesktopShutdownResult.WaitingForCleanup, await firstClose.WaitAsync(TimeSpan.FromSeconds(3)));
+        Assert.Equal(DesktopShutdownResult.WaitingForCleanup, await firstClose.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken));
         Assert.Equal(0, resources.DisposeAsyncCalls);
 
         var secondClose = coordinator.RequestShutdownAsync();
         Assert.False(secondClose.IsCompleted);
         Assert.Equal(0, resources.DisposeAsyncCalls);
         time.Advance(TimeSpan.FromSeconds(11));
-        Assert.Equal(DesktopShutdownResult.WaitingForCleanup, await secondClose.WaitAsync(TimeSpan.FromSeconds(3)));
+        Assert.Equal(DesktopShutdownResult.WaitingForCleanup, await secondClose.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken));
         Assert.Equal(0, resources.DisposeAsyncCalls);
 
         releaseOperation.TrySetResult();
-        await operation.WaitAsync(TimeSpan.FromSeconds(3));
+        await operation.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(DesktopShutdownResult.ReadyToExit,
-            await coordinator.RequestShutdownAsync().WaitAsync(TimeSpan.FromSeconds(3)));
+            await coordinator.RequestShutdownAsync().WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken));
         Assert.Equal(1, resources.DisposeAsyncCalls);
     }
 
@@ -142,30 +142,30 @@ public sealed class DesktopShutdownCoordinatorTests
             entered.TrySetResult();
             await releaseOperation.Task;
         }, CancellationToken.None, (_, _, _) => { });
-        await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken);
 
         var resources = new ControlledResources();
         resources.ReleaseStop.TrySetResult();
         var coordinator = new DesktopShutdownCoordinator(operations, () => resources, dispatcher,
             TimeSpan.FromSeconds(10), time);
         var firstClose = coordinator.RequestShutdownAsync();
-        await resources.StopStarted.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        await resources.StopStarted.Task.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken);
         time.Advance(TimeSpan.FromSeconds(11));
 
-        Assert.Equal(DesktopShutdownResult.WaitingForCleanup, await firstClose.WaitAsync(TimeSpan.FromSeconds(3)));
+        Assert.Equal(DesktopShutdownResult.WaitingForCleanup, await firstClose.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken));
         Assert.Equal(0, resources.DisposeAsyncCalls);
 
         var secondClose = coordinator.RequestShutdownAsync();
         Assert.False(secondClose.IsCompleted);
         Assert.Equal(0, resources.DisposeAsyncCalls);
         time.Advance(TimeSpan.FromSeconds(11));
-        Assert.Equal(DesktopShutdownResult.WaitingForCleanup, await secondClose.WaitAsync(TimeSpan.FromSeconds(3)));
+        Assert.Equal(DesktopShutdownResult.WaitingForCleanup, await secondClose.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken));
         Assert.Equal(0, resources.DisposeAsyncCalls);
 
         releaseOperation.TrySetResult();
-        await operation.WaitAsync(TimeSpan.FromSeconds(3));
+        await operation.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(DesktopShutdownResult.ReadyToExit,
-            await coordinator.RequestShutdownAsync().WaitAsync(TimeSpan.FromSeconds(3)));
+            await coordinator.RequestShutdownAsync().WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken));
         Assert.Equal(1, resources.DisposeAsyncCalls);
     }
 
@@ -183,21 +183,21 @@ public sealed class DesktopShutdownCoordinatorTests
             TimeSpan.FromSeconds(10), time);
 
         var firstClose = coordinator.RequestShutdownAsync();
-        await resources.DisposeStarted.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        await resources.DisposeStarted.Task.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken);
         Assert.False(firstClose.IsCompleted);
         time.Advance(TimeSpan.FromSeconds(11));
-        Assert.Equal(DesktopShutdownResult.WaitingForCleanup, await firstClose.WaitAsync(TimeSpan.FromSeconds(3)));
+        Assert.Equal(DesktopShutdownResult.WaitingForCleanup, await firstClose.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken));
         Assert.Equal(1, resources.DisposeAsyncCalls);
 
         var secondClose = coordinator.RequestShutdownAsync();
         Assert.False(secondClose.IsCompleted);
         Assert.Equal(1, resources.DisposeAsyncCalls);
         time.Advance(TimeSpan.FromSeconds(11));
-        Assert.Equal(DesktopShutdownResult.WaitingForCleanup, await secondClose.WaitAsync(TimeSpan.FromSeconds(3)));
+        Assert.Equal(DesktopShutdownResult.WaitingForCleanup, await secondClose.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken));
 
         resources.ReleaseDispose.TrySetResult();
         Assert.Equal(DesktopShutdownResult.ReadyToExit,
-            await coordinator.RequestShutdownAsync().WaitAsync(TimeSpan.FromSeconds(3)));
+            await coordinator.RequestShutdownAsync().WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken));
         Assert.Equal(1, resources.DisposeAsyncCalls);
     }
 
@@ -215,16 +215,16 @@ public sealed class DesktopShutdownCoordinatorTests
             entered.TrySetResult();
             await releaseOperation.Task;
         }, CancellationToken.None, (_, _, _) => { });
-        await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken);
         var resources = new ControlledResources { StopFailure = new InvalidOperationException("synthetic stop failure") };
         var coordinator = new DesktopShutdownCoordinator(operations, () => resources, dispatcher, TimeSpan.FromSeconds(3));
 
         var shutdown = coordinator.RequestShutdownAsync();
-        await resources.StopStarted.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        await resources.StopStarted.Task.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken);
         Assert.False(shutdown.IsCompleted);
         releaseOperation.TrySetResult();
-        Assert.Equal(DesktopShutdownResult.Failed, await shutdown.WaitAsync(TimeSpan.FromSeconds(3)));
-        await operation.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal(DesktopShutdownResult.Failed, await shutdown.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken));
+        await operation.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.True(operations.IsActive);
         Assert.Equal(1, resources.StopCalls);
@@ -248,7 +248,7 @@ public sealed class DesktopShutdownCoordinatorTests
             entered.TrySetResult();
             await releaseOperation.Task;
         }, CancellationToken.None, (_, _, _) => { });
-        await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken);
         operations.PropertyChanged += (_, args) =>
         {
             if (args.PropertyName == nameof(WorkspaceOperationLifecycle.IsBusy) && !operations.IsBusy)
@@ -258,15 +258,15 @@ public sealed class DesktopShutdownCoordinatorTests
         var resources = new ControlledResources();
         var coordinator = new DesktopShutdownCoordinator(operations, () => resources, dispatcher, TimeSpan.FromSeconds(3));
         var shutdown = coordinator.RequestShutdownAsync();
-        await resources.StopStarted.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        await resources.StopStarted.Task.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.True(token.IsCancellationRequested);
         Assert.False(shutdown.IsCompleted);
         releaseOperation.TrySetResult();
         resources.ReleaseStop.TrySetResult();
 
-        Assert.Equal(DesktopShutdownResult.Failed, await shutdown.WaitAsync(TimeSpan.FromSeconds(3)));
-        await operation.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal(DesktopShutdownResult.Failed, await shutdown.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken));
+        await operation.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(0, resources.DisposeAsyncCalls);
         Assert.True(operations.IsActive);
     }
@@ -283,9 +283,9 @@ public sealed class DesktopShutdownCoordinatorTests
         var coordinator = new DesktopShutdownCoordinator(operations, () => resources, dispatcher, TimeSpan.FromSeconds(3));
 
         Assert.Equal(DesktopShutdownResult.Failed,
-            await coordinator.RequestShutdownAsync().WaitAsync(TimeSpan.FromSeconds(3)));
+            await coordinator.RequestShutdownAsync().WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken));
         Assert.Equal(DesktopShutdownResult.Failed,
-            await coordinator.RequestShutdownAsync().WaitAsync(TimeSpan.FromSeconds(3)));
+            await coordinator.RequestShutdownAsync().WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken));
 
         Assert.False(operations.IsActive);
         Assert.Equal(1, resources.DisposeAsyncCalls);
@@ -306,7 +306,7 @@ public sealed class DesktopShutdownCoordinatorTests
         var coordinator = new DesktopShutdownCoordinator(operations, () => resources, dispatcher, TimeSpan.FromSeconds(3));
 
         Assert.Equal(DesktopShutdownResult.Failed,
-            await coordinator.RequestShutdownAsync().WaitAsync(TimeSpan.FromSeconds(3)));
+            await coordinator.RequestShutdownAsync().WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken));
 
         Assert.True(operations.IsActive);
         Assert.Equal(1, resources.StopCalls);
@@ -333,21 +333,21 @@ public sealed class DesktopShutdownCoordinatorTests
                 return Task.FromResult(picker);
             }, token, capturedSession.Token);
         }, CancellationToken.None, (_, _, _) => { });
-        await pickerStarted.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        await pickerStarted.Task.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken);
 
         var resources = new ControlledResources();
         var coordinator = new DesktopShutdownCoordinator(operations, () => resources, dispatcher, TimeSpan.FromSeconds(5));
         var shutdown = coordinator.RequestShutdownAsync();
-        await oldPickerOperation.WaitAsync(TimeSpan.FromSeconds(3));
-        await resources.StopStarted.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        await oldPickerOperation.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken);
+        await resources.StopStarted.Task.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken);
         resources.ReleaseStop.TrySetResult();
 
         Assert.False(shutdown.IsCompleted);
         Assert.Equal(0, resources.DisposeAsyncCalls);
         nativeSelection.TrySetException(new IOException("synthetic late native-picker failure"));
 
-        Assert.Equal(DesktopShutdownResult.ReadyToExit, await shutdown.WaitAsync(TimeSpan.FromSeconds(3)));
-        await picker.LateCompletionObserved.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal(DesktopShutdownResult.ReadyToExit, await shutdown.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken));
+        await picker.LateCompletionObserved.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(1, resources.DisposeAsyncCalls);
         Assert.True(session.IsDisposed);
     }

@@ -17,9 +17,9 @@ public sealed class WorkspaceGrantCancellationTests
             var id = WorkspaceId.Create();
             const string sourceId = "aa4a06bb26864a6baea663a08053b385";
             var sourceRoot = Path.Combine(root, "synthetic-source");
-            var session = await WorkspaceStore.OpenAsync(root, id);
-            await session.GrantSourceAsync(sourceId, sourceRoot);
-            await session.DisableSourceAsync(sourceId);
+            var session = await WorkspaceStore.OpenAsync(root, id, cancellationToken: TestContext.Current.CancellationToken);
+            await session.GrantSourceAsync(sourceId, sourceRoot, cancellationToken: TestContext.Current.CancellationToken);
+            await session.DisableSourceAsync(sourceId, cancellationToken: TestContext.Current.CancellationToken);
 
             var databases = WorkspaceDatabaseFiles.OpenAndInitialize(root, id, CancellationToken.None);
             using var cancellation = new CancellationTokenSource();

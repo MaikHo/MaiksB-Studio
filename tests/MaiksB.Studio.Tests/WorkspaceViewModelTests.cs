@@ -1,6 +1,7 @@
 using MaiksB.Studio.Localization;
 using MaiksB.Studio.ViewModels;
-using ReactiveUI;
+using ReactiveUI.Reactive;
+using ReactiveUI.Primitives.Reactive;
 using System.Reactive.Disposables;
 using System.Reactive.Linq;
 
@@ -102,7 +103,7 @@ public sealed class WorkspaceViewModelTests
         Assert.Equal(5, viewModel.DeliveredValues);
     }
 
-    private sealed class SubscriptionProbeViewModel : ReactiveObject, IActivatableViewModel
+    internal sealed class SubscriptionProbeViewModel : ReactiveObject, IActivatableViewModel
     {
         private int _state;
 

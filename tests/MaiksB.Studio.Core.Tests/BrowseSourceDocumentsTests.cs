@@ -33,11 +33,11 @@ public sealed class BrowseSourceDocumentsTests
         var useCase = new BrowseSourceDocuments(browser);
         var session = new FakeGrantReader(Workspace, [Grant]);
 
-        var outside = await useCase.ListAsync(session, Workspace, Grant, []);
+        var outside = await useCase.ListAsync(session, Workspace, Grant, [], TestContext.Current.CancellationToken);
         Assert.Equal(BrowseSourceDisposition.NotAuthorized, outside.Disposition);
         Assert.Equal(0, browser.ListCalls);
 
-        var listed = await useCase.ListAsync(session, Workspace, Grant, [Grant]);
+        var listed = await useCase.ListAsync(session, Workspace, Grant, [Grant], TestContext.Current.CancellationToken);
         Assert.Equal(BrowseSourceDisposition.Complete, listed.Disposition);
         Assert.Single(listed.Candidates);
         Assert.Equal(2, session.ReadCalls);
@@ -46,7 +46,7 @@ public sealed class BrowseSourceDocumentsTests
 
         browser.ResetCounts();
         var invalidPath = Grant with { Root = Grant.Root + "\0invalid" };
-        var invalid = await useCase.ListAsync(session, Workspace, invalidPath, [invalidPath]);
+        var invalid = await useCase.ListAsync(session, Workspace, invalidPath, [invalidPath], TestContext.Current.CancellationToken);
         Assert.Equal(BrowseSourceDisposition.NotAuthorized, invalid.Disposition);
         Assert.Equal(0, browser.ListCalls);
     }
@@ -56,7 +56,7 @@ public sealed class BrowseSourceDocumentsTests
     {
         var browser = new FakeBrowser();
         var session = new FakeGrantReader(Workspace, [Grant], [Grant with { IsEnabled = false }]);
-        var result = await new BrowseSourceDocuments(browser).ListAsync(session, Workspace, Grant, [Grant]);
+        var result = await new BrowseSourceDocuments(browser).ListAsync(session, Workspace, Grant, [Grant], TestContext.Current.CancellationToken);
 
         Assert.Equal(BrowseSourceDisposition.NotAuthorized, result.Disposition);
         Assert.Empty(result.Candidates);
@@ -71,7 +71,7 @@ public sealed class BrowseSourceDocumentsTests
         var session = new FakeGrantReader(Workspace, [Grant]);
         var candidate = new MarkdownDocumentCandidate("folder/note.md", 4);
 
-        var opened = await useCase.OpenAsync(session, Workspace, Grant, [Grant], candidate);
+        var opened = await useCase.OpenAsync(session, Workspace, Grant, [Grant], candidate, TestContext.Current.CancellationToken);
 
         Assert.Equal(BrowseSourceDisposition.Complete, opened.Disposition);
         Assert.Equal("text", opened.Document?.Content);
@@ -81,7 +81,7 @@ public sealed class BrowseSourceDocumentsTests
 
         browser.Candidates = [candidate with { Length = 5 }];
         browser.ResetCounts();
-        var rejected = await useCase.OpenAsync(session, Workspace, Grant, [Grant], candidate);
+        var rejected = await useCase.OpenAsync(session, Workspace, Grant, [Grant], candidate, TestContext.Current.CancellationToken);
         Assert.Equal(BrowseSourceDisposition.Unavailable, rejected.Disposition);
         Assert.Equal("candidate-unavailable", rejected.ErrorCode);
         Assert.Null(rejected.Document);
@@ -94,14 +94,14 @@ public sealed class BrowseSourceDocumentsTests
         var candidate = new MarkdownDocumentCandidate("folder/note.md", 4);
         var browser = new FakeBrowser { Candidates = [] };
         var active = new FakeGrantReader(Workspace, [Grant]);
-        var missing = await new BrowseSourceDocuments(browser).OpenAsync(active, Workspace, Grant, [Grant], candidate);
+        var missing = await new BrowseSourceDocuments(browser).OpenAsync(active, Workspace, Grant, [Grant], candidate, TestContext.Current.CancellationToken);
         Assert.Equal(BrowseSourceDisposition.Unavailable, missing.Disposition);
         Assert.Equal("candidate-unavailable", missing.ErrorCode);
         Assert.Null(missing.Document);
         Assert.Equal(0, browser.OpenCalls);
 
         var revoked = new FakeGrantReader(Workspace, [Grant], [Grant with { IsEnabled = false }]);
-        var denied = await new BrowseSourceDocuments(browser).OpenAsync(revoked, Workspace, Grant, [Grant], candidate);
+        var denied = await new BrowseSourceDocuments(browser).OpenAsync(revoked, Workspace, Grant, [Grant], candidate, TestContext.Current.CancellationToken);
         Assert.Equal(BrowseSourceDisposition.NotAuthorized, denied.Disposition);
         Assert.Null(denied.Document);
         Assert.Equal(0, browser.OpenCalls);
@@ -113,7 +113,7 @@ public sealed class BrowseSourceDocumentsTests
         var browser = new FakeBrowser();
         var session = new FakeGrantReader(Workspace, [Grant], [Grant], [Grant with { IsEnabled = false }]);
         var result = await new BrowseSourceDocuments(browser).OpenAsync(session, Workspace, Grant, [Grant],
-            new MarkdownDocumentCandidate("folder/note.md", 4));
+            new MarkdownDocumentCandidate("folder/note.md", 4), TestContext.Current.CancellationToken);
 
         Assert.Equal(BrowseSourceDisposition.NotAuthorized, result.Disposition);
         Assert.Null(result.Document);

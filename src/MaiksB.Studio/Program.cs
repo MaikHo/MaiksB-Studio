@@ -1,5 +1,5 @@
 using Avalonia;
-using Avalonia.ReactiveUI;
+using ReactiveUI.Avalonia.Reactive;
 
 namespace MaiksB.Studio;
 
@@ -14,5 +14,5 @@ internal static class Program
     /// <summary>Creates the platform-aware Avalonia application builder.</summary>
     /// <returns>An Avalonia builder configured for ReactiveUI and native desktop platforms.</returns>
     public static AppBuilder BuildAvaloniaApp() =>
-        AppBuilder.Configure<App>().UsePlatformDetect().UseReactiveUI().LogToTrace();
+        AppBuilder.Configure<App>().UsePlatformDetect().UseReactiveUI(_ => { }).LogToTrace();
 }

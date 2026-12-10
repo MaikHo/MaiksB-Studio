@@ -1,8 +1,9 @@
 using Avalonia.Controls;
 using Avalonia.Markup.Xaml;
-using Avalonia.ReactiveUI;
+using ReactiveUI.Avalonia.Reactive;
 using MaiksB.Studio.ViewModels;
-using ReactiveUI;
+using ReactiveUI.Reactive;
+using ReactiveUI.Primitives.Reactive;
 using System.Reactive.Disposables;
 
 namespace MaiksB.Studio.Views;

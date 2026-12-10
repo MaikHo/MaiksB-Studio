@@ -23,7 +23,7 @@ public sealed class WorkspaceOperationLifecycleTests
             entered.TrySetResult();
             await release.Task;
         }, CancellationToken.None, (_, _, _) => { });
-        await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken);
 
         if (throwBeforeChange)
         {
@@ -52,7 +52,7 @@ public sealed class WorkspaceOperationLifecycleTests
         finally
         {
             release.TrySetResult();
-            await operation.WaitAsync(TimeSpan.FromSeconds(3));
+            await operation.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken);
         }
 
         Assert.False(lifecycle.IsActive);
@@ -75,7 +75,7 @@ public sealed class WorkspaceOperationLifecycleTests
             entered.TrySetResult();
             await release.Task;
         }, CancellationToken.None, (_, _, _) => { });
-        await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken);
         lifecycle.PropertyChanging += (_, args) =>
         {
             if (args.PropertyName == nameof(WorkspaceOperationLifecycle.IsBusy)) lifecycle.Activate();
@@ -90,7 +90,7 @@ public sealed class WorkspaceOperationLifecycleTests
         finally
         {
             release.TrySetResult();
-            await operation.WaitAsync(TimeSpan.FromSeconds(3));
+            await operation.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken);
         }
 
         Assert.True(session.IsDisposed);
@@ -113,7 +113,7 @@ public sealed class WorkspaceOperationLifecycleTests
             firstStarted.TrySetResult();
             return Task.FromResult(firstPicker);
         }, firstSession.Token, firstSession.Token);
-        await firstStarted.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        await firstStarted.Task.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken);
 
         lifecycle.Deactivate();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await oldPickerTask);
@@ -130,11 +130,11 @@ public sealed class WorkspaceOperationLifecycleTests
 
         Assert.False(secondStarted.Task.IsCompleted);
         firstSelection.TrySetException(new IOException("synthetic late native-picker failure"));
-        await firstPicker.LateCompletionObserved.WaitAsync(TimeSpan.FromSeconds(3));
-        await secondStarted.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        await firstPicker.LateCompletionObserved.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken);
+        await secondStarted.Task.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken);
         secondSelection.TrySetResult("current-selection");
 
-        Assert.Equal("current-selection", await newPickerTask.WaitAsync(TimeSpan.FromSeconds(3)));
+        Assert.Equal("current-selection", await newPickerTask.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken: TestContext.Current.CancellationToken));
     }
 
     private sealed class InlineUiDispatcher : IUiDispatcher

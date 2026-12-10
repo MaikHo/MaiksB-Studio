@@ -1,19 +1,20 @@
 <rxui:ReactiveUserControl xmlns="https://github.com/avaloniaui"
                           xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-                          xmlns:rxui="using:Avalonia.ReactiveUI"
+                          xmlns:rxui="using:ReactiveUI.Avalonia.Reactive"
                           xmlns:vm="using:MaiksB.Studio.ViewModels"
                           x:Class="MaiksB.Studio.Views.SearchView"
+                          x:TypeArguments="vm:SearchViewModel"
                           x:DataType="vm:SearchViewModel">
   <Grid RowDefinitions="Auto,Auto,Auto" RowSpacing="3">
     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
-      <TextBox x:Name="SearchBox" Watermark="{Binding SearchPlaceholder}" Text="{Binding SearchQuery, Mode=TwoWay}" />
+      <TextBox x:Name="SearchBox" PlaceholderText="{Binding SearchPlaceholder}" Text="{Binding SearchQuery, Mode=TwoWay}" />
       <Button Grid.Column="1" x:Name="SearchButton" Command="{Binding SearchCommand}">
         <TextBlock Text="{Binding SearchLabel}" />
       </Button>
     </Grid>
     <StackPanel Grid.Row="1" Spacing="2">
       <CheckBox x:Name="AllGrantedSources" Content="{Binding SearchAllSourcesLabel}" IsChecked="{Binding IsAllSources, Mode=TwoWay}" />
-      <TextBlock Text="{Binding SearchSourceFilterHeading}" FontWeight="SemiBold" />
+      <TextBlock x:Name="SearchSourceFilterHeading" Text="{Binding SearchSourceFilterHeading}" FontWeight="SemiBold" />
       <TextBlock Text="{Binding SearchSelectedSourcesLabel}" />
       <ScrollViewer MaxHeight="72" VerticalScrollBarVisibility="Auto">
         <ItemsControl x:Name="SourceFilterOptions" ItemsSource="{Binding SourceOptions}">
