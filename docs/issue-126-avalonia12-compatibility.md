@@ -1,6 +1,6 @@
 # Issue #126: Avalonia 12-Kandidatenprüfung
 
-Status: **isolierter Vorprüfungsbefund, keine Upgrade-Freigabe**. Dieser Bericht beschreibt eine temporäre Kandidatenänderung im Worktree; er ändert weder den produktiven Paketgraphen noch das Lockfile. Basis war `main` `58e7b524b984ffe52f319d91587c695d5c7428aa` (10.12.2026). Branch: `test/126-avalonia12-compatibility`.
+Status: **isolierter Kandidaten-Zwischenstand, keine Upgrade-Freigabe**. Die Paketprobe ist im separaten Branch `test/126-avalonia12-compatibility` versioniert; sie ändert nicht `main`. Basis: `58e7b524b984ffe52f319d91587c695d5c7428aa` (10.12.2026).
 
 ## Vorgehen und Ergebnis
 
@@ -10,9 +10,9 @@ Der unveränderte Basisstand wurde mit .NET SDK 10.0.404 unter Linux geprüft. M
 - `dotnet build MaiksB.Studio.sln -c Release --no-restore -m:1 -nr:false` — erfolgreich, eine bestehende AVLN3001-Warnung, keine Fehler;
 - `dotnet test MaiksB.Studio.sln -c Release --no-build -m:1 -nr:false` — 362/362 bestanden (242 Desktop, 120 Core).
 
-Danach wurde ausschließlich im isolierten Kandidatenworktree versuchsweise auf Avalonia 12.2.1 / `ReactiveUI.Avalonia.Reactive` 12.1.7 und xUnit v3 3.2.2 umgestellt. Ein Restore mit Audit gelang und erzeugte experimentelle Lockfiles; ein anschließender Locked-Mode-Restore gegen diese temporären Locks wurde nicht belegt. Der aufgelöste Kandidatengraph enthielt Avalonia 12.2.1, ReactiveUI 27.0.0, ReactiveUI.Avalonia 12.1.7, Splat 22.0.1, System.Reactive 7.0.0, Tmds.DBus.Protocol 0.95.2, xUnit v3 3.2.2 und VS runner 3.1.5. Avalonia lieferte weiterhin SkiaSharp und native Skia-Assets 3.119.4 sowie HarfBuzzSharp/NativeAssets 8.3.1.3.
+Im isolierten Kandidatenbranch wurde der Paketgraph auf Avalonia 12.2.1 / `ReactiveUI.Avalonia.Reactive` 12.1.7 und xUnit v3 3.2.2 umgestellt (Commit `ac8e373`). Restore zur Erzeugung der Lockfiles und der anschließende Restore mit `--locked-mode -p:NuGetAudit=true` gelangen beide. Der Core-Testschnitt ergänzt die erforderlichen xUnit-v3-Testtokens in 9 Core-Testdateien (Commit `9be810a`). Der aufgelöste Kandidatengraph enthielt Avalonia 12.2.1, ReactiveUI 27.0.0, ReactiveUI.Avalonia 12.1.7, Splat 22.0.1, System.Reactive 7.0.0, Tmds.DBus.Protocol 0.95.2, xUnit v3 3.2.2 und VS runner 3.1.5. Avalonia lieferte weiterhin SkiaSharp und native Skia-Assets 3.119.4 sowie HarfBuzzSharp/NativeAssets 8.3.1.3.
 
-Der Kandidaten-Release-Build **scheiterte**. Die erste Migration erfordert mehr als Paketversionswechsel: ReactiveUI 27 verschiebt Avalonia-spezifische Typen/Namespaces und ReactiveUI-Primitive-APIs; die v3-Analyzerprüfung verlangt in vielen bestehenden Tests explizite Weitergabe von `TestContext.Current.CancellationToken`. Der protokollierte Versuch endete mit XAML-Typauflösung (ReactiveUserControl), 40 CS1061, 2 CS7036 sowie 202 xUnit1051-Fehlern. Es wurde nicht versucht, diese breite Migration durch Warnungsunterdrückung oder gelockerte Tests zu überdecken. Daher wurden sämtliche experimentellen Paket-, Source- und Lockfile-Änderungen verworfen; der Kandidatenbranch enthält diese absichtlich nicht.
+Der komplette Release-Build mit dem versionierten Paketgraphen **scheiterte**: `dotnet build MaiksB.Studio.sln -c Release --no-restore -m:1 -nr:false` ergab 64 Compilerfehler (9 CS0234, 55 CS0246), überwiegend nicht mehr verfügbare `Avalonia.ReactiveUI`-/ReactiveUI-Typen. Die getestete Avalonia-/xUnit-Paketumstellung erfordert daher einen separaten echten XAML-/ReactiveUI-27-Port; dieser ist noch nicht versioniert. `dotnet test tests/MaiksB.Studio.Core.Tests/MaiksB.Studio.Core.Tests.csproj -c Release --no-restore -m:1 -nr:false` bestand dagegen mit **120/120**. Das ist der einzige Kandidatentestlauf und keine Desktop-/Gesamtsuite. Build-Telemetrie war mit beiden Opt-outs deaktiviert. Es gab keine Warnungsunterdrückung oder Assertion-Lockerung.
 
 ## Paket- und Supportabwägung
 
@@ -24,9 +24,9 @@ Avalonia 12.2.1s Linux-Paket erfordert Tmds.DBus.Protocol mindestens 0.94.1; der
 
 ## Grenzen und nächste Abnahme
 
-Es gab keine native GUI-, Wayland-, Windows- oder macOS-Ausführung, keine Installation und keine Veröffentlichung. Der erfolgreiche Baseline-Testlauf ist kein Kandidatentest. Der Kandidaten-Restore ist kein Beleg für einen baubaren oder freigabefähigen Graphen. Paketmetadaten und Supportseiten ersetzen weder die Prüfung des konkreten ausgelieferten Asset-Satzes noch das bestehende Lizenz-Gate aus `DEPENDENCIES.md`.
+Es gab keine native GUI-, Wayland-, Windows- oder macOS-Ausführung, keine Installation und keine Veröffentlichung. Der Baseline-Testlauf 362/362 bezieht sich nur auf den alten Paketgraphen. Der Kandidaten-Locked-Restore und die 120 Core-Tests belegen nicht, dass Desktop-Anwendung, Headless- oder gesamte Testsuite baubar sind; das wurde durch den fehlgeschlagenen Release-Build widerlegt. Paketmetadaten und Supportseiten ersetzen weder die Prüfung des konkreten ausgelieferten Asset-Satzes noch das bestehende Lizenz-Gate aus `DEPENDENCIES.md`.
 
-Für einen nächsten Kandidaten braucht es eine eigene, reviewbare API-/XAML-Migration einschließlich xUnit-v3-Aufrufkontext, anschließend Locked Restore/Audit, Release-Build, komplette Tests und Paket-/Lizenzinventar. Erst danach ist ein separater, kohärenter SkiaSharp-4.x-Override sinnvoll zu bewerten. Kein Upgrade auf `main` oder Release folgt aus dieser Vorprüfung.
+Nächster Schnitt: den ReactiveUI-27-/Avalonia-12-API- und XAML-Port getrennt und reviewbar umsetzen, danach die xUnit-v3-Headless-/Integrationstestmigration vollständig abarbeiten. Dann Locked Restore/Audit, Release-Build, volle Tests und Paket-/Lizenzinventar erneut ausführen. Erst danach ist ein separater, kohärenter SkiaSharp-4.x-Override sinnvoll zu bewerten. Kein Upgrade auf `main` oder Release folgt aus dieser Vorprüfung.
 
 ## Quellen
 
