@@ -419,7 +419,7 @@ public sealed class SearchViewModelTests
     }
 
     private static Task Execute(System.Windows.Input.ICommand command) =>
-        ((ReactiveUI.ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit>)command).Execute().ToTask();
+        ((ReactiveUI.Reactive.ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit>)command).Execute().ToTask();
 
     private sealed class SearchSession(string id, IReadOnlyList<SourceGrant> grants) : IWorkspaceSession
     {
