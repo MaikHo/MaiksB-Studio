@@ -4,6 +4,8 @@ Entschiedene Ausgangsarchitektur. Umsetzung und noch offene Plattformnachweise s
 
 Der lokale SQLite-Persistenzadapter ist in [Lokale Workspace-Persistenz](persistenz.md) beschrieben. Core `BookmarkOperations` bearbeitet minimale Referenzen über `IWorkspaceSession`; Infrastructure schreibt sie transaktional in die autoritative Workspace-Rolle, der Suchindex bleibt abgeleitet. `OpenBookmark` bleibt UI-unabhängig und delegiert die aktuelle Grant- und Dokumentprüfung an den vorhandenen `BrowseSourceDocuments`-Pfad; die FTS-Datei ist keine Wiederöffnungsautorität.
 
+Der UI-unabhängige Notizvertrag führt eine persistierte monoton steigende Zeilenrevision als Compare-and-Swap-Vorbedingung. Core übergibt den erwarteten Snapshot an `IWorkspaceNoteStore`; Infrastructure prüft und schreibt atomar in der gebundenen Workspace-Datei. UTC-Zeitstempel beschreiben Erstellungs-/Änderungszeit und werden nicht als eindeutige Revision missbraucht. Das Modell führt keine Historie und kennt weder SQLite noch UI.
+
 Issue #7 ergänzt derzeit ausschließlich eine isolierte synthetische Restoreprobe. Sie verwendet den internen read-only Schema-/Identitätsprüfer aus #6, kopiert in einen getrennten unmarkierten Testroot und nutzt weder `OpenWorkspace` noch `WorkspaceResourcesFactory`; kopierte Grants werden vor Indexarbeit deaktiviert. Ein neuer synthetischer Grant durchläuft den vorhandenen `ReconcileSource`-Use-Case. Es entsteht kein produktiver Restorepfad; Marker-/Workspace-ID-Politik und Live-Aktivierung bleiben offen.
 
 Der gemeinsame fenstergebundene Aktivierungs-, Operations- und Picker-Lifecycle ist in [ADR 0019](adr/0019-window-operation-lifecycle.md) dokumentiert; die zeitbegrenzte App-Shutdown-/Drainsemantik bleibt #47.

@@ -112,18 +112,20 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IWorkspaceNoteStore, I
         catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
     }, cancellationToken);
 
-    /// <summary>Updates note text without changing its independent ID or creation instant.</summary>
-    public async Task<bool> UpdateNoteAsync(WorkspaceNote note, CancellationToken cancellationToken = default)
+    /// <summary>Atomically updates a note when its persisted revision matches the supplied precondition.</summary>
+    public async Task<bool> UpdateNoteAsync(WorkspaceNote note, WorkspaceNote expectedSnapshot,
+        CancellationToken cancellationToken = default)
     {
-        try { return await _values.UpdateNoteAsync(note, cancellationToken).ConfigureAwait(false); }
+        try { return await _values.UpdateNoteAsync(note, expectedSnapshot, cancellationToken).ConfigureAwait(false); }
         catch (WorkspaceDatabaseException) { throw; }
         catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
     }
 
-    /// <summary>Deletes one note from this workspace's authoritative file.</summary>
-    public async Task<bool> DeleteNoteAsync(string noteId, CancellationToken cancellationToken = default)
+    /// <summary>Atomically deletes a note when its persisted revision matches the supplied precondition.</summary>
+    public async Task<bool> DeleteNoteAsync(WorkspaceNote snapshot,
+        CancellationToken cancellationToken = default)
     {
-        try { return await _values.DeleteNoteAsync(noteId, cancellationToken).ConfigureAwait(false); }
+        try { return await _values.DeleteNoteAsync(snapshot, cancellationToken).ConfigureAwait(false); }
         catch (WorkspaceDatabaseException) { throw; }
         catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
     }

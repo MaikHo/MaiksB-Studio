@@ -41,30 +41,31 @@ public sealed class NoteOperations
         return new NoteReadResult(note is null ? NoteOperationStatus.NotFound : NoteOperationStatus.Completed, note);
     }
 
-    /// <summary>Replaces note text while preserving the ID and original creation instant.</summary>
+    /// <summary>Replaces note text only if the active note still has the revision carried by the supplied snapshot.</summary>
     public async Task<NoteOperationStatus> UpdateAsync(WorkspaceId activeWorkspace, IWorkspaceNoteStore session,
-        string noteId, string content, CancellationToken cancellationToken = default)
+        WorkspaceNote snapshot, string content, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(session);
         if (!WorkspaceMatches(activeWorkspace, session)) return NoteOperationStatus.WorkspaceMismatch;
-        if (!IsNoteId(noteId)) return NoteOperationStatus.NotFound;
-        var current = await session.GetNoteAsync(noteId, cancellationToken).ConfigureAwait(false);
-        if (current is null) return NoteOperationStatus.NotFound;
-        return await session.UpdateNoteAsync(current.WithContent(content), cancellationToken).ConfigureAwait(false)
+        ArgumentNullException.ThrowIfNull(snapshot);
+        if (!IsNoteId(snapshot.Id)) return NoteOperationStatus.NotFound;
+        var replacement = snapshot.WithContent(content);
+        return await session.UpdateNoteAsync(replacement, snapshot, cancellationToken).ConfigureAwait(false)
             ? NoteOperationStatus.Completed
-            : NoteOperationStatus.NotFound;
+            : NoteOperationStatus.Conflict;
     }
 
-    /// <summary>Deletes one note by its independent ID from the explicitly active workspace.</summary>
+    /// <summary>Deletes one note only if its revision still matches the supplied workspace snapshot.</summary>
     public async Task<NoteOperationStatus> DeleteAsync(WorkspaceId activeWorkspace, IWorkspaceNoteStore session,
-        string noteId, CancellationToken cancellationToken = default)
+        WorkspaceNote snapshot, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(session);
         if (!WorkspaceMatches(activeWorkspace, session)) return NoteOperationStatus.WorkspaceMismatch;
-        if (!IsNoteId(noteId)) return NoteOperationStatus.NotFound;
-        return await session.DeleteNoteAsync(noteId, cancellationToken).ConfigureAwait(false)
+        ArgumentNullException.ThrowIfNull(snapshot);
+        if (!IsNoteId(snapshot.Id)) return NoteOperationStatus.NotFound;
+        return await session.DeleteNoteAsync(snapshot, cancellationToken).ConfigureAwait(false)
             ? NoteOperationStatus.Completed
-            : NoteOperationStatus.NotFound;
+            : NoteOperationStatus.Conflict;
     }
 
     private static bool WorkspaceMatches(WorkspaceId activeWorkspace, IWorkspaceNoteStore session) =>
@@ -91,6 +92,8 @@ public enum NoteOperationStatus
     Completed,
     /// <summary>The active workspace does not match the bound workspace session.</summary>
     WorkspaceMismatch,
-    /// <summary>The requested note ID is invalid or no matching note exists.</summary>
-    NotFound
+    /// <summary>The requested note ID is invalid, or a read found no matching note.</summary>
+    NotFound,
+    /// <summary>The note is absent or its revision changed after the supplied snapshot was read.</summary>
+    Conflict
 }

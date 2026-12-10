@@ -116,6 +116,7 @@ public sealed class WorkspaceRestoreProbeTests
             var restoredNote = Assert.Single(await target.Notes.ListNotesAsync());
             Assert.Equal(snapshotNote.Id, restoredNote.Id);
             Assert.Equal(snapshotNote.Content, restoredNote.Content);
+            Assert.Equal(snapshotNote.Revision, restoredNote.Revision);
             Assert.Null(await target.GetIndexEntryAsync("old-index-only"));
             var inheritedGrants = await ((ISourceGrantStore)target).GetSourceGrantsAsync(workspaceId.Value,
                 CancellationToken.None);
@@ -127,6 +128,7 @@ public sealed class WorkspaceRestoreProbeTests
             restoredNote = Assert.Single(await target.Notes.ListNotesAsync());
             Assert.Equal(snapshotNote.Id, restoredNote.Id);
             Assert.Equal(snapshotNote.Content, restoredNote.Content);
+            Assert.Equal(snapshotNote.Revision, restoredNote.Revision);
 
             var freshSourceId = Guid.NewGuid().ToString("N");
             const string documentContent = "newly authorized restore reconstruction marker";

@@ -15,9 +15,18 @@ public interface IWorkspaceNoteStore
     /// <summary>Lists all notes for this workspace.</summary>
     Task<IReadOnlyList<WorkspaceNote>> ListNotesAsync(CancellationToken cancellationToken = default);
 
-    /// <summary>Updates note text without changing its ID or creation instant.</summary>
-    Task<bool> UpdateNoteAsync(WorkspaceNote note, CancellationToken cancellationToken = default);
+    /// <summary>Updates a note only when its persisted revision matches the snapshot's predecessor revision.</summary>
+    /// <param name="note">Replacement snapshot with the next revision.</param>
+    /// <param name="expectedSnapshot">Snapshot whose note identity and revision must still match in storage.</param>
+    /// <param name="cancellationToken">Cancels the workspace write before commit.</param>
+    /// <returns>False when the note is missing or the precondition no longer matches.</returns>
+    Task<bool> UpdateNoteAsync(WorkspaceNote note, WorkspaceNote expectedSnapshot,
+        CancellationToken cancellationToken = default);
 
-    /// <summary>Deletes one note by its independent ID.</summary>
-    Task<bool> DeleteNoteAsync(string noteId, CancellationToken cancellationToken = default);
+    /// <summary>Deletes a note only when its persisted revision matches the caller's snapshot.</summary>
+    /// <param name="snapshot">Snapshot carrying the note identity and expected revision.</param>
+    /// <param name="cancellationToken">Cancels the workspace write before commit.</param>
+    /// <returns>False when the note is missing or the precondition no longer matches.</returns>
+    Task<bool> DeleteNoteAsync(WorkspaceNote snapshot,
+        CancellationToken cancellationToken = default);
 }

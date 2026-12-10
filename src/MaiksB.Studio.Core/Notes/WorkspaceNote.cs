@@ -6,12 +6,14 @@ public sealed record WorkspaceNote
     /// <summary>Maximum content length accepted for one note.</summary>
     public const int MaximumContentLength = 1_000_000;
 
-    private WorkspaceNote(string id, string content, DateTimeOffset createdAtUtc, DateTimeOffset updatedAtUtc)
+    private WorkspaceNote(string id, string content, DateTimeOffset createdAtUtc, DateTimeOffset updatedAtUtc,
+        long revision)
     {
         Id = id;
         Content = content;
         CreatedAtUtc = createdAtUtc;
         UpdatedAtUtc = updatedAtUtc;
+        Revision = revision;
     }
 
     /// <summary>Stable, independently generated identifier for this note.</summary>
@@ -26,12 +28,15 @@ public sealed record WorkspaceNote
     /// <summary>UTC instant when this note was last edited.</summary>
     public DateTimeOffset UpdatedAtUtc { get; }
 
+    /// <summary>Monotonic per-note revision used as the write precondition; independent of wall-clock time.</summary>
+    public long Revision { get; }
+
     /// <summary>Creates a new note with a fresh independent identifier.</summary>
     public static WorkspaceNote Create(string content)
     {
         ValidateContent(content);
         var now = DateTimeOffset.UtcNow;
-        return new WorkspaceNote(Guid.NewGuid().ToString("N"), content, now, now);
+        return new WorkspaceNote(Guid.NewGuid().ToString("N"), content, now, now, 0);
     }
 
     /// <summary>Returns this note with changed text while retaining its identifier and creation instant.</summary>
@@ -40,12 +45,12 @@ public sealed record WorkspaceNote
         ValidateContent(content);
         var now = DateTimeOffset.UtcNow;
         if (now < CreatedAtUtc) now = CreatedAtUtc;
-        return new WorkspaceNote(Id, content, CreatedAtUtc, now);
+        return new WorkspaceNote(Id, content, CreatedAtUtc, now, checked(Revision + 1));
     }
 
     /// <summary>Validates and reconstructs a row read from the authoritative database.</summary>
     public static bool TryCreateStored(string id, string content, long createdAtUtcTicks,
-        long updatedAtUtcTicks, out WorkspaceNote? note)
+        long updatedAtUtcTicks, long revision, out WorkspaceNote? note)
     {
         note = null;
         if (!Guid.TryParseExact(id, "N", out var parsedId) ||
@@ -53,12 +58,12 @@ public sealed record WorkspaceNote
             content is null || content.Length > MaximumContentLength ||
             createdAtUtcTicks < DateTimeOffset.MinValue.UtcTicks ||
             createdAtUtcTicks > DateTimeOffset.MaxValue.UtcTicks ||
-            updatedAtUtcTicks < createdAtUtcTicks || updatedAtUtcTicks > DateTimeOffset.MaxValue.UtcTicks)
+            updatedAtUtcTicks < createdAtUtcTicks || updatedAtUtcTicks > DateTimeOffset.MaxValue.UtcTicks || revision < 0)
             return false;
 
         note = new WorkspaceNote(id, content,
             new DateTimeOffset(createdAtUtcTicks, TimeSpan.Zero),
-            new DateTimeOffset(updatedAtUtcTicks, TimeSpan.Zero));
+            new DateTimeOffset(updatedAtUtcTicks, TimeSpan.Zero), revision);
         return true;
     }
 
