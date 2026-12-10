@@ -16,7 +16,7 @@ using MaiksB.Studio.Persistence;
 using MaiksB.Studio.Sources;
 using MaiksB.Studio.ViewModels;
 using MaiksB.Studio.Views;
-using ReactiveUI;
+using ReactiveUI.Reactive;
 using System.Reactive.Concurrency;
 using System.Reactive.Disposables;
 using System.Reactive;
