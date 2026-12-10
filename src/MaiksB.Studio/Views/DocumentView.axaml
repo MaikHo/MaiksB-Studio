@@ -1,9 +1,10 @@
 <rxui:ReactiveUserControl xmlns="https://github.com/avaloniaui"
                          xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-                         xmlns:rxui="using:Avalonia.ReactiveUI"
+                         xmlns:rxui="using:ReactiveUI.Avalonia.Reactive"
                          xmlns:vm="using:MaiksB.Studio.ViewModels"
                          xmlns:views="using:MaiksB.Studio.Views"
                          x:Class="MaiksB.Studio.Views.DocumentView"
+                         x:TypeArguments="vm:DocumentViewModel"
                          x:Name="DocumentRoot"
                          x:DataType="vm:DocumentViewModel">
   <Grid ColumnDefinitions="230,*" RowDefinitions="Auto,*" ColumnSpacing="14" RowSpacing="10">

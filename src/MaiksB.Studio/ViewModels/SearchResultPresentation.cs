@@ -1,5 +1,5 @@
 using MaiksB.Studio.Core.Search;
-using ReactiveUI;
+using ReactiveUI.Reactive;
 
 namespace MaiksB.Studio.ViewModels;
 

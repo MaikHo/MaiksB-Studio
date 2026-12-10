@@ -1,8 +1,9 @@
 <rxui:ReactiveUserControl xmlns="https://github.com/avaloniaui"
                           xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-                          xmlns:rxui="using:Avalonia.ReactiveUI"
+                          xmlns:rxui="using:ReactiveUI.Avalonia.Reactive"
                           xmlns:vm="using:MaiksB.Studio.ViewModels"
                           x:Class="MaiksB.Studio.Views.SearchView"
+                          x:TypeArguments="vm:SearchViewModel"
                           x:DataType="vm:SearchViewModel">
   <Grid RowDefinitions="Auto,Auto,Auto" RowSpacing="3">
     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">

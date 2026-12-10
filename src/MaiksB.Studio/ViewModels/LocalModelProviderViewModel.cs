@@ -1,7 +1,7 @@
 using System.Collections.ObjectModel;
 using MaiksB.Studio.Core.Models;
 using MaiksB.Studio.Localization;
-using ReactiveUI;
+using ReactiveUI.Reactive;
 using System.Reactive;
 using System.Reactive.Linq;
 

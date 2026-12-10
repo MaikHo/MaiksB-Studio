@@ -1,6 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Markup.Xaml;
-using Avalonia.ReactiveUI;
+using ReactiveUI.Avalonia.Reactive;
 using MaiksB.Studio.ViewModels;
 
 namespace MaiksB.Studio.Views;
