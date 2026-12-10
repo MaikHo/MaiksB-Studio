@@ -20,10 +20,11 @@ public sealed class DesktopShellViewModel : ReactiveObject
         Document = document ?? throw new ArgumentNullException(nameof(document));
         Bookmarks = bookmarks;
         LocalProviders = localProviders;
-        ToggleLocalProviderPanelCommand = ReactiveCommand.Create(() =>
-        {
-            IsLocalProviderPanelOpen = !IsLocalProviderPanelOpen;
-        });
+        Setup = new WorkspaceSetupViewModel(Workspace, () => IsLocalProviderPanelOpen = false);
+        ToggleLocalProviderPanelCommand = ReactiveCommand.Create(
+            () => { IsLocalProviderPanelOpen = !IsLocalProviderPanelOpen; },
+            this.WhenAnyValue(shell => shell.Setup.IsClosed, shell => shell.HasLocalProviders,
+                (isClosed, hasProviders) => isClosed && hasProviders));
     }
 
     /// <summary>Workspace module composed into the shell.</summary>
@@ -57,6 +58,9 @@ public sealed class DesktopShellViewModel : ReactiveObject
             if (!value) LocalProviders?.CancelPendingOperation();
         }
     }
+
+    /// <summary>Explicit two-step workspace setup using the existing workspace and source commands.</summary>
+    public WorkspaceSetupViewModel Setup { get; }
 
     /// <summary>Window-local appearance choice; System is the default on every application launch.</summary>
     public DesktopThemeMode ThemeMode

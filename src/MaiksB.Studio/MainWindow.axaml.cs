@@ -1,6 +1,8 @@
 using Avalonia.ReactiveUI;
 using Avalonia.Markup.Xaml;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Threading;
 using Avalonia.Styling;
 using MaiksB.Studio.Sources;
 using MaiksB.Studio.ViewModels;
@@ -93,6 +95,22 @@ public sealed partial class MainWindow : ReactiveWindow<DesktopShellViewModel>
         {
             ViewModel!.WhenAnyValue(shell => shell.ThemeMode)
                 .Subscribe(ApplyThemeMode)
+                .DisposeWith(disposables);
+            ViewModel!.Setup.WhenAnyValue(setup => setup.IsOpen, setup => setup.IsSourceStep)
+                .Skip(1)
+                .DistinctUntilChanged()
+                .Subscribe(state => Dispatcher.UIThread.Post(() =>
+                {
+                    if (state.Item1)
+                    {
+                        var target = state.Item2
+                            ? this.FindControl<Button>("SetupImportSourceButton")
+                            : this.FindControl<Button>("SetupChooseWorkspaceButton");
+                        if (target?.IsVisible == true && target.IsEnabled)
+                            target.Focus(NavigationMethod.Tab, KeyModifiers.None);
+                    }
+                    else this.FindControl<Button>("SetupEntryButton")?.Focus(NavigationMethod.Tab, KeyModifiers.None);
+                }))
                 .DisposeWith(disposables);
             ViewModel!.Operations.Deactivate();
             ViewModel.Operations.Activate();
