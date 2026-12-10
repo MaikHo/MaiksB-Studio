@@ -108,15 +108,52 @@ public sealed class WorkspaceNoteMarkdownExportTests
             Assert.Equal("keep this", await File.ReadAllTextAsync(existing));
 
             var shared = Path.Combine(output, "race.md");
-            using var start = new ManualResetEventSlim(false);
-            var one = Task.Run(async () => { start.Wait(); return await Export(id, store, first.Id, shared); });
-            var two = Task.Run(async () => { start.Wait(); return await Export(id, store, second.Id, shared); });
-            start.Set();
+            using var bothStaged = new Barrier(2);
+            store.NoteExportStagedCheckpointOverride = () =>
+            {
+                if (!bothStaged.SignalAndWait(TimeSpan.FromSeconds(15)))
+                    throw new TimeoutException("Both concurrent exports must reach the staged publication boundary.");
+            };
+            var one = Export(id, store, first.Id, shared);
+            var two = Export(id, store, second.Id, shared);
             var results = await Task.WhenAll(one, two);
             Assert.Single(results, result => result.Status == WorkspaceNoteMarkdownExportStatus.Exported);
             Assert.Single(results, result => result.Status == WorkspaceNoteMarkdownExportStatus.DestinationExists);
-            Assert.Contains(await File.ReadAllTextAsync(shared), new[] { first.Content, second.Content });
+            var winnerContent = results[0].Status == WorkspaceNoteMarkdownExportStatus.Exported
+                ? first.Content
+                : second.Content;
+            Assert.Equal(winnerContent, await File.ReadAllTextAsync(shared));
             Assert.Empty(Directory.GetFiles(output, ".maiksb-note-export-*.tmp"));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+            Directory.Delete(output, recursive: true);
+        }
+    }
+
+    [Fact]
+    [Trait("Suite", "Integration")]
+    public async Task CleanupFailureAfterPublicationKeepsExportSuccessfulAndComplete()
+    {
+        var root = NewRoot();
+        var output = NewRoot();
+        try
+        {
+            var id = WorkspaceId.Create();
+            var store = await WorkspaceStore.OpenAsync(root, id);
+            const string content = "# published completely\n\nsynthetic cleanup failure";
+            var note = Assert.IsType<WorkspaceNote>((await new NoteOperations().CreateAsync(id, store.Notes, content)).Note);
+            store.NoteExportCleanupCheckpointOverride = () => throw new IOException("synthetic cleanup failure");
+            var destination = Path.Combine(output, "published.md");
+
+            var result = await Export(id, store, note.Id, destination);
+
+            Assert.Equal(WorkspaceNoteMarkdownExportStatus.Exported, result.Status);
+            Assert.Equal(content, await File.ReadAllTextAsync(destination, new System.Text.UTF8Encoding(false, true)));
+            var stagingFiles = Directory.GetFiles(output, ".maiksb-note-export-*.tmp");
+            Assert.Single(stagingFiles);
+            Assert.Equal(content, await File.ReadAllTextAsync(stagingFiles[0], new System.Text.UTF8Encoding(false, true)));
         }
         finally
         {

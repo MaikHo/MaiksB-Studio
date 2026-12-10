@@ -142,9 +142,13 @@ internal sealed class WorkspaceDatabaseFiles
         }
     }
 
-    private static void DeleteNoteExportTemporaryFile(string path)
+    private static void DeleteNoteExportTemporaryFile(string path, Action? beforeDelete = null)
     {
-        try { if (File.Exists(path)) File.Delete(path); }
+        try
+        {
+            beforeDelete?.Invoke();
+            if (File.Exists(path)) File.Delete(path);
+        }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
         catch (System.Security.SecurityException) { }
@@ -153,7 +157,7 @@ internal sealed class WorkspaceDatabaseFiles
     /// <summary>Publishes only the supplied authoritative note text to a caller-selected Markdown file.</summary>
     internal WorkspaceNoteMarkdownExportResult ExportWorkspaceNoteMarkdown(WorkspaceNote note,
         string destinationPath, IReadOnlyList<SourceGrant> grants, CancellationToken cancellationToken,
-        Action? afterStaging = null)
+        Action? afterStaging = null, Action? afterPublicationBeforeCleanup = null)
     {
         string? temporaryPath = null;
         try
@@ -190,24 +194,21 @@ internal sealed class WorkspaceDatabaseFiles
 
             afterStaging?.Invoke();
             cancellationToken.ThrowIfCancellationRequested();
-            try
-            {
-                // Same-directory File.Move is the no-overwrite publication boundary.
-                File.Move(temporaryPath, fullDestination);
-                temporaryPath = null;
-                return new WorkspaceNoteMarkdownExportResult(WorkspaceNoteMarkdownExportStatus.Exported);
-            }
-            catch (IOException) when (File.Exists(fullDestination))
-            {
+            if (!NoReplaceFilePublisher.TryPublish(temporaryPath, fullDestination))
                 return new WorkspaceNoteMarkdownExportResult(WorkspaceNoteMarkdownExportStatus.DestinationExists);
-            }
+            var publishedStagingPath = temporaryPath;
+            temporaryPath = null;
+            // Publication is committed. Cleanup is best-effort and cannot turn success into failure.
+            DeleteNoteExportTemporaryFile(publishedStagingPath, afterPublicationBeforeCleanup);
+            return new WorkspaceNoteMarkdownExportResult(WorkspaceNoteMarkdownExportStatus.Exported);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             return new WorkspaceNoteMarkdownExportResult(WorkspaceNoteMarkdownExportStatus.Cancelled);
         }
         catch (Exception exception) when (exception is ArgumentException or IOException or UnauthorizedAccessException or
-                                               NotSupportedException or System.Security.SecurityException)
+                                               NotSupportedException or DllNotFoundException or EntryPointNotFoundException or
+                                               System.Security.SecurityException)
         {
             return new WorkspaceNoteMarkdownExportResult(WorkspaceNoteMarkdownExportStatus.Failed);
         }
