@@ -39,7 +39,7 @@ public sealed class LocalModelProviderHeadlessTests
             Assert.Equal("Lokalen Anbieter auswählen", AutomationProperties.GetName(toggle));
             Assert.Equal(LocalModelProviderPresentationState.NotChecked, viewModel.State);
             Assert.Null(viewModel.SelectedProviderId);
-            await ExecuteBoundCommandAsync(toggle);
+            PressEnterOnFocusedButton(window, toggle);
             Layout(window);
             Assert.True(window.ViewModel!.IsLocalProviderPanelOpen);
             Assert.True(panel.IsVisible);
@@ -94,7 +94,7 @@ public sealed class LocalModelProviderHeadlessTests
             Assert.Equal(LocalModelProviderPresentationState.NotChecked, viewModel.State);
             Assert.Equal(0, provider.ConnectionCalls + provider.ModelCalls + provider.StreamCalls);
 
-            await ExecuteBoundCommandAsync(toggle);
+            PressEnterOnFocusedButton(window, toggle);
             Layout(window);
             Assert.True(window.ViewModel!.IsLocalProviderPanelOpen);
             Assert.True(panel.IsVisible);
@@ -141,7 +141,7 @@ public sealed class LocalModelProviderHeadlessTests
             provider.BlockConnection = true;
             var pendingCheck = ((ReactiveCommand<Unit, Unit>)checkButton.Command!).Execute().ToTask();
             await provider.BlockedConnectionStarted.Task.WaitAsync(TimeSpan.FromSeconds(2));
-            await ExecuteBoundCommandAsync(toggle);
+            PressEnterOnFocusedButton(window, toggle);
             await provider.BlockedConnectionCancelled.Task.WaitAsync(TimeSpan.FromSeconds(2));
             await pendingCheck.WaitAsync(TimeSpan.FromSeconds(2));
             await WaitForStateAsync(viewModel, LocalModelProviderPresentationState.Cancelled);
@@ -170,7 +170,7 @@ public sealed class LocalModelProviderHeadlessTests
             window.Show();
             Layout(window);
             var toggle = window.FindControl<Button>("LocalProviderToggle")!;
-            await ExecuteBoundCommandAsync(toggle);
+            PressEnterOnFocusedButton(window, toggle);
             var view = window.FindControl<LocalModelProviderView>("LocalProviderView")!;
             var providerSelector = view.FindControl<ComboBox>("ProviderSelector")!;
             providerSelector.SelectedItem = Assert.Single(viewModel.Providers);
@@ -269,6 +269,16 @@ public sealed class LocalModelProviderHeadlessTests
             .FirstAsync(enabled => enabled).ToTask().WaitAsync(TimeSpan.FromSeconds(2));
         Assert.True(button.Command!.CanExecute(button.CommandParameter));
         await ((ReactiveCommand<Unit, Unit>)button.Command).Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(2));
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+    }
+
+    private static void PressEnterOnFocusedButton(Window window, Button button)
+    {
+        Layout(window);
+        Assert.True(button.Focus(NavigationMethod.Tab, KeyModifiers.None));
+        Assert.Same(button, window.FocusManager?.GetFocusedElement());
+        window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "\r");
+        window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "\r");
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
     }
 
