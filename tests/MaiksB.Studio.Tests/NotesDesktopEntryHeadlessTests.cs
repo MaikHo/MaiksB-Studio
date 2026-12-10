@@ -4,15 +4,224 @@ using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Threading;
+using MaiksB.Studio.Core.Models;
+using MaiksB.Studio.Core.Notes;
+using MaiksB.Studio.Core.Workspaces;
+using MaiksB.Studio.Infrastructure.Workspaces;
+using MaiksB.Studio.Localization;
+using MaiksB.Studio.Persistence;
+using MaiksB.Studio.Sources;
 using MaiksB.Studio.ViewModels;
 using MaiksB.Studio.Views;
 using Microsoft.Extensions.DependencyInjection;
+using ReactiveUI;
+using System.Reactive;
+using System.Reactive.Threading.Tasks;
 
 namespace MaiksB.Studio.Tests;
 
 [Collection("Avalonia headless")]
 public sealed class NotesDesktopEntryHeadlessTests
 {
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task ProductionWindowDropsWorkspaceANotesAndEditorStateBeforeExplicitlyRefreshingWorkspaceB()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        using var root = new TemporaryDirectory();
+        var workspaceA = Path.Combine(root.Path, "workspace-a");
+        var workspaceB = Path.Combine(root.Path, "workspace-b");
+        await SeedWorkspaceAsync(workspaceA, "saved only in A");
+        await SeedWorkspaceAsync(workspaceB, "saved only in B");
+
+        using var services = DesktopServices.CreateProvider();
+        var window = services.GetRequiredService<MainWindow>();
+        window.Width = 900;
+        window.Height = 640;
+        try
+        {
+            window.Show();
+            Layout(window);
+            var shell = window.ViewModel!;
+            var workspace = shell.Workspace;
+            var notes = shell.Notes!;
+            var workspaceView = window.FindControl<WorkspaceView>("WorkspaceSelectionView")!;
+            var recent = workspaceView.FindControl<ComboBox>("RecentWorkspaceSelector")!;
+            var openRecent = workspaceView.FindControl<Button>("OpenRecentWorkspaceButton")!;
+
+            // Open both synthetic roots once so the visible recent-workspace path can perform A -> B.
+            await workspace.OpenWorkspaceAsync(workspaceA);
+            await workspace.OpenWorkspaceAsync(workspaceB);
+            await OpenRecentWorkspaceAsync(recent, openRecent, workspace, workspaceA);
+
+            var notesToggle = window.FindControl<Button>("NotesToggle")!;
+            PressEnter(window, notesToggle);
+            Layout(window);
+            var notesPanel = window.FindControl<Border>("NotesPanel")!;
+            Assert.True(notesPanel.IsVisible);
+
+            var notesView = window.FindControl<NotesView>("NotesView")!;
+            var list = notesView.FindControl<ListBox>("NotesList")!;
+            var editor = notesView.FindControl<TextBox>("NotesEditor")!;
+            var refresh = notesView.FindControl<Button>("NotesRefreshButton")!;
+            var createNote = notesView.FindControl<Button>("NotesNewButton")!;
+            await ExecuteButtonAsync(refresh);
+            Assert.Equal("saved only in A", Assert.Single(notes.Notes).Content);
+            Assert.Same(notes.Notes, list.ItemsSource);
+
+            list.SelectedItem = Assert.Single(notes.Notes);
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            Assert.Same(notes.Notes.Single(), notes.SelectedNote);
+            Assert.Equal("saved only in A", notes.EditorText);
+            Assert.True(notes.CanEdit);
+
+            // Edit through the bound editor and keep the dirty state live while switching through the real recent button.
+            editor.Text = "unsaved A editor text";
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            Assert.True(notes.HasUnsavedChanges);
+            Assert.Equal("unsaved A editor text", notes.EditorText);
+            Assert.Same(notes.Notes.Single(), notes.SelectedNote);
+            await ExecuteButtonAsync(refresh);
+            Assert.True(notes.HasUnsavedChanges);
+            Assert.Equal("unsaved A editor text", notes.EditorText);
+            Assert.Same(notes.Notes.Single(), notes.SelectedNote);
+
+            await OpenRecentWorkspaceAsync(recent, openRecent, workspace, workspaceB);
+            Assert.Equal(Path.GetFullPath(workspaceB), workspace.WorkspacePath);
+            Assert.Empty(notes.Notes);
+            Assert.Null(notes.SelectedNote);
+            Assert.Null(list.SelectedItem);
+            Assert.Empty(notes.EditorText);
+            Assert.False(notes.IsDraft);
+            Assert.False(notes.HasUnsavedChanges);
+            Assert.Equal(notes.Copy.ListNotLoaded, notes.ListRefreshStatus);
+            Assert.Empty(list.Items.Cast<object>());
+
+            // B remains isolated after the explicit refresh; then exercise a new unsaved A draft through the actual editor.
+            await ExecuteButtonAsync(refresh);
+            Assert.Equal("saved only in B", Assert.Single(notes.Notes).Content);
+            Assert.Same(notes.Notes, list.ItemsSource);
+            Assert.Null(notes.SelectedNote);
+            Assert.Null(list.SelectedItem);
+            Assert.Empty(notes.EditorText);
+            Assert.DoesNotContain(notes.Notes, note => note.Content.Contains("workspace A", StringComparison.Ordinal));
+            Assert.DoesNotContain(notes.Notes, note => note.Content.Contains("unsaved A", StringComparison.Ordinal));
+
+            await OpenRecentWorkspaceAsync(recent, openRecent, workspace, workspaceA);
+            Assert.Empty(notes.Notes);
+            Assert.Empty(notes.EditorText);
+            await ExecuteButtonAsync(refresh);
+            Assert.Equal("saved only in A", Assert.Single(notes.Notes).Content);
+            PressEnter(window, createNote);
+            Layout(window);
+            editor.Text = "unsaved A new-note draft";
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            Assert.True(notes.IsDraft);
+            Assert.True(notes.HasUnsavedChanges);
+            Assert.Equal("unsaved A new-note draft", notes.EditorText);
+
+            await OpenRecentWorkspaceAsync(recent, openRecent, workspace, workspaceB);
+            Assert.Empty(notes.Notes);
+            Assert.Null(notes.SelectedNote);
+            Assert.Null(list.SelectedItem);
+            Assert.Empty(notes.EditorText);
+            Assert.False(notes.IsDraft);
+            Assert.False(notes.HasUnsavedChanges);
+            Assert.Empty(list.Items.Cast<object>());
+            await ExecuteButtonAsync(refresh);
+            Assert.Equal("saved only in B", Assert.Single(notes.Notes).Content);
+            Assert.Null(notes.SelectedNote);
+            Assert.Empty(notes.EditorText);
+            Assert.DoesNotContain(notes.Notes, note => note.Content.Contains("workspace A", StringComparison.Ordinal));
+            Assert.DoesNotContain(notes.Notes, note => note.Content.Contains("unsaved A", StringComparison.Ordinal));
+        }
+        finally
+        {
+            window.Close();
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        }
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task RealPanelButtonsAreMutuallyExclusiveAndOpeningNotesCancelsTheSyntheticProviderOperation()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var modules = WorkspaceViewModelFixture.Create();
+        var dispatcher = new AvaloniaUiDispatcher();
+        var notes = new NotesViewModel(new NoteOperations(), modules.Workspace.Presentation,
+            modules.Workspace.Operations, dispatcher);
+        var provider = new BlockingSyntheticProvider();
+        var localProviders = new LocalModelProviderViewModel(new TextModelProviderCatalog([provider]));
+        var window = new MainWindow(modules.Workspace, modules.Search, modules.Document,
+            modules.SourceManager, localProviders, notes)
+        {
+            Width = 900,
+            Height = 640
+        };
+        try
+        {
+            window.Show();
+            Layout(window);
+            var shell = window.ViewModel!;
+            var notesToggle = window.FindControl<Button>("NotesToggle")!;
+            var providersToggle = window.FindControl<Button>("LocalProviderToggle")!;
+            var notesPanel = window.FindControl<Border>("NotesPanel")!;
+            var providersPanel = window.FindControl<Border>("LocalProviderPanel")!;
+            var providerView = window.FindControl<LocalModelProviderView>("LocalProviderView")!;
+
+            PressEnter(window, notesToggle);
+            Layout(window);
+            Assert.True(shell.IsNotesPanelOpen);
+            Assert.True(notesPanel.IsVisible);
+            Assert.False(providersPanel.IsVisible);
+
+            PressEnter(window, providersToggle);
+            Layout(window);
+            Assert.True(shell.IsLocalProviderPanelOpen);
+            Assert.False(shell.IsNotesPanelOpen);
+            Assert.True(providersPanel.IsVisible);
+            Assert.False(notesPanel.IsVisible);
+            Assert.True(providerView.IsVisible);
+
+            localProviders.SelectedProviderId = provider.ProviderId;
+            provider.BlockConnection = true;
+            var checkConnection = providerView.FindControl<Button>("CheckConnectionButton")!;
+            var operation = ExecuteButtonAsync(checkConnection);
+            await provider.ConnectionStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(localProviders.IsBusy);
+            Assert.Equal(1, provider.ConnectionCalls);
+
+            // Opening Notes through its real keyboard button closes the provider panel and cancels its active operation.
+            PressEnter(window, notesToggle);
+            Layout(window);
+            await provider.ConnectionCancelled.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await operation.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.False(shell.IsLocalProviderPanelOpen);
+            Assert.True(shell.IsNotesPanelOpen);
+            Assert.False(providersPanel.IsVisible);
+            Assert.True(notesPanel.IsVisible);
+            Assert.False(localProviders.IsBusy);
+            Assert.Equal(LocalModelProviderPresentationState.Cancelled, localProviders.State);
+            Assert.Equal(1, provider.ConnectionCalls);
+            Assert.Equal(0, provider.ModelCalls + provider.StreamCalls);
+
+            PressEnter(window, providersToggle);
+            Layout(window);
+            Assert.True(shell.IsLocalProviderPanelOpen);
+            Assert.False(shell.IsNotesPanelOpen);
+            Assert.True(providersPanel.IsVisible);
+            Assert.False(notesPanel.IsVisible);
+            Assert.Equal(1, provider.ConnectionCalls);
+        }
+        finally
+        {
+            window.Close();
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            await modules.SourceManager.DisposeWatchersAsync();
+        }
+    }
+
     [AvaloniaFact]
     [Trait("Suite", "Headless")]
     public void ProductionWindowOpensTheNotesPanelFromTheMainView()
@@ -72,5 +281,86 @@ public sealed class NotesDesktopEntryHeadlessTests
         window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "\r");
         window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "\r");
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+    }
+
+    private static async Task OpenRecentWorkspaceAsync(ComboBox recent, Button openRecent,
+        WorkspaceViewModel workspace, string root)
+    {
+        recent.SelectedItem = Assert.Single(workspace.RecentWorkspaces, item =>
+            string.Equals(item.Root, Path.GetFullPath(root), StringComparison.Ordinal));
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.Same(recent.SelectedItem, workspace.SelectedRecentWorkspace);
+        await ExecuteButtonAsync(openRecent);
+        Assert.Equal(Path.GetFullPath(root), workspace.WorkspacePath);
+    }
+
+    private static Task<Unit> ExecuteButtonAsync(Button button)
+    {
+        var command = Assert.IsType<ReactiveCommand<Unit, Unit>>(button.Command);
+        Assert.True(button.IsEnabled);
+        return command.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
+    private static async Task SeedWorkspaceAsync(string path, string noteContent)
+    {
+        Directory.CreateDirectory(path);
+        var identity = await new WorkspaceIdentityResolver().ResolveAsync(path, CancellationToken.None);
+        var store = await WorkspaceStore.OpenAsync(path, identity.Id);
+        await store.CreateNoteAsync(WorkspaceNote.Create(noteContent), CancellationToken.None);
+    }
+
+    private sealed class TemporaryDirectory : IDisposable
+    {
+        public TemporaryDirectory() => Directory.CreateDirectory(Path);
+        public string Path { get; } = System.IO.Path.Combine(System.IO.Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        public void Dispose()
+        {
+            if (Directory.Exists(Path)) Directory.Delete(Path, recursive: true);
+        }
+    }
+
+    private sealed class BlockingSyntheticProvider : ITextModelProvider
+    {
+        private readonly TaskCompletionSource _releaseConnection = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public string ProviderId => "synthetic-headless";
+        public bool BlockConnection { get; set; }
+        public int ConnectionCalls { get; private set; }
+        public int ModelCalls { get; private set; }
+        public int StreamCalls { get; private set; }
+        public TaskCompletionSource ConnectionStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource ConnectionCancelled { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async Task<TextModelProviderStatus> CheckConnectionAsync(CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            ConnectionCalls++;
+            if (BlockConnection)
+            {
+                ConnectionStarted.TrySetResult();
+                try { await _releaseConnection.Task.WaitAsync(cancellationToken); }
+                catch (OperationCanceledException)
+                {
+                    ConnectionCancelled.TrySetResult();
+                    throw;
+                }
+            }
+            return new TextModelProviderStatus(true, 1);
+        }
+
+        public Task<IReadOnlyList<TextModel>> ListModelsAsync(CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            ModelCalls++;
+            return Task.FromResult<IReadOnlyList<TextModel>>([]);
+        }
+
+        public async IAsyncEnumerable<TextModelStreamEvent> StreamAsync(string modelId, string prompt,
+            [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            StreamCalls++;
+            await Task.CompletedTask;
+            yield break;
+        }
     }
 }
