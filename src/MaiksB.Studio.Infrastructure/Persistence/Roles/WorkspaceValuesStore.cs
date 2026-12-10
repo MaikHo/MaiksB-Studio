@@ -100,7 +100,7 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
         try
         {
             using var command = connection.CreateCommand(); command.Transaction = transaction;
-            command.CommandText = "INSERT INTO notes(note_id,content,created_utc_ticks,updated_utc_ticks) VALUES($id,$content,$created,$updated);";
+            command.CommandText = "INSERT INTO notes(note_id,content,created_utc_ticks,updated_utc_ticks,revision) VALUES($id,$content,$created,$updated,$revision);";
             BindNote(command, note);
             command.ExecuteNonQuery();
             cancellationToken.ThrowIfCancellationRequested();
@@ -113,7 +113,7 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
     {
         cancellationToken.ThrowIfCancellationRequested();
         using var connection = database.Open(); using var command = connection.CreateCommand();
-        command.CommandText = "SELECT note_id,content,created_utc_ticks,updated_utc_ticks FROM notes WHERE note_id=$id;";
+        command.CommandText = "SELECT note_id,content,created_utc_ticks,updated_utc_ticks,revision FROM notes WHERE note_id=$id;";
         command.Parameters.AddWithValue("$id", noteId);
         using var reader = command.ExecuteReader();
         return reader.Read() ? ReadNote(reader) : null;
@@ -123,7 +123,7 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
     {
         cancellationToken.ThrowIfCancellationRequested();
         using var connection = database.Open(); using var command = connection.CreateCommand();
-        command.CommandText = "SELECT note_id,content,created_utc_ticks,updated_utc_ticks FROM notes ORDER BY created_utc_ticks,note_id;";
+        command.CommandText = "SELECT note_id,content,created_utc_ticks,updated_utc_ticks,revision FROM notes ORDER BY created_utc_ticks,note_id;";
         using var reader = command.ExecuteReader();
         var notes = new List<WorkspaceNote>();
         while (reader.Read())
@@ -134,17 +134,25 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
         return notes;
     }
 
-    internal Task<bool> UpdateNoteAsync(WorkspaceNote note, CancellationToken cancellationToken) => Task.Run(() =>
+    internal Task<bool> UpdateNoteAsync(WorkspaceNote note, WorkspaceNote expectedSnapshot,
+        CancellationToken cancellationToken) => Task.Run(() =>
     {
         ArgumentNullException.ThrowIfNull(note);
+        ArgumentNullException.ThrowIfNull(expectedSnapshot);
         ValidateNote(note);
+        if (!string.Equals(note.Id, expectedSnapshot.Id, StringComparison.Ordinal) ||
+            note.CreatedAtUtc != expectedSnapshot.CreatedAtUtc || expectedSnapshot.Revision < 0 ||
+            note.Revision != checked(expectedSnapshot.Revision + 1))
+            throw new ArgumentException("Der Notiz-Snapshot passt nicht zur Schreibvorbedingung.", nameof(note));
         using var connection = database.Open();
         using var transaction = connection.BeginTransaction(deferred: false);
         try
         {
             using var command = connection.CreateCommand(); command.Transaction = transaction;
-            command.CommandText = "UPDATE notes SET content=$content,updated_utc_ticks=$updated WHERE note_id=$id AND created_utc_ticks=$created;";
+            command.CommandText = "UPDATE notes SET content=$content,updated_utc_ticks=$updated,revision=$revision WHERE note_id=$expectedId AND revision=$expectedRevision;";
             BindNote(command, note);
+            command.Parameters.AddWithValue("$expectedId", expectedSnapshot.Id);
+            command.Parameters.AddWithValue("$expectedRevision", expectedSnapshot.Revision);
             var updated = command.ExecuteNonQuery() == 1;
             cancellationToken.ThrowIfCancellationRequested();
             transaction.Commit();
@@ -153,14 +161,18 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
         catch { transaction.Rollback(); throw; }
     }, cancellationToken);
 
-    internal Task<bool> DeleteNoteAsync(string noteId, CancellationToken cancellationToken) => Task.Run(() =>
+    internal Task<bool> DeleteNoteAsync(WorkspaceNote snapshot,
+        CancellationToken cancellationToken) => Task.Run(() =>
     {
-        if (!IsNoteId(noteId)) throw new ArgumentException("Ungültige Notiz-ID.", nameof(noteId));
+        ArgumentNullException.ThrowIfNull(snapshot);
+        if (!IsNoteId(snapshot.Id) || snapshot.Revision < 0)
+            throw new ArgumentException("Ungültige Notiz-ID oder Revision.", nameof(snapshot));
         cancellationToken.ThrowIfCancellationRequested();
         using var connection = database.Open(); using var transaction = connection.BeginTransaction(deferred: false);
         using var command = connection.CreateCommand(); command.Transaction = transaction;
-        command.CommandText = "DELETE FROM notes WHERE note_id=$id;";
-        command.Parameters.AddWithValue("$id", noteId);
+        command.CommandText = "DELETE FROM notes WHERE note_id=$id AND revision=$revision;";
+        command.Parameters.AddWithValue("$id", snapshot.Id);
+        command.Parameters.AddWithValue("$revision", snapshot.Revision);
         var removed = command.ExecuteNonQuery() == 1;
         cancellationToken.ThrowIfCancellationRequested();
         transaction.Commit();
@@ -197,12 +209,13 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
         command.Parameters.AddWithValue("$content", note.Content);
         command.Parameters.AddWithValue("$created", note.CreatedAtUtc.UtcTicks);
         command.Parameters.AddWithValue("$updated", note.UpdatedAtUtc.UtcTicks);
+        command.Parameters.AddWithValue("$revision", note.Revision);
     }
 
     private static WorkspaceNote ReadNote(SqliteDataReader reader)
     {
         if (!WorkspaceNote.TryCreateStored(reader.GetString(0), reader.GetString(1), reader.GetInt64(2),
-                reader.GetInt64(3), out var note))
+                reader.GetInt64(3), reader.GetInt64(4), out var note))
             throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält eine ungültige Notiz.");
         return note!;
     }
@@ -210,7 +223,7 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
     private static void ValidateNote(WorkspaceNote note)
     {
         if (!WorkspaceNote.TryCreateStored(note.Id, note.Content, note.CreatedAtUtc.UtcTicks,
-                note.UpdatedAtUtc.UtcTicks, out _))
+                note.UpdatedAtUtc.UtcTicks, note.Revision, out _))
             throw new ArgumentException("Ungültige Notiz.", nameof(note));
     }
 

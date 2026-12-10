@@ -1,4 +1,5 @@
 using MaiksB.Studio.Core.Bookmarks;
+using MaiksB.Studio.Core.Notes;
 using MaiksB.Studio.Core.Workspaces;
 using MaiksB.Studio.Persistence;
 using Microsoft.Data.Sqlite;
@@ -107,6 +108,8 @@ public sealed class WorkspaceSnapshotTests
             Assert.Equal(BookmarkSaveStatus.Saved, await store.SaveBookmarkAsync(bookmark!));
             await store.DisableSourceAsync(disabledId);
             await store.SetIndexEntryAsync("index-only-secret", "rebuildable-index-value");
+            var createdNote = await new NoteOperations().CreateAsync(id, store.Notes, "snapshot note with revision");
+            var note = Assert.IsType<WorkspaceNote>(createdNote.Note);
 
             var sourcePath = Path.Combine(root, id.Value, "workspace.sqlite");
             using var walWriter = SqliteTestConnectionFactory.Open(sourcePath);
@@ -136,7 +139,7 @@ public sealed class WorkspaceSnapshotTests
             Assert.False(File.Exists(destination + "-wal"));
             Assert.False(File.Exists(destination + "-shm"));
             using var snapshot = SqliteTestConnectionFactory.Open(destination, SqliteOpenMode.ReadOnly);
-            Assert.Equal(5L, Scalar(snapshot, "PRAGMA user_version;"));
+            Assert.Equal(6L, Scalar(snapshot, "PRAGMA user_version;"));
             Assert.Equal(id.Value, Scalar(snapshot, "SELECT id FROM workspace_identity;"));
             Assert.Equal("workspace", Scalar(snapshot, "SELECT kind FROM workspace_identity;"));
             Assert.Equal("workspace-value", Scalar(snapshot, "SELECT value FROM workspace_values WHERE key='profile';"));
@@ -154,6 +157,9 @@ public sealed class WorkspaceSnapshotTests
                 Assert.Equal(bookmarkRevision, bookmarkReader.GetString(3));
                 Assert.False(bookmarkReader.Read());
             }
+            Assert.Equal(note.Id, Scalar(snapshot, "SELECT note_id FROM notes;"));
+            Assert.Equal(note.Content, Scalar(snapshot, "SELECT content FROM notes;"));
+            Assert.Equal(note.Revision, Convert.ToInt64(Scalar(snapshot, "SELECT revision FROM notes;")));
             Assert.Equal(0L, Scalar(snapshot, "SELECT count(*) FROM sqlite_schema WHERE name='index_entries';"));
             Assert.Equal(0L, Scalar(snapshot, "SELECT count(*) FROM sqlite_schema WHERE name LIKE 'search_fts%';"));
             Assert.Equal("rebuildable-index-value", await store.GetIndexEntryAsync("index-only-secret"));
