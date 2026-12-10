@@ -4,6 +4,61 @@ Entschiedene Ausgangsarchitektur. Umsetzung und noch offene Plattformnachweise s
 
 Der lokale SQLite-Persistenzadapter ist in [Lokale Workspace-Persistenz](persistenz.md) beschrieben. Core `BookmarkOperations` bearbeitet minimale Referenzen über `IWorkspaceSession`; Infrastructure schreibt sie transaktional in die autoritative Workspace-Rolle, der Suchindex bleibt abgeleitet. `OpenBookmark` bleibt UI-unabhängig und delegiert die aktuelle Grant- und Dokumentprüfung an den vorhandenen `BrowseSourceDocuments`-Pfad; die FTS-Datei ist keine Wiederöffnungsautorität.
 
+### Ein gespeichertes Lesezeichen erneut öffnen
+
+Die Referenz enthält Workspace, Quelle, relativen Pfad und die beim Speichern gelesene Revision, aber keine fortdauernde Leseberechtigung. Beim Öffnen prüft `BookmarkViewModel` die aktuelle Workspace-Epoche und ruft Core `OpenBookmark` mit dem aktuellen Hostscope auf. Core prüft den autoritativen Grant, listet die aktuelle Quelle begrenzt und öffnet nur den exakt passenden relativen Pfad. Der Quellenbrowser gibt lediglich das Dokument zurück; Core erzeugt daraus nach erneuter Grantprüfung die aktuelle Identität samt Revision und vergleicht sie mit der gespeicherten Referenz. Infrastructure stellt die Workspace-Grants und den read-only Dateisystembrowser bereit; FTS wird nicht gelesen. Nur wenn Auswahl und Workspace-Epoche beim UI-Übergang weiter aktuell sind, übernimmt das `DocumentViewModel` das Dokument zur Anzeige in `DocumentView`.
+
+```mermaid
+sequenceDiagram
+    actor Person as Person
+    participant View as BookmarkView
+    participant VM as BookmarkViewModel
+    participant Core as OpenBookmark / BrowseSourceDocuments
+    participant Store as Workspace-Session
+    participant Source as MarkdownSourceBrowser
+    participant Doc as DocumentViewModel
+
+    Person->>View: Lesezeichen öffnen
+    View->>VM: OpenCommand
+    VM->>Core: Session, Workspace-ID, Referenz, aktueller Hostscope
+    Core->>Store: aktuelle Grants lesen
+    Store-->>Core: autoritative Grantliste
+    Note over Core,Store: Workspace, aktiver Grant und Hostscope müssen passen
+    Core->>Store: Grant vor der ersten Liste frisch prüfen
+    Core->>Source: begrenzte Kandidatenliste für freigegebenen Root
+    Source-->>Core: relative Pfade, kein Dokumenttext
+    Core->>Store: Grant nach der ersten Liste erneut prüfen
+    alt Vollständige erste Liste ohne passenden Pfad
+        Core-->>VM: Missing, ohne Dokumentinhalt
+    else Unvollständige erste Liste ohne passenden Pfad
+        Core-->>VM: Unavailable, ohne Dokumentinhalt
+    else Mehr als ein passender Pfad
+        Core-->>VM: Ambiguous, ohne Dokumentinhalt
+    else Genau ein passender Pfad
+        Note over Core: Auch ein Treffer in einer unvollständigen Liste darf weiter geprüft werden
+        Core->>Store: Grant vor der zweiten Liste frisch prüfen
+        Core->>Source: Quelle erneut listen und Kandidat validieren
+        Source-->>Core: aktueller Kandidat, weiterhin ohne Dokumenttext
+        Core->>Store: Grant unmittelbar vor dem Lesen frisch prüfen
+        Core->>Source: genau den ausgewählten Kandidaten lesen
+        Source-->>Core: MarkdownDocument mit Inhalt
+        Core->>Store: Grant nach dem Lesen erneut prüfen
+        Note over Core: Core erzeugt die gelesene Identität/Revision aus dem Inhalt und vergleicht die gespeicherte Referenz
+        alt Identität oder Pfad ungültig
+            Core-->>VM: Unavailable, ohne Dokumentinhalt
+        else Revision weicht ab
+            Core-->>VM: Changed, ohne Dokumentinhalt
+        else Identität und Revision stimmen exakt
+            Core-->>VM: Opened mit Dokument
+            VM->>Doc: Dokument übernehmen, falls Auswahl und Workspace-Epoche aktuell
+        end
+    end
+```
+
+**Textalternative:** Die Oberfläche übergibt das ausgewählte Lesezeichen an das ViewModel. Core prüft Workspace, Hostscope und aktuellen Grant, lässt den begrenzten Quellenbrowser die freigegebene Quelle auflisten und prüft den Grant danach erneut. Fehlt der Pfad in einer vollständigen Liste, ist das Ergebnis `Missing`; fehlt er in einer unvollständigen Liste, ist es `Unavailable`. Ein einzelner Treffer darf auch aus einer unvollständigen Liste in den nächsten Prüfschritt gehen, mehrere Treffer bleiben `Ambiguous`. Vor der zweiten Liste prüft Core den Grant erneut; nach dieser Liste prüft es ihn unmittelbar vor dem Lesen und danach erneut. Der Quellenbrowser gibt nur den Text des ausgewählten Dokuments zurück. Core erzeugt aus diesem Inhalt die aktuelle Workspace-/Quellen-/Pfadidentität und Revision und vergleicht sie mit der gespeicherten Referenz. Nur bei exakter Übereinstimmung wird das Dokument über `DocumentViewModel` in die `DocumentView` übernommen, sofern Auswahl und Workspace-Epoche noch aktuell sind. Widerruf, fehlende Berechtigung, geänderte Revision, Abbruch und unsichere Ergebnisse liefern keinen neuen Dokumentinhalt.
+
+Das Diagramm beschreibt die bestehende Wiederöffnungsstrecke aus [BookmarkViewModel](../src/MaiksB.Studio/ViewModels/BookmarkViewModel.cs), [OpenBookmark](../src/MaiksB.Studio.Core/Bookmarks/OpenBookmark.cs), [BrowseSourceDocuments](../src/MaiksB.Studio.Core/Sources/BrowseSourceDocuments.cs) und dem [MarkdownSourceBrowser](../src/MaiksB.Studio.Infrastructure/Sources/MarkdownSourceBrowser.cs). Es ist Dokumentation für Markdown-Renderer mit Mermaid-Unterstützung, kein ausführbarer Inhalt in B-Studio; der sichere lokale Renderer behandelt Mermaid als wörtlichen Code.
+
 Der UI-unabhängige Notizvertrag führt eine persistierte monoton steigende Zeilenrevision als Compare-and-Swap-Vorbedingung. Core übergibt den erwarteten Snapshot an `IWorkspaceNoteStore`; Infrastructure prüft und schreibt atomar in der gebundenen Workspace-Datei. UTC-Zeitstempel beschreiben Erstellungs-/Änderungszeit und werden nicht als eindeutige Revision missbraucht. Das Modell führt keine Historie und kennt weder SQLite noch UI.
 
 Issue #7 ergänzt derzeit ausschließlich eine isolierte synthetische Restoreprobe. Sie verwendet den internen read-only Schema-/Identitätsprüfer aus #6, kopiert in einen getrennten unmarkierten Testroot und nutzt weder `OpenWorkspace` noch `WorkspaceResourcesFactory`; kopierte Grants werden vor Indexarbeit deaktiviert. Ein neuer synthetischer Grant durchläuft den vorhandenen `ReconcileSource`-Use-Case. Es entsteht kein produktiver Restorepfad; Marker-/Workspace-ID-Politik und Live-Aktivierung bleiben offen.
