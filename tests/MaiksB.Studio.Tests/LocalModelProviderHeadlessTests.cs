@@ -144,6 +144,42 @@ public sealed class LocalModelProviderHeadlessTests
     }
 
     [AvaloniaFact, Trait("Suite", "Headless")]
+    public async Task ClosingMainWindowCancelsAnActiveProviderRequest()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var modules = WorkspaceViewModelFixture.Create();
+        var provider = new ControlledProvider { BlockConnection = true };
+        var viewModel = new LocalModelProviderViewModel(new TextModelProviderCatalog([provider]));
+        var window = new MainWindow(modules.Workspace, modules.Search, modules.Document, modules.SourceManager, viewModel);
+        try
+        {
+            window.Show();
+            Layout(window);
+            var toggle = window.FindControl<ToggleButton>("LocalProviderToggle")!;
+            ClickPointer(window, toggle);
+            var view = window.FindControl<LocalModelProviderView>("LocalProviderView")!;
+            var providerSelector = view.FindControl<ComboBox>("ProviderSelector")!;
+            providerSelector.SelectedItem = Assert.Single(viewModel.Providers);
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            var checkButton = view.FindControl<Button>("CheckConnectionButton")!;
+            var pendingCheck = ((ReactiveCommand<Unit, Unit>)checkButton.Command!).Execute().ToTask();
+            await provider.BlockedConnectionStarted.Task.WaitAsync(TimeSpan.FromSeconds(2));
+
+            window.Close();
+            await provider.BlockedConnectionCancelled.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            await pendingCheck.WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.False(viewModel.IsBusy);
+            Assert.Equal(LocalModelProviderPresentationState.Cancelled, viewModel.State);
+        }
+        finally
+        {
+            window.Close();
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            await modules.SourceManager.DisposeWatchersAsync();
+        }
+    }
+
+    [AvaloniaFact, Trait("Suite", "Headless")]
     public async Task ExplicitControlsSelectAndTestOnlyTheBoundSyntheticLocalProvider()
     {
         WorkspaceWindowSmokeTests.SetupHeadless();

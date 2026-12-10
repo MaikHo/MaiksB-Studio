@@ -8,7 +8,7 @@ Der Stream-Test ist kein Knowledge Chat (#120): Er sendet ausschließlich den fe
 
 Die spezialisierte Avalonia-View ist als begrenztes Popup an den bestehenden MainWindow-Einstieg angeschlossen. Der Produktions-Composition-Root liefert das Provider-ViewModel ausdrücklich; der lokalisierte Umschalter bleibt im Startzustand inaktiv. Das Popup übernimmt die Sprache des bestehenden Workspace-Umschalters. Öffnen und Anbieterwahl senden keine Anfrage. Prüftaste, Modellliste und synthetischer Stream bleiben einzelne explizite Bedienaktionen. Das Schließen des Panels storniert einen laufenden Provider-Vorgang; das MainWindow fordert ebenfalls dessen Abbruch an, wenn es geschlossen wird. Dieser Anschluss ändert weder die Adaptergrenze noch die Workspace-/Quellenfreigabe.
 
-Die Headless-Integration öffnet sowohl das durch `DesktopServices` komponierte MainWindow als auch eine Testinstanz mit synthetischem Provider. Sie prüft die tatsächliche Toggle-/Popup-Hierarchie, DE→EN→DE über die vorhandene Sprachschaltfläche, den inerten Start und die Anbieterwahl, die expliziten Buttons sowie den Abbruch beim Schließen des Panels. Native GUI-, Screenreader-, HiDPI- und echte Server-/Serverlog-Prüfungen sind damit nicht belegt.
+Die Headless-Integration öffnet sowohl das durch `DesktopServices` komponierte MainWindow als auch Testinstanzen mit synthetischem Provider. Sie prüft die tatsächliche Toggle-/Popup-Hierarchie, DE→EN→DE über die vorhandene Sprachschaltfläche, den inerten Start und die Anbieterwahl, die expliziten Buttons sowie den Abbruch beim Schließen des Panels und MainWindow. Native GUI-, Screenreader-, HiDPI- und echte Server-/Serverlog-Prüfungen sind damit nicht belegt.
 
 ## Prüfnachweise
 
