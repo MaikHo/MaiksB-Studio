@@ -78,6 +78,7 @@ public static class DesktopServices
             var notes = new NotesViewModel(new NoteOperations(), presentation, operations, dispatcher);
             var workspace = new WorkspaceViewModel(provider.GetRequiredService<OpenWorkspace>(), presentation,
                 operations, dispatcher, opened => ApplyWorkspaceAdoption(opened, document, search, sourceManager, bookmarks, notes));
+            workspace.SetWorkspaceSwitchGuard(notes.CanSwitchWorkspace);
             return new MainWindow(workspace, search, document, sourceManager,
                 provider.GetRequiredService<LocalModelProviderViewModel>(), notes);
         });

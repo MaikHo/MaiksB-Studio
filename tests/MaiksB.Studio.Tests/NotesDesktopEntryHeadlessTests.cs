@@ -25,7 +25,7 @@ public sealed class NotesDesktopEntryHeadlessTests
 {
     [AvaloniaFact]
     [Trait("Suite", "Headless")]
-    public async Task ProductionWindowDropsWorkspaceANotesAndEditorStateBeforeExplicitlyRefreshingWorkspaceB()
+    public async Task ProductionWindowBlocksWorkspaceSwitchUntilDirtyNotesAreSavedOrExplicitlyDiscarded()
     {
         WorkspaceWindowSmokeTests.SetupHeadless();
         using var root = new TemporaryDirectory();
@@ -48,6 +48,14 @@ public sealed class NotesDesktopEntryHeadlessTests
             var workspaceView = window.FindControl<WorkspaceView>("WorkspaceSelectionView")!;
             var recent = workspaceView.FindControl<ComboBox>("RecentWorkspaceSelector")!;
             var openRecent = workspaceView.FindControl<Button>("OpenRecentWorkspaceButton")!;
+            var notesView = window.FindControl<NotesView>("NotesView")!;
+            var list = notesView.FindControl<ListBox>("NotesList")!;
+            var editor = notesView.FindControl<TextBox>("NotesEditor")!;
+            var refresh = notesView.FindControl<Button>("NotesRefreshButton")!;
+            var createNote = notesView.FindControl<Button>("NotesNewButton")!;
+            var saveNote = notesView.FindControl<Button>("NotesSaveButton")!;
+            var discardNote = notesView.FindControl<Button>("NotesDiscardButton")!;
+            var notesStatus = notesView.FindControl<TextBlock>("NotesStatus")!;
 
             // Open both synthetic roots once so the visible recent-workspace path can perform A -> B.
             await workspace.OpenWorkspaceAsync(workspaceA);
@@ -60,11 +68,6 @@ public sealed class NotesDesktopEntryHeadlessTests
             var notesPanel = window.FindControl<Border>("NotesPanel")!;
             Assert.True(notesPanel.IsVisible);
 
-            var notesView = window.FindControl<NotesView>("NotesView")!;
-            var list = notesView.FindControl<ListBox>("NotesList")!;
-            var editor = notesView.FindControl<TextBox>("NotesEditor")!;
-            var refresh = notesView.FindControl<Button>("NotesRefreshButton")!;
-            var createNote = notesView.FindControl<Button>("NotesNewButton")!;
             await ExecuteButtonAsync(refresh);
             Assert.Equal("saved only in A", Assert.Single(notes.Notes).Content);
             Assert.Same(notes.Notes, list.ItemsSource);
@@ -86,6 +89,25 @@ public sealed class NotesDesktopEntryHeadlessTests
             Assert.Equal("unsaved A editor text", notes.EditorText);
             Assert.Same(notes.Notes.Single(), notes.SelectedNote);
 
+            SelectRecentWorkspace(recent, workspace, workspaceB);
+            await ExecuteButtonAsync(openRecent);
+            Assert.Equal(Path.GetFullPath(workspaceA), workspace.WorkspacePath);
+            Assert.Equal("saved only in A", Assert.Single(notes.Notes).Content);
+            Assert.Same(notes.Notes.Single(), notes.SelectedNote);
+            Assert.Equal("unsaved A editor text", notes.EditorText);
+            Assert.True(notes.HasUnsavedChanges);
+            Assert.Contains("Speichern", notes.Status, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(notes.Status, notesStatus.Text);
+            var languageToggle = window.FindControl<Button>("LanguageButton")!;
+            await ExecuteButtonAsync(languageToggle);
+            Assert.Contains("Save", notesStatus.Text, StringComparison.OrdinalIgnoreCase);
+            await ExecuteButtonAsync(languageToggle);
+            Assert.Contains("Speichern", notesStatus.Text, StringComparison.OrdinalIgnoreCase);
+
+            // Saving is an explicit user action; it clears the guard and allows the recent-workspace entry.
+            await ExecuteButtonAsync(saveNote);
+            Assert.False(notes.HasUnsavedChanges);
+            Assert.Equal("unsaved A editor text", Assert.Single(notes.Notes).Content);
             await OpenRecentWorkspaceAsync(recent, openRecent, workspace, workspaceB);
             Assert.Equal(Path.GetFullPath(workspaceB), workspace.WorkspacePath);
             Assert.Empty(notes.Notes);
@@ -111,7 +133,7 @@ public sealed class NotesDesktopEntryHeadlessTests
             Assert.Empty(notes.Notes);
             Assert.Empty(notes.EditorText);
             await ExecuteButtonAsync(refresh);
-            Assert.Equal("saved only in A", Assert.Single(notes.Notes).Content);
+            Assert.Equal("unsaved A editor text", Assert.Single(notes.Notes).Content);
             PressEnter(window, createNote);
             Layout(window);
             editor.Text = "unsaved A new-note draft";
@@ -120,7 +142,27 @@ public sealed class NotesDesktopEntryHeadlessTests
             Assert.True(notes.HasUnsavedChanges);
             Assert.Equal("unsaved A new-note draft", notes.EditorText);
 
-            await OpenRecentWorkspaceAsync(recent, openRecent, workspace, workspaceB);
+            var pickerCalls = 0;
+            using var pickerHandler = workspace.PickFolder.RegisterHandler(context =>
+            {
+                pickerCalls++;
+                context.SetOutput(new FolderPickerOperation(Task.FromResult<string?>(workspaceB)));
+            });
+            await ExecuteButtonAsync(workspaceView.FindControl<Button>("OpenWorkspaceButton")!);
+            Assert.Equal(0, pickerCalls);
+            Assert.Equal(Path.GetFullPath(workspaceA), workspace.WorkspacePath);
+            Assert.Equal("unsaved A new-note draft", notes.EditorText);
+            Assert.True(notes.IsDraft);
+            Assert.True(notes.HasUnsavedChanges);
+            Assert.Contains("verwerfen", notes.Status, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(notes.Status, notesStatus.Text);
+            Assert.Equal("unsaved A editor text", Assert.Single(notes.Notes).Content);
+
+            await ExecuteButtonAsync(discardNote);
+            Assert.False(notes.HasUnsavedChanges);
+            Assert.Empty(notes.EditorText);
+            await ExecuteButtonAsync(workspaceView.FindControl<Button>("OpenWorkspaceButton")!);
+            Assert.Equal(1, pickerCalls);
             Assert.Empty(notes.Notes);
             Assert.Null(notes.SelectedNote);
             Assert.Null(list.SelectedItem);
@@ -286,12 +328,17 @@ public sealed class NotesDesktopEntryHeadlessTests
     private static async Task OpenRecentWorkspaceAsync(ComboBox recent, Button openRecent,
         WorkspaceViewModel workspace, string root)
     {
+        SelectRecentWorkspace(recent, workspace, root);
+        await ExecuteButtonAsync(openRecent);
+        Assert.Equal(Path.GetFullPath(root), workspace.WorkspacePath);
+    }
+
+    private static void SelectRecentWorkspace(ComboBox recent, WorkspaceViewModel workspace, string root)
+    {
         recent.SelectedItem = Assert.Single(workspace.RecentWorkspaces, item =>
             string.Equals(item.Root, Path.GetFullPath(root), StringComparison.Ordinal));
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
         Assert.Same(recent.SelectedItem, workspace.SelectedRecentWorkspace);
-        await ExecuteButtonAsync(openRecent);
-        Assert.Equal(Path.GetFullPath(root), workspace.WorkspacePath);
     }
 
     private static Task<Unit> ExecuteButtonAsync(Button button)
