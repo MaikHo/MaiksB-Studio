@@ -109,14 +109,17 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
         catch { transaction.Rollback(); throw; }
     }, cancellationToken);
 
-    internal WorkspaceNote? GetNote(string noteId, CancellationToken cancellationToken)
+    internal WorkspaceNote? GetNote(string noteId, CancellationToken cancellationToken, Action? afterRead = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         using var connection = database.Open(); using var command = connection.CreateCommand();
         command.CommandText = "SELECT note_id,content,created_utc_ticks,updated_utc_ticks,revision FROM notes WHERE note_id=$id;";
         command.Parameters.AddWithValue("$id", noteId);
         using var reader = command.ExecuteReader();
-        return reader.Read() ? ReadNote(reader) : null;
+        var hasNote = reader.Read();
+        afterRead?.Invoke();
+        cancellationToken.ThrowIfCancellationRequested();
+        return hasNote ? ReadNote(reader) : null;
     }
 
     internal IReadOnlyList<WorkspaceNote> ListNotes(CancellationToken cancellationToken)
@@ -314,14 +317,14 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
         return ids;
     }
 
-    internal IReadOnlyList<MaiksB.Studio.Core.Sources.SourceGrant> GetGrants(CancellationToken cancellationToken) =>
-        ReadGrants(includeDisabled: true, cancellationToken);
+    internal IReadOnlyList<MaiksB.Studio.Core.Sources.SourceGrant> GetGrants(CancellationToken cancellationToken,
+        Action? afterRead = null) => ReadGrants(includeDisabled: true, cancellationToken, afterRead);
 
     internal IReadOnlyList<MaiksB.Studio.Core.Sources.SourceGrant> GetEnabledGrants(CancellationToken cancellationToken) =>
-        ReadGrants(includeDisabled: false, cancellationToken);
+        ReadGrants(includeDisabled: false, cancellationToken, afterRead: null);
 
     private IReadOnlyList<MaiksB.Studio.Core.Sources.SourceGrant> ReadGrants(bool includeDisabled,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, Action? afterRead)
     {
         cancellationToken.ThrowIfCancellationRequested();
         using var connection = database.Open(); using var command = connection.CreateCommand();
@@ -331,6 +334,7 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
         using var reader = command.ExecuteReader(); var grants = new List<MaiksB.Studio.Core.Sources.SourceGrant>();
         while (reader.Read())
         {
+            afterRead?.Invoke();
             cancellationToken.ThrowIfCancellationRequested();
             grants.Add(new(reader.GetString(0), reader.GetString(1), reader.GetInt32(2) == 1));
         }
