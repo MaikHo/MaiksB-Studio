@@ -6,6 +6,7 @@ using MaiksB.Studio.Persistence;
 using MaiksB.Studio.Core.Search;
 using MaiksB.Studio.Core.Sources;
 using MaiksB.Studio.Core.Workspaces;
+using MaiksB.Studio.Core.Bookmarks;
 using InfrastructureWorkspaceResources = MaiksB.Studio.Infrastructure.Sources.WorkspaceResources;
 
 namespace MaiksB.Studio.Tests;
@@ -105,6 +106,9 @@ public sealed class WorkspaceResourcesTests
         public Task<IReadOnlyCollection<string>> GetIndexedSourceIdsAsync(string workspaceId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task DisableSourceAsync(string sourceId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<SourceIndexCleanupDisposition> CleanupRevokedSourceAsync(string sourceId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<BookmarkSaveStatus> SaveBookmarkAsync(BookmarkReference reference, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<BookmarkReference>> ListBookmarksAsync(string workspaceId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> RemoveBookmarkAsync(string workspaceId, string sourceId, string relativePath, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 
     private sealed class ControlledRetirementSession : UnsupportedRetirementSession, IWorkspaceIndexWriteRetirement

@@ -7,9 +7,12 @@ using MaiksB.Studio.Core.Search;
 using MaiksB.Studio.Persistence;
 using MaiksB.Studio.Core.Workspaces;
 using MaiksB.Studio.Core.Sources;
+using MaiksB.Studio.Core.Bookmarks;
 using MaiksB.Studio.Views;
 using System.Runtime.ExceptionServices;
 using ReactiveUI;
+using MaiksB.Studio.Core.Models;
+using MaiksB.Studio.Infrastructure.Models;
 
 namespace MaiksB.Studio;
 
@@ -26,6 +29,8 @@ public static class DesktopServices
         services.AddSingleton<IMarkdownSourceBrowser>(provider => provider.GetRequiredService<MarkdownSourceScanner>());
         services.AddSingleton<ImportMarkdownSource>();
         services.AddSingleton<BrowseSourceDocuments>();
+        services.AddSingleton<BookmarkOperations>();
+        services.AddSingleton<OpenBookmark>(provider => new OpenBookmark(provider.GetRequiredService<BrowseSourceDocuments>()));
         services.AddSingleton<ReconcileSource>();
         services.AddSingleton<SearchDocuments>();
         services.AddSingleton<OpenSearchHit>();
@@ -35,6 +40,14 @@ public static class DesktopServices
         services.AddSingleton<IWorkspaceResourcesFactory, WorkspaceResourcesFactory>();
         services.AddSingleton<OpenWorkspace>();
         services.AddSingleton<RevokeSource>();
+        // These lazy singleton adapters have no startup request path. The local-provider
+        // presentation module resolves them only when explicitly requested by a host view.
+        services.AddSingleton<ITextModelProvider>(_ => new OllamaTextModelProvider(
+            new LocalModelProviderProfile(new Uri("http://127.0.0.1:11434/"), TimeSpan.FromSeconds(30))));
+        services.AddSingleton<ITextModelProvider>(_ => new LmStudioTextModelProvider(
+            new LocalModelProviderProfile(new Uri("http://127.0.0.1:1234/"), TimeSpan.FromSeconds(30))));
+        services.AddSingleton(provider => new TextModelProviderCatalog(provider.GetServices<ITextModelProvider>()));
+        services.AddTransient<LocalModelProviderViewModel>();
         services.AddTransient<MainWindow>(provider =>
         {
             var dispatcher = provider.GetRequiredService<IUiDispatcher>();
@@ -49,12 +62,22 @@ public static class DesktopServices
                 sourceManager.WhenAnyValue(owner => owner.SelectedSource), presentation, operations,
                 provider.GetRequiredService<OpenSearchHit>(), dispatcher,
                 indexed => sourceManager?.ConfirmIndexed(indexed));
+            var bookmarks = new BookmarkViewModel(provider.GetRequiredService<BookmarkOperations>(),
+                provider.GetRequiredService<OpenBookmark>(), presentation, operations, dispatcher,
+                (reference, openedDocument) =>
+                {
+                    if (openedDocument is null) document?.ClearForBookmarkFailure(reference);
+                    else document?.ApplyBookmarkedDocument(reference, openedDocument);
+                });
+            document.AttachBookmarks(bookmarks);
             document.AttachBrowser(new SourceBrowserViewModel(provider.GetRequiredService<BrowseSourceDocuments>(),
                 sourceManager.WhenAnyValue(owner => owner.SelectedSource), presentation, operations, dispatcher,
-                document.ApplyBrowsedDocument, () => document.SelectedDocument?.RelativePath));
+                document.ApplyBrowsedDocument, () => document.SelectedDocument?.RelativePath,
+                bookmarks.SetCurrentDocument));
             var workspace = new WorkspaceViewModel(provider.GetRequiredService<OpenWorkspace>(), presentation,
-                operations, dispatcher, opened => ApplyWorkspaceAdoption(opened, document, search, sourceManager));
-            return new MainWindow(workspace, search, document, sourceManager);
+                operations, dispatcher, opened => ApplyWorkspaceAdoption(opened, document, search, sourceManager, bookmarks));
+            return new MainWindow(workspace, search, document, sourceManager,
+                provider.GetRequiredService<LocalModelProviderViewModel>());
         });
         return services.BuildServiceProvider(new ServiceProviderOptions
         {
@@ -65,7 +88,7 @@ public static class DesktopServices
 
     /// <summary>Resets each workspace-scoped presentation even if one module's synchronous observer throws.</summary>
     internal static void ApplyWorkspaceAdoption(WorkspaceOpenPresentation opened,
-        DocumentViewModel document, SearchViewModel search, SourceManagerViewModel sourceManager)
+        DocumentViewModel document, SearchViewModel search, SourceManagerViewModel sourceManager, BookmarkViewModel? bookmarks = null)
     {
         List<Exception>? failures = null;
         try { document.Browser?.ApplyWorkspaceAdoption(opened); }
@@ -75,6 +98,8 @@ public static class DesktopServices
         try { search.ClearForWorkspaceChange(); }
         catch (Exception error) { (failures ??= []).Add(error); }
         try { sourceManager.ApplyWorkspaceAdoption(opened); }
+        catch (Exception error) { (failures ??= []).Add(error); }
+        try { bookmarks?.ApplyWorkspaceAdoption(); }
         catch (Exception error) { (failures ??= []).Add(error); }
 
         if (failures is null) return;

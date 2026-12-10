@@ -1,3 +1,4 @@
+using MaiksB.Studio.Core.Bookmarks;
 using MaiksB.Studio.Core.Workspaces;
 using MaiksB.Studio.Persistence;
 using Microsoft.Data.Sqlite;
@@ -100,6 +101,10 @@ public sealed class WorkspaceSnapshotTests
             Directory.CreateDirectory(disabledRoot);
             await store.GrantSourceAsync(activeId, activeRoot);
             await store.GrantSourceAsync(disabledId, disabledRoot);
+            const string bookmarkPath = "notes/snapshot.md";
+            var bookmarkRevision = new string('a', 64);
+            Assert.True(BookmarkReference.TryCreate(id, disabledId, bookmarkPath, bookmarkRevision, out var bookmark));
+            Assert.Equal(BookmarkSaveStatus.Saved, await store.SaveBookmarkAsync(bookmark!));
             await store.DisableSourceAsync(disabledId);
             await store.SetIndexEntryAsync("index-only-secret", "rebuildable-index-value");
 
@@ -131,13 +136,24 @@ public sealed class WorkspaceSnapshotTests
             Assert.False(File.Exists(destination + "-wal"));
             Assert.False(File.Exists(destination + "-shm"));
             using var snapshot = SqliteTestConnectionFactory.Open(destination, SqliteOpenMode.ReadOnly);
-            Assert.Equal(3L, Scalar(snapshot, "PRAGMA user_version;"));
+            Assert.Equal(4L, Scalar(snapshot, "PRAGMA user_version;"));
             Assert.Equal(id.Value, Scalar(snapshot, "SELECT id FROM workspace_identity;"));
             Assert.Equal("workspace", Scalar(snapshot, "SELECT kind FROM workspace_identity;"));
             Assert.Equal("workspace-value", Scalar(snapshot, "SELECT value FROM workspace_values WHERE key='profile';"));
             Assert.Equal("visible-after-backup", Scalar(snapshot, "SELECT value FROM workspace_values WHERE key='wal-committed';"));
             Assert.Equal(1L, Convert.ToInt64(Scalar(snapshot, $"SELECT enabled FROM source_grants WHERE source_id='{activeId}';")));
             Assert.Equal(0L, Convert.ToInt64(Scalar(snapshot, $"SELECT enabled FROM source_grants WHERE source_id='{disabledId}';")));
+            using (var bookmarkCommand = snapshot.CreateCommand())
+            {
+                bookmarkCommand.CommandText = "SELECT workspace_id, source_id, relative_path, revision FROM bookmarks;";
+                using var bookmarkReader = bookmarkCommand.ExecuteReader();
+                Assert.True(bookmarkReader.Read());
+                Assert.Equal(id.Value, bookmarkReader.GetString(0));
+                Assert.Equal(disabledId, bookmarkReader.GetString(1));
+                Assert.Equal(bookmarkPath, bookmarkReader.GetString(2));
+                Assert.Equal(bookmarkRevision, bookmarkReader.GetString(3));
+                Assert.False(bookmarkReader.Read());
+            }
             Assert.Equal(0L, Scalar(snapshot, "SELECT count(*) FROM sqlite_schema WHERE name='index_entries';"));
             Assert.Equal(0L, Scalar(snapshot, "SELECT count(*) FROM sqlite_schema WHERE name LIKE 'search_fts%';"));
             Assert.Equal("rebuildable-index-value", await store.GetIndexEntryAsync("index-only-secret"));

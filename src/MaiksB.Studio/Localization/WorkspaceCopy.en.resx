@@ -83,4 +83,22 @@
   <data name="BrowseOpenUnavailable" xml:space="preserve"><value>The selected document is no longer available.</value></data>
   <data name="BackDocument" xml:space="preserve"><value>Back</value></data>
   <data name="MarkdownLinkUnavailable" xml:space="preserve"><value>Internal link is not available in the current source list</value></data>
+  <data name="Heading" xml:space="preserve"><value>Bookmarks</value></data>
+  <data name="Save" xml:space="preserve"><value>Bookmark current document</value></data>
+  <data name="Refresh" xml:space="preserve"><value>Refresh</value></data>
+  <data name="Open" xml:space="preserve"><value>Open</value></data>
+  <data name="Remove" xml:space="preserve"><value>Remove</value></data>
+  <data name="NoWorkspace" xml:space="preserve"><value>No workspace is open.</value></data>
+  <data name="NoOpenedDocument" xml:space="preserve"><value>First open a document from a granted source.</value></data>
+  <data name="Saved" xml:space="preserve"><value>Bookmark saved.</value></data>
+  <data name="Removed" xml:space="preserve"><value>Bookmark removed.</value></data>
+  <data name="Opened" xml:space="preserve"><value>Saved revision opened.</value></data>
+  <data name="Changed" xml:space="preserve"><value>The document changed. The saved revision remains unchanged.</value></data>
+  <data name="Missing" xml:space="preserve"><value>The document was not found in the complete source listing.</value></data>
+  <data name="Revoked" xml:space="preserve"><value>Source access was revoked.</value></data>
+  <data name="NotAuthorized" xml:space="preserve"><value>The source is not granted in this workspace.</value></data>
+  <data name="Unavailable" xml:space="preserve"><value>The current source could not be verified reliably.</value></data>
+  <data name="Cancelled" xml:space="preserve"><value>Opening was cancelled.</value></data>
+  <data name="WorkspaceMismatch" xml:space="preserve"><value>This bookmark belongs to another workspace.</value></data>
+  <data name="SaveRejected" xml:space="preserve"><value>Bookmark was not saved because access could not be confirmed.</value></data>
 </root>

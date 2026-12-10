@@ -2,6 +2,7 @@ using Microsoft.Data.Sqlite;
 using MaiksB.Studio.Core.Workspaces;
 using MaiksB.Studio.Core.Sources;
 using MaiksB.Studio.Core.Search;
+using MaiksB.Studio.Core.Bookmarks;
 
 namespace MaiksB.Studio.Persistence;
 
@@ -53,6 +54,32 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IWorkspaceSnapshotStor
 
     /// <summary>Reads only the explicitly opened workspace; there is no default/global store.</summary>
     public Task<string?> GetAsync(string key, CancellationToken cancellationToken = default) => _values.GetAsync(key, cancellationToken);
+
+    /// <summary>Saves a minimal reference through the authoritative store's grant-checked transaction.</summary>
+    public async Task<BookmarkSaveStatus> SaveBookmarkAsync(BookmarkReference reference, CancellationToken cancellationToken = default)
+    {
+        try { return await _values.SaveBookmarkAsync(reference, _workspaceId, cancellationToken).ConfigureAwait(false); }
+        catch (WorkspaceDatabaseException) { throw; }
+        catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
+    }
+
+    /// <summary>Reads only bookmark references from this workspace's authoritative store.</summary>
+    public Task<IReadOnlyList<BookmarkReference>> ListBookmarksAsync(string workspaceId, CancellationToken cancellationToken = default) => Task.Run<IReadOnlyList<BookmarkReference>>(() =>
+    {
+        EnsureWorkspace(workspaceId);
+        try { return _values.ListBookmarks(_workspaceId, cancellationToken); }
+        catch (WorkspaceDatabaseException) { throw; }
+        catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
+    }, cancellationToken);
+
+    /// <summary>Removes one workspace-local reference even when its source grant has since been revoked.</summary>
+    public Task<bool> RemoveBookmarkAsync(string workspaceId, string sourceId, string relativePath, CancellationToken cancellationToken = default) => Task.Run(() =>
+    {
+        EnsureWorkspace(workspaceId);
+        try { return _values.RemoveBookmark(_workspaceId, sourceId, relativePath, cancellationToken); }
+        catch (WorkspaceDatabaseException) { throw; }
+        catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
+    }, cancellationToken);
 
     /// <summary>Executes caller writes atomically in the authoritative file; exceptions roll back.</summary>
     public Task WriteAsync(Action<MaiksB.Studio.Persistence.WorkspaceWriteSession> write, CancellationToken cancellationToken = default) =>

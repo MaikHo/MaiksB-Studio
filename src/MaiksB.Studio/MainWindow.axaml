@@ -1,6 +1,7 @@
 <rxui:ReactiveWindow xmlns="https://github.com/avaloniaui"
                      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                      xmlns:rxui="using:Avalonia.ReactiveUI"
+                     xmlns:primitives="using:Avalonia.Controls.Primitives"
                      xmlns:vm="using:MaiksB.Studio.ViewModels"
                      xmlns:views="using:MaiksB.Studio.Views"
                      xmlns:input="using:Avalonia.Input"
@@ -14,9 +15,15 @@
   <Grid RowDefinitions="Auto,Auto,*,Auto" Margin="16" RowSpacing="8">
     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16" IsEnabled="{Binding Setup.IsClosed}">
       <TextBlock FontSize="22" FontWeight="SemiBold" Text="{Binding Workspace.Copy.AppTitle}" />
-      <Grid Grid.Column="1" ColumnDefinitions="Auto,Auto" ColumnSpacing="10">
+      <Grid Grid.Column="1" ColumnDefinitions="Auto,Auto,Auto" ColumnSpacing="10">
         <views:WorkspaceView x:Name="WorkspaceSelectionView" MaxWidth="230" />
-        <Button Grid.Column="1" x:Name="LanguageButton" Command="{Binding Workspace.ToggleLanguage}"
+        <Button Grid.Column="1" x:Name="LocalProviderToggle"
+              Command="{Binding ToggleLocalProviderPanelCommand}"
+              IsVisible="{Binding HasLocalProviders}"
+              AutomationProperties.Name="{Binding LocalProviders.Copy.ChooseProvider}">
+          <TextBlock Text="{Binding LocalProviders.Copy.PanelTitle}" />
+        </Button>
+        <Button Grid.Column="2" x:Name="LanguageButton" Command="{Binding Workspace.ToggleLanguage}"
               AutomationProperties.Name="{Binding Workspace.Copy.LanguageButton}">
           <TextBlock Text="{Binding Workspace.Copy.LanguageButton}" />
         </Button>
@@ -53,58 +60,70 @@
       </StackPanel>
       <TextBlock x:Name="ShutdownStatus" Grid.Column="1" IsVisible="False" TextWrapping="Wrap" />
     </Grid>
-    <Border x:Name="SetupOverlay" Grid.RowSpan="4" IsVisible="{Binding Setup.IsOpen}"
-            Background="#99000000" Padding="20" ZIndex="10" Focusable="False">
-      <Border Background="{DynamicResource ThemeBackgroundBrush}" BorderBrush="{DynamicResource ThemeBorderLowBrush}"
-              BorderThickness="1" CornerRadius="10" Padding="18" MaxWidth="500" MaxHeight="320"
-              HorizontalAlignment="Center" VerticalAlignment="Center"
-              AutomationProperties.Name="{Binding Workspace.Copy.SetupTitle}">
-        <ScrollViewer x:Name="SetupDialogScrollViewer" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-          <StackPanel Spacing="10" input:KeyboardNavigation.TabNavigation="Cycle">
-            <TextBlock x:Name="SetupTitle" Text="{Binding Workspace.Copy.SetupTitle}" FontSize="20" FontWeight="SemiBold" />
-            <Button x:Name="SetupLanguageButton" Command="{Binding Workspace.ToggleLanguage}"
-                    AutomationProperties.Name="{Binding Workspace.Copy.LanguageButton}">
-              <TextBlock Text="{Binding Workspace.Copy.LanguageButton}" />
-            </Button>
-            <TextBlock x:Name="SetupWorkspaceHeading" Text="{Binding Workspace.Copy.SetupWorkspaceStep}"
-                       IsVisible="{Binding Setup.IsWorkspaceStep}" FontWeight="SemiBold" />
-            <TextBlock x:Name="SetupSourcesHeading" Text="{Binding Workspace.Copy.SetupSourcesStep}"
-                       IsVisible="{Binding Setup.IsSourceStep}" FontWeight="SemiBold" />
-            <TextBlock x:Name="SetupWorkspacePath" Text="{Binding Workspace.WorkspacePath}" TextWrapping="Wrap"
-                       IsVisible="{Binding Setup.IsSourceStep}" />
-            <TextBlock x:Name="SetupWorkspaceStatus" Text="{Binding Workspace.Status}" TextWrapping="Wrap" />
-            <ProgressBar x:Name="SetupProgress" Height="3" IsIndeterminate="True" IsVisible="{Binding Operations.IsBusy}" />
-            <Button x:Name="SetupChooseWorkspaceButton" Command="{Binding Setup.OpenWorkspaceCommand}"
-                    IsVisible="{Binding Setup.IsWorkspaceStep}"
-                    AutomationProperties.Name="{Binding Workspace.Copy.OpenWorkspace}">
-              <TextBlock Text="{Binding Workspace.Copy.OpenWorkspace}" />
-            </Button>
-            <TextBlock x:Name="SetupSourceTrustNotice" Text="{Binding Workspace.Copy.SourceTrustNotice}" TextWrapping="Wrap"
-                       IsVisible="{Binding Setup.IsSourceStep}" />
-            <TextBlock x:Name="SetupSourcesExplanation" Text="{Binding Workspace.Copy.SetupSourcesExplanation}" TextWrapping="Wrap"
-                       IsVisible="{Binding Setup.IsSourceStep}" />
-            <Button x:Name="SetupImportSourceButton" Command="{Binding Sources.ImportSourceCommand}"
-                    IsVisible="{Binding Setup.IsSourceStep}" AutomationProperties.Name="{Binding Sources.ImportLabel}">
-              <TextBlock Text="{Binding Sources.ImportLabel}" />
-            </Button>
-            <TextBlock Text="{Binding Sources.Status}" TextWrapping="Wrap" IsVisible="{Binding Setup.IsSourceStep}" />
-            <Button x:Name="SetupCancelOperationButton" Command="{Binding Operations.CancelOperationCommand}"
-                    IsVisible="{Binding Operations.IsBusy}" AutomationProperties.Name="{Binding Workspace.Copy.SetupCancelOperation}">
-              <TextBlock Text="{Binding Workspace.Copy.SetupCancelOperation}" />
-            </Button>
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-              <Button x:Name="SetupCloseButton" Command="{Binding Setup.FinishCommand}"
-                      AutomationProperties.Name="{Binding Workspace.Copy.SetupCancel}">
-                <TextBlock Text="{Binding Workspace.Copy.SetupCancel}" />
+    <Grid x:Name="ShellOverlayHost" Grid.RowSpan="4" ZIndex="10">
+      <Border x:Name="SetupOverlay" IsVisible="{Binding Setup.IsOpen}"
+              Background="#99000000" Padding="20" Focusable="False">
+        <Border Background="{DynamicResource ThemeBackgroundBrush}" BorderBrush="{DynamicResource ThemeBorderLowBrush}"
+                BorderThickness="1" CornerRadius="10" Padding="18" MaxWidth="500" MaxHeight="320"
+                HorizontalAlignment="Center" VerticalAlignment="Center"
+                AutomationProperties.Name="{Binding Workspace.Copy.SetupTitle}">
+          <ScrollViewer x:Name="SetupDialogScrollViewer" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Spacing="10" input:KeyboardNavigation.TabNavigation="Cycle">
+              <TextBlock x:Name="SetupTitle" Text="{Binding Workspace.Copy.SetupTitle}" FontSize="20" FontWeight="SemiBold" />
+              <Button x:Name="SetupLanguageButton" Command="{Binding Workspace.ToggleLanguage}"
+                      AutomationProperties.Name="{Binding Workspace.Copy.LanguageButton}">
+                <TextBlock Text="{Binding Workspace.Copy.LanguageButton}" />
               </Button>
-              <Button x:Name="SetupFinishButton" Command="{Binding Setup.FinishCommand}"
-                      IsVisible="{Binding Setup.IsSourceStep}" AutomationProperties.Name="{Binding Workspace.Copy.SetupFinish}">
-                <TextBlock Text="{Binding Workspace.Copy.SetupFinish}" />
+              <TextBlock x:Name="SetupWorkspaceHeading" Text="{Binding Workspace.Copy.SetupWorkspaceStep}"
+                         IsVisible="{Binding Setup.IsWorkspaceStep}" FontWeight="SemiBold" />
+              <TextBlock x:Name="SetupSourcesHeading" Text="{Binding Workspace.Copy.SetupSourcesStep}"
+                         IsVisible="{Binding Setup.IsSourceStep}" FontWeight="SemiBold" />
+              <TextBlock x:Name="SetupWorkspacePath" Text="{Binding Workspace.WorkspacePath}" TextWrapping="Wrap"
+                         IsVisible="{Binding Setup.IsSourceStep}" />
+              <TextBlock x:Name="SetupWorkspaceStatus" Text="{Binding Workspace.Status}" TextWrapping="Wrap" />
+              <ProgressBar x:Name="SetupProgress" Height="3" IsIndeterminate="True" IsVisible="{Binding Operations.IsBusy}" />
+              <Button x:Name="SetupChooseWorkspaceButton" Command="{Binding Setup.OpenWorkspaceCommand}"
+                      IsVisible="{Binding Setup.IsWorkspaceStep}"
+                      AutomationProperties.Name="{Binding Workspace.Copy.OpenWorkspace}">
+                <TextBlock Text="{Binding Workspace.Copy.OpenWorkspace}" />
               </Button>
+              <TextBlock x:Name="SetupSourceTrustNotice" Text="{Binding Workspace.Copy.SourceTrustNotice}" TextWrapping="Wrap"
+                         IsVisible="{Binding Setup.IsSourceStep}" />
+              <TextBlock x:Name="SetupSourcesExplanation" Text="{Binding Workspace.Copy.SetupSourcesExplanation}" TextWrapping="Wrap"
+                         IsVisible="{Binding Setup.IsSourceStep}" />
+              <Button x:Name="SetupImportSourceButton" Command="{Binding Sources.ImportSourceCommand}"
+                      IsVisible="{Binding Setup.IsSourceStep}" AutomationProperties.Name="{Binding Sources.ImportLabel}">
+                <TextBlock Text="{Binding Sources.ImportLabel}" />
+              </Button>
+              <TextBlock Text="{Binding Sources.Status}" TextWrapping="Wrap" IsVisible="{Binding Setup.IsSourceStep}" />
+              <Button x:Name="SetupCancelOperationButton" Command="{Binding Operations.CancelOperationCommand}"
+                      IsVisible="{Binding Operations.IsBusy}" AutomationProperties.Name="{Binding Workspace.Copy.SetupCancelOperation}">
+                <TextBlock Text="{Binding Workspace.Copy.SetupCancelOperation}" />
+              </Button>
+              <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+                <Button x:Name="SetupCloseButton" Command="{Binding Setup.FinishCommand}"
+                        AutomationProperties.Name="{Binding Workspace.Copy.SetupCancel}">
+                  <TextBlock Text="{Binding Workspace.Copy.SetupCancel}" />
+                </Button>
+                <Button x:Name="SetupFinishButton" Command="{Binding Setup.FinishCommand}"
+                        IsVisible="{Binding Setup.IsSourceStep}" AutomationProperties.Name="{Binding Workspace.Copy.SetupFinish}">
+                  <TextBlock Text="{Binding Workspace.Copy.SetupFinish}" />
+                </Button>
+              </StackPanel>
             </StackPanel>
-          </StackPanel>
+          </ScrollViewer>
+        </Border>
+      </Border>
+      <Border x:Name="LocalProviderPanel" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,44,0,0"
+              MaxWidth="430" MaxHeight="440" Padding="12" CornerRadius="10"
+              Background="{DynamicResource ThemeControlLowBrush}"
+              BorderThickness="1" BorderBrush="{DynamicResource ThemeBorderLowBrush}"
+              IsVisible="{Binding IsLocalProviderPanelOpen}">
+        <ScrollViewer MaxHeight="410" VerticalScrollBarVisibility="Auto">
+          <views:LocalModelProviderView x:Name="LocalProviderView" />
         </ScrollViewer>
       </Border>
+    </Grid>
     </Border>
   </Grid>
 </rxui:ReactiveWindow>

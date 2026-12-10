@@ -1,4 +1,7 @@
 using Microsoft.Data.Sqlite;
+using MaiksB.Studio.Core.Bookmarks;
+using MaiksB.Studio.Core.Sources;
+using MaiksB.Studio.Core.Workspaces;
 
 namespace MaiksB.Studio.Persistence;
 
@@ -11,6 +14,82 @@ internal sealed class WorkspaceWriteSession(Action<string, string> set)
 /// <summary>SQL access restricted to authoritative workspace values.</summary>
 internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
 {
+    internal Task<BookmarkSaveStatus> SaveBookmarkAsync(BookmarkReference reference, WorkspaceId workspaceId,
+        CancellationToken cancellationToken) => Task.Run(() =>
+    {
+        ArgumentNullException.ThrowIfNull(reference);
+        if (reference.WorkspaceId != workspaceId) return BookmarkSaveStatus.WorkspaceMismatch;
+        if (!SourceDocumentPathRules.IsCanonicalIdentityPath(reference.RelativePath) ||
+            reference.Revision is not { Length: 64 } revision ||
+            !revision.All(character => character is >= '0' and <= '9' or >= 'a' and <= 'f') ||
+            !Guid.TryParseExact(reference.SourceId, "N", out _))
+            throw new ArgumentException("Ungültige Lesezeichenreferenz.", nameof(reference));
+
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        try
+        {
+            using var grant = connection.CreateCommand(); grant.Transaction = transaction;
+            grant.CommandText = "SELECT 1 FROM source_grants WHERE source_id=$source AND enabled=1 LIMIT 1;";
+            grant.Parameters.AddWithValue("$source", reference.SourceId);
+            if (grant.ExecuteScalar() is null)
+            {
+                transaction.Rollback();
+                return BookmarkSaveStatus.SourceNotAuthorized;
+            }
+
+            using var command = connection.CreateCommand(); command.Transaction = transaction;
+            command.CommandText = "INSERT INTO bookmarks(workspace_id,source_id,relative_path,revision) VALUES($workspace,$source,$path,$revision) " +
+                                  "ON CONFLICT(workspace_id,source_id,relative_path) DO UPDATE SET revision=excluded.revision;";
+            command.Parameters.AddWithValue("$workspace", workspaceId.Value);
+            command.Parameters.AddWithValue("$source", reference.SourceId);
+            command.Parameters.AddWithValue("$path", reference.RelativePath);
+            command.Parameters.AddWithValue("$revision", revision);
+            command.ExecuteNonQuery();
+            cancellationToken.ThrowIfCancellationRequested();
+            transaction.Commit();
+            return BookmarkSaveStatus.Saved;
+        }
+        catch { transaction.Rollback(); throw; }
+    }, cancellationToken);
+
+    internal IReadOnlyList<BookmarkReference> ListBookmarks(WorkspaceId workspaceId,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        using var connection = database.Open(); using var command = connection.CreateCommand();
+        command.CommandText = "SELECT workspace_id,source_id,relative_path,revision FROM bookmarks WHERE workspace_id=$workspace ORDER BY source_id,relative_path;";
+        command.Parameters.AddWithValue("$workspace", workspaceId.Value);
+        using var reader = command.ExecuteReader(); var references = new List<BookmarkReference>();
+        while (reader.Read())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!WorkspaceId.TryParse(reader.GetString(0), out var savedWorkspace) ||
+                !BookmarkReference.TryCreate(savedWorkspace, reader.GetString(1), reader.GetString(2), reader.GetString(3), out var reference))
+                throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält eine ungültige Lesezeichenreferenz.");
+            references.Add(reference!);
+        }
+        return references;
+    }
+
+    internal bool RemoveBookmark(WorkspaceId workspaceId, string sourceId, string relativePath,
+        CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParseExact(sourceId, "N", out _) || !SourceDocumentPathRules.IsCanonicalIdentityPath(relativePath))
+            throw new ArgumentException("Ungültige Lesezeichenreferenz.");
+        cancellationToken.ThrowIfCancellationRequested();
+        using var connection = database.Open(); using var transaction = connection.BeginTransaction(deferred: false);
+        using var command = connection.CreateCommand(); command.Transaction = transaction;
+        command.CommandText = "DELETE FROM bookmarks WHERE workspace_id=$workspace AND source_id=$source AND relative_path=$path;";
+        command.Parameters.AddWithValue("$workspace", workspaceId.Value);
+        command.Parameters.AddWithValue("$source", sourceId);
+        command.Parameters.AddWithValue("$path", relativePath);
+        var removed = command.ExecuteNonQuery() == 1;
+        cancellationToken.ThrowIfCancellationRequested();
+        transaction.Commit();
+        return removed;
+    }
+
     internal Task WriteAsync(Action<WorkspaceWriteSession> write, CancellationToken cancellationToken) => Task.Run(() =>
     {
         ArgumentNullException.ThrowIfNull(write);

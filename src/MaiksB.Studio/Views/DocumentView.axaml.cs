@@ -22,6 +22,19 @@ public sealed partial class DocumentView : ReactiveUserControl<DocumentViewModel
         this.WhenActivated(disposables =>
         {
             if (ViewModel?.Browser is { } browser) browser.Activator.Activate().DisposeWith(disposables);
+            if (ViewModel?.Bookmarks is { } bookmarks) bookmarks.Activator.Activate().DisposeWith(disposables);
+
+            var tabs = this.FindControl<TabControl>("WorkspaceTabs")!;
+            void UpdateBookmarkVisibility() => ViewModel?.Bookmarks?.SetBookmarkTabVisible(
+                ReferenceEquals(tabs.SelectedItem, this.FindControl<TabItem>("BookmarkTab")));
+            EventHandler<SelectionChangedEventArgs> selectionChanged = (_, _) => UpdateBookmarkVisibility();
+            tabs.SelectionChanged += selectionChanged;
+            UpdateBookmarkVisibility();
+            disposables.Add(Disposable.Create(() =>
+            {
+                tabs.SelectionChanged -= selectionChanged;
+                ViewModel?.Bookmarks?.SetBookmarkTabVisible(false);
+            }));
         });
     }
 

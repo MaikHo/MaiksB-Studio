@@ -8,8 +8,8 @@ using MaiksB.Studio.ViewModels;
 using MaiksB.Studio.Views;
 using ReactiveUI;
 using System.Reactive.Disposables;
-using System.Diagnostics;
 using System.Reactive.Linq;
+using System.Diagnostics;
 
 namespace MaiksB.Studio;
 
@@ -17,29 +17,42 @@ namespace MaiksB.Studio;
 public sealed partial class MainWindow : ReactiveWindow<DesktopShellViewModel>
 {
     private readonly IMarkdownFolderPicker _folderPicker;
+    private IDisposable? _localProviderLanguageBinding;
     private bool _closeApproved;
 
     internal event Action? CloseRequested;
 
     /// <summary>Creates the production window from the specialized module instances.</summary>
     public MainWindow(WorkspaceViewModel workspace, SearchViewModel search, DocumentViewModel document,
+        SourceManagerViewModel sourceManager, LocalModelProviderViewModel localProviders)
+        : this(workspace, search, document, sourceManager, localProviders, true,
+            window => new AvaloniaMarkdownFolderPicker(window)) { }
+
+    /// <summary>Creates a provider-free headless fixture window; production composition supplies the provider module.</summary>
+    internal MainWindow(WorkspaceViewModel workspace, SearchViewModel search, DocumentViewModel document,
         SourceManagerViewModel sourceManager)
-        : this(workspace, search, document, sourceManager, window => new AvaloniaMarkdownFolderPicker(window)) { }
+        : this(workspace, search, document, sourceManager, null, false,
+            window => new AvaloniaMarkdownFolderPicker(window)) { }
 
     internal MainWindow(WorkspaceViewModel workspace, SearchViewModel search, DocumentViewModel document,
         SourceManagerViewModel sourceManager, IMarkdownFolderPicker folderPicker)
-        : this(workspace, search, document, sourceManager,
+        : this(workspace, search, document, sourceManager, null, false,
             _ => folderPicker ?? throw new ArgumentNullException(nameof(folderPicker))) { }
 
     private MainWindow(WorkspaceViewModel workspace, SearchViewModel search, DocumentViewModel document,
-        SourceManagerViewModel sourceManager, Func<MainWindow, IMarkdownFolderPicker> folderPickerFactory)
+        SourceManagerViewModel sourceManager, LocalModelProviderViewModel? localProviders, bool requireBookmarks,
+        Func<MainWindow, IMarkdownFolderPicker> folderPickerFactory)
     {
         ArgumentNullException.ThrowIfNull(workspace);
         ArgumentNullException.ThrowIfNull(search);
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(sourceManager);
+        if (requireBookmarks && document.Bookmarks is null)
+            throw new InvalidOperationException("The production desktop composition must provide the bookmark module.");
+        if (requireBookmarks && localProviders is null)
+            throw new InvalidOperationException("The production desktop composition must provide the local-provider module.");
         AvaloniaXamlLoader.Load(this);
-        ViewModel = new DesktopShellViewModel(workspace, search, sourceManager, document);
+        ViewModel = new DesktopShellViewModel(workspace, search, sourceManager, document, document.Bookmarks, localProviders);
         DataContext = ViewModel;
         var workspaceView = this.FindControl<WorkspaceView>("WorkspaceSelectionView")!;
         workspaceView.ViewModel = workspace;
@@ -54,9 +67,28 @@ public sealed partial class MainWindow : ReactiveWindow<DesktopShellViewModel>
         documentView.ViewModel = document;
         documentView.DataContext = document;
         documentView.Search = search;
+        var bookmarkView = documentView.FindControl<BookmarkView>("BookmarkView")!;
+        bookmarkView.ViewModel = document.Bookmarks;
+        bookmarkView.DataContext = document.Bookmarks;
+        if (document.Bookmarks is null)
+            documentView.FindControl<TabItem>("BookmarkTab")!.IsVisible = false;
         var sourceBrowserView = documentView.FindControl<SourceBrowserView>("SourceBrowserView")!;
         sourceBrowserView.ViewModel = document.Browser ?? throw new InvalidOperationException("The document module has no source browser.");
         sourceBrowserView.DataContext = document.Browser;
+        var localProviderView = this.FindControl<LocalModelProviderView>("LocalProviderView")!;
+        localProviderView.ViewModel = localProviders;
+        localProviderView.DataContext = localProviders;
+        if (localProviders is not null)
+        {
+            _localProviderLanguageBinding = workspace.Presentation.WhenAnyValue(owner => owner.Language)
+                .DistinctUntilChanged()
+                .Subscribe(language => localProviders.Language = language);
+            Closed += (_, _) =>
+            {
+                _localProviderLanguageBinding?.Dispose();
+                _localProviderLanguageBinding = null;
+            };
+        }
         _folderPicker = folderPickerFactory(this);
         this.WhenActivated(disposables =>
         {
@@ -107,6 +139,8 @@ public sealed partial class MainWindow : ReactiveWindow<DesktopShellViewModel>
 
     private void OnClosing(object? sender, WindowClosingEventArgs args)
     {
+        if (ViewModel is not null) ViewModel.IsLocalProviderPanelOpen = false;
+        ViewModel?.LocalProviders?.CancelPendingOperation();
         if (_closeApproved) return;
         if (CloseRequested is null)
         {

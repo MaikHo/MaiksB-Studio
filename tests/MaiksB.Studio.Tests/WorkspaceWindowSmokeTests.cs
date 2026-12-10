@@ -18,6 +18,7 @@ using Avalonia.Automation;
 using MaiksB.Studio.ViewModels;
 using MaiksB.Studio.Core.Workspaces;
 using MaiksB.Studio.Core.Sources;
+using MaiksB.Studio.Core.Bookmarks;
 using MaiksB.Studio.Sources;
 using MaiksB.Studio.Views;
 using Microsoft.Extensions.DependencyInjection;
@@ -974,7 +975,8 @@ public sealed class WorkspaceWindowSmokeTests
             typeof(WorkspaceOperationLifecycle), typeof(IUiDispatcher), typeof(Action<WorkspaceOpenPresentation>) },
             viewModelConstructor.GetParameters().Select(parameter => parameter.ParameterType));
         var windowConstructor = Assert.Single(typeof(MainWindow).GetConstructors());
-        Assert.Equal(new[] { typeof(WorkspaceViewModel), typeof(SearchViewModel), typeof(DocumentViewModel), typeof(SourceManagerViewModel) },
+        Assert.Equal(new[] { typeof(WorkspaceViewModel), typeof(SearchViewModel), typeof(DocumentViewModel),
+            typeof(SourceManagerViewModel), typeof(LocalModelProviderViewModel) },
             windowConstructor.GetParameters().Select(parameter => parameter.ParameterType));
 
         using var services = DesktopServices.CreateProvider();
@@ -991,8 +993,15 @@ public sealed class WorkspaceWindowSmokeTests
         var shell = Assert.IsType<DesktopShellViewModel>(window.ViewModel);
         var viewModel = shell.Document;
         var viewModelSearch = shell.Search;
+        var bookmarkViewModel = Assert.IsType<BookmarkViewModel>(shell.Bookmarks);
         var workspaceViewModel = Assert.IsType<WorkspaceViewModel>(window.FindControl<WorkspaceView>("WorkspaceSelectionView")!.ViewModel);
         Assert.Same(shell, window.DataContext);
+        Assert.Same(bookmarkViewModel, viewModel.Bookmarks);
+        var bookmarkView = window.FindControl<DocumentView>("DocumentView")!.FindControl<BookmarkView>("BookmarkView")!;
+        Assert.Same(bookmarkViewModel, bookmarkView.ViewModel);
+        Assert.Same(bookmarkViewModel, bookmarkView.DataContext);
+        Assert.Same(services.GetRequiredService<BookmarkOperations>(), services.GetRequiredService<BookmarkOperations>());
+        Assert.Same(services.GetRequiredService<OpenBookmark>(), services.GetRequiredService<OpenBookmark>());
         var secondWindow = services.GetRequiredService<MainWindow>();
         Assert.NotSame(window, secondWindow);
         Assert.NotSame(workspaceViewModel, secondWindow.FindControl<WorkspaceView>("WorkspaceSelectionView")!.ViewModel);

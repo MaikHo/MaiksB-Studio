@@ -9,12 +9,14 @@ namespace MaiksB.Studio.ViewModels;
 public sealed class WorkspaceSetupViewModel : ReactiveObject
 {
     private readonly WorkspaceViewModel _workspace;
+    private readonly Action _closeTransientPanels;
     private bool _isOpen;
     private bool _isSourceStep;
 
-    internal WorkspaceSetupViewModel(WorkspaceViewModel workspace)
+    internal WorkspaceSetupViewModel(WorkspaceViewModel workspace, Action closeTransientPanels)
     {
         _workspace = workspace ?? throw new ArgumentNullException(nameof(workspace));
+        _closeTransientPanels = closeTransientPanels ?? throw new ArgumentNullException(nameof(closeTransientPanels));
         OpenWorkspaceCommand = ReactiveCommand.CreateFromTask(OpenWorkspaceAsync,
             _workspace.Operations.WhenAnyValue(operations => operations.IsBusy)
                 .CombineLatest(this.WhenAnyValue(vm => vm.IsOpen, vm => vm.IsSourceStep),
@@ -54,6 +56,7 @@ public sealed class WorkspaceSetupViewModel : ReactiveObject
 
     private void Open()
     {
+        _closeTransientPanels();
         IsSourceStep = false;
         IsOpen = true;
     }
