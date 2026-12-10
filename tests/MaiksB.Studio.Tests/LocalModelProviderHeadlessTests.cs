@@ -158,6 +158,55 @@ public sealed class LocalModelProviderHeadlessTests
     }
 
     [AvaloniaFact, Trait("Suite", "Headless")]
+    public async Task OpeningSetupClosesTheSharedProviderOverlayAndCancelsItsPendingRequest()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var modules = WorkspaceViewModelFixture.Create();
+        var provider = new ControlledProvider { BlockConnection = true };
+        var localProviders = new LocalModelProviderViewModel(new TextModelProviderCatalog([provider]));
+        var window = new MainWindow(modules.Workspace, modules.Search, modules.Document,
+            modules.SourceManager, localProviders) { Width = 560, Height = 400 };
+
+        try
+        {
+            window.Show();
+            Layout(window);
+            var toggle = window.FindControl<Button>("LocalProviderToggle")!;
+            var panel = window.FindControl<Border>("LocalProviderPanel")!;
+            var setupOverlay = window.FindControl<Border>("SetupOverlay")!;
+            var setupEntry = window.FindControl<Button>("SetupEntryButton")!;
+            PressEnterOnFocusedButton(window, toggle);
+            Assert.True(panel.IsVisible);
+
+            var view = window.FindControl<LocalModelProviderView>("LocalProviderView")!;
+            view.FindControl<ComboBox>("ProviderSelector")!.SelectedItem = Assert.Single(localProviders.Providers);
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            var pendingCheck = ((ReactiveCommand<Unit, Unit>)view.FindControl<Button>("CheckConnectionButton")!.Command!)
+                .Execute().ToTask();
+            await provider.BlockedConnectionStarted.Task.WaitAsync(TimeSpan.FromSeconds(2));
+
+            await ExecuteBoundCommandAsync(setupEntry);
+            await provider.BlockedConnectionCancelled.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            await pendingCheck.WaitAsync(TimeSpan.FromSeconds(2));
+            Layout(window);
+
+            Assert.True(setupOverlay.IsVisible);
+            Assert.False(panel.IsVisible);
+            Assert.Equal(LocalModelProviderPresentationState.Cancelled, localProviders.State);
+            Assert.False(modules.Workspace.IsWorkspaceOpen);
+            Assert.Empty(modules.SourceManager.Sources);
+            Assert.Equal(1, provider.ConnectionCalls);
+            Assert.Equal(0, provider.ModelCalls + provider.StreamCalls);
+        }
+        finally
+        {
+            window.Close();
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            await modules.SourceManager.DisposeWatchersAsync();
+        }
+    }
+
+    [AvaloniaFact, Trait("Suite", "Headless")]
     public async Task ClosingMainWindowCancelsAnActiveProviderRequest()
     {
         WorkspaceWindowSmokeTests.SetupHeadless();

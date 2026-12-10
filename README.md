@@ -11,7 +11,7 @@
 Stell dir einen Ordner mit Projektnotizen vor: Einstieg, Entscheidungen, Anleitungen. Du willst eine Stelle wiederfinden und ihre Querverweise lesen, ohne die Notizen in einen neuen Editor oder Cloud-Dienst zu übertragen. In B-Studio wählst du den Ordner bewusst als Quelle aus. Später öffnest du den Workspace wieder und arbeitest mit der gespeicherten Quelle weiter.
 
 ```text
-Workspace öffnen → Markdown-Ordner auswählen → Suchen oder stöbern → Fundstelle lesen
+Workspace öffnen → Markdown-Ordner auswählen → Suchen oder stöbern → Fundstelle lesen → Fundstelle als Lesezeichen merken
 ```
 
 | Wenn du … | Fang hier an |
@@ -23,8 +23,9 @@ Workspace öffnen → Markdown-Ordner auswählen → Suchen oder stöbern → Fu
 
 ## Was heute geht, was später kommt
 
-- **Heute:** Lesende lokale Markdown-Quellen mit gespeicherten Freigaben, Dokumentvorschau, relative Linknavigation, begrenzte Volltextsuche mit SQLite FTS5, manueller Abgleich und Quellenwiderruf. Die UI ist auf Deutsch und Englisch nutzbar.
-- **Geplant:** Optionale Modellanbindung, semantische Suche, RAG und Chat sowie mehr Möglichkeiten, Quellen und ihre Zusammenhänge zu erschließen. [Produktvision](docs/produktvision.md) und [Roadmap](docs/roadmap.md) beschreiben die Richtung, nicht den verfügbaren Funktionsumfang.
+- **Heute:** Lesende lokale Markdown-Quellen mit gespeicherten Freigaben, Dokumentvorschau, relativer Linknavigation, begrenzter Volltextsuche mit SQLite FTS5, manuellem Abgleich, Quellenwiderruf und workspacegebundenen Lesezeichen für aktuell autorisierte Fundstellen. Die UI ist auf Deutsch und Englisch nutzbar.
+- **Optional und lokal:** Nach ausdrücklicher Auswahl bietet die Desktop-Shell promptfreie Verbindungs-/Modelllistenprüfungen und einen festen synthetischen Textstream-Test für lokale Ollama- und LM-Studio-Profile. Es gibt keinen Cloud-Fallback und keinen Produktchat; [Providergrenzen und offene Nachweise](docs/issue-116-desktop-provider-status.md).
+- **Geplant:** Semantische Suche, RAG und Chat sowie mehr Möglichkeiten, Quellen und ihre Zusammenhänge zu erschließen. [Produktvision](docs/produktvision.md) und [Roadmap](docs/roadmap.md) beschreiben die Richtung, nicht den verfügbaren Funktionsumfang.
 - **Freigabestand:** Die [Grundarchitektur ist freigegeben](docs/architektur-freigabe.md). Der [Abnahmebericht](docs/abnahme-offline-explorer-v1.md) dokumentiert einen geprüften Offline-Schnitt, keine Produkt- oder Binärfreigabe. Die Veröffentlichung bleibt an [Release-Gate #11](https://github.com/MaikHo/MaiksB-Studio/issues/11) gebunden.
 
 > **Nur eigene oder selbst kontrollierte Quellen einbinden.** Andere nicht vertrauenswürdige Personen oder Prozesse dürfen dort nicht gleichzeitig schreiben können. B-Studio erkennt oder erzwingt diese Nutzungsgrenze nicht. [Vertrauensgrenze und Begründung](docs/adr/0026-quelldateien-vertrauensgrenze.md)
@@ -41,6 +42,8 @@ dotnet run --project src/MaiksB.Studio --no-restore
 ```
 
 Zum Einstieg reichen die [synthetischen Testnotizen](docs/fixtures/README.md) und ein separater Test-Workspace. Die [Kurzabnahme](docs/offline-explorer-manuelle-abnahme.md) führt durch Wiederöffnen, relative Links, Tastaturbedienung und Widerruf.
+
+Die Desktop-Shell enthält außerdem einen ausdrücklichen Einrichtungsdialog für Workspace und optionale lokale Quelle. Auswahl allein öffnet keinen Workspace und erteilt keine Quellenfreigabe; der Dialog ruft die vorhandenen Workspace- und Importaktionen auf. Die native GUI-, HiDPI- und Screenreader-Prüfung ist weiterhin offen; siehe [Prüfcheckliste für #113](docs/issue-113-native-ui-checklist.md).
 
 <details>
 <summary><strong>Release-Build und Tests für Mitentwickler</strong></summary>

@@ -22,7 +22,7 @@ public sealed class DesktopShellViewModel : ReactiveObject
         LocalProviders = localProviders;
         Setup = new WorkspaceSetupViewModel(Workspace, () => IsLocalProviderPanelOpen = false);
         ToggleLocalProviderPanelCommand = ReactiveCommand.Create(
-            () => IsLocalProviderPanelOpen = !IsLocalProviderPanelOpen,
+            () => { IsLocalProviderPanelOpen = !IsLocalProviderPanelOpen; },
             this.WhenAnyValue(shell => shell.Setup.IsClosed, shell => shell.HasLocalProviders,
                 (isClosed, hasProviders) => isClosed && hasProviders));
     }

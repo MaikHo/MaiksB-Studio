@@ -124,6 +124,5 @@
         </ScrollViewer>
       </Border>
     </Grid>
-    </Border>
   </Grid>
 </rxui:ReactiveWindow>
