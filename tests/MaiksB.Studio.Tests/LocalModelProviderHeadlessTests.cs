@@ -43,6 +43,7 @@ public sealed class LocalModelProviderHeadlessTests
             await ExecuteBoundCommandAsync(toggle);
             Layout(window);
             Assert.True(window.ViewModel!.IsLocalProviderPanelOpen);
+            Assert.Same(window.ViewModel, popup.DataContext);
             Assert.True(popup.IsOpen);
             Assert.Equal("Local models", Assert.IsType<TextBlock>(toggle.Content).Text);
             Assert.Equal(LocalModelProviderPresentationState.NotChecked, viewModel.State);
@@ -91,6 +92,7 @@ public sealed class LocalModelProviderHeadlessTests
             await ExecuteBoundCommandAsync(toggle);
             Layout(window);
             Assert.True(window.ViewModel!.IsLocalProviderPanelOpen);
+            Assert.Same(window.ViewModel, popup.DataContext);
             Assert.True(popup.IsOpen);
             var view = window.FindControl<LocalModelProviderView>("LocalProviderView")!;
             var providerSelector = view.FindControl<ComboBox>("ProviderSelector")!;

@@ -1,6 +1,7 @@
 using Avalonia.ReactiveUI;
 using Avalonia.Markup.Xaml;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Styling;
 using MaiksB.Studio.Sources;
 using MaiksB.Studio.ViewModels;
@@ -51,6 +52,7 @@ public sealed partial class MainWindow : ReactiveWindow<DesktopShellViewModel>
         AvaloniaXamlLoader.Load(this);
         ViewModel = new DesktopShellViewModel(workspace, search, sourceManager, document, document.Bookmarks, localProviders);
         DataContext = ViewModel;
+        this.FindControl<Popup>("LocalProviderPopup")!.DataContext = ViewModel;
         var workspaceView = this.FindControl<WorkspaceView>("WorkspaceSelectionView")!;
         workspaceView.ViewModel = workspace;
         workspaceView.DataContext = workspace;
