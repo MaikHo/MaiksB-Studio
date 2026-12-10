@@ -127,6 +127,111 @@ public sealed class WorkspaceNoteMarkdownExportTests
 
     [Fact]
     [Trait("Suite", "Integration")]
+    public async Task CancellationAfterNoteRowIsReadReturnsCancelledWithoutCreatingOutput()
+    {
+        var root = NewRoot();
+        var output = NewRoot();
+        try
+        {
+            var id = WorkspaceId.Create();
+            var store = await WorkspaceStore.OpenAsync(root, id);
+            var note = Assert.IsType<WorkspaceNote>((await new NoteOperations().CreateAsync(id, store.Notes, "note")).Note);
+            var reachedReadCheckpoint = false;
+            using var cancellation = new CancellationTokenSource();
+            store.NoteExportReadCheckpointOverride = () =>
+            {
+                reachedReadCheckpoint = true;
+                cancellation.Cancel();
+            };
+            var destination = Path.Combine(output, "cancelled-during-read.md");
+
+            var result = await new ExportWorkspaceNoteMarkdown().ExecuteAsync(id, store.NoteMarkdownExport, note.Id,
+                destination, cancellation.Token);
+
+            Assert.True(reachedReadCheckpoint);
+            Assert.Equal(WorkspaceNoteMarkdownExportStatus.Cancelled, result.Status);
+            Assert.False(File.Exists(destination));
+            Assert.Empty(Directory.GetFiles(output, ".maiksb-note-export-*.tmp"));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+            Directory.Delete(output, recursive: true);
+        }
+    }
+
+    [Fact]
+    [Trait("Suite", "Integration")]
+    public async Task ExpectedGrantReadFailureReturnsFailedWithoutCreatingOutput()
+    {
+        var root = NewRoot();
+        var output = NewRoot();
+        try
+        {
+            var id = WorkspaceId.Create();
+            var store = await WorkspaceStore.OpenAsync(root, id);
+            var note = Assert.IsType<WorkspaceNote>((await new NoteOperations().CreateAsync(id, store.Notes, "note")).Note);
+            await store.GrantSourceAsync(Guid.NewGuid().ToString("N"), Path.Combine(output, "source"));
+            var reachedReadCheckpoint = false;
+            store.NoteExportGrantReadCheckpointOverride = () =>
+            {
+                reachedReadCheckpoint = true;
+                throw new WorkspaceDatabaseException("synthetic expected read failure");
+            };
+            var destination = Path.Combine(output, "failed-during-grant-read.md");
+
+            var result = await Export(id, store, note.Id, destination);
+
+            Assert.True(reachedReadCheckpoint);
+            Assert.Equal(WorkspaceNoteMarkdownExportStatus.Failed, result.Status);
+            Assert.False(File.Exists(destination));
+            Assert.Empty(Directory.GetFiles(output, ".maiksb-note-export-*.tmp"));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+            Directory.Delete(output, recursive: true);
+        }
+    }
+
+    [Fact]
+    [Trait("Suite", "Integration")]
+    public async Task CancellationAfterStagingRemovesTemporaryOutputBeforeReturning()
+    {
+        var root = NewRoot();
+        var output = NewRoot();
+        try
+        {
+            var id = WorkspaceId.Create();
+            var store = await WorkspaceStore.OpenAsync(root, id);
+            var note = Assert.IsType<WorkspaceNote>((await new NoteOperations().CreateAsync(id, store.Notes, "note")).Note);
+            using var cancellation = new CancellationTokenSource();
+            var sawCompleteStaging = false;
+            store.NoteExportStagedCheckpointOverride = () =>
+            {
+                Assert.Single(Directory.GetFiles(output, ".maiksb-note-export-*.tmp"));
+                sawCompleteStaging = true;
+                cancellation.Cancel();
+            };
+            var destination = Path.Combine(output, "cancelled-after-staging.md");
+
+            var result = await new ExportWorkspaceNoteMarkdown().ExecuteAsync(id, store.NoteMarkdownExport, note.Id,
+                destination, cancellation.Token);
+
+            Assert.True(sawCompleteStaging);
+            Assert.Equal(WorkspaceNoteMarkdownExportStatus.Cancelled, result.Status);
+            Assert.False(File.Exists(destination));
+            Assert.Empty(Directory.GetFiles(output, ".maiksb-note-export-*.tmp"));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+            Directory.Delete(output, recursive: true);
+        }
+    }
+
+    [Fact]
+    [Trait("Suite", "Integration")]
     public async Task CancellationFailureAndMissingNoteLeaveNoPublishedOrTemporaryFile()
     {
         var root = NewRoot();

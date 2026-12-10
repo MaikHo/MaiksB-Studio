@@ -152,7 +152,8 @@ internal sealed class WorkspaceDatabaseFiles
 
     /// <summary>Publishes only the supplied authoritative note text to a caller-selected Markdown file.</summary>
     internal WorkspaceNoteMarkdownExportResult ExportWorkspaceNoteMarkdown(WorkspaceNote note,
-        string destinationPath, IReadOnlyList<SourceGrant> grants, CancellationToken cancellationToken)
+        string destinationPath, IReadOnlyList<SourceGrant> grants, CancellationToken cancellationToken,
+        Action? afterStaging = null)
     {
         string? temporaryPath = null;
         try
@@ -187,6 +188,7 @@ internal sealed class WorkspaceDatabaseFiles
                 staging.Flush(flushToDisk: true);
             }
 
+            afterStaging?.Invoke();
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
@@ -200,7 +202,7 @@ internal sealed class WorkspaceDatabaseFiles
                 return new WorkspaceNoteMarkdownExportResult(WorkspaceNoteMarkdownExportStatus.DestinationExists);
             }
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             return new WorkspaceNoteMarkdownExportResult(WorkspaceNoteMarkdownExportStatus.Cancelled);
         }

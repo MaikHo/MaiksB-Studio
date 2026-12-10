@@ -18,6 +18,9 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IWorkspaceNoteStore, I
     private readonly WorkspaceIndexWriteAdmission _indexWriteAdmission = new();
 
     internal Func<CancellationToken, Task>? SearchQueryCompletedOverride { get; set; }
+    internal Action? NoteExportReadCheckpointOverride { get; set; }
+    internal Action? NoteExportGrantReadCheckpointOverride { get; set; }
+    internal Action? NoteExportStagedCheckpointOverride { get; set; }
 
     private WorkspaceStore(WorkspaceDatabaseFiles databases, WorkspaceId workspaceId)
     {
@@ -48,12 +51,28 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IWorkspaceNoteStore, I
     {
         if (!string.Equals(workspaceId, Id, StringComparison.Ordinal))
             return new WorkspaceNoteMarkdownExportResult(WorkspaceNoteMarkdownExportStatus.WorkspaceMismatch);
-        if (cancellationToken.IsCancellationRequested)
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var note = _values.GetNote(noteId, cancellationToken, NoteExportReadCheckpointOverride);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (note is null) return new WorkspaceNoteMarkdownExportResult(WorkspaceNoteMarkdownExportStatus.NoteNotFound);
+
+            var grants = _values.GetGrants(cancellationToken, NoteExportGrantReadCheckpointOverride);
+            cancellationToken.ThrowIfCancellationRequested();
+            return _databases.ExportWorkspaceNoteMarkdown(note, destinationPath, grants, cancellationToken,
+                NoteExportStagedCheckpointOverride);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
             return new WorkspaceNoteMarkdownExportResult(WorkspaceNoteMarkdownExportStatus.Cancelled);
-        var note = _values.GetNote(noteId, cancellationToken);
-        if (note is null) return new WorkspaceNoteMarkdownExportResult(WorkspaceNoteMarkdownExportStatus.NoteNotFound);
-        var grants = _values.GetGrants(cancellationToken);
-        return _databases.ExportWorkspaceNoteMarkdown(note, destinationPath, grants, cancellationToken);
+        }
+        catch (Exception exception) when (exception is WorkspacePersistenceException or SqliteException or
+                                               IOException or UnauthorizedAccessException or NotSupportedException or
+                                               System.Security.SecurityException)
+        {
+            return new WorkspaceNoteMarkdownExportResult(WorkspaceNoteMarkdownExportStatus.Failed);
+        }
     }, CancellationToken.None);
 
     Task<WorkspaceSnapshotResult> IWorkspaceSnapshotStore.CreateSnapshotAsync(string workspaceId,
