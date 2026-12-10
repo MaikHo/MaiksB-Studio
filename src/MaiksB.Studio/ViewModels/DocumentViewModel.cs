@@ -2,6 +2,7 @@ using MaiksB.Studio.Localization;
 using System.Reactive;
 using System.Reactive.Linq;
 using ReactiveUI.Reactive;
+using ReactiveUI.Primitives.Reactive;
 using System.Reactive.Disposables;
 using MaiksB.Studio.Sources;
 using MaiksB.Studio.Core.Workspaces;
