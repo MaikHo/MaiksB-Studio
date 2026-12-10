@@ -4,6 +4,51 @@ Entschiedene Ausgangsarchitektur. Umsetzung und noch offene Plattformnachweise s
 
 Der lokale SQLite-Persistenzadapter ist in [Lokale Workspace-Persistenz](persistenz.md) beschrieben. Core `BookmarkOperations` bearbeitet minimale Referenzen über `IWorkspaceSession`; Infrastructure schreibt sie transaktional in die autoritative Workspace-Rolle, der Suchindex bleibt abgeleitet. `OpenBookmark` bleibt UI-unabhängig und delegiert die aktuelle Grant- und Dokumentprüfung an den vorhandenen `BrowseSourceDocuments`-Pfad; die FTS-Datei ist keine Wiederöffnungsautorität.
 
+### Ein gespeichertes Lesezeichen erneut öffnen
+
+Die Referenz enthält Workspace, Quelle, relativen Pfad und die beim Speichern gelesene Revision, aber keine fortdauernde Leseberechtigung. Beim Öffnen prüft `BookmarkViewModel` die aktuelle Workspace-Epoche und ruft Core `OpenBookmark` mit dem aktuellen Hostscope auf. Core prüft den autoritativen Grant, listet die aktuelle Quelle begrenzt, öffnet nur den exakt passenden relativen Pfad und gibt den Inhalt nur bei passender Identität und Revision zurück. Infrastructure stellt die Workspace-Grants und den read-only Dateisystembrowser bereit; FTS wird nicht gelesen. Der UI-Commit erfolgt nur für die weiterhin aktuelle Auswahl und Workspace-Epoche.
+
+```mermaid
+sequenceDiagram
+    actor Person as Person
+    participant View as BookmarkView
+    participant VM as BookmarkViewModel
+    participant Core as OpenBookmark / BrowseSourceDocuments
+    participant Store as Workspace-Session
+    participant Source as MarkdownSourceBrowser
+    participant Doc as DocumentViewModel
+
+    Person->>View: Lesezeichen öffnen
+    View->>VM: OpenCommand
+    VM->>Core: Session, Workspace-ID, Referenz, aktueller Hostscope
+    Core->>Store: aktuelle Grants lesen
+    Store-->>Core: autoritative Grantliste
+    Note over Core,Store: Workspace, aktiver Grant und Hostscope müssen passen
+    Core->>Store: Grant vor dem Listen prüfen
+    Core->>Source: begrenzte Kandidatenliste für freigegebenen Root
+    Source-->>Core: relative Pfade, kein Dokumenttext
+    Core->>Store: Grant nach dem Listen erneut prüfen
+    Note over Core: Nur ein eindeutiger exakter Pfad wird weiterverwendet
+    Core->>Source: Quelle erneut listen und Kandidat validieren
+    Core->>Store: Grant unmittelbar vor dem Lesen prüfen
+    Core->>Source: genau den ausgewählten Kandidaten lesen
+    Source-->>Core: Dokument und aktuelle Identität/Revision
+    Core->>Store: Grant nach dem Lesen erneut prüfen
+    alt Pfad/Grant/Workspace ungültig oder Ergebnis unsicher
+        Core-->>VM: Status ohne neues Dokument
+    else Revision weicht ab
+        Core-->>VM: Changed, ohne Dokumentinhalt
+    else Identität und Revision stimmen exakt
+        Core-->>VM: Opened mit Dokument
+        VM->>Doc: committen, falls Auswahl und Workspace-Epoche aktuell
+        Doc-->>View: gebundene Dokumentprojektion
+    end
+```
+
+**Textalternative:** Die Oberfläche übergibt das ausgewählte Lesezeichen an das ViewModel. Core vergleicht Workspace und aktuellen Hostscope mit dem autoritativen Grant, lässt den begrenzten Quellenbrowser die freigegebene Quelle auflisten, prüft den Grant erneut und öffnet erst dann den eindeutigen gespeicherten relativen Pfad. Der Browser listet und prüft den Kandidaten erneut, liest nur dieses Dokument und Core prüft danach nochmals den Grant sowie Workspace-, Quellen-, Pfad- und Revisionsidentität. Nur eine exakte Revisionsübereinstimmung liefert Inhalt für die noch aktuelle UI-Auswahl. Widerruf, fehlende Berechtigung, fehlender oder mehrdeutiger Pfad, geänderte Revision, Abbruch oder unvollständige/unverfügbare Ergebnisse liefern keinen neuen Dokumentinhalt. Ein fehlender Pfad gilt nur nach einer vollständigen Liste als `Missing`; bei unvollständiger Liste bleibt das Ergebnis `Unavailable`.
+
+Das Diagramm beschreibt die bestehende Wiederöffnungsstrecke aus [BookmarkViewModel](../src/MaiksB.Studio/ViewModels/BookmarkViewModel.cs), [OpenBookmark](../src/MaiksB.Studio.Core/Bookmarks/OpenBookmark.cs), [BrowseSourceDocuments](../src/MaiksB.Studio.Core/Sources/BrowseSourceDocuments.cs) und dem [MarkdownSourceBrowser](../src/MaiksB.Studio.Infrastructure/Sources/MarkdownSourceBrowser.cs). Es ist Dokumentation für Markdown-Renderer mit Mermaid-Unterstützung, kein ausführbarer Inhalt in B-Studio; der sichere lokale Renderer behandelt Mermaid als wörtlichen Code.
+
 Der UI-unabhängige Notizvertrag führt eine persistierte monoton steigende Zeilenrevision als Compare-and-Swap-Vorbedingung. Core übergibt den erwarteten Snapshot an `IWorkspaceNoteStore`; Infrastructure prüft und schreibt atomar in der gebundenen Workspace-Datei. UTC-Zeitstempel beschreiben Erstellungs-/Änderungszeit und werden nicht als eindeutige Revision missbraucht. Das Modell führt keine Historie und kennt weder SQLite noch UI.
 
 Issue #7 ergänzt derzeit ausschließlich eine isolierte synthetische Restoreprobe. Sie verwendet den internen read-only Schema-/Identitätsprüfer aus #6, kopiert in einen getrennten unmarkierten Testroot und nutzt weder `OpenWorkspace` noch `WorkspaceResourcesFactory`; kopierte Grants werden vor Indexarbeit deaktiviert. Ein neuer synthetischer Grant durchläuft den vorhandenen `ReconcileSource`-Use-Case. Es entsteht kein produktiver Restorepfad; Marker-/Workspace-ID-Politik und Live-Aktivierung bleiben offen.
