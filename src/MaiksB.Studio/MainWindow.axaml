@@ -1,6 +1,7 @@
 <rxui:ReactiveWindow xmlns="https://github.com/avaloniaui"
                      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                      xmlns:rxui="using:Avalonia.ReactiveUI"
+                     xmlns:primitives="using:Avalonia.Controls.Primitives"
                      xmlns:vm="using:MaiksB.Studio.ViewModels"
                      xmlns:views="using:MaiksB.Studio.Views"
                      x:Class="MaiksB.Studio.MainWindow"
@@ -13,9 +14,15 @@
   <Grid RowDefinitions="Auto,Auto,*,Auto" Margin="16" RowSpacing="8">
     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
       <TextBlock FontSize="22" FontWeight="SemiBold" Text="{Binding Workspace.Copy.AppTitle}" />
-      <Grid Grid.Column="1" ColumnDefinitions="Auto,Auto" ColumnSpacing="10">
+      <Grid Grid.Column="1" ColumnDefinitions="Auto,Auto,Auto" ColumnSpacing="10">
         <views:WorkspaceView x:Name="WorkspaceSelectionView" MaxWidth="230" />
-        <Button Grid.Column="1" x:Name="LanguageButton" Command="{Binding Workspace.ToggleLanguage}"
+        <Button Grid.Column="1" x:Name="LocalProviderToggle"
+              Command="{Binding ToggleLocalProviderPanelCommand}"
+              IsVisible="{Binding HasLocalProviders}"
+              AutomationProperties.Name="{Binding LocalProviders.Copy.ChooseProvider}">
+          <TextBlock Text="{Binding LocalProviders.Copy.PanelTitle}" />
+        </Button>
+        <Button Grid.Column="2" x:Name="LanguageButton" Command="{Binding Workspace.ToggleLanguage}"
               AutomationProperties.Name="{Binding Workspace.Copy.LanguageButton}">
           <TextBlock Text="{Binding Workspace.Copy.LanguageButton}" />
         </Button>
@@ -47,5 +54,15 @@
       </StackPanel>
       <TextBlock x:Name="ShutdownStatus" Grid.Column="1" IsVisible="False" TextWrapping="Wrap" />
     </Grid>
+    <Border x:Name="LocalProviderPanel" Grid.Row="0" Grid.RowSpan="3"
+            HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,44,0,0"
+            MaxWidth="430" MaxHeight="440" Padding="12" CornerRadius="10"
+            Background="{DynamicResource ThemeControlLowBrush}"
+            BorderThickness="1" BorderBrush="{DynamicResource ThemeBorderLowBrush}"
+            IsVisible="{Binding IsLocalProviderPanelOpen}">
+      <ScrollViewer MaxHeight="410" VerticalScrollBarVisibility="Auto">
+        <views:LocalModelProviderView x:Name="LocalProviderView" />
+      </ScrollViewer>
+    </Border>
   </Grid>
 </rxui:ReactiveWindow>

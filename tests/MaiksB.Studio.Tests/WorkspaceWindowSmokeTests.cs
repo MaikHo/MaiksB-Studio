@@ -762,7 +762,8 @@ public sealed class WorkspaceWindowSmokeTests
             typeof(WorkspaceOperationLifecycle), typeof(IUiDispatcher), typeof(Action<WorkspaceOpenPresentation>) },
             viewModelConstructor.GetParameters().Select(parameter => parameter.ParameterType));
         var windowConstructor = Assert.Single(typeof(MainWindow).GetConstructors());
-        Assert.Equal(new[] { typeof(WorkspaceViewModel), typeof(SearchViewModel), typeof(DocumentViewModel), typeof(SourceManagerViewModel) },
+        Assert.Equal(new[] { typeof(WorkspaceViewModel), typeof(SearchViewModel), typeof(DocumentViewModel),
+            typeof(SourceManagerViewModel), typeof(LocalModelProviderViewModel) },
             windowConstructor.GetParameters().Select(parameter => parameter.ParameterType));
 
         using var services = DesktopServices.CreateProvider();
