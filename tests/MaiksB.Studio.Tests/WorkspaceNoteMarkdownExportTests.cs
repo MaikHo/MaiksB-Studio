@@ -134,6 +134,36 @@ public sealed class WorkspaceNoteMarkdownExportTests
 
     [Fact]
     [Trait("Suite", "Integration")]
+    public async Task CleanupFailureAfterPublicationKeepsExportSuccessfulAndComplete()
+    {
+        var root = NewRoot();
+        var output = NewRoot();
+        try
+        {
+            var id = WorkspaceId.Create();
+            var store = await WorkspaceStore.OpenAsync(root, id);
+            const string content = "# published completely\n\nsynthetic cleanup failure";
+            var note = Assert.IsType<WorkspaceNote>((await new NoteOperations().CreateAsync(id, store.Notes, content)).Note);
+            store.NoteExportCleanupCheckpointOverride = () => throw new IOException("synthetic cleanup failure");
+            var destination = Path.Combine(output, "published.md");
+
+            var result = await Export(id, store, note.Id, destination);
+
+            Assert.Equal(WorkspaceNoteMarkdownExportStatus.Exported, result.Status);
+            Assert.Equal(content, await File.ReadAllTextAsync(destination, new System.Text.UTF8Encoding(false, true)));
+            var stagingFiles = Directory.GetFiles(output, ".maiksb-note-export-*.tmp");
+            Assert.Single(stagingFiles);
+            Assert.Equal(content, await File.ReadAllTextAsync(stagingFiles[0], new System.Text.UTF8Encoding(false, true)));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+            Directory.Delete(output, recursive: true);
+        }
+    }
+
+    [Fact]
+    [Trait("Suite", "Integration")]
     public async Task CancellationAfterNoteRowIsReadReturnsCancelledWithoutCreatingOutput()
     {
         var root = NewRoot();
