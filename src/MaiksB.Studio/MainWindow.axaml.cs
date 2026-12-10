@@ -79,7 +79,7 @@ public sealed partial class MainWindow : ReactiveWindow<DesktopShellViewModel>
         localProviderView.DataContext = localProviders;
         if (localProviders is not null)
         {
-            _localProviderLanguageBinding = workspace.WhenAnyValue(owner => owner.Language)
+            _localProviderLanguageBinding = workspace.Presentation.WhenAnyValue(owner => owner.Language)
                 .DistinctUntilChanged()
                 .Subscribe(language => localProviders.Language = language);
             Closed += (_, _) =>
