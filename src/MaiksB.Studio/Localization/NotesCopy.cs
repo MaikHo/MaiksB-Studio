@@ -5,7 +5,9 @@ public sealed record NotesCopy(string Heading, string Refresh, string NewNote, s
     string EditorPlaceholder, string NoWorkspace, string Empty, string Ready, string Draft, string Created,
     string Updated, string RemovedStatus, string Conflict, string UnsavedChanges, string InputRejected, string WorkspaceMismatch,
     string Unavailable, string UnexpectedFailure, string ListNotLoaded, string ListLoading, string ListCurrent,
-    string ListUnavailable, string ListCancelled, string WorkspaceSwitchBlocked)
+    string ListUnavailable, string ListCancelled, string WorkspaceSwitchBlocked, string Export,
+    string ExportPickerTitle, string Exported, string ExportDestinationExists, string ExportDestinationNotAllowed,
+    string ExportCancelled, string ExportFailed)
 {
     /// <summary>Returns display text for the selected interface language.</summary>
     public static NotesCopy For(UiLanguage language) => language switch
@@ -19,7 +21,11 @@ public sealed record NotesCopy(string Heading, string Refresh, string NewNote, s
             "Die Notizen sind derzeit nicht verfügbar.", "Unerwarteter Fehler bei den Notizen.",
             "Notizenliste noch nicht geladen.", "Notizenliste wird aktualisiert.", "Notizenliste ist aktuell.",
             "Listenaktualisierung fehlgeschlagen.", "Listenaktualisierung abgebrochen.",
-            "Speichern Sie die Notiz oder verwenden Sie ausdrücklich „Änderungen verwerfen“, bevor Sie den Arbeitsbereich wechseln."),
+            "Speichern Sie die Notiz oder verwenden Sie ausdrücklich „Änderungen verwerfen“, bevor Sie den Arbeitsbereich wechseln.",
+            "Markdown exportieren", "Markdown-Datei auswählen", "Notiz exportiert.",
+            "Die Zieldatei existiert bereits und blieb unverändert.",
+            "Das Ziel liegt in verwalteten Daten oder einer bekannten Quelle.", "Export abgebrochen.",
+            "Notiz konnte nicht exportiert werden."),
         UiLanguage.English => new("Notes", "Refresh", "New note", "Save", "Remove", "Discard changes", "Note text in Markdown",
             "No workspace is open.", "There are no notes yet.", "Notes are ready.", "Editing a new note.",
             "Note created.", "Note updated.", "Note removed.",
@@ -29,7 +35,11 @@ public sealed record NotesCopy(string Heading, string Refresh, string NewNote, s
             "Notes are currently unavailable.", "Unexpected notes error.", "Notes list has not been loaded.",
             "Refreshing notes list.", "Notes list is current.", "Notes list refresh failed.",
             "Notes list refresh was cancelled.",
-            "Save the note or explicitly use “Discard changes” before switching workspaces."),
+            "Save the note or explicitly use “Discard changes” before switching workspaces.",
+            "Export Markdown", "Choose a Markdown file", "Note exported.",
+            "The destination already exists and was left unchanged.",
+            "The destination is in managed data or a known source.", "Export cancelled.",
+            "The note could not be exported."),
         _ => throw new ArgumentOutOfRangeException(nameof(language), language, "Unknown interface language.")
     };
 }

@@ -5,6 +5,7 @@ using System.Reactive.Linq;
 using MaiksB.Studio.Core.Notes;
 using MaiksB.Studio.Core.Workspaces;
 using MaiksB.Studio.Localization;
+using MaiksB.Studio.Sources;
 using ReactiveUI;
 
 namespace MaiksB.Studio.ViewModels;
@@ -26,6 +27,16 @@ public enum NotesPresentationState
     Updated,
     /// <summary>A note was removed.</summary>
     Removed,
+    /// <summary>A saved note was exported to the explicitly selected destination.</summary>
+    Exported,
+    /// <summary>The selected destination already existed and was left unchanged.</summary>
+    ExportDestinationExists,
+    /// <summary>The selected destination is inside managed data or a known source root.</summary>
+    ExportDestinationNotAllowed,
+    /// <summary>The user dismissed the destination picker before export began.</summary>
+    ExportCancelled,
+    /// <summary>The note could not be exported safely.</summary>
+    ExportFailed,
     /// <summary>The selected note no longer matches the saved revision.</summary>
     Conflict,
     /// <summary>Local editor text is pending an explicit save or discard.</summary>
@@ -55,10 +66,14 @@ public enum NotesListRefreshState
     Cancelled
 }
 
+/// <summary>Title and cancellation context for the explicit Markdown destination picker.</summary>
+public sealed record NotesExportPickerRequest(string Title, CancellationToken CancellationToken);
+
 /// <summary>Owns note selection and editing while binding every operation to the current workspace epoch.</summary>
 public sealed class NotesViewModel : ReactiveObject, IActivatableViewModel
 {
     private readonly NoteOperations _noteOperations;
+    private readonly ExportWorkspaceNoteMarkdown _exportNote = new();
     private readonly WorkspacePresentationContext _presentation;
     private readonly WorkspaceOperationLifecycle _operations;
     private readonly IUiDispatcher _dispatcher;
@@ -89,6 +104,9 @@ public sealed class NotesViewModel : ReactiveObject, IActivatableViewModel
             idle.CombineLatest(this.WhenAnyValue(owner => owner.CanSave), (isIdle, canSave) => isIdle && canSave));
         RemoveCommand = ReactiveCommand.CreateFromTask(token => RunRemoveAsync(token),
             idle.CombineLatest(this.WhenAnyValue(owner => owner.CanRemove), (isIdle, canRemove) => isIdle && canRemove));
+        ExportCommand = ReactiveCommand.CreateFromTask(token => RunExportAsync(token),
+            idle.CombineLatest(this.WhenAnyValue(owner => owner.CanRemove),
+                (isIdle, hasExportableSavedNote) => isIdle && hasExportableSavedNote));
         DiscardCommand = ReactiveCommand.Create(DiscardChanges,
             idle.CombineLatest(this.WhenAnyValue(owner => owner.CanDiscard), (isIdle, canDiscard) => isIdle && canDiscard));
 
@@ -130,6 +148,12 @@ public sealed class NotesViewModel : ReactiveObject, IActivatableViewModel
 
     /// <summary>Removes the selected note only if its captured revision is still current.</summary>
     public ReactiveCommand<Unit, Unit> RemoveCommand { get; }
+
+    /// <summary>Exports the selected saved note after the user chooses a Markdown destination.</summary>
+    public ReactiveCommand<Unit, Unit> ExportCommand { get; }
+
+    /// <summary>Interaction with the owning view's native save-file picker.</summary>
+    public Interaction<NotesExportPickerRequest, MarkdownNoteFilePickerOperation> PickMarkdownFile { get; } = new();
 
     /// <summary>Explicitly discards the current unsaved draft or edit.</summary>
     public ReactiveCommand<Unit, Unit> DiscardCommand { get; }
@@ -194,6 +218,11 @@ public sealed class NotesViewModel : ReactiveObject, IActivatableViewModel
         NotesPresentationState.Created => Copy.Created,
         NotesPresentationState.Updated => Copy.Updated,
         NotesPresentationState.Removed => Copy.RemovedStatus,
+        NotesPresentationState.Exported => Copy.Exported,
+        NotesPresentationState.ExportDestinationExists => Copy.ExportDestinationExists,
+        NotesPresentationState.ExportDestinationNotAllowed => Copy.ExportDestinationNotAllowed,
+        NotesPresentationState.ExportCancelled => Copy.ExportCancelled,
+        NotesPresentationState.ExportFailed => Copy.ExportFailed,
         NotesPresentationState.Conflict => Copy.Conflict,
         NotesPresentationState.UnsavedChanges => Copy.UnsavedChanges,
         NotesPresentationState.InputRejected => Copy.InputRejected,
@@ -396,6 +425,44 @@ public sealed class NotesViewModel : ReactiveObject, IActivatableViewModel
         if (note is null) return Task.CompletedTask;
         return _operations.RunAsync((token, operation) => RemoveCoreAsync(capture, note, operation, token), commandToken,
             (error, operation, token) => ApplyError(capture, operation, token, error));
+    }
+
+    private Task RunExportAsync(CancellationToken commandToken)
+    {
+        if (!TryCapture(out var capture)) return Task.CompletedTask;
+        var note = _selectedNote;
+        if (note is null || !CanRemove) return Task.CompletedTask;
+        return _operations.RunAsync((token, operation) => ExportCoreAsync(capture, note, operation, token), commandToken,
+            (error, operation, token) => ApplyError(capture, operation, token, error));
+    }
+
+    private async Task ExportCoreAsync(NoteCapture capture, WorkspaceNote note,
+        WorkspaceOperationSession operation, CancellationToken token)
+    {
+        if (!CanApply(capture, operation, token)) return;
+        // The existing window picker slot also owns save-picker paths through the shared path operation handle.
+        var destinationPath = await _operations.PickFolderAsync(
+            async () => await PickMarkdownFile.Handle(new NotesExportPickerRequest(Copy.ExportPickerTitle, token)),
+            token, operation.Lifetime.Token).ConfigureAwait(false);
+        if (!CanApply(capture, operation, token)) return;
+        if (destinationPath is null)
+        {
+            await ApplyStateAsync(capture, operation, token, NotesPresentationState.ExportCancelled).ConfigureAwait(false);
+            return;
+        }
+
+        var result = await _exportNote.ExecuteAsync(capture.WorkspaceId,
+            capture.Session.NoteMarkdownExport, note.Id, destinationPath, token).ConfigureAwait(false);
+        if (!CanApply(capture, operation, token)) return;
+        NotesPresentationState? state = result.Status switch
+        {
+            WorkspaceNoteMarkdownExportStatus.Exported => NotesPresentationState.Exported,
+            WorkspaceNoteMarkdownExportStatus.DestinationExists => NotesPresentationState.ExportDestinationExists,
+            WorkspaceNoteMarkdownExportStatus.DestinationNotAllowed => NotesPresentationState.ExportDestinationNotAllowed,
+            WorkspaceNoteMarkdownExportStatus.Cancelled => null,
+            _ => NotesPresentationState.ExportFailed
+        };
+        if (state.HasValue) await ApplyStateAsync(capture, operation, token, state.Value).ConfigureAwait(false);
     }
 
     private async Task RefreshCoreAsync(NoteCapture capture, WorkspaceOperationSession operation, CancellationToken token)
