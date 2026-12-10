@@ -11,7 +11,7 @@ using MaiksB.Studio.Localization;
 using MaiksB.Studio.ViewModels;
 using MaiksB.Studio.Views;
 using Microsoft.Extensions.DependencyInjection;
-using ReactiveUI;
+using ReactiveUI.Reactive;
 using System.Reactive.Linq;
 using System.Reactive.Threading.Tasks;
 
