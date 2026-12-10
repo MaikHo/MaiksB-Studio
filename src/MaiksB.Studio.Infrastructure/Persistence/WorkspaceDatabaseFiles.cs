@@ -8,8 +8,9 @@ namespace MaiksB.Studio.Persistence;
 internal sealed class WorkspaceDatabaseFiles
 {
     internal enum DatabaseKind { Workspace, Index }
-    private const int SchemaVersion = 4;
-    private const int PreviousSchemaVersion = 3;
+    private const int SchemaVersion = 5;
+    private const int PreviousSchemaVersion = 4;
+    private const int PreviousBookmarkSchemaVersion = 3;
     private const int LegacySchemaVersion = 1;
     private static readonly TimeSpan BusyTimeout = TimeSpan.FromSeconds(2);
     private readonly string _workspacePath;
@@ -270,6 +271,8 @@ internal sealed class WorkspaceDatabaseFiles
             else if (version == SchemaVersion)
                 ValidateCurrentSchema(connection, transaction, id, kind);
             else if (version == PreviousSchemaVersion)
+                ValidateVersionFourSchema(connection, transaction, id, kind);
+            else if (version == PreviousBookmarkSchemaVersion)
                 ValidateVersionThreeSchema(connection, transaction, id, kind);
             else if (version == 2)
                 ValidateVersionTwoSchema(connection, transaction, id, kind);
@@ -324,7 +327,7 @@ internal sealed class WorkspaceDatabaseFiles
                 Execute(connection, transaction,
                     "CREATE TABLE workspace_identity (id TEXT NOT NULL, kind TEXT NOT NULL);" +
                     (kind == DatabaseKind.Workspace
-                ? "CREATE TABLE workspace_values (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL); CREATE TABLE source_grants (source_id TEXT PRIMARY KEY NOT NULL, root TEXT NOT NULL, enabled INTEGER NOT NULL CHECK(enabled IN (0,1))); CREATE TABLE bookmarks (workspace_id TEXT NOT NULL, source_id TEXT NOT NULL, relative_path TEXT NOT NULL, revision TEXT NOT NULL, PRIMARY KEY(workspace_id,source_id,relative_path));"
+                    ? "CREATE TABLE workspace_values (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL); CREATE TABLE source_grants (source_id TEXT PRIMARY KEY NOT NULL, root TEXT NOT NULL, enabled INTEGER NOT NULL CHECK(enabled IN (0,1))); CREATE TABLE bookmarks (workspace_id TEXT NOT NULL, source_id TEXT NOT NULL, relative_path TEXT NOT NULL, revision TEXT NOT NULL, PRIMARY KEY(workspace_id,source_id,relative_path)); CREATE TABLE notes (note_id TEXT PRIMARY KEY NOT NULL, content TEXT NOT NULL CHECK(length(content) <= 1000000), created_utc_ticks INTEGER NOT NULL, updated_utc_ticks INTEGER NOT NULL CHECK(updated_utc_ticks >= created_utc_ticks));"
                         : "CREATE TABLE index_entries (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL); CREATE VIRTUAL TABLE search_fts USING fts5(source_id UNINDEXED, relative_path UNINDEXED, revision UNINDEXED, content, tokenize='unicode61');"));
                 Execute(connection, transaction,
                     "INSERT INTO workspace_identity(id, kind) VALUES($id, $kind);",
@@ -340,7 +343,7 @@ internal sealed class WorkspaceDatabaseFiles
                 Execute(connection, transaction,
                     "UPDATE workspace_identity SET kind = $kind;", ("$kind", KindName(kind)));
                 Execute(connection, transaction, kind == DatabaseKind.Workspace
-                    ? "CREATE TABLE source_grants (source_id TEXT PRIMARY KEY NOT NULL, root TEXT NOT NULL, enabled INTEGER NOT NULL CHECK(enabled IN (0,1))); CREATE TABLE bookmarks (workspace_id TEXT NOT NULL, source_id TEXT NOT NULL, relative_path TEXT NOT NULL, revision TEXT NOT NULL, PRIMARY KEY(workspace_id,source_id,relative_path));"
+                    ? "CREATE TABLE source_grants (source_id TEXT PRIMARY KEY NOT NULL, root TEXT NOT NULL, enabled INTEGER NOT NULL CHECK(enabled IN (0,1))); CREATE TABLE bookmarks (workspace_id TEXT NOT NULL, source_id TEXT NOT NULL, relative_path TEXT NOT NULL, revision TEXT NOT NULL, PRIMARY KEY(workspace_id,source_id,relative_path)); CREATE TABLE notes (note_id TEXT PRIMARY KEY NOT NULL, content TEXT NOT NULL CHECK(length(content) <= 1000000), created_utc_ticks INTEGER NOT NULL, updated_utc_ticks INTEGER NOT NULL CHECK(updated_utc_ticks >= created_utc_ticks));"
                     : "CREATE VIRTUAL TABLE search_fts USING fts5(source_id UNINDEXED, relative_path UNINDEXED, revision UNINDEXED, content, tokenize='unicode61');");
                 Execute(connection, transaction, $"PRAGMA user_version = {SchemaVersion};");
             }
@@ -352,16 +355,24 @@ internal sealed class WorkspaceDatabaseFiles
             {
                 ValidateVersionTwoSchema(connection, transaction, id, kind);
                 Execute(connection, transaction, kind == DatabaseKind.Workspace
-                    ? "CREATE TABLE source_grants (source_id TEXT PRIMARY KEY NOT NULL, root TEXT NOT NULL, enabled INTEGER NOT NULL CHECK(enabled IN (0,1))); CREATE TABLE bookmarks (workspace_id TEXT NOT NULL, source_id TEXT NOT NULL, relative_path TEXT NOT NULL, revision TEXT NOT NULL, PRIMARY KEY(workspace_id,source_id,relative_path));"
+                    ? "CREATE TABLE source_grants (source_id TEXT PRIMARY KEY NOT NULL, root TEXT NOT NULL, enabled INTEGER NOT NULL CHECK(enabled IN (0,1))); CREATE TABLE bookmarks (workspace_id TEXT NOT NULL, source_id TEXT NOT NULL, relative_path TEXT NOT NULL, revision TEXT NOT NULL, PRIMARY KEY(workspace_id,source_id,relative_path)); CREATE TABLE notes (note_id TEXT PRIMARY KEY NOT NULL, content TEXT NOT NULL CHECK(length(content) <= 1000000), created_utc_ticks INTEGER NOT NULL, updated_utc_ticks INTEGER NOT NULL CHECK(updated_utc_ticks >= created_utc_ticks));"
                     : "CREATE VIRTUAL TABLE search_fts USING fts5(source_id UNINDEXED, relative_path UNINDEXED, revision UNINDEXED, content, tokenize='unicode61');");
                 Execute(connection, transaction, $"PRAGMA user_version = {SchemaVersion};");
             }
             else if (version == PreviousSchemaVersion)
             {
+                ValidateVersionFourSchema(connection, transaction, id, kind);
+                if (kind == DatabaseKind.Workspace)
+                    Execute(connection, transaction,
+                        "CREATE TABLE notes (note_id TEXT PRIMARY KEY NOT NULL, content TEXT NOT NULL CHECK(length(content) <= 1000000), created_utc_ticks INTEGER NOT NULL, updated_utc_ticks INTEGER NOT NULL CHECK(updated_utc_ticks >= created_utc_ticks));");
+                Execute(connection, transaction, $"PRAGMA user_version = {SchemaVersion};");
+            }
+            else if (version == PreviousBookmarkSchemaVersion)
+            {
                 ValidateVersionThreeSchema(connection, transaction, id, kind);
                 if (kind == DatabaseKind.Workspace)
                     Execute(connection, transaction,
-                        "CREATE TABLE bookmarks (workspace_id TEXT NOT NULL, source_id TEXT NOT NULL, relative_path TEXT NOT NULL, revision TEXT NOT NULL, PRIMARY KEY(workspace_id,source_id,relative_path));");
+                        "CREATE TABLE bookmarks (workspace_id TEXT NOT NULL, source_id TEXT NOT NULL, relative_path TEXT NOT NULL, revision TEXT NOT NULL, PRIMARY KEY(workspace_id,source_id,relative_path)); CREATE TABLE notes (note_id TEXT PRIMARY KEY NOT NULL, content TEXT NOT NULL CHECK(length(content) <= 1000000), created_utc_ticks INTEGER NOT NULL, updated_utc_ticks INTEGER NOT NULL CHECK(updated_utc_ticks >= created_utc_ticks));");
                 Execute(connection, transaction, $"PRAGMA user_version = {SchemaVersion};");
             }
             else
@@ -406,6 +417,34 @@ internal sealed class WorkspaceDatabaseFiles
         if (ObjectExists(connection, transaction, oppositeTable)) throw WrongKind(kind);
         EnsureColumns(connection, transaction, expectedTable, "key", "value");
         var expected = kind == DatabaseKind.Workspace
+            ? new[] { "workspace_identity", expectedTable, "source_grants", "bookmarks", "notes" }
+            : new[] { "workspace_identity", expectedTable, "search_fts", "search_fts_config", "search_fts_content", "search_fts_data", "search_fts_docsize", "search_fts_idx" };
+        var actual = ReadSchemaObjects(connection, transaction);
+        if (actual.Any(item => item.Type != "table" || !expected.Contains(item.Name, StringComparer.Ordinal)) ||
+            expected.Any(name => !actual.Any(item => item.Name == name)))
+            throw new WorkspaceDatabaseException("Die SQLite-Datei enthält kein vollständiges, unterstütztes Studio-Schema. Sie wurde nicht geändert.");
+        if (kind == DatabaseKind.Workspace)
+        {
+            EnsureColumns(connection, transaction, "source_grants", "source_id", "root", "enabled");
+            EnsureColumns(connection, transaction, "bookmarks", "workspace_id", "source_id", "relative_path", "revision");
+            EnsureColumns(connection, transaction, "notes", "note_id", "content", "created_utc_ticks", "updated_utc_ticks");
+        }
+        else
+        {
+            EnsureColumns(connection, transaction, "search_fts", "source_id", "relative_path", "revision", "content");
+        }
+    }
+
+    private static void ValidateVersionFourSchema(SqliteConnection connection, SqliteTransaction transaction,
+        WorkspaceId id, DatabaseKind kind)
+    {
+        var expectedTable = kind == DatabaseKind.Workspace ? "workspace_values" : "index_entries";
+        var oppositeTable = kind == DatabaseKind.Workspace ? "index_entries" : "workspace_values";
+        EnsureColumns(connection, transaction, "workspace_identity", "id", "kind");
+        EnsureIdentity(connection, transaction, id, kind, isLegacy: false);
+        if (ObjectExists(connection, transaction, oppositeTable)) throw WrongKind(kind);
+        EnsureColumns(connection, transaction, expectedTable, "key", "value");
+        var expected = kind == DatabaseKind.Workspace
             ? new[] { "workspace_identity", expectedTable, "source_grants", "bookmarks" }
             : new[] { "workspace_identity", expectedTable, "search_fts", "search_fts_config", "search_fts_content", "search_fts_data", "search_fts_docsize", "search_fts_idx" };
         var actual = ReadSchemaObjects(connection, transaction);
@@ -417,10 +456,7 @@ internal sealed class WorkspaceDatabaseFiles
             EnsureColumns(connection, transaction, "source_grants", "source_id", "root", "enabled");
             EnsureColumns(connection, transaction, "bookmarks", "workspace_id", "source_id", "relative_path", "revision");
         }
-        else
-        {
-            EnsureColumns(connection, transaction, "search_fts", "source_id", "relative_path", "revision", "content");
-        }
+        else EnsureColumns(connection, transaction, "search_fts", "source_id", "relative_path", "revision", "content");
     }
 
     private static void ValidateVersionThreeSchema(SqliteConnection connection, SqliteTransaction transaction,

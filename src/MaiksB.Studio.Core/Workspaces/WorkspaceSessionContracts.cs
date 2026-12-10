@@ -1,6 +1,7 @@
 using MaiksB.Studio.Core.Search;
 using MaiksB.Studio.Core.Sources;
 using MaiksB.Studio.Core.Bookmarks;
+using MaiksB.Studio.Core.Notes;
 
 namespace MaiksB.Studio.Core.Workspaces;
 
@@ -30,6 +31,10 @@ public interface IWorkspaceSession : ISearchIndex, IWorkspaceReconciliationSessi
     /// <summary>Opaque identity of this workspace session and its resource owner.</summary>
     string Id { get; }
 
+    /// <summary>Exposes this session's separate authoritative note capability.</summary>
+    IWorkspaceNoteStore Notes => this as IWorkspaceNoteStore ??
+        throw new NotSupportedException("Diese Workspace-Sitzung stellt keine Notizpersistenz bereit.");
+
     /// <inheritdoc />
     string IWorkspaceSourceGrantReader.WorkspaceId => Id;
 
@@ -54,6 +59,7 @@ public interface IWorkspaceSession : ISearchIndex, IWorkspaceReconciliationSessi
 
     /// <summary>Removes one reference from this workspace; removal remains possible after source revocation.</summary>
     Task<bool> RemoveBookmarkAsync(string workspaceId, string sourceId, string relativePath, CancellationToken cancellationToken = default);
+
 }
 
 /// <summary>Workspace-bound capability for creating an explicit local snapshot of authoritative state.</summary>

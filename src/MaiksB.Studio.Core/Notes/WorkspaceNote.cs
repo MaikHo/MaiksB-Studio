@@ -1,0 +1,71 @@
+namespace MaiksB.Studio.Core.Notes;
+
+/// <summary>An authoritative text note stored independently from source documents and the search index.</summary>
+public sealed record WorkspaceNote
+{
+    /// <summary>Maximum content length accepted for one note.</summary>
+    public const int MaximumContentLength = 1_000_000;
+
+    private WorkspaceNote(string id, string content, DateTimeOffset createdAtUtc, DateTimeOffset updatedAtUtc)
+    {
+        Id = id;
+        Content = content;
+        CreatedAtUtc = createdAtUtc;
+        UpdatedAtUtc = updatedAtUtc;
+    }
+
+    /// <summary>Stable, independently generated identifier for this note.</summary>
+    public string Id { get; }
+
+    /// <summary>User-authored text; it contains no implicit source binding.</summary>
+    public string Content { get; }
+
+    /// <summary>UTC instant when this note was created.</summary>
+    public DateTimeOffset CreatedAtUtc { get; }
+
+    /// <summary>UTC instant when this note was last edited.</summary>
+    public DateTimeOffset UpdatedAtUtc { get; }
+
+    /// <summary>Creates a new note with a fresh independent identifier.</summary>
+    public static WorkspaceNote Create(string content)
+    {
+        ValidateContent(content);
+        var now = DateTimeOffset.UtcNow;
+        return new WorkspaceNote(Guid.NewGuid().ToString("N"), content, now, now);
+    }
+
+    /// <summary>Returns this note with changed text while retaining its identifier and creation instant.</summary>
+    public WorkspaceNote WithContent(string content)
+    {
+        ValidateContent(content);
+        var now = DateTimeOffset.UtcNow;
+        if (now < CreatedAtUtc) now = CreatedAtUtc;
+        return new WorkspaceNote(Id, content, CreatedAtUtc, now);
+    }
+
+    /// <summary>Validates and reconstructs a row read from the authoritative database.</summary>
+    public static bool TryCreateStored(string id, string content, long createdAtUtcTicks,
+        long updatedAtUtcTicks, out WorkspaceNote? note)
+    {
+        note = null;
+        if (!Guid.TryParseExact(id, "N", out var parsedId) ||
+            !string.Equals(parsedId.ToString("N"), id, StringComparison.Ordinal) ||
+            content is null || content.Length > MaximumContentLength ||
+            createdAtUtcTicks < DateTimeOffset.MinValue.UtcTicks ||
+            createdAtUtcTicks > DateTimeOffset.MaxValue.UtcTicks ||
+            updatedAtUtcTicks < createdAtUtcTicks || updatedAtUtcTicks > DateTimeOffset.MaxValue.UtcTicks)
+            return false;
+
+        note = new WorkspaceNote(id, content,
+            new DateTimeOffset(createdAtUtcTicks, TimeSpan.Zero),
+            new DateTimeOffset(updatedAtUtcTicks, TimeSpan.Zero));
+        return true;
+    }
+
+    private static void ValidateContent(string content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        if (content.Length > MaximumContentLength)
+            throw new ArgumentException("Der Notiztext ist zu lang.", nameof(content));
+    }
+}

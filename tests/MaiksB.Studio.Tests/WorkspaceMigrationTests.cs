@@ -93,7 +93,7 @@ public sealed class WorkspaceMigrationTests
     }
 
     [Fact, Trait("Suite", "Integration")]
-    public async Task VersionThreePairAddsOnlyAuthoritativeBookmarkTableAndPreservesExistingData()
+    public async Task VersionThreePairAddsAuthoritativeBookmarkAndNoteTablesAndPreservesExistingData()
     {
         var dataRoot = NewRoot();
         var sourceRoot = NewRoot();
@@ -127,23 +127,125 @@ public sealed class WorkspaceMigrationTests
 
             Assert.Equal("schema-three-value", await store.GetAsync("profile"));
             Assert.Equal("derived-value", await store.GetIndexEntryAsync("old-index"));
-            Assert.Equal(4, ReadVersion(workspacePath));
-            Assert.Equal(4, ReadVersion(indexPath));
+            Assert.Equal(5, ReadVersion(workspacePath));
+            Assert.Equal(5, ReadVersion(indexPath));
             Assert.True(ObjectExists(workspacePath, "bookmarks"));
+            Assert.True(ObjectExists(workspacePath, "notes"));
             Assert.False(ObjectExists(indexPath, "bookmarks"));
+            Assert.False(ObjectExists(indexPath, "notes"));
             Assert.Equal(1L, ReadScalar(workspacePath, "SELECT COUNT(*) FROM source_grants WHERE enabled=1;"));
             Assert.Equal(0L, ReadScalar(workspacePath, "SELECT COUNT(*) FROM bookmarks;"));
 
             store = await WorkspaceStore.OpenAsync(dataRoot, id);
             Assert.Equal("schema-three-value", await store.GetAsync("profile"));
             Assert.Equal(1L, ReadScalar(workspacePath, "SELECT COUNT(*) FROM source_grants WHERE enabled=1;"));
-            Assert.Equal(4, ReadVersion(workspacePath));
+            Assert.Equal(5, ReadVersion(workspacePath));
         }
         finally
         {
             Directory.Delete(dataRoot, recursive: true);
             Directory.Delete(sourceRoot, recursive: true);
         }
+    }
+
+    [Fact]
+    [Trait("Suite", "Integration")]
+    public async Task VersionFourPairAddsNotesAndMigrationCommitDenialRollsBackCompletely()
+    {
+        var dataRoot = NewRoot();
+        try
+        {
+            var id = WorkspaceId.Create();
+            var directory = Path.Combine(dataRoot, id.Value);
+            Directory.CreateDirectory(directory);
+            var workspacePath = Path.Combine(directory, "workspace.sqlite");
+            var indexPath = Path.Combine(directory, "index.sqlite");
+            var sourceId = Guid.NewGuid().ToString("N");
+            CreateVersionFourWorkspace(workspacePath, id, sourceId);
+            CreateVersionFourIndex(indexPath, id);
+
+            var store = await WorkspaceStore.OpenAsync(dataRoot, id);
+            Assert.Equal("retained-v4-authority", await store.GetAsync("profile"));
+            Assert.Equal("retained-v4-index", await store.GetIndexEntryAsync("index-key"));
+            Assert.Equal(1L, ReadScalar(workspacePath, "SELECT COUNT(*) FROM source_grants WHERE source_id='" + sourceId + "';"));
+            Assert.Equal(1L, ReadScalar(workspacePath, "SELECT COUNT(*) FROM bookmarks;"));
+            Assert.Equal(5, ReadVersion(workspacePath));
+            Assert.Equal(5, ReadVersion(indexPath));
+            Assert.True(ObjectExists(workspacePath, "notes"));
+            Assert.False(ObjectExists(indexPath, "notes"));
+
+            var rollbackId = WorkspaceId.Create();
+            var rollbackDirectory = Path.Combine(dataRoot, rollbackId.Value);
+            Directory.CreateDirectory(rollbackDirectory);
+            var rollbackPath = Path.Combine(rollbackDirectory, "workspace.sqlite");
+            CreateVersionFourWorkspace(rollbackPath, rollbackId, Guid.NewGuid().ToString("N"));
+            var observedCreate = false;
+            var observedVersion = false;
+            var deniedCommit = false;
+            using (var connection = SqliteTestConnectionFactory.Open(rollbackPath))
+            {
+                var authorizer = new SQLitePCL.strdelegate_authorizer((_, action, first, second, _, _) =>
+                {
+                    if (action == SQLitePCL.raw.SQLITE_CREATE_TABLE && first == "notes") observedCreate = true;
+                    if (action == SQLitePCL.raw.SQLITE_PRAGMA && first == "user_version" && second == "5") observedVersion = true;
+                    if (action == SQLitePCL.raw.SQLITE_TRANSACTION && first == "COMMIT" && observedCreate && observedVersion)
+                    {
+                        deniedCommit = true;
+                        return SQLitePCL.raw.SQLITE_DENY;
+                    }
+                    return SQLitePCL.raw.SQLITE_OK;
+                });
+                Assert.Equal(SQLitePCL.raw.SQLITE_OK,
+                    SQLitePCL.raw.sqlite3_set_authorizer(connection.Handle, authorizer, null));
+                Assert.Throws<WorkspaceDatabaseException>(() => WorkspaceDatabaseFiles.Initialize(
+                    connection, rollbackId, WorkspaceDatabaseFiles.DatabaseKind.Workspace));
+            }
+
+            Assert.True(deniedCommit);
+            Assert.Equal(4, ReadVersion(rollbackPath));
+            Assert.False(ObjectExists(rollbackPath, "notes"));
+            Assert.Equal(1L, ReadScalar(rollbackPath, "SELECT COUNT(*) FROM bookmarks;"));
+            Assert.Equal("retained-v4-authority", ReadLegacyValue(rollbackPath, "workspace_values", "profile"));
+
+            var recovered = await WorkspaceStore.OpenAsync(dataRoot, rollbackId);
+            Assert.Equal("retained-v4-authority", await recovered.GetAsync("profile"));
+            Assert.Equal(5, ReadVersion(rollbackPath));
+            Assert.True(ObjectExists(rollbackPath, "notes"));
+        }
+        finally { Directory.Delete(dataRoot, recursive: true); }
+    }
+
+    private static void CreateVersionFourWorkspace(string path, WorkspaceId id, string sourceId)
+    {
+        using var connection = SqliteTestConnectionFactory.Open(path);
+        using var command = connection.CreateCommand();
+        command.CommandText = "CREATE TABLE workspace_identity(id TEXT NOT NULL,kind TEXT NOT NULL); " +
+                              "INSERT INTO workspace_identity(id,kind) VALUES($id,'workspace'); " +
+                              "CREATE TABLE workspace_values(key TEXT PRIMARY KEY NOT NULL,value TEXT NOT NULL); " +
+                              "INSERT INTO workspace_values(key,value) VALUES('profile','retained-v4-authority'); " +
+                              "CREATE TABLE source_grants(source_id TEXT PRIMARY KEY NOT NULL,root TEXT NOT NULL,enabled INTEGER NOT NULL CHECK(enabled IN (0,1))); " +
+                              "INSERT INTO source_grants(source_id,root,enabled) VALUES($source,'/synthetic/root',1); " +
+                              "CREATE TABLE bookmarks(workspace_id TEXT NOT NULL,source_id TEXT NOT NULL,relative_path TEXT NOT NULL,revision TEXT NOT NULL,PRIMARY KEY(workspace_id,source_id,relative_path)); " +
+                              "INSERT INTO bookmarks(workspace_id,source_id,relative_path,revision) VALUES($id,$source,'note.md',$revision); " +
+                              "PRAGMA user_version=4;";
+        command.Parameters.AddWithValue("$id", id.Value);
+        command.Parameters.AddWithValue("$source", sourceId);
+        command.Parameters.AddWithValue("$revision", new string('a', 64));
+        command.ExecuteNonQuery();
+    }
+
+    private static void CreateVersionFourIndex(string path, WorkspaceId id)
+    {
+        using var connection = SqliteTestConnectionFactory.Open(path);
+        using var command = connection.CreateCommand();
+        command.CommandText = "CREATE TABLE workspace_identity(id TEXT NOT NULL,kind TEXT NOT NULL); " +
+                              "INSERT INTO workspace_identity(id,kind) VALUES($id,'index'); " +
+                              "CREATE TABLE index_entries(key TEXT PRIMARY KEY NOT NULL,value TEXT NOT NULL); " +
+                              "INSERT INTO index_entries(key,value) VALUES('index-key','retained-v4-index'); " +
+                              "CREATE VIRTUAL TABLE search_fts USING fts5(source_id UNINDEXED,relative_path UNINDEXED,revision UNINDEXED,content,tokenize='unicode61'); " +
+                              "PRAGMA user_version=4;";
+        command.Parameters.AddWithValue("$id", id.Value);
+        command.ExecuteNonQuery();
     }
 
     [Fact, Trait("Suite", "Integration")]
@@ -232,11 +334,14 @@ public sealed class WorkspaceMigrationTests
                         observed.Add("create-grants");
                     if (action == SQLitePCL.raw.SQLITE_CREATE_TABLE && first == "bookmarks")
                         observed.Add("create-bookmarks");
-                    if (action == SQLitePCL.raw.SQLITE_PRAGMA && first == "user_version" && second == "4")
+                    if (action == SQLitePCL.raw.SQLITE_CREATE_TABLE && first == "notes")
+                        observed.Add("create-notes");
+                    if (action == SQLitePCL.raw.SQLITE_PRAGMA && first == "user_version" && second == "5")
                         observed.Add("set-version");
                     if (action == SQLitePCL.raw.SQLITE_TRANSACTION && first == "COMMIT" &&
                         observed.Contains("alter-identity") && observed.Contains("assign-role") &&
-                        observed.Contains("create-grants") && observed.Contains("create-bookmarks") && observed.Contains("set-version"))
+                        observed.Contains("create-grants") && observed.Contains("create-bookmarks") &&
+                        observed.Contains("create-notes") && observed.Contains("set-version"))
                     {
                         deniedCommit = true;
                         return SQLitePCL.raw.SQLITE_DENY;
@@ -255,12 +360,14 @@ public sealed class WorkspaceMigrationTests
             Assert.Contains("assign-role", observed);
             Assert.Contains("create-grants", observed);
             Assert.Contains("create-bookmarks", observed);
+            Assert.Contains("create-notes", observed);
             Assert.Contains("set-version", observed);
 
             Assert.Equal(1, ReadVersion(workspacePath));
             Assert.Equal(new[] { "id" }, ReadColumns(workspacePath, "workspace_identity"));
             Assert.False(ObjectExists(workspacePath, "source_grants"));
             Assert.False(ObjectExists(workspacePath, "bookmarks"));
+            Assert.False(ObjectExists(workspacePath, "notes"));
             Assert.Equal("preserve-on-rollback", ReadLegacyValue(workspacePath, "workspace_values", "profile"));
 
             var store = await WorkspaceStore.OpenAsync(dataRoot, id);
@@ -304,7 +411,7 @@ public sealed class WorkspaceMigrationTests
 
     private static void AssertMigratedRole(string path, WorkspaceId id, string expectedRole)
     {
-        Assert.Equal(4, ReadVersion(path));
+        Assert.Equal(5, ReadVersion(path));
         using var connection = SqliteTestConnectionFactory.Open(path, SqliteOpenMode.ReadOnly);
         using var command = connection.CreateCommand();
         command.CommandText = "SELECT id, kind FROM workspace_identity;";
@@ -313,6 +420,7 @@ public sealed class WorkspaceMigrationTests
         Assert.Equal(id.Value, reader.GetString(0));
         Assert.Equal(expectedRole, reader.GetString(1));
         Assert.False(reader.Read());
+        Assert.Equal(expectedRole == "workspace", ObjectExists(path, "notes"));
     }
 
     private static int ReadVersion(string path)
