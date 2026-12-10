@@ -1,4 +1,5 @@
 using ReactiveUI;
+using System.Reactive;
 
 namespace MaiksB.Studio.ViewModels;
 
@@ -19,6 +20,7 @@ public sealed class DesktopShellViewModel : ReactiveObject
         Document = document ?? throw new ArgumentNullException(nameof(document));
         Bookmarks = bookmarks;
         LocalProviders = localProviders;
+        ToggleLocalProviderPanelCommand = ReactiveCommand.Create(() => IsLocalProviderPanelOpen = !IsLocalProviderPanelOpen);
     }
 
     /// <summary>Workspace module composed into the shell.</summary>
@@ -37,6 +39,9 @@ public sealed class DesktopShellViewModel : ReactiveObject
 
     /// <summary>Whether the composed local-provider panel can be opened from the shell.</summary>
     public bool HasLocalProviders => LocalProviders is not null;
+
+    /// <summary>Explicitly opens or closes the local-provider panel without starting a provider request.</summary>
+    public ReactiveCommand<Unit, Unit> ToggleLocalProviderPanelCommand { get; }
 
     /// <summary>Controls visibility of the local-provider panel.</summary>
     public bool IsLocalProviderPanelOpen

@@ -16,12 +16,12 @@
       <TextBlock FontSize="22" FontWeight="SemiBold" Text="{Binding Workspace.Copy.AppTitle}" />
       <Grid Grid.Column="1" ColumnDefinitions="Auto,Auto,Auto" ColumnSpacing="10">
         <views:WorkspaceView x:Name="WorkspaceSelectionView" MaxWidth="230" />
-        <primitives:ToggleButton Grid.Column="1" x:Name="LocalProviderToggle"
+        <Button Grid.Column="1" x:Name="LocalProviderToggle"
+              Command="{Binding ToggleLocalProviderPanelCommand}"
               IsVisible="{Binding HasLocalProviders}"
-              IsChecked="{Binding IsLocalProviderPanelOpen, Mode=TwoWay}"
               AutomationProperties.Name="{Binding LocalProviders.Copy.ChooseProvider}">
           <TextBlock Text="{Binding LocalProviders.Copy.PanelTitle}" />
-        </primitives:ToggleButton>
+        </Button>
         <Button Grid.Column="2" x:Name="LanguageButton" Command="{Binding Workspace.ToggleLanguage}"
               AutomationProperties.Name="{Binding Workspace.Copy.LanguageButton}">
           <TextBlock Text="{Binding Workspace.Copy.LanguageButton}" />
@@ -54,7 +54,7 @@
       </StackPanel>
       <TextBlock x:Name="ShutdownStatus" Grid.Column="1" IsVisible="False" TextWrapping="Wrap" />
     </Grid>
-    <Popup x:Name="LocalProviderPopup" IsOpen="{Binding IsLocalProviderPanelOpen, Mode=TwoWay}"
+    <Popup x:Name="LocalProviderPopup" IsOpen="{Binding IsLocalProviderPanelOpen}"
            PlacementTarget="{Binding #LocalProviderToggle}" Placement="Bottom">
       <Border MaxWidth="430" MaxHeight="440" Padding="12" CornerRadius="10"
               Background="{DynamicResource ThemeControlLowBrush}"

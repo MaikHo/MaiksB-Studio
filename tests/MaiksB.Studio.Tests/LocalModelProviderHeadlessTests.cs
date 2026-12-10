@@ -22,7 +22,7 @@ namespace MaiksB.Studio.Tests;
 public sealed class LocalModelProviderHeadlessTests
 {
     [AvaloniaFact, Trait("Suite", "Headless")]
-    public void ProductionCompositionReachesTheLocalProviderPanelWithoutStartingRequests()
+    public async Task ProductionCompositionReachesTheLocalProviderPanelWithoutStartingRequests()
     {
         WorkspaceWindowSmokeTests.SetupHeadless();
         using var services = DesktopServices.CreateProvider();
@@ -31,7 +31,7 @@ public sealed class LocalModelProviderHeadlessTests
         {
             window.Show();
             Layout(window);
-            var toggle = window.FindControl<ToggleButton>("LocalProviderToggle")!;
+            var toggle = window.FindControl<Button>("LocalProviderToggle")!;
             var popup = window.FindControl<Popup>("LocalProviderPopup")!;
             var viewModel = window.ViewModel!.LocalProviders!;
 
@@ -40,7 +40,7 @@ public sealed class LocalModelProviderHeadlessTests
             Assert.Equal("Lokalen Anbieter auswählen", AutomationProperties.GetName(toggle));
             Assert.Equal(LocalModelProviderPresentationState.NotChecked, viewModel.State);
             Assert.Null(viewModel.SelectedProviderId);
-            Click(window, toggle);
+            await ExecuteBoundCommandAsync(toggle);
             Layout(window);
             Assert.True(window.ViewModel!.IsLocalProviderPanelOpen);
             Assert.True(popup.IsOpen);
@@ -48,11 +48,11 @@ public sealed class LocalModelProviderHeadlessTests
             Assert.Equal(LocalModelProviderPresentationState.NotChecked, viewModel.State);
             Assert.Null(viewModel.SelectedProviderId);
 
-            Click(window, window.FindControl<Button>("LanguageButton")!);
+            await ExecuteBoundCommandAsync(window.FindControl<Button>("LanguageButton")!);
             Assert.Equal(UiLanguage.English, viewModel.Language);
             Assert.Equal("Choose a local provider", AutomationProperties.GetName(toggle));
             Assert.Equal(LocalModelProviderPresentationState.NotChecked, viewModel.State);
-            Click(window, window.FindControl<Button>("LanguageButton")!);
+            await ExecuteBoundCommandAsync(window.FindControl<Button>("LanguageButton")!);
             Assert.Equal(UiLanguage.Deutsch, viewModel.Language);
             Assert.Equal(LocalModelProviderPresentationState.NotChecked, viewModel.State);
         }
@@ -80,7 +80,7 @@ public sealed class LocalModelProviderHeadlessTests
             window.Show();
             Layout(window);
 
-            var toggle = window.FindControl<ToggleButton>("LocalProviderToggle")!;
+            var toggle = window.FindControl<Button>("LocalProviderToggle")!;
             var popup = window.FindControl<Popup>("LocalProviderPopup")!;
             var windowLanguage = window.FindControl<Button>("LanguageButton")!;
             Assert.True(toggle.IsVisible);
@@ -88,7 +88,7 @@ public sealed class LocalModelProviderHeadlessTests
             Assert.Equal(LocalModelProviderPresentationState.NotChecked, viewModel.State);
             Assert.Equal(0, provider.ConnectionCalls + provider.ModelCalls + provider.StreamCalls);
 
-            Click(window, toggle);
+            await ExecuteBoundCommandAsync(toggle);
             Layout(window);
             Assert.True(window.ViewModel!.IsLocalProviderPanelOpen);
             Assert.True(popup.IsOpen);
@@ -103,10 +103,10 @@ public sealed class LocalModelProviderHeadlessTests
 
             providerSelector.SelectedItem = Assert.Single(viewModel.Providers);
             Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-            Click(window, windowLanguage);
+            await ExecuteBoundCommandAsync(windowLanguage);
             Assert.Equal(UiLanguage.English, modules.Workspace.Language);
             Assert.Equal("Not checked yet.", status.Text);
-            Click(window, windowLanguage);
+            await ExecuteBoundCommandAsync(windowLanguage);
             Assert.Equal(UiLanguage.Deutsch, modules.Workspace.Language);
             Assert.Equal("Lokale Modelle", Assert.IsType<TextBlock>(toggle.Content).Text);
             Assert.Equal("Noch nicht geprüft.", status.Text);
@@ -129,7 +129,7 @@ public sealed class LocalModelProviderHeadlessTests
             provider.BlockConnection = true;
             var pendingCheck = ((ReactiveCommand<Unit, Unit>)checkButton.Command!).Execute().ToTask();
             await provider.BlockedConnectionStarted.Task.WaitAsync(TimeSpan.FromSeconds(2));
-            Click(window, toggle);
+            await ExecuteBoundCommandAsync(toggle);
             await provider.BlockedConnectionCancelled.Task.WaitAsync(TimeSpan.FromSeconds(2));
             await pendingCheck.WaitAsync(TimeSpan.FromSeconds(2));
             await WaitForStateAsync(viewModel, LocalModelProviderPresentationState.Cancelled);
@@ -157,8 +157,8 @@ public sealed class LocalModelProviderHeadlessTests
         {
             window.Show();
             Layout(window);
-            var toggle = window.FindControl<ToggleButton>("LocalProviderToggle")!;
-            Click(window, toggle);
+            var toggle = window.FindControl<Button>("LocalProviderToggle")!;
+            await ExecuteBoundCommandAsync(toggle);
             var view = window.FindControl<LocalModelProviderView>("LocalProviderView")!;
             var providerSelector = view.FindControl<ComboBox>("ProviderSelector")!;
             providerSelector.SelectedItem = Assert.Single(viewModel.Providers);
