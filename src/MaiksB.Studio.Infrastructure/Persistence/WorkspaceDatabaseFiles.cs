@@ -190,24 +190,19 @@ internal sealed class WorkspaceDatabaseFiles
 
             afterStaging?.Invoke();
             cancellationToken.ThrowIfCancellationRequested();
-            try
-            {
-                // Same-directory File.Move is the no-overwrite publication boundary.
-                File.Move(temporaryPath, fullDestination);
-                temporaryPath = null;
-                return new WorkspaceNoteMarkdownExportResult(WorkspaceNoteMarkdownExportStatus.Exported);
-            }
-            catch (IOException) when (File.Exists(fullDestination))
-            {
+            if (!NoReplaceFilePublisher.TryPublish(temporaryPath, fullDestination))
                 return new WorkspaceNoteMarkdownExportResult(WorkspaceNoteMarkdownExportStatus.DestinationExists);
-            }
+            File.Delete(temporaryPath);
+            temporaryPath = null;
+            return new WorkspaceNoteMarkdownExportResult(WorkspaceNoteMarkdownExportStatus.Exported);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             return new WorkspaceNoteMarkdownExportResult(WorkspaceNoteMarkdownExportStatus.Cancelled);
         }
         catch (Exception exception) when (exception is ArgumentException or IOException or UnauthorizedAccessException or
-                                               NotSupportedException or System.Security.SecurityException)
+                                               NotSupportedException or DllNotFoundException or EntryPointNotFoundException or
+                                               System.Security.SecurityException)
         {
             return new WorkspaceNoteMarkdownExportResult(WorkspaceNoteMarkdownExportStatus.Failed);
         }

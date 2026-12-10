@@ -108,14 +108,21 @@ public sealed class WorkspaceNoteMarkdownExportTests
             Assert.Equal("keep this", await File.ReadAllTextAsync(existing));
 
             var shared = Path.Combine(output, "race.md");
-            using var start = new ManualResetEventSlim(false);
-            var one = Task.Run(async () => { start.Wait(); return await Export(id, store, first.Id, shared); });
-            var two = Task.Run(async () => { start.Wait(); return await Export(id, store, second.Id, shared); });
-            start.Set();
+            using var bothStaged = new Barrier(2);
+            store.NoteExportStagedCheckpointOverride = () =>
+            {
+                if (!bothStaged.SignalAndWait(TimeSpan.FromSeconds(15)))
+                    throw new TimeoutException("Both concurrent exports must reach the staged publication boundary.");
+            };
+            var one = Export(id, store, first.Id, shared);
+            var two = Export(id, store, second.Id, shared);
             var results = await Task.WhenAll(one, two);
             Assert.Single(results, result => result.Status == WorkspaceNoteMarkdownExportStatus.Exported);
             Assert.Single(results, result => result.Status == WorkspaceNoteMarkdownExportStatus.DestinationExists);
-            Assert.Contains(await File.ReadAllTextAsync(shared), new[] { first.Content, second.Content });
+            var winnerContent = results[0].Status == WorkspaceNoteMarkdownExportStatus.Exported
+                ? first.Content
+                : second.Content;
+            Assert.Equal(winnerContent, await File.ReadAllTextAsync(shared));
             Assert.Empty(Directory.GetFiles(output, ".maiksb-note-export-*.tmp"));
         }
         finally
