@@ -48,15 +48,17 @@ public sealed class LocalModelProviderHeadlessTests
             Assert.True(panel.Bounds.Width > 0);
             Assert.True(panel.Bounds.Height > 0);
             Assert.Same(viewModel, localProviderView.DataContext);
-            Assert.Equal("Local models", Assert.IsType<TextBlock>(toggle.Content).Text);
+            Assert.Equal("Lokale Modelle", Assert.IsType<TextBlock>(toggle.Content).Text);
             Assert.Equal(LocalModelProviderPresentationState.NotChecked, viewModel.State);
             Assert.Null(viewModel.SelectedProviderId);
 
             await ExecuteBoundCommandAsync(window.FindControl<Button>("LanguageButton")!);
+            await WaitForLanguageAsync(viewModel, UiLanguage.English);
             Assert.Equal(UiLanguage.English, viewModel.Language);
             Assert.Equal("Choose a local provider", AutomationProperties.GetName(toggle));
             Assert.Equal(LocalModelProviderPresentationState.NotChecked, viewModel.State);
             await ExecuteBoundCommandAsync(window.FindControl<Button>("LanguageButton")!);
+            await WaitForLanguageAsync(viewModel, UiLanguage.Deutsch);
             Assert.Equal(UiLanguage.Deutsch, viewModel.Language);
             Assert.Equal(LocalModelProviderPresentationState.NotChecked, viewModel.State);
         }
@@ -112,9 +114,12 @@ public sealed class LocalModelProviderHeadlessTests
             Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
             await ExecuteBoundCommandAsync(windowLanguage);
             Assert.Equal(UiLanguage.English, modules.Workspace.Language);
-            Assert.Equal("Not checked yet.", status.Text);
+            await WaitForLanguageAsync(viewModel, UiLanguage.English);
+            await WaitForTextAsync(status, "Not checked yet.");
             await ExecuteBoundCommandAsync(windowLanguage);
             Assert.Equal(UiLanguage.Deutsch, modules.Workspace.Language);
+            await WaitForLanguageAsync(viewModel, UiLanguage.Deutsch);
+            await WaitForTextAsync(status, "Noch nicht geprüft.");
             Assert.Equal("Lokale Modelle", Assert.IsType<TextBlock>(toggle.Content).Text);
             Assert.Equal("Noch nicht geprüft.", status.Text);
             Assert.Equal(0, provider.ConnectionCalls + provider.ModelCalls + provider.StreamCalls);
@@ -272,6 +277,20 @@ public sealed class LocalModelProviderHeadlessTests
     {
         if (viewModel.State == state) return;
         await viewModel.WhenAnyValue(owner => owner.State).FirstAsync(value => value == state)
+            .ToTask().WaitAsync(TimeSpan.FromSeconds(2));
+    }
+
+    private static async Task WaitForLanguageAsync(LocalModelProviderViewModel viewModel, UiLanguage language)
+    {
+        if (viewModel.Language == language) return;
+        await viewModel.WhenAnyValue(owner => owner.Language).FirstAsync(value => value == language)
+            .ToTask().WaitAsync(TimeSpan.FromSeconds(2));
+    }
+
+    private static async Task WaitForTextAsync(TextBlock textBlock, string text)
+    {
+        if (textBlock.Text == text) return;
+        await textBlock.WhenAnyValue(control => control.Text).FirstAsync(value => value == text)
             .ToTask().WaitAsync(TimeSpan.FromSeconds(2));
     }
 
