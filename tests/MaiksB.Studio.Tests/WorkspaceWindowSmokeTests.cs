@@ -184,7 +184,7 @@ public sealed class WorkspaceWindowSmokeTests
             var setupEntry = window.FindControl<Button>("SetupEntryButton")!;
             AssertControlWithinClient(setupEntry, window);
             Assert.Equal(workspace.Copy.SetupEntry, AutomationProperties.GetName(setupEntry));
-            await ExecuteBoundCommand(setupEntry.Command!);
+            PressEnterOnButton(window, setupEntry);
             LayoutWindow(window);
             Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
             var setupOverlay = window.FindControl<Border>("SetupOverlay")!;
@@ -192,6 +192,7 @@ public sealed class WorkspaceWindowSmokeTests
             AssertControlWithinClient(setupOverlay, window);
             Assert.Equal(workspace.Copy.SetupTitle, window.FindControl<TextBlock>("SetupTitle")!.Text);
             Assert.Equal(workspace.Copy.SetupWorkspaceStep, window.FindControl<TextBlock>("SetupWorkspaceHeading")!.Text);
+            AssertVisibleKeyboardFocus(window.FindControl<Button>("SetupChooseWorkspaceButton")!);
             Assert.Same(activeBefore, workspace.Presentation.CaptureOwner().Session);
             Assert.Empty(sources.Sources);
             var setupChooseWorkspace = window.FindControl<Button>("SetupChooseWorkspaceButton")!;
@@ -225,17 +226,18 @@ public sealed class WorkspaceWindowSmokeTests
             Assert.True(setup.IsWorkspaceStep);
             Assert.Same(activeBefore, workspace.Presentation.CaptureOwner().Session);
 
-            await ExecuteBoundCommand(window.FindControl<Button>("SetupCloseButton")!.Command!);
+            PressEnterOnButton(window, window.FindControl<Button>("SetupCloseButton")!);
             LayoutWindow(window);
             Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
             Assert.False(window.FindControl<Border>("SetupOverlay")!.IsVisible);
-            Assert.True(setupEntry.IsFocused);
+            AssertVisibleKeyboardFocus(setupEntry);
             Assert.Same(activeBefore, workspace.Presentation.CaptureOwner().Session);
             Assert.Equal(Path.GetFullPath(activeWorkspace.Path), workspace.WorkspacePath);
 
-            await ExecuteBoundCommand(setupEntry.Command!);
+            AssertVisibleKeyboardFocus(setupEntry);
+            PressEnterOnFocusedButton(window, setupEntry);
             var chooseWorkspace = window.FindControl<Button>("SetupChooseWorkspaceButton")!;
-            await ExecuteBoundCommand(chooseWorkspace.Command!);
+            PressEnterOnButton(window, chooseWorkspace);
             LayoutWindow(window);
             Assert.Equal(2, picker.CallCount);
             Assert.True(setup.IsOpen);
@@ -243,7 +245,7 @@ public sealed class WorkspaceWindowSmokeTests
             Assert.Same(activeBefore, workspace.Presentation.CaptureOwner().Session);
             Assert.Equal(Path.GetFullPath(activeWorkspace.Path), workspace.WorkspacePath);
 
-            await ExecuteBoundCommand(chooseWorkspace.Command!);
+            PressEnterOnButton(window, chooseWorkspace);
             LayoutWindow(window);
             Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
             Assert.Equal(3, picker.CallCount);
@@ -269,6 +271,7 @@ public sealed class WorkspaceWindowSmokeTests
             Assert.Equal(Path.GetFullPath(longWorkspacePath), workspacePathText.Text);
             Assert.True(workspacePathText.Text!.Length > 100);
             Assert.True(importButton.IsFocused);
+            AssertVisibleKeyboardFocus(importButton);
             Assert.Equal(sources.ImportLabel, AutomationProperties.GetName(importButton));
             AssertControlWithinClient(importButton, window);
             AssertControlWithinClient(window.FindControl<Button>("SetupLanguageButton")!, window);
@@ -314,17 +317,24 @@ public sealed class WorkspaceWindowSmokeTests
             Assert.Empty(sources.Sources);
             Assert.Equal(reopened.Id, Assert.IsAssignableFrom<IWorkspaceSession>(workspace.Presentation.CaptureOwner().Session).Id);
 
-            await ExecuteBoundCommand(window.FindControl<Button>("SetupCloseButton")!.Command!);
+            PressEnterOnButton(window, window.FindControl<Button>("SetupCloseButton")!);
             LayoutWindow(window);
             Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
             Assert.False(window.FindControl<Border>("SetupOverlay")!.IsVisible);
-            Assert.True(setupEntry.IsFocused);
+            AssertVisibleKeyboardFocus(setupEntry);
             Assert.Equal(reopened.Id, Assert.IsAssignableFrom<IWorkspaceSession>(workspace.Presentation.CaptureOwner().Session).Id);
             Assert.Empty(sources.Sources);
 
-            await ExecuteBoundCommand(setupEntry.Command!);
-            await ExecuteBoundCommand(window.FindControl<Button>("SetupChooseWorkspaceButton")!.Command!);
+            AssertVisibleKeyboardFocus(setupEntry);
+            PressEnterOnFocusedButton(window, setupEntry);
+            var sourceStepWorkspaceButton = window.FindControl<Button>("SetupChooseWorkspaceButton")!;
+            AssertVisibleKeyboardFocus(sourceStepWorkspaceButton);
+            PressEnterOnFocusedButton(window, sourceStepWorkspaceButton);
+            await setup.WhenAnyValue(setupViewModel => setupViewModel.IsSourceStep)
+                .FirstAsync(isSourceStep => isSourceStep)
+                .ToTask().WaitAsync(TimeSpan.FromSeconds(3));
             LayoutWindow(window);
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
             Assert.Equal(5, picker.CallCount);
             Assert.True(setup.IsSourceStep);
             Assert.Equal(reopened.Id, Assert.IsAssignableFrom<IWorkspaceSession>(workspace.Presentation.CaptureOwner().Session).Id);
@@ -333,9 +343,10 @@ public sealed class WorkspaceWindowSmokeTests
             Assert.Equal(6, picker.CallCount);
             var addedGrant = Assert.Single(sources.Sources);
             Assert.Equal(Path.GetFullPath(newSource.Path), addedGrant.Root);
-            await ExecuteBoundCommand(finish.Command!);
+            PressEnterOnButton(window, finish);
             LayoutWindow(window);
             Assert.False(window.FindControl<Border>("SetupOverlay")!.IsVisible);
+            AssertVisibleKeyboardFocus(setupEntry);
             Assert.Equal(reopened.Id, Assert.IsAssignableFrom<IWorkspaceSession>(workspace.Presentation.CaptureOwner().Session).Id);
             Assert.Equal(addedGrant.SourceId, Assert.Single(sources.Sources).SourceId);
         }
@@ -657,6 +668,33 @@ public sealed class WorkspaceWindowSmokeTests
         Assert.Contains(setupOverlay, focused.GetVisualAncestors());
         AssertControlWithinClient(focused, window);
         return focused;
+    }
+
+    private static void PressEnterOnButton(Window window, Button button)
+    {
+        LayoutWindow(window);
+        Assert.True(button.Focus(NavigationMethod.Tab, KeyModifiers.None));
+        Assert.Same(button, window.FocusManager?.GetFocusedElement());
+        window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "\r");
+        window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "\r");
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+    }
+
+    private static void PressEnterOnFocusedButton(Window window, Button button)
+    {
+        Assert.Same(button, window.FocusManager?.GetFocusedElement());
+        window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "\r");
+        window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "\r");
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+    }
+
+    private static void AssertVisibleKeyboardFocus(Control control)
+    {
+        Assert.True(control.IsFocused);
+        Assert.Contains(":focus", control.Classes);
+        Assert.Contains(":focus-visible", control.Classes);
     }
 
     private static void AssertControlWithinViewport(Control control, ScrollViewer scrollViewer)
