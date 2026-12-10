@@ -40,8 +40,9 @@ public sealed class LocalModelProviderHeadlessTests
             Assert.Equal("Lokalen Anbieter auswählen", AutomationProperties.GetName(toggle));
             Assert.Equal(LocalModelProviderPresentationState.NotChecked, viewModel.State);
             Assert.Null(viewModel.SelectedProviderId);
-            ClickPointer(window, toggle);
+            Click(window, toggle);
             Layout(window);
+            Assert.True(window.ViewModel!.IsLocalProviderPanelOpen);
             Assert.True(popup.IsOpen);
             Assert.Equal("Local models", Assert.IsType<TextBlock>(toggle.Content).Text);
             Assert.Equal(LocalModelProviderPresentationState.NotChecked, viewModel.State);
@@ -87,8 +88,9 @@ public sealed class LocalModelProviderHeadlessTests
             Assert.Equal(LocalModelProviderPresentationState.NotChecked, viewModel.State);
             Assert.Equal(0, provider.ConnectionCalls + provider.ModelCalls + provider.StreamCalls);
 
-            ClickPointer(window, toggle);
+            Click(window, toggle);
             Layout(window);
+            Assert.True(window.ViewModel!.IsLocalProviderPanelOpen);
             Assert.True(popup.IsOpen);
             var view = window.FindControl<LocalModelProviderView>("LocalProviderView")!;
             var providerSelector = view.FindControl<ComboBox>("ProviderSelector")!;
@@ -127,7 +129,7 @@ public sealed class LocalModelProviderHeadlessTests
             provider.BlockConnection = true;
             var pendingCheck = ((ReactiveCommand<Unit, Unit>)checkButton.Command!).Execute().ToTask();
             await provider.BlockedConnectionStarted.Task.WaitAsync(TimeSpan.FromSeconds(2));
-            ClickPointer(window, toggle);
+            Click(window, toggle);
             await provider.BlockedConnectionCancelled.Task.WaitAsync(TimeSpan.FromSeconds(2));
             await pendingCheck.WaitAsync(TimeSpan.FromSeconds(2));
             await WaitForStateAsync(viewModel, LocalModelProviderPresentationState.Cancelled);
@@ -156,7 +158,7 @@ public sealed class LocalModelProviderHeadlessTests
             window.Show();
             Layout(window);
             var toggle = window.FindControl<ToggleButton>("LocalProviderToggle")!;
-            ClickPointer(window, toggle);
+            Click(window, toggle);
             var view = window.FindControl<LocalModelProviderView>("LocalProviderView")!;
             var providerSelector = view.FindControl<ComboBox>("ProviderSelector")!;
             providerSelector.SelectedItem = Assert.Single(viewModel.Providers);
@@ -292,17 +294,6 @@ public sealed class LocalModelProviderHeadlessTests
             window.MouseDown(point.Value, MouseButton.Left, RawInputModifiers.None);
             window.MouseUp(point.Value, MouseButton.Left, RawInputModifiers.None);
         }
-        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-    }
-
-    private static void ClickPointer(Window window, Control target)
-    {
-        Layout(window);
-        var point = target.TranslatePoint(new Point(target.Bounds.Width / 2, target.Bounds.Height / 2), window);
-        Assert.True(point.HasValue);
-        window.MouseMove(point!.Value, RawInputModifiers.None);
-        window.MouseDown(point.Value, MouseButton.Left, RawInputModifiers.None);
-        window.MouseUp(point.Value, MouseButton.Left, RawInputModifiers.None);
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
     }
 
