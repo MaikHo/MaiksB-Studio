@@ -246,10 +246,15 @@ public sealed class WorkspaceWindowSmokeTests
             Assert.Equal(Path.GetFullPath(activeWorkspace.Path), workspace.WorkspacePath);
 
             PressEnterOnButton(window, chooseWorkspace);
+            await setup.WhenAnyValue(setupViewModel => setupViewModel.IsSourceStep)
+                .FirstAsync(isSourceStep => isSourceStep)
+                .ToTask().WaitAsync(TimeSpan.FromSeconds(3));
             LayoutWindow(window);
             Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
             Assert.Equal(3, picker.CallCount);
             Assert.True(setup.IsSourceStep);
+            var sourceStepImportButton = window.FindControl<Button>("SetupImportSourceButton")!;
+            AssertVisibleKeyboardFocus(sourceStepImportButton);
             Assert.Equal(Path.GetFullPath(longWorkspacePath), workspace.WorkspacePath);
             Assert.Empty(sources.Sources);
             var reopened = Assert.IsAssignableFrom<IWorkspaceSession>(workspace.Presentation.CaptureOwner().Session);
