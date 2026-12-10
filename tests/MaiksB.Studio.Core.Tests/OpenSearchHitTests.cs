@@ -23,7 +23,7 @@ public sealed class OpenSearchHitTests
             var session = new FakeSession(sessionId, [new("source", Root, true)]);
             var scanner = new FakeScanner(Complete(Root, new MarkdownDocument("note.md", Content)));
             var result = await new OpenSearchHit(scanner).ExecuteAsync(session, explicitWorkspaceId,
-                Hit(workspaceId: hitWorkspaceId), [new("source", Root, true)]);
+                Hit(workspaceId: hitWorkspaceId), [new("source", Root, true)], TestContext.Current.CancellationToken);
             Assert.Equal(OpenSearchHitDisposition.NotAuthorized, result.Disposition);
             Assert.Equal(0, session.GrantReads);
             Assert.Equal(0, scanner.Calls);
@@ -36,7 +36,7 @@ public sealed class OpenSearchHitTests
         var outsideScopeSession = new FakeSession(WorkspaceId, [new("source", Root, true)]);
         var outsideScopeScanner = new FakeScanner(Complete(Root, new MarkdownDocument("note.md", Content)));
         var outsideScope = await new OpenSearchHit(outsideScopeScanner).ExecuteAsync(outsideScopeSession,
-            WorkspaceId, Hit(), []);
+            WorkspaceId, Hit(), [], TestContext.Current.CancellationToken);
         Assert.Equal(OpenSearchHitDisposition.NotAuthorized, outsideScope.Disposition);
         Assert.Equal(0, outsideScopeSession.GrantReads);
         Assert.Equal(0, outsideScopeScanner.Calls);
@@ -50,7 +50,7 @@ public sealed class OpenSearchHitTests
         {
             var session = new FakeSession(WorkspaceId, grants);
             var scanner = new FakeScanner(Complete(Root, new MarkdownDocument("note.md", Content)));
-            var result = await new OpenSearchHit(scanner).ExecuteAsync(session, WorkspaceId, Hit(), [new("source", Root, true)]);
+            var result = await new OpenSearchHit(scanner).ExecuteAsync(session, WorkspaceId, Hit(), [new("source", Root, true)], TestContext.Current.CancellationToken);
             Assert.Equal(OpenSearchHitDisposition.NotAuthorized, result.Disposition);
             Assert.Equal(1, session.GrantReads);
             Assert.Equal(0, scanner.Calls);
@@ -71,7 +71,7 @@ public sealed class OpenSearchHitTests
                 GrantsByRead = [[new("source", Root, true)], [changed]]
             };
             var scanner = new FakeScanner(Complete(Root, new MarkdownDocument("note.md", Content)));
-            var result = await new OpenSearchHit(scanner).ExecuteAsync(session, WorkspaceId, Hit(), [new("source", Root, true)]);
+            var result = await new OpenSearchHit(scanner).ExecuteAsync(session, WorkspaceId, Hit(), [new("source", Root, true)], TestContext.Current.CancellationToken);
             Assert.Equal(OpenSearchHitDisposition.NotAuthorized, result.Disposition);
             Assert.Equal(2, session.GrantReads);
             Assert.Equal(1, scanner.Calls);
@@ -88,7 +88,7 @@ public sealed class OpenSearchHitTests
         var matchingSession = new FakeSession(WorkspaceId, [new("source", Root, true)]);
         var result = await new OpenSearchHit(matching).ExecuteAsync(
             matchingSession, WorkspaceId,
-            Hit(relativePath: "nested/note.md"), [new("source", Root, true)]);
+            Hit(relativePath: "nested/note.md"), [new("source", Root, true)], TestContext.Current.CancellationToken);
         Assert.Equal(OpenSearchHitDisposition.Opened, result.Disposition);
         Assert.Equal(Root, result.Scan?.SourcePath);
         Assert.Equal("nested/note.md", result.Document?.RelativePath);
@@ -96,7 +96,7 @@ public sealed class OpenSearchHitTests
         var changed = new FakeScanner(Complete(Root, new MarkdownDocument("nested/note.md", "changed content")));
         var staleRevision = await new OpenSearchHit(changed).ExecuteAsync(
             new FakeSession(WorkspaceId, [new("source", Root, true)]), WorkspaceId, Hit(relativePath: "nested/note.md"),
-            [new("source", Root, true)]);
+            [new("source", Root, true)], TestContext.Current.CancellationToken);
         Assert.Equal(OpenSearchHitDisposition.Stale, staleRevision.Disposition);
         Assert.Null(staleRevision.Document);
         Assert.Null(staleRevision.Scan);
@@ -104,7 +104,7 @@ public sealed class OpenSearchHitTests
         var missingPath = new FakeScanner(Complete(Root, new MarkdownDocument("other.md", Content)));
         var stalePath = await new OpenSearchHit(missingPath).ExecuteAsync(
             new FakeSession(WorkspaceId, [new("source", Root, true)]), WorkspaceId, Hit(relativePath: "missing.md"),
-            [new("source", Root, true)]);
+            [new("source", Root, true)], TestContext.Current.CancellationToken);
         Assert.Equal(OpenSearchHitDisposition.Stale, stalePath.Disposition);
         Assert.Null(stalePath.Document);
     }
@@ -119,7 +119,7 @@ public sealed class OpenSearchHitTests
     {
         var session = new FakeSession(WorkspaceId, [new("source", Root, true)]);
         var scanner = new FakeScanner(new MarkdownScanResult(status, [new MarkdownDocument("note.md", Content)], SourcePath: Root));
-        var result = await new OpenSearchHit(scanner).ExecuteAsync(session, WorkspaceId, Hit(), [new("source", Root, true)]);
+        var result = await new OpenSearchHit(scanner).ExecuteAsync(session, WorkspaceId, Hit(), [new("source", Root, true)], TestContext.Current.CancellationToken);
         Assert.Equal(OpenSearchHitDisposition.Unavailable, result.Disposition);
         Assert.Equal(status, result.ScanStatus);
         Assert.Null(result.Scan);
@@ -133,7 +133,7 @@ public sealed class OpenSearchHitTests
     {
         var session = new FakeSession(WorkspaceId, [new("source", Root, true)]);
         var scanner = new FakeScanner(Complete(scanRoot, new MarkdownDocument("note.md", Content)));
-        var result = await new OpenSearchHit(scanner).ExecuteAsync(session, WorkspaceId, Hit(), [new("source", Root, true)]);
+        var result = await new OpenSearchHit(scanner).ExecuteAsync(session, WorkspaceId, Hit(), [new("source", Root, true)], TestContext.Current.CancellationToken);
         Assert.Equal(OpenSearchHitDisposition.Unavailable, result.Disposition);
         Assert.Equal(ScanStatus.Failed, result.ScanStatus);
         Assert.Null(result.Document);
@@ -155,12 +155,12 @@ public sealed class OpenSearchHitTests
         var expectedSession = new FakeSession(WorkspaceId, [new("source", Root, true)])
         { GrantReadFailure = new WorkspacePersistenceException() };
         var expected = await new OpenSearchHit(new FakeScanner(Complete(Root, new MarkdownDocument("note.md", Content))))
-            .ExecuteAsync(expectedSession, WorkspaceId, Hit(), [new("source", Root, true)]);
+            .ExecuteAsync(expectedSession, WorkspaceId, Hit(), [new("source", Root, true)], TestContext.Current.CancellationToken);
         Assert.Equal(OpenSearchHitDisposition.ExpectedFailure, expected.Disposition);
 
         var unexpected = await new OpenSearchHit(new FakeScanner(Complete(Root, new MarkdownDocument("note.md", Content)),
                 failure: new InvalidOperationException("synthetic adapter failure")))
-            .ExecuteAsync(new FakeSession(WorkspaceId, [new("source", Root, true)]), WorkspaceId, Hit(), [new("source", Root, true)]);
+            .ExecuteAsync(new FakeSession(WorkspaceId, [new("source", Root, true)]), WorkspaceId, Hit(), [new("source", Root, true)], TestContext.Current.CancellationToken);
         Assert.Equal(OpenSearchHitDisposition.UnexpectedFailure, unexpected.Disposition);
     }
 

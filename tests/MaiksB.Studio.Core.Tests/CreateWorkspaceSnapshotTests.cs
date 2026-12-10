@@ -10,7 +10,7 @@ public sealed class CreateWorkspaceSnapshotTests
         var selected = WorkspaceId.Create();
         var store = new FakeSnapshotStore(WorkspaceId.Create().Value);
 
-        var result = await new CreateWorkspaceSnapshot().ExecuteAsync(selected, store, "/chosen/backup.sqlite");
+        var result = await new CreateWorkspaceSnapshot().ExecuteAsync(selected, store, "/chosen/backup.sqlite", TestContext.Current.CancellationToken);
 
         Assert.Equal(WorkspaceSnapshotStatus.WorkspaceMismatch, result.Status);
         Assert.Equal(0, store.Calls);

@@ -10,7 +10,7 @@ public sealed class SearchDocumentsTests
     public async Task ExecuteAsync_IntersectsAuthorizedScopeWithActiveGrantsBeforeQuery()
     {
         var port = new FakeIndex(["allowed", "other"], []);
-        var outcome = await _search.ExecuteAsync(port, "workspace", "q", 20, ["allowed", "revoked"]);
+        var outcome = await _search.ExecuteAsync(port, "workspace", "q", 20, ["allowed", "revoked"], TestContext.Current.CancellationToken);
         Assert.IsType<SearchSucceeded>(outcome);
         Assert.Equal(["allowed"], port.Scope);
         Assert.Equal("workspace", port.WorkspaceId);
@@ -22,7 +22,7 @@ public sealed class SearchDocumentsTests
     public async Task ExecuteAsync_EmptyScopeDoesNotCallAdapterOrBroadenSearch()
     {
         var port = new FakeIndex(["allowed"], []);
-        var outcome = await _search.ExecuteAsync(port, "workspace", "q", 20, []);
+        var outcome = await _search.ExecuteAsync(port, "workspace", "q", 20, [], TestContext.Current.CancellationToken);
         Assert.Empty(Assert.IsType<SearchSucceeded>(outcome).Hits);
         Assert.Equal(0, port.Calls);
     }
@@ -32,7 +32,7 @@ public sealed class SearchDocumentsTests
     {
         var port = new FakeIndex([], []);
 
-        var outcome = Assert.IsType<SearchSucceeded>(await _search.ExecuteAsync(port, "workspace", "q", 20, ["allowed"]));
+        var outcome = Assert.IsType<SearchSucceeded>(await _search.ExecuteAsync(port, "workspace", "q", 20, ["allowed"], TestContext.Current.CancellationToken));
 
         Assert.Empty(outcome.Hits);
         Assert.Equal(1, port.GrantReads);
@@ -46,7 +46,7 @@ public sealed class SearchDocumentsTests
     {
         var hit = new SearchHit(workspace, source, "note.md", "revision", "snippet");
         var port = new FakeIndex(["allowed"], [hit]);
-        var outcome = await _search.ExecuteAsync(port, "workspace", "q", 20, ["allowed"]);
+        var outcome = await _search.ExecuteAsync(port, "workspace", "q", 20, ["allowed"], TestContext.Current.CancellationToken);
         Assert.IsType<SearchFailed>(outcome);
     }
 
@@ -55,7 +55,7 @@ public sealed class SearchDocumentsTests
     {
         var outcome = await _search.ExecuteAsync(
             new FakeIndex(["allowed", "outside"], [new SearchHit("workspace", "outside", "note.md", "r", "s")], mutateScope: true),
-            "workspace", "q", 20, new List<string> { "allowed" });
+            "workspace", "q", 20, new List<string> { "allowed" }, TestContext.Current.CancellationToken);
 
         Assert.IsType<SearchFailed>(outcome);
     }
@@ -70,7 +70,7 @@ public sealed class SearchDocumentsTests
             return ["allowed"];
         });
 
-        var outcome = Assert.IsType<SearchSucceeded>(await _search.ExecuteAsync(port, "workspace", "q", 20, ["allowed"]));
+        var outcome = Assert.IsType<SearchSucceeded>(await _search.ExecuteAsync(port, "workspace", "q", 20, ["allowed"], TestContext.Current.CancellationToken));
 
         Assert.Equal(["note.md"], outcome.Hits.Select(hit => hit.RelativePath));
     }
@@ -81,7 +81,7 @@ public sealed class SearchDocumentsTests
         var hit = new SearchHit("workspace", "allowed", "note.md", "revision", "snippet");
         var port = new FakeIndex(["allowed"], [hit], activeSourcesByRead: read => read == 1 ? ["allowed"] : []);
 
-        var outcome = Assert.IsType<SearchSucceeded>(await _search.ExecuteAsync(port, "workspace", "q", 20, ["allowed"]));
+        var outcome = Assert.IsType<SearchSucceeded>(await _search.ExecuteAsync(port, "workspace", "q", 20, ["allowed"], TestContext.Current.CancellationToken));
 
         Assert.Empty(outcome.Hits);
         Assert.Equal(2, port.GrantReads);
@@ -124,7 +124,7 @@ public sealed class SearchDocumentsTests
     [Fact]
     public async Task ExecuteAsync_EmptyAdapterResponseIsSuccessfulNoResults()
     {
-        var outcome = await _search.ExecuteAsync(new FakeIndex(["allowed"], []), "workspace", "q", 20, ["allowed"]);
+        var outcome = await _search.ExecuteAsync(new FakeIndex(["allowed"], []), "workspace", "q", 20, ["allowed"], TestContext.Current.CancellationToken);
         Assert.Empty(Assert.IsType<SearchSucceeded>(outcome).Hits);
     }
 
@@ -133,7 +133,7 @@ public sealed class SearchDocumentsTests
     {
         var hit = new SearchHit("workspace", "allowed", "note.md", "revision", "snippet");
         var outcome = Assert.IsType<SearchSucceeded>(await _search.ExecuteAsync(
-            new FakeIndex(["allowed"], [hit]), "workspace", "q", 20, ["allowed"]));
+            new FakeIndex(["allowed"], [hit]), "workspace", "q", 20, ["allowed"], TestContext.Current.CancellationToken));
         Assert.Same(hit, Assert.Single(outcome.Hits));
     }
 
@@ -143,7 +143,7 @@ public sealed class SearchDocumentsTests
         var hits = Enumerable.Range(0, 3)
             .Select(index => new SearchHit("workspace", "allowed", $"{index}.md", $"rev-{index}", "snippet")).ToArray();
         var outcome = Assert.IsType<SearchSucceeded>(await _search.ExecuteAsync(
-            new FakeIndex(["allowed"], hits), "workspace", "q", 1, ["allowed"]));
+            new FakeIndex(["allowed"], hits), "workspace", "q", 1, ["allowed"], TestContext.Current.CancellationToken));
 
         Assert.Same(hits[0], Assert.Single(outcome.Hits));
     }
@@ -153,7 +153,7 @@ public sealed class SearchDocumentsTests
     [InlineData("one two three four five six seven eight nine")]
     public async Task ExecuteAsync_ValidatesQueryEvenWhenHostScopeIsEmpty(string query)
     {
-        var outcome = await _search.ExecuteAsync(new FakeIndex([], []), "workspace", query, 20, []);
+        var outcome = await _search.ExecuteAsync(new FakeIndex([], []), "workspace", query, 20, [], TestContext.Current.CancellationToken);
         Assert.IsType<SearchFailed>(outcome);
     }
 
@@ -162,7 +162,7 @@ public sealed class SearchDocumentsTests
     [InlineData(51)]
     public async Task ExecuteAsync_ValidatesLimitEvenWhenHostScopeIsEmpty(int limit)
     {
-        var outcome = await _search.ExecuteAsync(new FakeIndex([], []), "workspace", "valid", limit, []);
+        var outcome = await _search.ExecuteAsync(new FakeIndex([], []), "workspace", "valid", limit, [], TestContext.Current.CancellationToken);
         Assert.IsType<SearchFailed>(outcome);
     }
 
@@ -170,18 +170,18 @@ public sealed class SearchDocumentsTests
     public async Task ExecuteAsync_AcceptsExistingQueryAndLimitBoundariesWithEmptyScope()
     {
         var query = new string('a', 128);
-        var outcome = await _search.ExecuteAsync(new FakeIndex([], []), "workspace", query, 50, []);
+        var outcome = await _search.ExecuteAsync(new FakeIndex([], []), "workspace", query, 50, [], TestContext.Current.CancellationToken);
         Assert.Empty(Assert.IsType<SearchSucceeded>(outcome).Hits);
 
         var eightTerms = await _search.ExecuteAsync(new FakeIndex([], []), "workspace",
-            "one two three four five six seven eight", 1, []);
+            "one two three four five six seven eight", 1, [], TestContext.Current.CancellationToken);
         Assert.Empty(Assert.IsType<SearchSucceeded>(eightTerms).Hits);
     }
 
     [Fact]
     public async Task ExecuteAsync_RejectsQueryLongerThanExistingBoundaryWithEmptyScope()
     {
-        var outcome = await _search.ExecuteAsync(new FakeIndex([], []), "workspace", new string('a', 129), 20, []);
+        var outcome = await _search.ExecuteAsync(new FakeIndex([], []), "workspace", new string('a', 129), 20, [], TestContext.Current.CancellationToken);
         Assert.IsType<SearchFailed>(outcome);
     }
 
@@ -191,7 +191,7 @@ public sealed class SearchDocumentsTests
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
         Assert.IsType<SearchCancelled>(await _search.ExecuteAsync(new FakeIndex([], []), "workspace", "q", 20, ["allowed"], cancellation.Token));
-        Assert.IsType<SearchFailed>(await _search.ExecuteAsync(new FakeIndex([], [], failOnGrantRead: true), "workspace", "q", 20, ["allowed"]));
+        Assert.IsType<SearchFailed>(await _search.ExecuteAsync(new FakeIndex([], [], failOnGrantRead: true), "workspace", "q", 20, ["allowed"], TestContext.Current.CancellationToken));
         using var inFlightCancellation = new CancellationTokenSource();
         var pending = _search.ExecuteAsync(new FakeIndex(["allowed"], [], cancelDuringSearch: true),
             "workspace", "q", 20, ["allowed"], inFlightCancellation.Token);
@@ -203,7 +203,7 @@ public sealed class SearchDocumentsTests
     public async Task ExecuteAsync_PropagatesUnexpectedAdapterFailure()
     {
         var port = new FakeIndex([], [], throwUnexpected: true);
-        await Assert.ThrowsAsync<Exception>(() => _search.ExecuteAsync(port, "workspace", "q", 20, ["allowed"]));
+        await Assert.ThrowsAsync<Exception>(() => _search.ExecuteAsync(port, "workspace", "q", 20, ["allowed"], TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -211,13 +211,13 @@ public sealed class SearchDocumentsTests
     {
         var port = new FakeIndex(["allowed"], [], exceptionToThrow: new InvalidOperationException("synthetic adapter defect"));
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => _search.ExecuteAsync(port, "workspace", "q", 20, ["allowed"]));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _search.ExecuteAsync(port, "workspace", "q", 20, ["allowed"], TestContext.Current.CancellationToken));
     }
 
     [Fact]
     public async Task ExecuteAsync_MapsWorkspaceBindingRejectionToTypedExpectedFailure()
     {
-        var outcome = await _search.ExecuteAsync(new FakeIndex([], [], failOnGrantRead: true), "workspace", "q", 20, ["allowed"]);
+        var outcome = await _search.ExecuteAsync(new FakeIndex([], [], failOnGrantRead: true), "workspace", "q", 20, ["allowed"], TestContext.Current.CancellationToken);
 
         Assert.IsType<SearchFailed>(outcome);
     }

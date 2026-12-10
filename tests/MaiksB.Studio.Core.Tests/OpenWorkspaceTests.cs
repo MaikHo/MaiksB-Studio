@@ -22,7 +22,7 @@ public sealed class OpenWorkspaceTests
         var useCase = new OpenWorkspace(new FakeIdentityResolver(new("/workspace", id), events),
             new FakeSessionFactory(session, events), resourcesFactory);
 
-        await using var preparation = await useCase.PrepareAsync("/workspace");
+        await using var preparation = await useCase.PrepareAsync("/workspace", TestContext.Current.CancellationToken);
 
         Assert.Equal(new[] { "resolve:/workspace", $"open:{id.Value}", "grants", "disable:overlap", "grants", "index-source-ids", "resources:visible" }, events);
         Assert.Equal(id, preparation.Id);
@@ -48,14 +48,14 @@ public sealed class OpenWorkspaceTests
         var useCase = new OpenWorkspace(new FakeIdentityResolver(new("/workspace", id), []),
             new FakeSessionFactory(session, []), new FakeResourcesFactory([]));
 
-        await using var preparation = await useCase.PrepareAsync("/workspace");
+        await using var preparation = await useCase.PrepareAsync("/workspace", TestContext.Current.CancellationToken);
 
         Assert.Equal("residual", Assert.Single(preparation.RevocationCleanupCandidates).SourceId);
         Assert.False(preparation.RevocationCleanupStateUnknown);
         Assert.Empty(preparation.VisibleSources);
 
         session.IndexedSourceReadFailure = new WorkspacePersistenceException();
-        await using var unreadablePreparation = await useCase.PrepareAsync("/workspace");
+        await using var unreadablePreparation = await useCase.PrepareAsync("/workspace", TestContext.Current.CancellationToken);
         Assert.Equal(2, unreadablePreparation.RevocationCleanupCandidates.Count);
         Assert.True(unreadablePreparation.RevocationCleanupStateUnknown);
         Assert.Empty(unreadablePreparation.VisibleSources);
@@ -72,7 +72,7 @@ public sealed class OpenWorkspaceTests
         var useCase = new OpenWorkspace(new FakeIdentityResolver(new("/workspace", id), events),
             new FakeSessionFactory(session, events), resourcesFactory);
 
-        await using var preparation = await useCase.PrepareAsync("/workspace");
+        await using var preparation = await useCase.PrepareAsync("/workspace", TestContext.Current.CancellationToken);
 
         Assert.Contains("overlap", preparation.ExcludedSourceIds);
         Assert.True(session.Enabled.Single().IsEnabled);
@@ -92,7 +92,7 @@ public sealed class OpenWorkspaceTests
         var useCase = new OpenWorkspace(new FakeIdentityResolver(new("/workspace", id), events),
             new FakeSessionFactory(session, events), resources);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => useCase.PrepareAsync("/workspace"));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => useCase.PrepareAsync("/workspace", TestContext.Current.CancellationToken));
 
         Assert.DoesNotContain("cleanup:overlap", events);
         Assert.False(resources.Created);
@@ -105,7 +105,7 @@ public sealed class OpenWorkspaceTests
         var useCase = new OpenWorkspace(new FakeIdentityResolver(new("/workspace", WorkspaceId.Create()), []),
             new FakeSessionFactory(new FakeSession(WorkspaceId.Create().Value, [], []), []), resources);
 
-        await Assert.ThrowsAsync<WorkspaceOpenRejectedException>(() => useCase.PrepareAsync("/workspace"));
+        await Assert.ThrowsAsync<WorkspaceOpenRejectedException>(() => useCase.PrepareAsync("/workspace", TestContext.Current.CancellationToken));
 
         Assert.False(resources.Created);
     }
@@ -117,7 +117,7 @@ public sealed class OpenWorkspaceTests
         var useCase = new OpenWorkspace(new FakeIdentityResolver(new("/other-workspace", WorkspaceId.Create()), []),
             new FakeSessionFactory(new FakeSession("unused", [], []), []), resources);
 
-        await Assert.ThrowsAsync<WorkspaceOpenRejectedException>(() => useCase.PrepareAsync("/workspace"));
+        await Assert.ThrowsAsync<WorkspaceOpenRejectedException>(() => useCase.PrepareAsync("/workspace", TestContext.Current.CancellationToken));
 
         Assert.False(resources.Created);
     }
@@ -129,7 +129,7 @@ public sealed class OpenWorkspaceTests
         var id = WorkspaceId.Create();
         var useCase = new OpenWorkspace(new FakeIdentityResolver(new("/workspace", id), []),
             new FakeSessionFactory(new FakeSession(id.Value, [], []), []), resourcesFactory);
-        var preparation = await useCase.PrepareAsync("/workspace");
+        var preparation = await useCase.PrepareAsync("/workspace", TestContext.Current.CancellationToken);
         var unclaimed = preparation.Resources;
 
         await preparation.DisposeAsync();
@@ -137,7 +137,7 @@ public sealed class OpenWorkspaceTests
         Assert.True(unclaimed.IsDisposed);
         await Assert.ThrowsAsync<ObjectDisposedException>(() => Task.FromResult(preparation.Resources));
 
-        var transferredPreparation = await useCase.PrepareAsync("/workspace");
+        var transferredPreparation = await useCase.PrepareAsync("/workspace", TestContext.Current.CancellationToken);
         var hostOwner = transferredPreparation.TransferResources();
         await transferredPreparation.DisposeAsync();
         Assert.False(hostOwner.IsDisposed);
@@ -156,7 +156,7 @@ public sealed class OpenWorkspaceTests
         var useCase = new OpenWorkspace(new FakeIdentityResolver(new("/workspace", id), []),
             new FakeSessionFactory(validSession, []), resourcesFactory);
 
-        await Assert.ThrowsAsync<WorkspaceOpenRejectedException>(() => useCase.PrepareAsync("/workspace"));
+        await Assert.ThrowsAsync<WorkspaceOpenRejectedException>(() => useCase.PrepareAsync("/workspace", TestContext.Current.CancellationToken));
 
         Assert.Equal(1, wrongOwner.DisposeCount);
         Assert.True(wrongOwner.IsDisposed);
