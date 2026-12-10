@@ -28,6 +28,8 @@ public enum NotesPresentationState
     Removed,
     /// <summary>The selected note no longer matches the saved revision.</summary>
     Conflict,
+    /// <summary>Local editor text is pending an explicit save or discard.</summary>
+    UnsavedChanges,
     /// <summary>The note text did not satisfy the model's validation.</summary>
     InputRejected,
     /// <summary>The presentation's captured workspace does not match its note store.</summary>
@@ -36,6 +38,21 @@ public enum NotesPresentationState
     Unavailable,
     /// <summary>An unexpected operation failure occurred.</summary>
     UnexpectedFailure
+}
+
+/// <summary>Independent result of refreshing the visible notes list.</summary>
+public enum NotesListRefreshState
+{
+    /// <summary>No list read has completed yet.</summary>
+    NotLoaded,
+    /// <summary>A list read is in progress.</summary>
+    Loading,
+    /// <summary>The list reflects the latest completed read.</summary>
+    Current,
+    /// <summary>The saved note outcome is known, but the list read failed.</summary>
+    Unavailable,
+    /// <summary>The saved note outcome is known, but the list read was cancelled.</summary>
+    Cancelled
 }
 
 /// <summary>Owns note selection and editing while binding every operation to the current workspace epoch.</summary>
@@ -49,6 +66,9 @@ public sealed class NotesViewModel : ReactiveObject, IActivatableViewModel
     private string _editorText = string.Empty;
     private NotesPresentationState _state = NotesPresentationState.NoWorkspace;
     private bool _isDraft;
+    private bool _preservingSelectionDuringListUpdate;
+    private bool _preservingEditorDuringListUpdate;
+    private NotesListRefreshState _listRefreshState = NotesListRefreshState.NotLoaded;
 
     /// <summary>Creates this module over the shared workspace owner and window operation lifecycle.</summary>
     internal NotesViewModel(NoteOperations noteOperations, WorkspacePresentationContext presentation,
@@ -63,11 +83,13 @@ public sealed class NotesViewModel : ReactiveObject, IActivatableViewModel
         RefreshCommand = ReactiveCommand.CreateFromTask(token => RunRefreshAsync(token),
             idle.CombineLatest(this.WhenAnyValue(owner => owner.HasWorkspace), (isIdle, hasWorkspace) => isIdle && hasWorkspace));
         NewNoteCommand = ReactiveCommand.Create(BeginNewNote,
-            idle.CombineLatest(this.WhenAnyValue(owner => owner.HasWorkspace), (isIdle, hasWorkspace) => isIdle && hasWorkspace));
+            idle.CombineLatest(this.WhenAnyValue(owner => owner.CanBeginNew), (isIdle, canBegin) => isIdle && canBegin));
         SaveCommand = ReactiveCommand.CreateFromTask(token => RunSaveAsync(token),
             idle.CombineLatest(this.WhenAnyValue(owner => owner.CanSave), (isIdle, canSave) => isIdle && canSave));
         RemoveCommand = ReactiveCommand.CreateFromTask(token => RunRemoveAsync(token),
             idle.CombineLatest(this.WhenAnyValue(owner => owner.CanRemove), (isIdle, canRemove) => isIdle && canRemove));
+        DiscardCommand = ReactiveCommand.Create(DiscardChanges,
+            idle.CombineLatest(this.WhenAnyValue(owner => owner.CanDiscard), (isIdle, canDiscard) => isIdle && canDiscard));
 
         this.WhenActivated(disposables =>
         {
@@ -82,6 +104,9 @@ public sealed class NotesViewModel : ReactiveObject, IActivatableViewModel
                 this.RaisePropertyChanged(nameof(CanEdit));
                 this.RaisePropertyChanged(nameof(CanSave));
                 this.RaisePropertyChanged(nameof(CanRemove));
+                this.RaisePropertyChanged(nameof(CanSelect));
+                this.RaisePropertyChanged(nameof(CanBeginNew));
+                this.RaisePropertyChanged(nameof(CanDiscard));
             }).DisposeWith(disposables);
         });
     }
@@ -104,11 +129,46 @@ public sealed class NotesViewModel : ReactiveObject, IActivatableViewModel
     /// <summary>Removes the selected note only if its captured revision is still current.</summary>
     public ReactiveCommand<Unit, Unit> RemoveCommand { get; }
 
+    /// <summary>Explicitly discards the current unsaved draft or edit.</summary>
+    public ReactiveCommand<Unit, Unit> DiscardCommand { get; }
+
     /// <summary>Current German or English text for this feature; independent from shared shell resources.</summary>
     public NotesCopy Copy => NotesCopy.For(_presentation.Language);
 
     /// <summary>True while a persisted note snapshot can be selected from the list.</summary>
     public bool CanSelectNotes => CanSelect && Notes.Count > 0;
+
+    /// <summary>Whether a local draft or edit differs from its captured saved snapshot.</summary>
+    public bool HasUnsavedChanges => _isDraft || (_selectedNote is not null && !string.Equals(EditorText, _selectedNote.Content, StringComparison.Ordinal));
+
+    /// <summary>Whether the user can begin another new draft without losing current edits.</summary>
+    public bool CanBeginNew => HasWorkspace && !HasUnsavedChanges;
+
+    /// <summary>Whether there is local text that the user can explicitly discard.</summary>
+    public bool CanDiscard => HasUnsavedChanges;
+
+    /// <summary>Independent localized status for the visible-list readback.</summary>
+    public string ListRefreshStatus => _listRefreshState switch
+    {
+        NotesListRefreshState.NotLoaded => Copy.ListNotLoaded,
+        NotesListRefreshState.Loading => Copy.ListLoading,
+        NotesListRefreshState.Current => Copy.ListCurrent,
+        NotesListRefreshState.Unavailable => Copy.ListUnavailable,
+        NotesListRefreshState.Cancelled => Copy.ListCancelled,
+        _ => Copy.ListUnavailable
+    };
+
+    /// <summary>Latest result of refreshing the visible list, separate from a write outcome.</summary>
+    public NotesListRefreshState ListRefreshState
+    {
+        get => _listRefreshState;
+        private set
+        {
+            if (_listRefreshState == value) return;
+            this.RaiseAndSetIfChanged(ref _listRefreshState, value);
+            this.RaisePropertyChanged(nameof(ListRefreshStatus));
+        }
+    }
 
     /// <summary>The localized projection of the language-neutral operation state.</summary>
     public string Status => _state switch
@@ -121,6 +181,7 @@ public sealed class NotesViewModel : ReactiveObject, IActivatableViewModel
         NotesPresentationState.Updated => Copy.Updated,
         NotesPresentationState.Removed => Copy.RemovedStatus,
         NotesPresentationState.Conflict => Copy.Conflict,
+        NotesPresentationState.UnsavedChanges => Copy.UnsavedChanges,
         NotesPresentationState.InputRejected => Copy.InputRejected,
         NotesPresentationState.WorkspaceMismatch => Copy.WorkspaceMismatch,
         NotesPresentationState.Unavailable => Copy.Unavailable,
@@ -145,10 +206,10 @@ public sealed class NotesViewModel : ReactiveObject, IActivatableViewModel
     public bool HasWorkspace => _presentation.CaptureOwner().Session is not null;
 
     /// <summary>Whether a note can be selected while the shared window is idle.</summary>
-    public bool CanSelect => HasWorkspace && !_operations.IsBusy;
+    public bool CanSelect => HasWorkspace && !_operations.IsBusy && !HasUnsavedChanges;
 
     /// <summary>Whether the editor can change a draft or selected note.</summary>
-    public bool CanEdit => CanSelect && (_isDraft || _selectedNote is not null);
+    public bool CanEdit => HasWorkspace && !_operations.IsBusy && (_isDraft || _selectedNote is not null);
 
     /// <summary>Whether the current draft or selected note can be saved.</summary>
     public bool CanSave => CanEdit && State != NotesPresentationState.Conflict;
@@ -165,7 +226,15 @@ public sealed class NotesViewModel : ReactiveObject, IActivatableViewModel
         get => _selectedNote;
         set
         {
+            if (_preservingSelectionDuringListUpdate) return;
+            if (_preservingEditorDuringListUpdate && HasUnsavedChanges) return;
             if (_selectedNote == value) return;
+            if (HasUnsavedChanges)
+            {
+                if (State != NotesPresentationState.Conflict) State = NotesPresentationState.UnsavedChanges;
+                this.RaisePropertyChanged(nameof(SelectedNote));
+                return;
+            }
             this.RaiseAndSetIfChanged(ref _selectedNote, value);
             if (value is not null)
             {
@@ -182,6 +251,11 @@ public sealed class NotesViewModel : ReactiveObject, IActivatableViewModel
             this.RaisePropertyChanged(nameof(CanEdit));
             this.RaisePropertyChanged(nameof(CanSave));
             this.RaisePropertyChanged(nameof(CanRemove));
+            this.RaisePropertyChanged(nameof(HasUnsavedChanges));
+            this.RaisePropertyChanged(nameof(CanSelect));
+            this.RaisePropertyChanged(nameof(CanSelectNotes));
+            this.RaisePropertyChanged(nameof(CanBeginNew));
+            this.RaisePropertyChanged(nameof(CanDiscard));
         }
     }
 
@@ -191,8 +265,19 @@ public sealed class NotesViewModel : ReactiveObject, IActivatableViewModel
         get => _editorText;
         set
         {
+            if (_preservingEditorDuringListUpdate && HasUnsavedChanges) return;
             if (_editorText == value) return;
             this.RaiseAndSetIfChanged(ref _editorText, value);
+            this.RaisePropertyChanged(nameof(HasUnsavedChanges));
+            this.RaisePropertyChanged(nameof(CanSelect));
+            this.RaisePropertyChanged(nameof(CanSelectNotes));
+            this.RaisePropertyChanged(nameof(CanBeginNew));
+            this.RaisePropertyChanged(nameof(CanDiscard));
+            this.RaisePropertyChanged(nameof(CanRemove));
+            if (HasUnsavedChanges && State != NotesPresentationState.Conflict)
+                State = _isDraft ? NotesPresentationState.Draft : NotesPresentationState.UnsavedChanges;
+            else if (!HasUnsavedChanges && State == NotesPresentationState.UnsavedChanges)
+                State = NotesPresentationState.Ready;
         }
     }
 
@@ -206,26 +291,64 @@ public sealed class NotesViewModel : ReactiveObject, IActivatableViewModel
         this.RaisePropertyChanged(nameof(SelectedNote));
         this.RaisePropertyChanged(nameof(EditorText));
         this.RaisePropertyChanged(nameof(IsDraft));
+        this.RaisePropertyChanged(nameof(HasUnsavedChanges));
+        this.RaisePropertyChanged(nameof(CanBeginNew));
+        this.RaisePropertyChanged(nameof(CanDiscard));
         this.RaisePropertyChanged(nameof(HasWorkspace));
         this.RaisePropertyChanged(nameof(CanSelectNotes));
         this.RaisePropertyChanged(nameof(CanSelect));
         this.RaisePropertyChanged(nameof(CanEdit));
         this.RaisePropertyChanged(nameof(CanSave));
         this.RaisePropertyChanged(nameof(CanRemove));
+        ListRefreshState = NotesListRefreshState.NotLoaded;
         State = HasWorkspace ? NotesPresentationState.Ready : NotesPresentationState.NoWorkspace;
     }
 
     private void BeginNewNote()
     {
         if (!HasWorkspace) { State = NotesPresentationState.NoWorkspace; return; }
+        if (HasUnsavedChanges) return;
+        SelectedNote = null;
         _isDraft = true;
         this.RaisePropertyChanged(nameof(IsDraft));
-        SelectedNote = null;
+        this.RaisePropertyChanged(nameof(HasUnsavedChanges));
         EditorText = string.Empty;
         State = NotesPresentationState.Draft;
         this.RaisePropertyChanged(nameof(CanEdit));
         this.RaisePropertyChanged(nameof(CanSave));
         this.RaisePropertyChanged(nameof(CanRemove));
+        this.RaisePropertyChanged(nameof(CanSelect));
+        this.RaisePropertyChanged(nameof(CanBeginNew));
+        this.RaisePropertyChanged(nameof(CanDiscard));
+    }
+
+    private void DiscardChanges()
+    {
+        if (!HasUnsavedChanges) return;
+        var wasConflict = State == NotesPresentationState.Conflict;
+        if (_isDraft)
+        {
+            _isDraft = false;
+            _selectedNote = null;
+            EditorText = string.Empty;
+            this.RaisePropertyChanged(nameof(SelectedNote));
+            this.RaisePropertyChanged(nameof(IsDraft));
+        }
+        else if (_selectedNote is not null)
+        {
+            EditorText = _selectedNote.Content;
+        }
+        if (!wasConflict)
+            State = _selectedNote is null
+                ? (Notes.Count == 0 ? NotesPresentationState.Empty : NotesPresentationState.Ready)
+                : NotesPresentationState.Ready;
+        this.RaisePropertyChanged(nameof(HasUnsavedChanges));
+        this.RaisePropertyChanged(nameof(CanSelect));
+        this.RaisePropertyChanged(nameof(CanEdit));
+        this.RaisePropertyChanged(nameof(CanSave));
+        this.RaisePropertyChanged(nameof(CanRemove));
+        this.RaisePropertyChanged(nameof(CanBeginNew));
+        this.RaisePropertyChanged(nameof(CanDiscard));
     }
 
     private Task RunRefreshAsync(CancellationToken commandToken)
@@ -257,16 +380,38 @@ public sealed class NotesViewModel : ReactiveObject, IActivatableViewModel
     private async Task RefreshCoreAsync(NoteCapture capture, WorkspaceOperationSession operation, CancellationToken token)
     {
         if (!CanApply(capture, operation, token)) return;
-        var result = await _noteOperations.ListAsync(capture.WorkspaceId, capture.Session.Notes, token).ConfigureAwait(false);
-        if (!CanApply(capture, operation, token)) return;
+        EditorSnapshot? preserveEditor = HasUnsavedChanges ? CaptureEditor() : null;
         var preferredNoteId = _selectedNote?.Id;
+        await ApplyListRefreshStateAsync(capture, operation, NotesListRefreshState.Loading).ConfigureAwait(false);
+        NoteListResult result;
+        try
+        {
+            result = await _noteOperations.ListAsync(capture.WorkspaceId, capture.Session.Notes, token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            await ApplyListRefreshStateAsync(capture, operation, NotesListRefreshState.Cancelled).ConfigureAwait(false);
+            return;
+        }
+        catch
+        {
+            await ApplyListRefreshStateAsync(capture, operation, NotesListRefreshState.Unavailable).ConfigureAwait(false);
+            return;
+        }
+        if (!CanApply(capture, operation, token))
+        {
+            await ApplyListRefreshStateAsync(capture, operation, NotesListRefreshState.Cancelled).ConfigureAwait(false);
+            return;
+        }
         if (result.Status != NoteOperationStatus.Completed)
         {
-            await ApplyStateAsync(capture, operation, token, NotesPresentationState.WorkspaceMismatch).ConfigureAwait(false);
+            await ApplyListRefreshStateAsync(capture, operation, NotesListRefreshState.Unavailable).ConfigureAwait(false);
+            if (!preserveEditor.HasValue)
+                await ApplyStateAsync(capture, operation, token, NotesPresentationState.WorkspaceMismatch).ConfigureAwait(false);
             return;
         }
         await ApplyListAsync(capture, result.Notes, operation, token, preferredNoteId,
-            successState: null).ConfigureAwait(false);
+            successState: preserveEditor?.State, preserveEditor).ConfigureAwait(false);
     }
 
     private async Task SaveCoreAsync(NoteCapture capture, WorkspaceNote? snapshot, string content, bool isDraft,
@@ -275,15 +420,16 @@ public sealed class NotesViewModel : ReactiveObject, IActivatableViewModel
         if (!CanApply(capture, operation, token)) return;
         if (isDraft)
         {
-            var result = await _noteOperations.CreateAsync(capture.WorkspaceId, capture.Session.Notes, content, token)
+            var createResult = await _noteOperations.CreateAsync(capture.WorkspaceId, capture.Session.Notes, content, token)
                 .ConfigureAwait(false);
-            if (!CanApply(capture, operation, token)) return;
-            if (result.Status != NoteOperationStatus.Completed || result.Note is null)
+            if (!CanApplyAfterWrite(capture, operation)) return;
+            if (createResult.Status != NoteOperationStatus.Completed || createResult.Note is null)
             {
-                await ApplyStateAsync(capture, operation, token, MapStatus(result.Status)).ConfigureAwait(false);
+                await ApplyStateAsync(capture, operation, token, MapStatus(createResult.Status)).ConfigureAwait(false);
                 return;
             }
-            await ReloadAfterWriteAsync(capture, result.Note.Id, NotesPresentationState.Created, operation, token)
+            await ApplySavedNoteAsync(capture, createResult.Note, NotesPresentationState.Created, operation).ConfigureAwait(false);
+            await ReloadAfterWriteAsync(capture, createResult.Note.Id, NotesPresentationState.Created, operation, token)
                 .ConfigureAwait(false);
             return;
         }
@@ -293,19 +439,20 @@ public sealed class NotesViewModel : ReactiveObject, IActivatableViewModel
             await ApplyStateAsync(capture, operation, token, NotesPresentationState.Ready).ConfigureAwait(false);
             return;
         }
-        var status = await _noteOperations.UpdateAsync(capture.WorkspaceId, capture.Session.Notes, snapshot, content, token)
+        var result = await _noteOperations.UpdateWithResultAsync(capture.WorkspaceId, capture.Session.Notes, snapshot, content, token)
             .ConfigureAwait(false);
-        if (!CanApply(capture, operation, token)) return;
-        if (status == NoteOperationStatus.Conflict)
+        if (!CanApplyAfterWrite(capture, operation)) return;
+        if (result.Status == NoteOperationStatus.Conflict)
         {
             await ApplyStateAsync(capture, operation, token, NotesPresentationState.Conflict).ConfigureAwait(false);
             return;
         }
-        if (status != NoteOperationStatus.Completed)
+        if (result.Status != NoteOperationStatus.Completed || result.Note is null)
         {
-            await ApplyStateAsync(capture, operation, token, MapStatus(status)).ConfigureAwait(false);
+            await ApplyStateAsync(capture, operation, token, MapStatus(result.Status)).ConfigureAwait(false);
             return;
         }
+        await ApplySavedNoteAsync(capture, result.Note, NotesPresentationState.Updated, operation).ConfigureAwait(false);
         await ReloadAfterWriteAsync(capture, snapshot.Id, NotesPresentationState.Updated, operation, token)
             .ConfigureAwait(false);
     }
@@ -316,7 +463,7 @@ public sealed class NotesViewModel : ReactiveObject, IActivatableViewModel
         if (!CanApply(capture, operation, token)) return;
         var status = await _noteOperations.DeleteAsync(capture.WorkspaceId, capture.Session.Notes, snapshot, token)
             .ConfigureAwait(false);
-        if (!CanApply(capture, operation, token)) return;
+        if (!CanApplyAfterWrite(capture, operation)) return;
         if (status == NoteOperationStatus.Conflict)
         {
             await ApplyStateAsync(capture, operation, token, NotesPresentationState.Conflict).ConfigureAwait(false);
@@ -330,7 +477,7 @@ public sealed class NotesViewModel : ReactiveObject, IActivatableViewModel
 
         await _dispatcher.InvokeAsync(() =>
         {
-            if (!CanApply(capture, operation, token) || SelectedNote?.Id != snapshot.Id) return;
+            if (!CanApplyAfterWrite(capture, operation) || SelectedNote?.Id != snapshot.Id) return;
             var current = Notes.FirstOrDefault(item => item.Id == snapshot.Id);
             if (current is not null) Notes.Remove(current);
             _selectedNote = null;
@@ -339,9 +486,14 @@ public sealed class NotesViewModel : ReactiveObject, IActivatableViewModel
             this.RaisePropertyChanged(nameof(SelectedNote));
             this.RaisePropertyChanged(nameof(EditorText));
             this.RaisePropertyChanged(nameof(IsDraft));
+            this.RaisePropertyChanged(nameof(HasUnsavedChanges));
+            this.RaisePropertyChanged(nameof(CanSelect));
+            this.RaisePropertyChanged(nameof(CanBeginNew));
+            this.RaisePropertyChanged(nameof(CanDiscard));
             this.RaisePropertyChanged(nameof(CanEdit));
             this.RaisePropertyChanged(nameof(CanSave));
             this.RaisePropertyChanged(nameof(CanRemove));
+            ListRefreshState = NotesListRefreshState.Current;
             State = NotesPresentationState.Removed;
         }).ConfigureAwait(false);
     }
@@ -349,39 +501,130 @@ public sealed class NotesViewModel : ReactiveObject, IActivatableViewModel
     private async Task ReloadAfterWriteAsync(NoteCapture capture, string noteId, NotesPresentationState successState,
         WorkspaceOperationSession operation, CancellationToken token)
     {
-        var result = await _noteOperations.ListAsync(capture.WorkspaceId, capture.Session.Notes, token).ConfigureAwait(false);
-        if (!CanApply(capture, operation, token)) return;
-        if (result.Status != NoteOperationStatus.Completed)
+        await ApplyListRefreshStateAsync(capture, operation, NotesListRefreshState.Loading).ConfigureAwait(false);
+        NoteListResult result;
+        try
         {
-            await ApplyStateAsync(capture, operation, token, MapStatus(result.Status)).ConfigureAwait(false);
+            result = await _noteOperations.ListAsync(capture.WorkspaceId, capture.Session.Notes, token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            await ApplyListRefreshStateAsync(capture, operation, NotesListRefreshState.Cancelled).ConfigureAwait(false);
             return;
         }
-        await ApplyListAsync(capture, result.Notes, operation, token, noteId, successState).ConfigureAwait(false);
+        catch
+        {
+            await ApplyListRefreshStateAsync(capture, operation, NotesListRefreshState.Unavailable).ConfigureAwait(false);
+            return;
+        }
+        if (!CanApply(capture, operation, token))
+        {
+            await ApplyListRefreshStateAsync(capture, operation, NotesListRefreshState.Cancelled).ConfigureAwait(false);
+            return;
+        }
+        if (result.Status != NoteOperationStatus.Completed)
+        {
+            await ApplyListRefreshStateAsync(capture, operation, NotesListRefreshState.Unavailable).ConfigureAwait(false);
+            return;
+        }
+        await ApplyListAsync(capture, result.Notes, operation, token, noteId, successState, null).ConfigureAwait(false);
     }
 
     private async Task ApplyListAsync(NoteCapture capture, IReadOnlyList<WorkspaceNote> notes,
         WorkspaceOperationSession operation, CancellationToken token, string? preferredNoteId,
-        NotesPresentationState? successState)
+        NotesPresentationState? successState, EditorSnapshot? preservedEditor)
     {
         await _dispatcher.InvokeAsync(() =>
         {
             if (!CanApply(capture, operation, token)) return;
-            var currentId = preferredNoteId ?? _selectedNote?.Id;
+            var currentId = preservedEditor?.SelectedNote?.Id ?? preferredNoteId ?? _selectedNote?.Id;
+            var projectedNotes = notes.ToList();
+            if (preservedEditor?.SelectedNote is { } capturedNote)
+            {
+                var capturedIndex = projectedNotes.FindIndex(note => note.Id == capturedNote.Id);
+                if (capturedIndex >= 0) projectedNotes[capturedIndex] = capturedNote;
+                else projectedNotes.Add(capturedNote);
+            }
             Notes.Clear();
-            foreach (var note in notes) Notes.Add(note);
-            _isDraft = false;
-            _selectedNote = currentId is null ? null : Notes.FirstOrDefault(note => note.Id == currentId);
-            _editorText = _selectedNote?.Content ?? string.Empty;
-            this.RaisePropertyChanged(nameof(SelectedNote));
-            this.RaisePropertyChanged(nameof(EditorText));
+            foreach (var note in projectedNotes) Notes.Add(note);
+            if (preservedEditor.HasValue)
+            {
+                _selectedNote = preservedEditor.Value.SelectedNote;
+                _isDraft = preservedEditor.Value.IsDraft;
+                _editorText = preservedEditor.Value.Text;
+            }
+            else
+            {
+                _isDraft = false;
+                _selectedNote = currentId is null ? null : Notes.FirstOrDefault(note => note.Id == currentId);
+                _editorText = _selectedNote?.Content ?? string.Empty;
+            }
+            _preservingSelectionDuringListUpdate = true;
+            _preservingEditorDuringListUpdate = preservedEditor.HasValue;
+            try
+            {
+                this.RaisePropertyChanged(nameof(SelectedNote));
+                this.RaisePropertyChanged(nameof(EditorText));
+            }
+            finally
+            {
+                _preservingSelectionDuringListUpdate = false;
+                _preservingEditorDuringListUpdate = false;
+            }
             this.RaisePropertyChanged(nameof(IsDraft));
+            this.RaisePropertyChanged(nameof(HasUnsavedChanges));
+            this.RaisePropertyChanged(nameof(CanSelect));
+            this.RaisePropertyChanged(nameof(CanBeginNew));
+            this.RaisePropertyChanged(nameof(CanDiscard));
             this.RaisePropertyChanged(nameof(CanEdit));
             this.RaisePropertyChanged(nameof(CanSave));
             this.RaisePropertyChanged(nameof(CanRemove));
             this.RaisePropertyChanged(nameof(CanSelectNotes));
-            State = successState ?? (Notes.Count == 0 ? NotesPresentationState.Empty : NotesPresentationState.Ready);
+            ListRefreshState = NotesListRefreshState.Current;
+            State = successState ?? preservedEditor?.State ?? (Notes.Count == 0 ? NotesPresentationState.Empty : NotesPresentationState.Ready);
         }).ConfigureAwait(false);
     }
+
+    private async Task ApplySavedNoteAsync(NoteCapture capture, WorkspaceNote note,
+        NotesPresentationState successState, WorkspaceOperationSession operation)
+    {
+        await _dispatcher.InvokeAsync(() =>
+        {
+            if (!CanApplyAfterWrite(capture, operation)) return;
+            var existingIndex = -1;
+            for (var index = 0; index < Notes.Count; index++)
+                if (Notes[index].Id == note.Id) { existingIndex = index; break; }
+            if (existingIndex >= 0) Notes[existingIndex] = note;
+            else Notes.Add(note);
+            _selectedNote = note;
+            _isDraft = false;
+            _editorText = note.Content;
+            this.RaisePropertyChanged(nameof(SelectedNote));
+            this.RaisePropertyChanged(nameof(EditorText));
+            this.RaisePropertyChanged(nameof(IsDraft));
+            this.RaisePropertyChanged(nameof(HasUnsavedChanges));
+            this.RaisePropertyChanged(nameof(CanSelect));
+            this.RaisePropertyChanged(nameof(CanBeginNew));
+            this.RaisePropertyChanged(nameof(CanDiscard));
+            this.RaisePropertyChanged(nameof(CanEdit));
+            this.RaisePropertyChanged(nameof(CanSave));
+            this.RaisePropertyChanged(nameof(CanRemove));
+            this.RaisePropertyChanged(nameof(CanSelectNotes));
+            ListRefreshState = NotesListRefreshState.NotLoaded;
+            State = successState;
+        }).ConfigureAwait(false);
+    }
+
+    private async Task ApplyListRefreshStateAsync(NoteCapture capture, WorkspaceOperationSession operation,
+        NotesListRefreshState state)
+    {
+        await _dispatcher.InvokeAsync(() =>
+        {
+            if (CanApplyAfterWrite(capture, operation)) ListRefreshState = state;
+        }).ConfigureAwait(false);
+    }
+
+    private EditorSnapshot CaptureEditor() => new(_selectedNote, EditorText, _isDraft, State);
 
     private async Task ApplyStateAsync(NoteCapture capture, WorkspaceOperationSession operation,
         CancellationToken token, NotesPresentationState state)
@@ -430,6 +673,10 @@ public sealed class NotesViewModel : ReactiveObject, IActivatableViewModel
         _operations.CanApply(operation, token) && _presentation.IsCurrent(capture.Session, capture.WorkspaceEpoch) &&
         string.Equals(capture.WorkspaceId.Value, capture.Session.Id, StringComparison.Ordinal);
 
+    private bool CanApplyAfterWrite(NoteCapture capture, WorkspaceOperationSession operation) =>
+        _operations.CanApply(operation, CancellationToken.None) && _presentation.IsCurrent(capture.Session, capture.WorkspaceEpoch) &&
+        string.Equals(capture.WorkspaceId.Value, capture.Session.Id, StringComparison.Ordinal);
+
     private static NotesPresentationState MapStatus(NoteOperationStatus status) => status switch
     {
         NoteOperationStatus.Conflict => NotesPresentationState.Conflict,
@@ -439,4 +686,6 @@ public sealed class NotesViewModel : ReactiveObject, IActivatableViewModel
     };
 
     private readonly record struct NoteCapture(IWorkspaceSession Session, int WorkspaceEpoch, WorkspaceId WorkspaceId);
+    private readonly record struct EditorSnapshot(WorkspaceNote? SelectedNote, string Text, bool IsDraft,
+        NotesPresentationState State);
 }
