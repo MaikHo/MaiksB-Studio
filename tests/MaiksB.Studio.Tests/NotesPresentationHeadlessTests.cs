@@ -134,6 +134,14 @@ public sealed class NotesPresentationHeadlessTests
             Assert.Equal(NotesPresentationState.Updated, vm.State);
             Assert.Equal(NotesListRefreshState.Unavailable, vm.ListRefreshState);
             Assert.Equal(vm.Copy.Updated, vm.Status);
+            var listStatus = view.FindControl<TextBlock>("NotesListStatus")!;
+            Assert.Equal("Listenaktualisierung fehlgeschlagen.", listStatus.Text);
+            presentation.Language = MaiksB.Studio.Localization.UiLanguage.English;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("Notes list refresh failed.", listStatus.Text);
+            presentation.Language = MaiksB.Studio.Localization.UiLanguage.Deutsch;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("Listenaktualisierung fehlgeschlagen.", listStatus.Text);
             window.Close();
             operations.Deactivate();
         }
@@ -183,6 +191,14 @@ public sealed class NotesPresentationHeadlessTests
             Assert.Equal(saved.Id, vm.SelectedNote!.Id);
             Assert.Equal(saved.Revision, vm.SelectedNote.Revision);
             Assert.Equal("Commit before list cancellation", editor.Text);
+            var listStatus = view.FindControl<TextBlock>("NotesListStatus")!;
+            Assert.Equal("Listenaktualisierung abgebrochen.", listStatus.Text);
+            presentation.Language = MaiksB.Studio.Localization.UiLanguage.English;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("Notes list refresh was cancelled.", listStatus.Text);
+            presentation.Language = MaiksB.Studio.Localization.UiLanguage.Deutsch;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("Listenaktualisierung abgebrochen.", listStatus.Text);
             await ClickAsync(view, "NotesSaveButton");
             var afterSecondSave = Assert.Single(await store.ListNotesAsync());
             Assert.Equal(saved.Id, afterSecondSave.Id);

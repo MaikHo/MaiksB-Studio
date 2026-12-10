@@ -18,7 +18,7 @@ public sealed record NotesCopy(string Heading, string Refresh, string NewNote, s
             "Der Notiztext ist ungültig oder zu lang.", "Der Arbeitsbereich stimmt nicht mehr mit der Notiz überein.",
             "Die Notizen sind derzeit nicht verfügbar.", "Unerwarteter Fehler bei den Notizen.",
             "Notizenliste noch nicht geladen.", "Notizenliste wird aktualisiert.", "Notizenliste ist aktuell.",
-            "Notiz gespeichert; Listenaktualisierung fehlgeschlagen.", "Notiz gespeichert; Listenaktualisierung abgebrochen."),
+            "Listenaktualisierung fehlgeschlagen.", "Listenaktualisierung abgebrochen."),
         UiLanguage.English => new("Notes", "Refresh", "New note", "Save", "Remove", "Discard changes", "Note text in Markdown",
             "No workspace is open.", "There are no notes yet.", "Notes are ready.", "Editing a new note.",
             "Note created.", "Note updated.", "Note removed.",
@@ -26,8 +26,8 @@ public sealed record NotesCopy(string Heading, string Refresh, string NewNote, s
             "Unsaved changes. Save or explicitly discard them.",
             "The note text is invalid or too long.", "The workspace no longer matches this note.",
             "Notes are currently unavailable.", "Unexpected notes error.", "Notes list has not been loaded.",
-            "Refreshing notes list.", "Notes list is current.", "Note saved; refreshing the list failed.",
-            "Note saved; list refresh was cancelled."),
+            "Refreshing notes list.", "Notes list is current.", "Notes list refresh failed.",
+            "Notes list refresh was cancelled."),
         _ => throw new ArgumentOutOfRangeException(nameof(language), language, "Unknown interface language.")
     };
 }

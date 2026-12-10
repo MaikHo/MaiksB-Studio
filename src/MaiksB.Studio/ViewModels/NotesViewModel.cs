@@ -97,6 +97,7 @@ public sealed class NotesViewModel : ReactiveObject, IActivatableViewModel
             {
                 this.RaisePropertyChanged(nameof(Copy));
                 this.RaisePropertyChanged(nameof(Status));
+                this.RaisePropertyChanged(nameof(ListRefreshStatus));
             }).DisposeWith(disposables);
             _operations.WhenAnyValue(owner => owner.IsBusy).Subscribe(_ =>
             {
