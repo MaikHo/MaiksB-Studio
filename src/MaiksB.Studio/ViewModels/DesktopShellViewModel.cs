@@ -20,7 +20,10 @@ public sealed class DesktopShellViewModel : ReactiveObject
         Document = document ?? throw new ArgumentNullException(nameof(document));
         Bookmarks = bookmarks;
         LocalProviders = localProviders;
-        ToggleLocalProviderPanelCommand = ReactiveCommand.Create(() => IsLocalProviderPanelOpen = !IsLocalProviderPanelOpen);
+        ToggleLocalProviderPanelCommand = ReactiveCommand.Create(() =>
+        {
+            IsLocalProviderPanelOpen = !IsLocalProviderPanelOpen;
+        });
     }
 
     /// <summary>Workspace module composed into the shell.</summary>
