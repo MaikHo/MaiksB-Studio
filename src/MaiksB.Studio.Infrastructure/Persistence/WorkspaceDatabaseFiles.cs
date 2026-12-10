@@ -1,5 +1,7 @@
 using Microsoft.Data.Sqlite;
 using MaiksB.Studio.Core.Workspaces;
+using MaiksB.Studio.Core.Notes;
+using MaiksB.Studio.Core.Sources;
 using MaiksB.Studio.Persistence;
 
 namespace MaiksB.Studio.Persistence;
@@ -137,6 +139,79 @@ internal sealed class WorkspaceDatabaseFiles
         finally
         {
             if (temporaryPath is not null) DeleteSnapshotTemporaryFiles(temporaryPath);
+        }
+    }
+
+    private static void DeleteNoteExportTemporaryFile(string path)
+    {
+        try { if (File.Exists(path)) File.Delete(path); }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        catch (System.Security.SecurityException) { }
+    }
+
+    /// <summary>Publishes only the supplied authoritative note text to a caller-selected Markdown file.</summary>
+    internal WorkspaceNoteMarkdownExportResult ExportWorkspaceNoteMarkdown(WorkspaceNote note,
+        string destinationPath, IReadOnlyList<SourceGrant> grants, CancellationToken cancellationToken)
+    {
+        string? temporaryPath = null;
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (string.IsNullOrWhiteSpace(destinationPath) ||
+                (!string.Equals(Path.GetExtension(destinationPath), ".md", StringComparison.OrdinalIgnoreCase) &&
+                 !string.Equals(Path.GetExtension(destinationPath), ".markdown", StringComparison.OrdinalIgnoreCase)))
+                return new WorkspaceNoteMarkdownExportResult(WorkspaceNoteMarkdownExportStatus.Failed);
+
+            // Network shares are not an export route. Mounted filesystems cannot be identified reliably here.
+            if (destinationPath.StartsWith("\\\\", StringComparison.Ordinal) ||
+                destinationPath.StartsWith("//", StringComparison.Ordinal))
+                return new WorkspaceNoteMarkdownExportResult(WorkspaceNoteMarkdownExportStatus.DestinationNotAllowed);
+
+            var fullDestination = Path.GetFullPath(destinationPath);
+            if (IsInsideManagedRoot(_managedRoot, fullDestination) ||
+                grants.Any(grant => SourcePathRules.Overlaps(grant.Root, fullDestination)))
+                return new WorkspaceNoteMarkdownExportResult(WorkspaceNoteMarkdownExportStatus.DestinationNotAllowed);
+            if (File.Exists(fullDestination))
+                return new WorkspaceNoteMarkdownExportResult(WorkspaceNoteMarkdownExportStatus.DestinationExists);
+            var directory = Path.GetDirectoryName(fullDestination);
+            if (string.IsNullOrEmpty(directory) || !Directory.Exists(directory))
+                return new WorkspaceNoteMarkdownExportResult(WorkspaceNoteMarkdownExportStatus.Failed);
+
+            var stagingPath = Path.Combine(directory, $".maiksb-note-export-{Guid.NewGuid():N}.tmp");
+            using (var staging = CreateSnapshotStagingFile(stagingPath))
+            {
+                temporaryPath = stagingPath;
+                var content = new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(note.Content);
+                staging.Write(content);
+                staging.Flush(flushToDisk: true);
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                // Same-directory File.Move is the no-overwrite publication boundary.
+                File.Move(temporaryPath, fullDestination);
+                temporaryPath = null;
+                return new WorkspaceNoteMarkdownExportResult(WorkspaceNoteMarkdownExportStatus.Exported);
+            }
+            catch (IOException) when (File.Exists(fullDestination))
+            {
+                return new WorkspaceNoteMarkdownExportResult(WorkspaceNoteMarkdownExportStatus.DestinationExists);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            return new WorkspaceNoteMarkdownExportResult(WorkspaceNoteMarkdownExportStatus.Cancelled);
+        }
+        catch (Exception exception) when (exception is ArgumentException or IOException or UnauthorizedAccessException or
+                                               NotSupportedException or System.Security.SecurityException)
+        {
+            return new WorkspaceNoteMarkdownExportResult(WorkspaceNoteMarkdownExportStatus.Failed);
+        }
+        finally
+        {
+            if (temporaryPath is not null) DeleteNoteExportTemporaryFile(temporaryPath);
         }
     }
 

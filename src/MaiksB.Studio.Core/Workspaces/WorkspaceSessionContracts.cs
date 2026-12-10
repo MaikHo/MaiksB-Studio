@@ -35,6 +35,10 @@ public interface IWorkspaceSession : ISearchIndex, IWorkspaceReconciliationSessi
     IWorkspaceNoteStore Notes => this as IWorkspaceNoteStore ??
         throw new NotSupportedException("Diese Workspace-Sitzung stellt keine Notizpersistenz bereit.");
 
+    /// <summary>Exposes this session's explicit Markdown export capability for authoritative notes.</summary>
+    IWorkspaceNoteMarkdownExportStore NoteMarkdownExport => this as IWorkspaceNoteMarkdownExportStore ??
+        throw new NotSupportedException("Diese Workspace-Sitzung stellt keinen Markdown-Notizexport bereit.");
+
     /// <inheritdoc />
     string IWorkspaceSourceGrantReader.WorkspaceId => Id;
 

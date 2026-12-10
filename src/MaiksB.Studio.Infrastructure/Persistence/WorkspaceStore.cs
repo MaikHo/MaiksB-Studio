@@ -8,7 +8,7 @@ using MaiksB.Studio.Core.Notes;
 namespace MaiksB.Studio.Persistence;
 
 /// <summary>Small local store with separate authoritative workspace and rebuildable index files.</summary>
-internal sealed class WorkspaceStore : IWorkspaceSession, IWorkspaceNoteStore, IWorkspaceSnapshotStore, IWorkspaceIndexWriteRetirement
+internal sealed class WorkspaceStore : IWorkspaceSession, IWorkspaceNoteStore, IWorkspaceNoteMarkdownExportStore, IWorkspaceSnapshotStore, IWorkspaceIndexWriteRetirement
 {
     private const int MaxSourcesPerWorkspace = 512;
     private readonly WorkspaceDatabaseFiles _databases;
@@ -36,7 +36,25 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IWorkspaceNoteStore, I
     /// <summary>Returns the note capability bound to this authoritative workspace store.</summary>
     public IWorkspaceNoteStore Notes => this;
 
+    /// <summary>Returns the Markdown export capability bound to this workspace.</summary>
+    public IWorkspaceNoteMarkdownExportStore NoteMarkdownExport => this;
+
     string IWorkspaceSnapshotStore.WorkspaceId => Id;
+
+    string IWorkspaceNoteMarkdownExportStore.WorkspaceId => Id;
+
+    Task<WorkspaceNoteMarkdownExportResult> IWorkspaceNoteMarkdownExportStore.ExportAsync(string workspaceId,
+        string noteId, string destinationPath, CancellationToken cancellationToken) => Task.Run(() =>
+    {
+        if (!string.Equals(workspaceId, Id, StringComparison.Ordinal))
+            return new WorkspaceNoteMarkdownExportResult(WorkspaceNoteMarkdownExportStatus.WorkspaceMismatch);
+        if (cancellationToken.IsCancellationRequested)
+            return new WorkspaceNoteMarkdownExportResult(WorkspaceNoteMarkdownExportStatus.Cancelled);
+        var note = _values.GetNote(noteId, cancellationToken);
+        if (note is null) return new WorkspaceNoteMarkdownExportResult(WorkspaceNoteMarkdownExportStatus.NoteNotFound);
+        var grants = _values.GetGrants(cancellationToken);
+        return _databases.ExportWorkspaceNoteMarkdown(note, destinationPath, grants, cancellationToken);
+    }, CancellationToken.None);
 
     Task<WorkspaceSnapshotResult> IWorkspaceSnapshotStore.CreateSnapshotAsync(string workspaceId,
         string destinationPath, CancellationToken cancellationToken) => Task.Run(() =>
