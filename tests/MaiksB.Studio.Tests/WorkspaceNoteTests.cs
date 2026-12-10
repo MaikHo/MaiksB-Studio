@@ -9,6 +9,31 @@ public sealed class WorkspaceNoteTests
 {
     [Fact]
     [Trait("Suite", "Integration")]
+    public async Task EqualCreationTicksUseNoteIdAsStableOrderingTieBreak()
+    {
+        var dataRoot = NewRoot();
+        try
+        {
+            var workspaceId = WorkspaceId.Create();
+            var store = await WorkspaceStore.OpenAsync(dataRoot, workspaceId);
+            var fixedTicks = new DateTimeOffset(2026, 12, 10, 12, 30, 0, TimeSpan.Zero).UtcTicks;
+            const string firstId = "00000000000000000000000000000001";
+            const string secondId = "00000000000000000000000000000002";
+            Assert.True(WorkspaceNote.TryCreateStored(secondId, "second by ID", fixedTicks, fixedTicks, out var second));
+            Assert.True(WorkspaceNote.TryCreateStored(firstId, "first by ID", fixedTicks, fixedTicks, out var first));
+
+            await store.Notes.CreateNoteAsync(second!);
+            await store.Notes.CreateNoteAsync(first!);
+
+            var ordered = await store.Notes.ListNotesAsync();
+            Assert.Equal(new[] { firstId, secondId }, ordered.Select(note => note.Id));
+            Assert.All(ordered, note => Assert.Equal(fixedTicks, note.CreatedAtUtc.UtcTicks));
+        }
+        finally { Directory.Delete(dataRoot, recursive: true); }
+    }
+
+    [Fact]
+    [Trait("Suite", "Integration")]
     public async Task NotesHaveIndependentIdsPersistAcrossReopenAndRemainAfterIndexRebuild()
     {
         var dataRoot = NewRoot();
@@ -35,7 +60,8 @@ public sealed class WorkspaceNoteTests
 
             var listed = await operations.ListAsync(workspaceId, firstStore);
             Assert.Equal(NoteOperationStatus.Completed, listed.Status);
-            Assert.Equal(new[] { first.Id, second.Id }, listed.Notes.Select(note => note.Id));
+            Assert.Equal(new[] { first.Id, second.Id }.OrderBy(id => id, StringComparer.Ordinal),
+                listed.Notes.Select(note => note.Id).OrderBy(id => id, StringComparer.Ordinal));
 
             Assert.Equal(NoteOperationStatus.Completed,
                 await operations.UpdateAsync(workspaceId, firstStore, first.Id, "edited note"));

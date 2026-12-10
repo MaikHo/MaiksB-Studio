@@ -12,6 +12,7 @@ internal sealed class WorkspaceDatabaseFiles
     private const int PreviousSchemaVersion = 4;
     private const int PreviousBookmarkSchemaVersion = 3;
     private const int LegacySchemaVersion = 1;
+    private const string NotesTableDdl = "CREATE TABLE notes (note_id TEXT PRIMARY KEY NOT NULL, content TEXT NOT NULL CHECK(length(content) <= 1000000), created_utc_ticks INTEGER NOT NULL, updated_utc_ticks INTEGER NOT NULL CHECK(updated_utc_ticks >= created_utc_ticks));";
     private static readonly TimeSpan BusyTimeout = TimeSpan.FromSeconds(2);
     private readonly string _workspacePath;
     private readonly string _indexPath;
@@ -327,7 +328,7 @@ internal sealed class WorkspaceDatabaseFiles
                 Execute(connection, transaction,
                     "CREATE TABLE workspace_identity (id TEXT NOT NULL, kind TEXT NOT NULL);" +
                     (kind == DatabaseKind.Workspace
-                    ? "CREATE TABLE workspace_values (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL); CREATE TABLE source_grants (source_id TEXT PRIMARY KEY NOT NULL, root TEXT NOT NULL, enabled INTEGER NOT NULL CHECK(enabled IN (0,1))); CREATE TABLE bookmarks (workspace_id TEXT NOT NULL, source_id TEXT NOT NULL, relative_path TEXT NOT NULL, revision TEXT NOT NULL, PRIMARY KEY(workspace_id,source_id,relative_path)); CREATE TABLE notes (note_id TEXT PRIMARY KEY NOT NULL, content TEXT NOT NULL CHECK(length(content) <= 1000000), created_utc_ticks INTEGER NOT NULL, updated_utc_ticks INTEGER NOT NULL CHECK(updated_utc_ticks >= created_utc_ticks));"
+                    ? "CREATE TABLE workspace_values (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL); CREATE TABLE source_grants (source_id TEXT PRIMARY KEY NOT NULL, root TEXT NOT NULL, enabled INTEGER NOT NULL CHECK(enabled IN (0,1))); CREATE TABLE bookmarks (workspace_id TEXT NOT NULL, source_id TEXT NOT NULL, relative_path TEXT NOT NULL, revision TEXT NOT NULL, PRIMARY KEY(workspace_id,source_id,relative_path));" + NotesTableDdl
                         : "CREATE TABLE index_entries (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL); CREATE VIRTUAL TABLE search_fts USING fts5(source_id UNINDEXED, relative_path UNINDEXED, revision UNINDEXED, content, tokenize='unicode61');"));
                 Execute(connection, transaction,
                     "INSERT INTO workspace_identity(id, kind) VALUES($id, $kind);",
@@ -343,7 +344,7 @@ internal sealed class WorkspaceDatabaseFiles
                 Execute(connection, transaction,
                     "UPDATE workspace_identity SET kind = $kind;", ("$kind", KindName(kind)));
                 Execute(connection, transaction, kind == DatabaseKind.Workspace
-                    ? "CREATE TABLE source_grants (source_id TEXT PRIMARY KEY NOT NULL, root TEXT NOT NULL, enabled INTEGER NOT NULL CHECK(enabled IN (0,1))); CREATE TABLE bookmarks (workspace_id TEXT NOT NULL, source_id TEXT NOT NULL, relative_path TEXT NOT NULL, revision TEXT NOT NULL, PRIMARY KEY(workspace_id,source_id,relative_path)); CREATE TABLE notes (note_id TEXT PRIMARY KEY NOT NULL, content TEXT NOT NULL CHECK(length(content) <= 1000000), created_utc_ticks INTEGER NOT NULL, updated_utc_ticks INTEGER NOT NULL CHECK(updated_utc_ticks >= created_utc_ticks));"
+                    ? "CREATE TABLE source_grants (source_id TEXT PRIMARY KEY NOT NULL, root TEXT NOT NULL, enabled INTEGER NOT NULL CHECK(enabled IN (0,1))); CREATE TABLE bookmarks (workspace_id TEXT NOT NULL, source_id TEXT NOT NULL, relative_path TEXT NOT NULL, revision TEXT NOT NULL, PRIMARY KEY(workspace_id,source_id,relative_path));" + NotesTableDdl
                     : "CREATE VIRTUAL TABLE search_fts USING fts5(source_id UNINDEXED, relative_path UNINDEXED, revision UNINDEXED, content, tokenize='unicode61');");
                 Execute(connection, transaction, $"PRAGMA user_version = {SchemaVersion};");
             }
@@ -355,7 +356,7 @@ internal sealed class WorkspaceDatabaseFiles
             {
                 ValidateVersionTwoSchema(connection, transaction, id, kind);
                 Execute(connection, transaction, kind == DatabaseKind.Workspace
-                    ? "CREATE TABLE source_grants (source_id TEXT PRIMARY KEY NOT NULL, root TEXT NOT NULL, enabled INTEGER NOT NULL CHECK(enabled IN (0,1))); CREATE TABLE bookmarks (workspace_id TEXT NOT NULL, source_id TEXT NOT NULL, relative_path TEXT NOT NULL, revision TEXT NOT NULL, PRIMARY KEY(workspace_id,source_id,relative_path)); CREATE TABLE notes (note_id TEXT PRIMARY KEY NOT NULL, content TEXT NOT NULL CHECK(length(content) <= 1000000), created_utc_ticks INTEGER NOT NULL, updated_utc_ticks INTEGER NOT NULL CHECK(updated_utc_ticks >= created_utc_ticks));"
+                    ? "CREATE TABLE source_grants (source_id TEXT PRIMARY KEY NOT NULL, root TEXT NOT NULL, enabled INTEGER NOT NULL CHECK(enabled IN (0,1))); CREATE TABLE bookmarks (workspace_id TEXT NOT NULL, source_id TEXT NOT NULL, relative_path TEXT NOT NULL, revision TEXT NOT NULL, PRIMARY KEY(workspace_id,source_id,relative_path));" + NotesTableDdl
                     : "CREATE VIRTUAL TABLE search_fts USING fts5(source_id UNINDEXED, relative_path UNINDEXED, revision UNINDEXED, content, tokenize='unicode61');");
                 Execute(connection, transaction, $"PRAGMA user_version = {SchemaVersion};");
             }
@@ -363,8 +364,7 @@ internal sealed class WorkspaceDatabaseFiles
             {
                 ValidateVersionFourSchema(connection, transaction, id, kind);
                 if (kind == DatabaseKind.Workspace)
-                    Execute(connection, transaction,
-                        "CREATE TABLE notes (note_id TEXT PRIMARY KEY NOT NULL, content TEXT NOT NULL CHECK(length(content) <= 1000000), created_utc_ticks INTEGER NOT NULL, updated_utc_ticks INTEGER NOT NULL CHECK(updated_utc_ticks >= created_utc_ticks));");
+                    Execute(connection, transaction, NotesTableDdl);
                 Execute(connection, transaction, $"PRAGMA user_version = {SchemaVersion};");
             }
             else if (version == PreviousBookmarkSchemaVersion)
@@ -372,7 +372,7 @@ internal sealed class WorkspaceDatabaseFiles
                 ValidateVersionThreeSchema(connection, transaction, id, kind);
                 if (kind == DatabaseKind.Workspace)
                     Execute(connection, transaction,
-                        "CREATE TABLE bookmarks (workspace_id TEXT NOT NULL, source_id TEXT NOT NULL, relative_path TEXT NOT NULL, revision TEXT NOT NULL, PRIMARY KEY(workspace_id,source_id,relative_path)); CREATE TABLE notes (note_id TEXT PRIMARY KEY NOT NULL, content TEXT NOT NULL CHECK(length(content) <= 1000000), created_utc_ticks INTEGER NOT NULL, updated_utc_ticks INTEGER NOT NULL CHECK(updated_utc_ticks >= created_utc_ticks));");
+                        "CREATE TABLE bookmarks (workspace_id TEXT NOT NULL, source_id TEXT NOT NULL, relative_path TEXT NOT NULL, revision TEXT NOT NULL, PRIMARY KEY(workspace_id,source_id,relative_path));" + NotesTableDdl);
                 Execute(connection, transaction, $"PRAGMA user_version = {SchemaVersion};");
             }
             else
