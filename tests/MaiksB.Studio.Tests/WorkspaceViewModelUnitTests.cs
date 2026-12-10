@@ -1,7 +1,7 @@
 using MaiksB.Studio.Infrastructure.Sources;
 using System.Reactive;
 using System.Reactive.Threading.Tasks;
-using ReactiveUI;
+using ReactiveUI.Reactive;
 using MaiksB.Studio.Core.Workspaces;
 using MaiksB.Studio.Core.Bookmarks;
 using MaiksB.Studio.Core.Search;
