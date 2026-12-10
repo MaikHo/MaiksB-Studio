@@ -12,6 +12,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using ReactiveUI.Avalonia.Reactive;
+using ReactiveUI.Reactive;
 using Avalonia.Input;
 using Avalonia.Styling;
 using Avalonia.Automation;
@@ -137,7 +138,7 @@ public sealed class WorkspaceWindowSmokeTests
             if (_avaloniaReady) return;
             AppBuilder.Configure<App>()
                 .UseHeadless(new AvaloniaHeadlessPlatformOptions())
-                .UseReactiveUI()
+                .UseReactiveUI(_ => { })
                 .SetupWithoutStarting();
             _avaloniaReady = true;
         }
