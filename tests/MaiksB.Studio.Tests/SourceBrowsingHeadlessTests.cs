@@ -1159,16 +1159,16 @@ public sealed class SourceBrowsingHeadlessTests
         var setup = await CreateGrantedWorkspaceAsync(root, "two-document-source");
         Directory.CreateDirectory(setup.SourcePath);
         var browser = new BlockedFirstDocumentBrowser(setup.SourcePath);
-        var originalScheduler = RxApp.MainThreadScheduler;
+        var originalScheduler = RxSchedulers.MainThreadScheduler;
         var readinessScheduler = new GatedOutputScheduler(originalScheduler);
         (DocumentViewModel Document, SourceBrowserViewModel Browser, SearchViewModel Search,
             SourceManagerViewModel SourceManager, WorkspaceViewModel Workspace, BookmarkViewModel Bookmarks) modules;
         try
         {
-            RxApp.MainThreadScheduler = readinessScheduler;
+            RxSchedulers.MainThreadScheduler = readinessScheduler;
             modules = WorkspaceViewModelFixture.Create(sourceBrowser: browser);
         }
-        finally { RxApp.MainThreadScheduler = originalScheduler; }
+        finally { RxSchedulers.MainThreadScheduler = originalScheduler; }
         using var commandExecution = modules.Browser.OpenDocumentCommand.IsExecuting.Subscribe(readinessScheduler.RecordExecution);
         var window = new MainWindow(modules.Workspace, modules.Search, modules.Document, modules.SourceManager);
         var browserActivations = 0;
