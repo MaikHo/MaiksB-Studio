@@ -8,7 +8,6 @@ using ReactiveUI.Reactive;
 using ReactiveUI.Primitives.Reactive;
 using System.Reactive;
 using System.Reactive.Disposables;
-using System.Reactive.Linq;
 
 namespace MaiksB.Studio.ViewModels;
 
