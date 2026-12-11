@@ -112,6 +112,7 @@ public sealed class WorkspaceNoteTests
             var dataRoot = Environment.GetEnvironmentVariable("MAIKSB_NOTE_PROCESS_ROOT")!;
             var workspaceId = WorkspaceId.Parse(Environment.GetEnvironmentVariable("MAIKSB_NOTE_PROCESS_WORKSPACE_ID")!);
             var noteId = Environment.GetEnvironmentVariable("MAIKSB_NOTE_PROCESS_NOTE_ID")!;
+            var witnessToken = Environment.GetEnvironmentVariable("MAIKSB_NOTE_PROCESS_WITNESS")!;
             const string content = "synthetic note written before process exit";
             var store = await WorkspaceStore.OpenAsync(dataRoot, workspaceId);
 
@@ -120,6 +121,11 @@ public sealed class WorkspaceNoteTests
                 var ticks = new DateTimeOffset(2026, 12, 11, 12, 0, 0, TimeSpan.Zero).UtcTicks;
                 Assert.True(WorkspaceNote.TryCreateStored(noteId, content, ticks, ticks, 0, out var note));
                 await store.Notes.CreateNoteAsync(note!);
+                var writeReadBack = await new NoteOperations().GetAsync(workspaceId, store.Notes, noteId);
+                Assert.Equal(NoteOperationStatus.Completed, writeReadBack.Status);
+                Assert.Equal(noteId, writeReadBack.Note!.Id);
+                Assert.Equal(content, writeReadBack.Note.Content);
+                await WriteExecutionWitnessAsync(dataRoot, childRole, witnessToken);
                 return;
             }
 
@@ -128,6 +134,7 @@ public sealed class WorkspaceNoteTests
             Assert.Equal(NoteOperationStatus.Completed, result.Status);
             Assert.Equal(noteId, result.Note!.Id);
             Assert.Equal(content, result.Note.Content);
+            await WriteExecutionWitnessAsync(dataRoot, childRole, witnessToken);
             return;
         }
 
@@ -136,10 +143,37 @@ public sealed class WorkspaceNoteTests
         {
             var workspaceId = WorkspaceId.Create();
             var noteId = Guid.NewGuid().ToString("N");
+            var writeWitness = CreateWitnessToken();
+            var writeWitnessPath = ExecutionWitnessPath(root, "write");
+            Assert.False(File.Exists(writeWitnessPath));
 
-            await RunNoteTestHostAsync("write", root, workspaceId.Value, noteId);
+            await RunNoteTestHostAsync("write", root, workspaceId.Value, noteId, writeWitness);
+            AssertChildHostSucceeded(0, string.Empty, string.Empty, writeWitnessPath, writeWitness);
+
             // The writer host has exited successfully before the reader host is started.
-            await RunNoteTestHostAsync("read", root, workspaceId.Value, noteId);
+            var readWitness = CreateWitnessToken();
+            var readWitnessPath = ExecutionWitnessPath(root, "read");
+            Assert.False(File.Exists(readWitnessPath));
+            await RunNoteTestHostAsync("read", root, workspaceId.Value, noteId, readWitness);
+            AssertChildHostSucceeded(0, string.Empty, string.Empty, readWitnessPath, readWitness);
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
+    [Trait("Suite", "Integration")]
+    public void ChildHostSuccessWithoutExecutionWitnessIsRejected()
+    {
+        var root = NewRoot();
+        try
+        {
+            var witnessPath = ExecutionWitnessPath(root, "read");
+            Assert.False(File.Exists(witnessPath));
+
+            var error = Assert.Throws<InvalidOperationException>(() =>
+                AssertChildHostSucceeded(0, string.Empty, string.Empty, witnessPath, CreateWitnessToken()));
+
+            Assert.Contains("execution witness", error.Message, StringComparison.OrdinalIgnoreCase);
         }
         finally { Directory.Delete(root, recursive: true); }
     }
@@ -272,27 +306,27 @@ public sealed class WorkspaceNoteTests
         return Path.GetFullPath(path);
     }
 
-    private static async Task RunNoteTestHostAsync(string role, string root, string workspaceId, string noteId)
+    private static async Task RunNoteTestHostAsync(string role, string root, string workspaceId, string noteId,
+        string witnessToken)
     {
-        var projectPath = FindTestProjectPath();
+        // Run this exact assembly from its actual output directory, regardless of whether the parent is Debug or Release.
+        var testAssemblyPath = typeof(WorkspaceNoteTests).Assembly.Location;
+        Assert.True(File.Exists(testAssemblyPath));
         var startInfo = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
         {
             UseShellExecute = false,
             RedirectStandardOutput = true,
             RedirectStandardError = true
         };
-        startInfo.ArgumentList.Add("test");
-        startInfo.ArgumentList.Add(projectPath);
-        startInfo.ArgumentList.Add("--configuration");
-        startInfo.ArgumentList.Add("Release");
-        startInfo.ArgumentList.Add("--no-build");
-        startInfo.ArgumentList.Add("--no-restore");
-        startInfo.ArgumentList.Add("--filter");
-        startInfo.ArgumentList.Add("FullyQualifiedName=MaiksB.Studio.Tests.WorkspaceNoteTests.NotePersistsAcrossWriterAndReaderTestHostProcesses");
+        startInfo.ArgumentList.Add("vstest");
+        startInfo.ArgumentList.Add(testAssemblyPath);
+        startInfo.ArgumentList.Add(
+            $"--TestCaseFilter:FullyQualifiedName={typeof(WorkspaceNoteTests).FullName}.{nameof(NotePersistsAcrossWriterAndReaderTestHostProcesses)}");
         startInfo.Environment["MAIKSB_NOTE_PROCESS_ROLE"] = role;
         startInfo.Environment["MAIKSB_NOTE_PROCESS_ROOT"] = root;
         startInfo.Environment["MAIKSB_NOTE_PROCESS_WORKSPACE_ID"] = workspaceId;
         startInfo.Environment["MAIKSB_NOTE_PROCESS_NOTE_ID"] = noteId;
+        startInfo.Environment["MAIKSB_NOTE_PROCESS_WITNESS"] = witnessToken;
         startInfo.Environment["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1";
         startInfo.Environment["AVALONIA_TELEMETRY_OPTOUT"] = "1";
 
@@ -314,20 +348,34 @@ public sealed class WorkspaceNoteTests
 
         var output = await outputTask;
         var error = await errorTask;
-        Assert.True(process.ExitCode == 0,
-            $"The {role} note test host exited with {process.ExitCode}.\n{output}\n{error}");
+        AssertChildHostSucceeded(process.ExitCode, output, error, ExecutionWitnessPath(root, role), witnessToken);
     }
 
-    private static string FindTestProjectPath()
+    private static string ExecutionWitnessPath(string root, string role) =>
+        Path.Combine(root, $"{role}.execution-witness");
+
+    private static string CreateWitnessToken() => Guid.NewGuid().ToString("N");
+
+    private static async Task WriteExecutionWitnessAsync(string root, string role, string witnessToken)
     {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory is not null)
-        {
-            var projectPath = Path.Combine(directory.FullName, "MaiksB.Studio.Tests.csproj");
-            if (File.Exists(projectPath)) return projectPath;
-            directory = directory.Parent;
-        }
-
-        throw new DirectoryNotFoundException("Das Testprojekt wurde im Buildpfad nicht gefunden.");
+        var path = ExecutionWitnessPath(root, role);
+        await using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None,
+            bufferSize: 4096, options: FileOptions.Asynchronous);
+        await using var writer = new StreamWriter(stream);
+        await writer.WriteAsync(witnessToken);
     }
+
+    private static void AssertChildHostSucceeded(int exitCode, string output, string error, string witnessPath,
+        string expectedWitness)
+    {
+        if (exitCode != 0)
+            throw new InvalidOperationException($"A note test host exited with {exitCode}.\n{output}\n{error}");
+        if (!File.Exists(witnessPath))
+            throw new InvalidOperationException("A child test host exited successfully without an execution witness.");
+
+        var actualWitness = File.ReadAllText(witnessPath);
+        if (!string.Equals(actualWitness, expectedWitness, StringComparison.Ordinal))
+            throw new InvalidOperationException("A child test host produced a missing or mismatched execution witness.");
+    }
+
 }
