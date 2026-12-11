@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using MaiksB.Studio.Core.Notes;
 using MaiksB.Studio.Core.Workspaces;
 using MaiksB.Studio.Persistence;
@@ -98,6 +99,49 @@ public sealed class WorkspaceNoteTests
                 (await operations.ListAsync(workspaceId, otherStore)).Status);
         }
         finally { Directory.Delete(dataRoot, recursive: true); }
+    }
+
+    [Fact]
+    [Trait("Suite", "Integration")]
+    public async Task NotePersistsAcrossWriterAndReaderTestHostProcesses()
+    {
+        const string roleVariable = "MAIKSB_NOTE_PROCESS_ROLE";
+        var childRole = Environment.GetEnvironmentVariable(roleVariable);
+        if (childRole is not null)
+        {
+            var dataRoot = Environment.GetEnvironmentVariable("MAIKSB_NOTE_PROCESS_ROOT")!;
+            var workspaceId = WorkspaceId.Parse(Environment.GetEnvironmentVariable("MAIKSB_NOTE_PROCESS_WORKSPACE_ID")!);
+            var noteId = Environment.GetEnvironmentVariable("MAIKSB_NOTE_PROCESS_NOTE_ID")!;
+            const string content = "synthetic note written before process exit";
+            var store = await WorkspaceStore.OpenAsync(dataRoot, workspaceId);
+
+            if (childRole == "write")
+            {
+                var ticks = new DateTimeOffset(2026, 12, 11, 12, 0, 0, TimeSpan.Zero).UtcTicks;
+                Assert.True(WorkspaceNote.TryCreateStored(noteId, content, ticks, ticks, 0, out var note));
+                await store.Notes.CreateNoteAsync(note!);
+                return;
+            }
+
+            Assert.Equal("read", childRole);
+            var result = await new NoteOperations().GetAsync(workspaceId, store.Notes, noteId);
+            Assert.Equal(NoteOperationStatus.Completed, result.Status);
+            Assert.Equal(noteId, result.Note!.Id);
+            Assert.Equal(content, result.Note.Content);
+            return;
+        }
+
+        var root = NewRoot();
+        try
+        {
+            var workspaceId = WorkspaceId.Create();
+            var noteId = Guid.NewGuid().ToString("N");
+
+            await RunNoteTestHostAsync("write", root, workspaceId.Value, noteId);
+            // The writer host has exited successfully before the reader host is started.
+            await RunNoteTestHostAsync("read", root, workspaceId.Value, noteId);
+        }
+        finally { Directory.Delete(root, recursive: true); }
     }
 
     [Fact]
@@ -226,5 +270,64 @@ public sealed class WorkspaceNoteTests
         var path = Path.Combine(Path.GetTempPath(), "maiksb-note-tests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(path);
         return Path.GetFullPath(path);
+    }
+
+    private static async Task RunNoteTestHostAsync(string role, string root, string workspaceId, string noteId)
+    {
+        var projectPath = FindTestProjectPath();
+        var startInfo = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
+        };
+        startInfo.ArgumentList.Add("test");
+        startInfo.ArgumentList.Add(projectPath);
+        startInfo.ArgumentList.Add("--configuration");
+        startInfo.ArgumentList.Add("Release");
+        startInfo.ArgumentList.Add("--no-build");
+        startInfo.ArgumentList.Add("--no-restore");
+        startInfo.ArgumentList.Add("--filter");
+        startInfo.ArgumentList.Add("FullyQualifiedName=MaiksB.Studio.Tests.WorkspaceNoteTests.NotePersistsAcrossWriterAndReaderTestHostProcesses");
+        startInfo.Environment["MAIKSB_NOTE_PROCESS_ROLE"] = role;
+        startInfo.Environment["MAIKSB_NOTE_PROCESS_ROOT"] = root;
+        startInfo.Environment["MAIKSB_NOTE_PROCESS_WORKSPACE_ID"] = workspaceId;
+        startInfo.Environment["MAIKSB_NOTE_PROCESS_NOTE_ID"] = noteId;
+        startInfo.Environment["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1";
+        startInfo.Environment["AVALONIA_TELEMETRY_OPTOUT"] = "1";
+
+        using var process = Process.Start(startInfo)
+            ?? throw new InvalidOperationException($"Could not start the {role} note test host.");
+        var outputTask = process.StandardOutput.ReadToEndAsync();
+        var errorTask = process.StandardError.ReadToEndAsync();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+        try
+        {
+            await process.WaitForExitAsync(timeout.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            process.Kill(entireProcessTree: true);
+            await process.WaitForExitAsync();
+            throw new TimeoutException($"The {role} note test host exceeded its 90-second timeout.");
+        }
+
+        var output = await outputTask;
+        var error = await errorTask;
+        Assert.True(process.ExitCode == 0,
+            $"The {role} note test host exited with {process.ExitCode}.\n{output}\n{error}");
+    }
+
+    private static string FindTestProjectPath()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null)
+        {
+            var projectPath = Path.Combine(directory.FullName, "MaiksB.Studio.Tests.csproj");
+            if (File.Exists(projectPath)) return projectPath;
+            directory = directory.Parent;
+        }
+
+        throw new DirectoryNotFoundException("Das Testprojekt wurde im Buildpfad nicht gefunden.");
     }
 }
