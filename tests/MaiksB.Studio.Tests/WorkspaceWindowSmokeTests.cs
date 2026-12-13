@@ -245,6 +245,7 @@ public sealed class WorkspaceWindowSmokeTests
             Assert.Same(activeBefore, workspace.Presentation.CaptureOwner().Session);
             Assert.Equal(Path.GetFullPath(activeWorkspace.Path), workspace.WorkspacePath);
 
+            await WaitForCanExecute(setup.OpenWorkspaceCommand, expected: true);
             PressEnterOnButton(window, chooseWorkspace);
             await setup.WhenAnyValue(setupViewModel => setupViewModel.IsSourceStep)
                 .FirstAsync(isSourceStep => isSourceStep)
