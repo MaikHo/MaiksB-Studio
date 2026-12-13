@@ -171,27 +171,37 @@ public sealed class NotesWorkspaceSwitchSerializationHeadlessTests
             return new ControlledSession(inner, notes);
         }
 
-        private sealed class ControlledNoteStore(IWorkspaceNoteStore inner, ControlledSessionFactory owner) : CountingNoteStore(inner, owner)
+        private sealed class ControlledNoteStore : CountingNoteStore
         {
+            internal ControlledNoteStore(IWorkspaceNoteStore inner, ControlledSessionFactory owner)
+                : base(inner, owner) { }
+
             public override async Task<IReadOnlyList<WorkspaceNote>> ListNotesAsync(CancellationToken cancellationToken = default)
             {
                 var snapshot = await Inner.ListNotesAsync(CancellationToken.None);
-                var gate = Interlocked.Exchange(ref owner._nextAListRead, null);
+                var gate = Interlocked.Exchange(ref Owner._nextAListRead, null);
                 if (gate is null) return snapshot;
                 gate.Capture(snapshot);
                 return await gate.WaitForReleaseAsync();
             }
         }
 
-        private class CountingNoteStore(IWorkspaceNoteStore inner, ControlledSessionFactory owner) : IWorkspaceNoteStore
+        private class CountingNoteStore : IWorkspaceNoteStore
         {
-            protected IWorkspaceNoteStore Inner { get; } = inner;
+            internal CountingNoteStore(IWorkspaceNoteStore inner, ControlledSessionFactory owner)
+            {
+                Inner = inner;
+                Owner = owner;
+            }
+
+            protected IWorkspaceNoteStore Inner { get; }
+            protected ControlledSessionFactory Owner { get; }
             public string WorkspaceId => Inner.WorkspaceId;
             public virtual Task<IReadOnlyList<WorkspaceNote>> ListNotesAsync(CancellationToken cancellationToken = default) =>
                 Inner.ListNotesAsync(cancellationToken);
             public Task CreateNoteAsync(WorkspaceNote note, CancellationToken cancellationToken = default)
             {
-                Interlocked.Increment(ref owner._noteWrites);
+                Interlocked.Increment(ref Owner._noteWrites);
                 return Inner.CreateNoteAsync(note, cancellationToken);
             }
             public Task<WorkspaceNote?> GetNoteAsync(string noteId, CancellationToken cancellationToken = default) =>
@@ -199,12 +209,12 @@ public sealed class NotesWorkspaceSwitchSerializationHeadlessTests
             public Task<bool> UpdateNoteAsync(WorkspaceNote note, WorkspaceNote expectedSnapshot,
                 CancellationToken cancellationToken = default)
             {
-                Interlocked.Increment(ref owner._noteWrites);
+                Interlocked.Increment(ref Owner._noteWrites);
                 return Inner.UpdateNoteAsync(note, expectedSnapshot, cancellationToken);
             }
             public Task<bool> DeleteNoteAsync(WorkspaceNote snapshot, CancellationToken cancellationToken = default)
             {
-                Interlocked.Increment(ref owner._noteWrites);
+                Interlocked.Increment(ref Owner._noteWrites);
                 return Inner.DeleteNoteAsync(snapshot, cancellationToken);
             }
         }
