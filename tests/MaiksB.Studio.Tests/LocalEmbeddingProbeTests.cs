@@ -154,6 +154,16 @@ public sealed class LocalEmbeddingProbeTests
     }
 
     [Fact]
+    public async Task ProbeRejectsProviderResultReturnedAfterCallerCancellation()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var probe = new LocalEmbeddingProbe(new CancellingEmbeddingProvider(cancellation));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            probe.ExecuteAsync("synthetic-model", ["synthetic input"], cancellationToken: cancellation.Token));
+    }
+
+    [Fact]
     public async Task InputAndBatchLimitsRejectBeforeAnyHandlerCall()
     {
         var calls = 0;
@@ -237,5 +247,16 @@ public sealed class LocalEmbeddingProbeTests
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,
             CancellationToken cancellationToken) => send(request, cancellationToken);
+    }
+
+    private sealed class CancellingEmbeddingProvider(CancellationTokenSource cancellation) : ILocalEmbeddingProvider
+    {
+        public Task<EmbeddingModelResponse> GenerateAsync(EmbeddingProbeRequest request,
+            CancellationToken cancellationToken)
+        {
+            cancellation.Cancel();
+            IReadOnlyList<IReadOnlyList<float>> vectors = new IReadOnlyList<float>[] { new float[] { 0.25f, -0.5f } };
+            return Task.FromResult(new EmbeddingModelResponse(request.ModelId, vectors));
+        }
     }
 }

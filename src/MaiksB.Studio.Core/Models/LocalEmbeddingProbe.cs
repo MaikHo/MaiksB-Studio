@@ -151,6 +151,7 @@ public sealed class LocalEmbeddingProbe(ILocalEmbeddingProvider provider)
         var request = EmbeddingProbeRequest.Create(modelId, inputs, dimensions);
         cancellationToken.ThrowIfCancellationRequested();
         var response = await provider.GenerateAsync(request, cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
         return ValidateResponse(request, response);
     }
 

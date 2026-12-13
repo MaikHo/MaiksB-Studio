@@ -32,7 +32,13 @@ Der nächste Schnitt ergänzt jetzt einen konkreten, eigenständig aufrufbaren D
 
 Der Adapter nutzt das vorhandene `LocalModelProviderHttpTransport`: numerische Loopback-IP, bekannte Pfad-Allowlist, Proxy aus, Redirects aus, Cancellation/Timeout und höchstens 1 MiB JSON-Antwort. Vor dem Embedding prüft er den exakten Modellnamen über `/api/tags` und `/api/show`, verwirft bekannte Remote-Metadaten und verlangt die `embedding`-Capability. `/api/embed` sendet explizit `truncate: false` sowie bei Bedarf `dimensions`. Modellantwort, Vektoranzahl, Dimensionsgleichheit/-grenze und endliche Werte werden geprüft. Das ist eine lokale API-Policy-Prüfung, keine Attestierung des Prozesses am Loopback-Port oder eine Garantie über Ollamas Serverlogs/Inferenzort; für reale Nutzung bleiben Cloud-Funktionen auf dem Server auszuschalten.
 
-Die reproduzierbare Casebook-Integration ruft den Core-Use-Case und den konkreten Adapter mit synthetischen Strings über einen kontrollierten in-process `HttpMessageHandler` auf. Sie sendet keine echten HTTP-Verbindungen. `printf '%s' 'synthetic input' | dotnet run --project src/MaiksB.Studio.EmbeddingProbe -- --model <exakte-modell-id> [--dimensions <anzahl>]` ist der bewusste CLI-Einstieg; es wurde kein Ollama-Server installiert oder live aufgerufen. Der Testpfad prüft Request-Protokoll, Modellklassifikation, Antwortform, Grenzen, Cancellation/Timeout und Redirect-Ablehnung.
+Der reproduzierbare Integrationstest ruft den Core-Use-Case und den konkreten Adapter mit synthetischen Strings über einen kontrollierten in-process `HttpMessageHandler` auf. Er sendet keine echten HTTP-Verbindungen. Der kopierbare CLI-Aufruf mit synthetischer Eingabe lautet:
+
+```sh
+printf '%s' 'synthetic input' | dotnet run --project src/MaiksB.Studio.EmbeddingProbe -- --model 'embeddinggemma:latest'
+```
+
+`embeddinggemma:latest` ist hier eine Beispiel-Modell-ID und muss durch die explizite ID eines lokal installierten Embedding-Modells ersetzt werden. Es wurde kein Ollama-Server installiert oder live aufgerufen. Der Testpfad prüft Request-Protokoll, Modellklassifikation, Antwortform, Grenzen, Cancellation/Timeout und Redirect-Ablehnung.
 
 ### Verifikation dieses Draft-Standes
 
@@ -40,9 +46,11 @@ Am exakten Branch-Ausgangspunkt `c88a5271bf357c7c8bd3fdd9ebc4ef1d14e82b40`, auf 
 
 - `dotnet restore MaiksB.Studio.sln --locked-mode`: erfolgreich, alle Projekte bereits wiederhergestellt.
 - `dotnet build MaiksB.Studio.sln -c Release --no-restore`: erfolgreich, 0 Warnungen, 0 Fehler.
-- `dotnet test tests/MaiksB.Studio.Tests/MaiksB.Studio.Tests.csproj -c Release --no-build --no-restore --filter 'FullyQualifiedName~LocalEmbeddingProbeTests'`: 14/14 bestanden.
-- `dotnet test MaiksB.Studio.sln -c Release --no-build --no-restore`: 413/413 bestanden (120 Core- und 293 Integrationstests).
+- `dotnet test tests/MaiksB.Studio.Tests/MaiksB.Studio.Tests.csproj -c Release --no-build --no-restore --filter 'FullyQualifiedName~LocalEmbeddingProbeTests'`: 15/15 bestanden.
+- `dotnet test MaiksB.Studio.sln -c Release --no-restore`: 414/414 bestanden (120 Core- und 294 Integrationstests).
 - `dotnet run --project src/MaiksB.Studio.EmbeddingProbe -c Release --no-build -- --help`: Exitcode 0; CLI-Hilfe über den tatsächlichen Programmeinstieg.
+
+Der zusätzliche Negativtest `ProbeRejectsProviderResultReturnedAfterCallerCancellation` löste den Aufrufer-Token im Fake-Provider aus und gab danach trotzdem einen formal gültigen Vektor zurück. Vor der Korrektur schlug der Test wie erwartet fehl (`Assert.ThrowsAny()` meldete „No exception was thrown“). Nach der Cancellation-Prüfung unmittelbar nach dem Provider-`await` bestand derselbe Test; die komplette Probe-Suite und der vollständige Solution-Testlauf bestanden anschließend ebenfalls.
 
 Die Testantworten kamen ausschließlich vom in-process Testdouble; die CLI hat keinen Ollama-Endpunkt kontaktiert. Die bestehenden Tests melden zusätzlich, dass `VSTEST_ARTIFACTS_DIRECTORY` fehlt und deshalb ein benutzerprivates temporäres Verzeichnis genutzt wurde. Das betrifft Testartefakte, nicht Eingaben oder Nutzerdaten.
 
