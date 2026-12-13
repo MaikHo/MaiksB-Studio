@@ -1,3 +1,5 @@
+using MaiksB.Studio.Core.Bookmarks;
+
 namespace MaiksB.Studio.Core.Notes;
 
 /// <summary>An authoritative text note stored independently from source documents and the search index.</summary>
@@ -7,13 +9,14 @@ public sealed record WorkspaceNote
     public const int MaximumContentLength = 1_000_000;
 
     private WorkspaceNote(string id, string content, DateTimeOffset createdAtUtc, DateTimeOffset updatedAtUtc,
-        long revision)
+        long revision, BookmarkReference? sourceReference = null)
     {
         Id = id;
         Content = content;
         CreatedAtUtc = createdAtUtc;
         UpdatedAtUtc = updatedAtUtc;
         Revision = revision;
+        SourceReference = sourceReference;
     }
 
     /// <summary>Stable, independently generated identifier for this note.</summary>
@@ -31,6 +34,9 @@ public sealed record WorkspaceNote
     /// <summary>Monotonic per-note revision used as the write precondition; independent of wall-clock time.</summary>
     public long Revision { get; }
 
+    /// <summary>Optional explicitly captured source identity; never grants authority to reopen it.</summary>
+    public BookmarkReference? SourceReference { get; }
+
     /// <summary>Creates a new note with a fresh independent identifier.</summary>
     public static WorkspaceNote Create(string content)
     {
@@ -45,12 +51,20 @@ public sealed record WorkspaceNote
         ValidateContent(content);
         var now = DateTimeOffset.UtcNow;
         if (now < CreatedAtUtc) now = CreatedAtUtc;
-        return new WorkspaceNote(Id, content, CreatedAtUtc, now, checked(Revision + 1));
+        return new WorkspaceNote(Id, content, CreatedAtUtc, now, checked(Revision + 1), SourceReference);
+    }
+
+    /// <summary>Returns this note with an explicit optional source reference and the next CAS revision.</summary>
+    public WorkspaceNote WithSourceReference(BookmarkReference? reference)
+    {
+        var now = DateTimeOffset.UtcNow;
+        if (now < CreatedAtUtc) now = CreatedAtUtc;
+        return new WorkspaceNote(Id, Content, CreatedAtUtc, now, checked(Revision + 1), reference);
     }
 
     /// <summary>Validates and reconstructs a row read from the authoritative database.</summary>
     public static bool TryCreateStored(string id, string content, long createdAtUtcTicks,
-        long updatedAtUtcTicks, long revision, out WorkspaceNote? note)
+        long updatedAtUtcTicks, long revision, out WorkspaceNote? note, BookmarkReference? sourceReference = null)
     {
         note = null;
         if (!Guid.TryParseExact(id, "N", out var parsedId) ||
@@ -61,9 +75,11 @@ public sealed record WorkspaceNote
             updatedAtUtcTicks < createdAtUtcTicks || updatedAtUtcTicks > DateTimeOffset.MaxValue.UtcTicks || revision < 0)
             return false;
 
+        if (sourceReference is not null && !BookmarkReference.TryCreate(sourceReference.WorkspaceId,
+                sourceReference.SourceId, sourceReference.RelativePath, sourceReference.Revision, out _)) return false;
         note = new WorkspaceNote(id, content,
             new DateTimeOffset(createdAtUtcTicks, TimeSpan.Zero),
-            new DateTimeOffset(updatedAtUtcTicks, TimeSpan.Zero), revision);
+            new DateTimeOffset(updatedAtUtcTicks, TimeSpan.Zero), revision, sourceReference);
         return true;
     }
 

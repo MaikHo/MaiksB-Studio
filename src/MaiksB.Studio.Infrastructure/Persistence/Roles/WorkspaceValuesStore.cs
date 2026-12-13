@@ -100,7 +100,7 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
         try
         {
             using var command = connection.CreateCommand(); command.Transaction = transaction;
-            command.CommandText = "INSERT INTO notes(note_id,content,created_utc_ticks,updated_utc_ticks,revision) VALUES($id,$content,$created,$updated,$revision);";
+            command.CommandText = "INSERT INTO notes(note_id,content,created_utc_ticks,updated_utc_ticks,revision,source_workspace_id,source_id,source_relative_path,source_revision) VALUES($id,$content,$created,$updated,$revision,$sourceWorkspace,$source,$path,$sourceRevision);";
             BindNote(command, note);
             command.ExecuteNonQuery();
             cancellationToken.ThrowIfCancellationRequested();
@@ -109,35 +109,35 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
         catch { transaction.Rollback(); throw; }
     }, cancellationToken);
 
-    internal WorkspaceNote? GetNote(string noteId, CancellationToken cancellationToken, Action? afterRead = null)
+    internal WorkspaceNote? GetNote(string workspaceId, string noteId, CancellationToken cancellationToken, Action? afterRead = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         using var connection = database.Open(); using var command = connection.CreateCommand();
-        command.CommandText = "SELECT note_id,content,created_utc_ticks,updated_utc_ticks,revision FROM notes WHERE note_id=$id;";
+        command.CommandText = "SELECT note_id,content,created_utc_ticks,updated_utc_ticks,revision,source_workspace_id,source_id,source_relative_path,source_revision FROM notes WHERE note_id=$id;";
         command.Parameters.AddWithValue("$id", noteId);
         using var reader = command.ExecuteReader();
         var hasNote = reader.Read();
         afterRead?.Invoke();
         cancellationToken.ThrowIfCancellationRequested();
-        return hasNote ? ReadNote(reader) : null;
+        return hasNote ? ReadNote(reader, workspaceId) : null;
     }
 
-    internal IReadOnlyList<WorkspaceNote> ListNotes(CancellationToken cancellationToken)
+    internal IReadOnlyList<WorkspaceNote> ListNotes(string workspaceId, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         using var connection = database.Open(); using var command = connection.CreateCommand();
-        command.CommandText = "SELECT note_id,content,created_utc_ticks,updated_utc_ticks,revision FROM notes ORDER BY created_utc_ticks,note_id;";
+        command.CommandText = "SELECT note_id,content,created_utc_ticks,updated_utc_ticks,revision,source_workspace_id,source_id,source_relative_path,source_revision FROM notes ORDER BY created_utc_ticks,note_id;";
         using var reader = command.ExecuteReader();
         var notes = new List<WorkspaceNote>();
         while (reader.Read())
         {
             cancellationToken.ThrowIfCancellationRequested();
-            notes.Add(ReadNote(reader));
+            notes.Add(ReadNote(reader, workspaceId));
         }
         return notes;
     }
 
-    internal Task<bool> UpdateNoteAsync(WorkspaceNote note, WorkspaceNote expectedSnapshot,
+    internal Task<bool> UpdateNoteAsync(string workspaceId, WorkspaceNote note, WorkspaceNote expectedSnapshot,
         CancellationToken cancellationToken) => Task.Run(() =>
     {
         ArgumentNullException.ThrowIfNull(note);
@@ -151,8 +151,18 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
         using var transaction = connection.BeginTransaction(deferred: false);
         try
         {
+            var referenceChanged = note.SourceReference != expectedSnapshot.SourceReference;
+            if (referenceChanged && note.SourceReference is { } reference)
+            {
+                if (!string.Equals(reference.WorkspaceId.Value, workspaceId, StringComparison.Ordinal))
+                { transaction.Rollback(); return false; }
+                using var grant = connection.CreateCommand(); grant.Transaction = transaction;
+                grant.CommandText = "SELECT 1 FROM source_grants WHERE source_id=$source AND enabled=1 LIMIT 1;";
+                grant.Parameters.AddWithValue("$source", reference.SourceId);
+                if (grant.ExecuteScalar() is null) { transaction.Rollback(); return false; }
+            }
             using var command = connection.CreateCommand(); command.Transaction = transaction;
-            command.CommandText = "UPDATE notes SET content=$content,updated_utc_ticks=$updated,revision=$revision WHERE note_id=$expectedId AND revision=$expectedRevision;";
+            command.CommandText = "UPDATE notes SET content=$content,updated_utc_ticks=$updated,revision=$revision,source_workspace_id=$sourceWorkspace,source_id=$source,source_relative_path=$path,source_revision=$sourceRevision WHERE note_id=$expectedId AND revision=$expectedRevision;";
             BindNote(command, note);
             command.Parameters.AddWithValue("$expectedId", expectedSnapshot.Id);
             command.Parameters.AddWithValue("$expectedRevision", expectedSnapshot.Revision);
@@ -213,12 +223,26 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
         command.Parameters.AddWithValue("$created", note.CreatedAtUtc.UtcTicks);
         command.Parameters.AddWithValue("$updated", note.UpdatedAtUtc.UtcTicks);
         command.Parameters.AddWithValue("$revision", note.Revision);
+        command.Parameters.AddWithValue("$sourceWorkspace", (object?)note.SourceReference?.WorkspaceId.Value ?? DBNull.Value);
+        command.Parameters.AddWithValue("$source", (object?)note.SourceReference?.SourceId ?? DBNull.Value);
+        command.Parameters.AddWithValue("$path", (object?)note.SourceReference?.RelativePath ?? DBNull.Value);
+        command.Parameters.AddWithValue("$sourceRevision", (object?)note.SourceReference?.Revision ?? DBNull.Value);
     }
 
-    private static WorkspaceNote ReadNote(SqliteDataReader reader)
+    private static WorkspaceNote ReadNote(SqliteDataReader reader, string workspaceId)
     {
+        BookmarkReference? reference = null;
+        var hasReference = !reader.IsDBNull(5) || !reader.IsDBNull(6) || !reader.IsDBNull(7) || !reader.IsDBNull(8);
+        if (hasReference)
+        {
+            if (reader.IsDBNull(5) || reader.IsDBNull(6) || reader.IsDBNull(7) || reader.IsDBNull(8) ||
+                !WorkspaceId.TryParse(reader.GetString(5), out var sourceWorkspace) ||
+                !string.Equals(sourceWorkspace.Value, workspaceId, StringComparison.Ordinal) ||
+                !BookmarkReference.TryCreate(sourceWorkspace, reader.GetString(6), reader.GetString(7), reader.GetString(8), out reference))
+                throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält eine ungültige Notizreferenz.");
+        }
         if (!WorkspaceNote.TryCreateStored(reader.GetString(0), reader.GetString(1), reader.GetInt64(2),
-                reader.GetInt64(3), reader.GetInt64(4), out var note))
+                reader.GetInt64(3), reader.GetInt64(4), out var note, reference))
             throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält eine ungültige Notiz.");
         return note!;
     }

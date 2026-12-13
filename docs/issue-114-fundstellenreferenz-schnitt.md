@@ -1,6 +1,6 @@
 # Issue #114: optionale Fundstellenreferenz an einer Notiz
 
-**Status:** technische Entscheidungsnotiz, kein implementierter Vertrag und keine Releasefreigabe
+**Status:** implementierter Schnitt im Draft-PR; keine Releasefreigabe
 **Prüfbasis:** `main` `324580892b7f76094acb929d89800999b3abe1f4`  
 **Scope:** ausschließlich die optional erfasste stabile Fundstelle einer lokalen Notiz.
 
@@ -22,13 +22,13 @@ Die bereits geöffnete Identität wird nur nach erfolgreichem Öffnen an `Bookma
 
 PR #134 berührt Shell-Dateien, die für diesen Schnitt nicht nötig sind; der vorhandene Notes-Einstieg bleibt unberührt. PR #143 ist ein separater Avalonia-Upgrade-Kandidat; seine Änderungen werden nicht in diesen Branch übernommen und sind keine Produktvoraussetzung. Issue #157 ist ein separater sporadischer Headless-Befund zur Wiederöffnung eines Such-Lesezeichens, keine generelle Sperre des bestehenden Use Cases. Diese Arbeiten werden hier nicht verändert.
 
-## Empfohlene kleinste Datenform
+## Datenform des Schnitts
 
 Die optionale Referenz sollte ein Wert auf der Notiz sein, der ausschließlich aus `BookmarkReference.TryCapture` eines erfolgreich geöffneten, autorisierten Dokuments entsteht. In der SQLite-Zeile entspricht ihr Vorhandensein nullable Feldern für Workspace-ID, Source-ID, kanonischen relativen Pfad und Revision. Alle vier Felder sind gemeinsam entweder leer oder vollständig validiert. Die Workspace-ID wird mitgespeichert und beim Lesen mit der gebundenen Datenbank-ID verglichen. Keine absoluten Pfade, URLs, Grants oder FTS-Treffer übernehmen.
 
-Das ändert die Workspace-Datenform und muss daher Schema 7 einführen. Schema 6 muss in einer Transaktion auf Schema 7 migrieren; existierende Notizen erhalten keine Referenz und behalten ID, Text, Zeitpunkte sowie Revision. Der Notiz-CAS muss Text und Referenz in derselben Zeilenrevision schützen. Ein ausdrücklich bedientes Hinzufügen/Entfernen einer Referenz erhöht die Revision. Ein Text-Edit erhält die gespeicherte Referenz unverändert. Snapshot-Validierung und die synthetische Restoreprobe müssen die neue genaue Tabellenform akzeptieren; die Probe bleibt test-only. Migrations-Commit-Verweigerung muss den unveränderten Schema-6-Stand und Wiederanlauf belegen.
+Die Workspace-Datenform verwendet Schema 7. Schema 6 wird in einer Transaktion migriert; existierende Notizen erhalten keine Referenz und behalten ID, Text, Zeitpunkte sowie Revision. Der Notiz-CAS schützt Text und Referenz in derselben Zeilenrevision. Ein ausdrücklich bedientes Hinzufügen/Entfernen einer Referenz erhöht die Revision. Ein Text-Edit erhält die gespeicherte Referenz unverändert. Snapshot-Validierung und die synthetische Restoreprobe akzeptieren die neue genaue Tabellenform; die Probe bleibt test-only. Der Migrationstest belegt Commit-Rollback und Wiederanlauf.
 
-Ein ausdrücklich bedienter „Fundstelle übernehmen“-Befehl darf nur die aktuell gehaltene, validierte Referenz nach einem erfolgreichen Open verwenden. Er darf sie nicht aus einer Vorschau, Notiztext, Suchindex oder Dateipfad konstruieren. Öffnen einer Notizreferenz muss denselben `OpenBookmark`-Pfad wie Lesezeichen verwenden. Bei jedem Ergebnis außer `Opened` zeigt die Notes-Ansicht einen Status ohne Dokument und lässt Referenz und Notiz unverändert. Die Notiz bleibt unabhängig lesbar; der Standardexport bleibt ihr unveränderter Text.
+Der Notes-Befehl „Fundstelle erfassen/entfernen“ verwendet nur die aktuell gehaltene, validierte Referenz nach einem erfolgreichen Open. Er konstruiert sie nicht aus Vorschau, Notiztext, Suchindex oder Dateipfad. Öffnen einer Notizreferenz verwendet denselben `OpenBookmark`-Pfad wie Lesezeichen. Bei jedem Ergebnis außer `Opened` zeigt die Notes-Ansicht einen sicheren Status ohne Dokument und lässt die gespeicherte Referenz unverändert. Die Notiz bleibt unabhängig lesbar; der Standardexport bleibt ihr unveränderter Text.
 
 ## Prüfverträge für den Code-Schnitt
 
@@ -41,10 +41,15 @@ Ein ausdrücklich bedienter „Fundstelle übernehmen“-Befehl darf nur die akt
 
 ## Stand dieses Schritts
 
-Der integrierte Notes-Einstieg und die bestehende Öffnungsidentität sind vorhanden; ein sicherer vertikaler Schnitt ist architektonisch möglich, ohne `MainWindow`/`DesktopShellViewModel` oder einen zweiten Einstieg zu ändern. Es bleiben echte Daten-/Vertragsänderungen: `WorkspaceNote`/`NoteOperations` und Notiz-Store, Schema-6→7-Migration, exakte Workspace-Validierung für Snapshot/Restoreprobe, eine explizite Notes-Aktion samt Reuse von `OpenBookmark` und die passenden Headless-/Integrationsproben.
+Der Schnitt ist auf dem bestehenden Draft umgesetzt. `WorkspaceNote` hält eine optionale `BookmarkReference`; explizites Binden/Entfernen verwendet die Note-CAS-Revision. `WorkspaceValuesStore` vergleicht aktive Workspace-Grant und CAS in derselben SQLite-Transaktion; die Zeile speichert die vier Referenzwerte zusammen. Textänderungen behalten die Referenz. Lesen, aktuelle Workspace-ID und Snapshotvalidierung weisen partielle, fehlerhafte und fremd gebundene Referenzen zurück. Der existierende Notes-Panel-Einstieg verwendet `BookmarkViewModel` und dessen `OpenBookmark`-Use-Case; ein Fehlschlag liefert kein Dokument und löscht bei gleicher sichtbarer Quelle den bisherigen Dokumentinhalt. Die Markdown-Notiz bleibt unverändert reiner Text. MainWindow und DesktopShellViewModel wurden nicht geändert.
 
-Die kleinste betroffene Quelldateigruppe dafür ist `src/MaiksB.Studio.Core/Notes/WorkspaceNote.cs`, `NoteOperations.cs`, `IWorkspaceNoteStore.cs`; `src/MaiksB.Studio.Infrastructure/Persistence/WorkspaceDatabaseFiles.cs`, `WorkspaceStore.cs`, `Roles/WorkspaceValuesStore.cs`; sowie `src/MaiksB.Studio/DesktopServices.cs`, `ViewModels/BookmarkViewModel.cs`, `ViewModels/NotesViewModel.cs`, `Localization/NotesCopy.cs` und `Views/NotesView.axaml`. `MainWindow.axaml`, `MainWindow.axaml.cs` und `ViewModels/DesktopShellViewModel.cs` brauchen keine Änderung. Der Upgrade-/Datenbeleg gehört in `tests/MaiksB.Studio.Tests/WorkspaceMigrationTests.cs`, `WorkspaceNoteTests.cs`, `WorkspaceStoreTests.cs`, `WorkspaceSnapshotTests.cs`, `WorkspaceRestoreProbeTests.cs` und `NotesDesktopEntryHeadlessTests.cs`.
+Schema 6→7 ist per validiertem Rollenvertrag und transaktionalem Tabellenumbau umgesetzt; alte Notizen behalten ID, Text, Zeitpunkte und Revision, alle Referenzfelder beginnen NULL. Snapshot- und synthetische Restoreprobe prüfen Referenzform, bewahren den Wert und aktivieren keinen alten Grant. Die neuen synthetischen Proben umfassen zwei konkurrierende Notizsnapshots, falschen Workspace, widerrufenen Grant, partielle Snapshotform, echtes Notes-Panel-Binden/Öffnen und Wiederöffnung nach Widerruf.
 
-Auf diesem Cloud-Workspace ist `dotnet` nicht installiert. Speicherplatz und Inodes sind ausreichend, aber ohne SDK kann die angeforderte SQLite-/UI-Änderung nicht über den tatsächlichen Headless-/Test-Einstieg verifiziert werden. Eine Installation war ausgeschlossen. Daher wurden in diesem Schritt keine Produktdateien geändert.
+Prüfungen in der isolierten Arbeitskopie auf Basis des PR-Heads `1d0af57ede170e013b14821ee2bd691bbfe6130f`, mit .NET SDK 10.0.404, bestehendem NuGet-Cache und normalem Dateisystem:
 
-Kleinste anschließende Testfolge: `NotesDesktopEntryHeadlessTests` für Erfassen/Öffnen und Workspacebindung; `WorkspaceStoreTests` für SQLite-Readback/CAS sowie Bookmark-Reopen-Fälle (falscher Workspace, Widerruf, geänderte Revision, fehlender/mehrdeutiger Pfad, unvollständige Liste mit und ohne exakten Kandidaten); `WorkspaceMigrationTests` für v6→v7 Erfolg, Commit-Rollback und Wiederanlauf; `WorkspaceSnapshotTests` und die getrennte `WorkspaceRestoreProbeTests` für Schema-/Referenz-Erhalt ohne produktiven Restore; bestehender `WorkspaceNoteTests` für Neustart-/FTS-Rebuild-Erhalt und Defaulttext-Export. Diese Prüfungen wurden nicht ausgeführt.
+- `dotnet restore MaiksB.Studio.sln --locked-mode` — erfolgreich.
+- `dotnet build MaiksB.Studio.sln -c Release --no-restore` — erfolgreich; bestehende Avalonia-Warnung AVLN3001 zur Runtime-Ladebarkeit von MainWindow blieb bestehen.
+- Selektive Release-Tests für WorkspaceMigration, WorkspaceNoteReference, WorkspaceNote, WorkspaceNoteMarkdownExport, WorkspaceStore/OpenBookmark, WorkspaceSnapshot, WorkspaceRestoreProbe, NotesPresentation, NotesDesktopEntry und NotesSourceReference — 63/63 bestanden.
+- `dotnet test tests/MaiksB.Studio.Core.Tests/MaiksB.Studio.Core.Tests.csproj -c Release --no-restore` — 120/120 bestanden.
+
+Nicht geprüft wurden native Desktopoberfläche/Barrierefreiheit und die vollständige plattformübergreifende CI-Matrix. Die Testprobe für Restore bleibt ein synthetisches Testfixture, kein Produkt-Restore. Standard-Markdown-Export wurde in der vorhandenen Notes-Testgruppe mitgeprüft.
