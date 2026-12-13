@@ -23,8 +23,8 @@ Workspace öffnen → Markdown-Ordner auswählen → Suchen oder stöbern → Fu
 
 ## Was heute geht, was später kommt
 
-- **Heute, ohne Modell:** Lokale Markdown-Quellen mit gespeicherten Freigaben, Dokumentvorschau, relative Linknavigation, Volltextsuche, [Lesezeichen für geöffnete Fundstellen](docs/lesezeichen-entscheidungsvorbereitung.md) und Quellenwiderruf. Die Oberfläche ist auf Deutsch und Englisch nutzbar.
-- **Optional, lokal:** [Ollama oder LM Studio auf demselben Rechner](docs/issue-116-desktop-provider-status.md) als Textmodell-Anbieter konfigurieren, Verbindung und Modellliste prüfen und bewusst einen kurzen synthetischen Test starten. Der Offline-Explorer benötigt diese Einrichtung nicht.
+- **Heute, ohne Modell:** Lokale Markdown-Quellen mit gespeicherten Freigaben, Dokumentvorschau, relative Linknavigation, Volltextsuche, [Lesezeichen für geöffnete Fundstellen](https://github.com/MaikHo/MaiksB-Studio/issues/64) und Quellenwiderruf. Die Oberfläche ist auf Deutsch und Englisch nutzbar.
+- **Optional, lokal:** [Ollama oder LM Studio auf demselben Rechner](docs/issue-116-desktop-provider-status.md) als Textmodell-Anbieter konfigurieren, Verbindung und Modellliste prüfen und bewusst einen kurzen synthetischen Test starten. Der Offline-Explorer benötigt diese Einrichtung nicht. [Integrationsnachweis für den Anbieter-Test](https://github.com/MaikHo/MaiksB-Studio/pull/139#issuecomment-7570902435).
 - **Geplant:** Wissenschat, semantische Suche und RAG sowie die Anbindung [ausdrücklich konfigurierter LAN-Server](https://github.com/MaikHo/MaiksB-Studio/issues/141). [Produktvision](docs/produktvision.md) und [Roadmap](docs/roadmap.md) beschreiben die Richtung, nicht den verfügbaren Funktionsumfang.
 - **Freigabestand:** Die [Grundarchitektur ist freigegeben](docs/architektur-freigabe.md). Der [Abnahmebericht](docs/abnahme-offline-explorer-v1.md) dokumentiert einen geprüften Offline-Schnitt, keine Produkt- oder Binärfreigabe. Die Veröffentlichung bleibt an [Release-Gate #11](https://github.com/MaikHo/MaiksB-Studio/issues/11) gebunden.
 
