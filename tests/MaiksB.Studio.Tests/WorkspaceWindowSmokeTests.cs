@@ -238,6 +238,67 @@ public sealed class WorkspaceWindowSmokeTests
         }
     }
 
+    /// <summary>The visible workspace action uses the native-picker boundary and publishes only to the selected target.</summary>
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task WorkspaceBackupButtonHandlesPickerCancellationSuccessAndExistingTarget()
+    {
+        SetupHeadless();
+        using var workspaceRoot = new TemporaryDirectory();
+        using var outputRoot = new TemporaryDirectory();
+        var destination = Path.Combine(outputRoot.Path, "selected-backup.sqlite");
+        var modules = WorkspaceViewModelFixture.Create(resourcesFactory: new EmptyWorkspaceResourcesFactory());
+        var window = new MainWindow(modules.Workspace, modules.Search, modules.Document, modules.SourceManager);
+        var view = window.FindControl<WorkspaceView>("WorkspaceSelectionView")!;
+        var nextSelection = (string?)null;
+        view.SnapshotPickerFactory = _ => new TestWorkspaceSnapshotPicker(() => nextSelection);
+        try
+        {
+            window.Show();
+            LayoutWindow(window);
+            ActivateWindowOperations(modules.Workspace);
+            await modules.Workspace.OpenWorkspaceAsync(workspaceRoot.Path);
+
+            var backupButton = view.FindControl<Button>("SaveWorkspaceSnapshotButton")!;
+            var status = view.FindControl<TextBlock>("WorkspaceSnapshotStatus")!;
+            Assert.True(backupButton.IsVisible);
+            Assert.True(backupButton.Command!.CanExecute(Unit.Default));
+
+            await ExecuteBoundCommand(backupButton.Command);
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(File.Exists(destination));
+            Assert.Equal("Backup abgebrochen.", status.Text);
+
+            nextSelection = destination;
+            await ExecuteBoundCommand(backupButton.Command);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(File.Exists(destination));
+            Assert.Equal("Backup wurde gespeichert.", status.Text);
+
+            var existingBytes = await File.ReadAllBytesAsync(destination);
+            await ExecuteBoundCommand(backupButton.Command);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(existingBytes, await File.ReadAllBytesAsync(destination));
+            Assert.Equal("Die Zieldatei existiert bereits und blieb unverändert.", status.Text);
+
+            nextSelection = Path.Combine(outputRoot.Path, "missing-parent", "failed-backup.sqlite");
+            await ExecuteBoundCommand(backupButton.Command);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("Das Backup konnte nicht gespeichert werden.", status.Text);
+
+            modules.Workspace.Language = UiLanguage.English;
+            Assert.Equal("Save backup", backupButton.Content is TextBlock label ? label.Text : null);
+            Assert.Equal("The backup could not be saved.", status.Text);
+        }
+        finally
+        {
+            if (window.IsVisible) window.Close();
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            DeactivateWindowOperations(modules.Workspace);
+            await modules.SourceManager.DisposeWatchersAsync();
+        }
+    }
+
     /// <summary>Recent selection is inert until explicit open; the real shell applies accessible, localized theme choices.</summary>
     [AvaloniaFact]
     [Trait("Suite", "Headless")]
@@ -474,6 +535,12 @@ public sealed class WorkspaceWindowSmokeTests
     }
 
     private sealed record SyntheticSourceRow(string Root);
+
+    private sealed class TestWorkspaceSnapshotPicker(Func<string?> selection) : IWorkspaceSnapshotSaveFilePicker
+    {
+        public WorkspaceSnapshotPickerOperation PickFileAsync(string title, CancellationToken cancellationToken) =>
+            new(Task.FromResult(selection()));
+    }
 
     [AvaloniaFact]
     [Trait("Suite", "Headless")]

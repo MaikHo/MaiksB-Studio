@@ -39,6 +39,10 @@ public interface IWorkspaceSession : ISearchIndex, IWorkspaceReconciliationSessi
     IWorkspaceNoteMarkdownExportStore NoteMarkdownExport => this as IWorkspaceNoteMarkdownExportStore ??
         throw new NotSupportedException("Diese Workspace-Sitzung stellt keinen Markdown-Notizexport bereit.");
 
+    /// <summary>Exposes this session's explicit workspace snapshot capability.</summary>
+    IWorkspaceSnapshotStore SnapshotStore => this as IWorkspaceSnapshotStore ??
+        throw new NotSupportedException("Diese Workspace-Sitzung stellt keine Snapshot-Funktion bereit.");
+
     /// <inheritdoc />
     string IWorkspaceSourceGrantReader.WorkspaceId => Id;
 

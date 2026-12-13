@@ -14,6 +14,7 @@ namespace MaiksB.Studio.ViewModels;
 public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
 {
     private readonly OpenWorkspace _openWorkspace;
+    private readonly CreateWorkspaceSnapshot _createWorkspaceSnapshot;
     private readonly WorkspacePresentationContext _presentation;
     private readonly WorkspaceOperationLifecycle _operations;
     private readonly IUiDispatcher _uiDispatcher;
@@ -25,6 +26,7 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
     private int _openAttempt;
     private WorkspaceOperationError? _operationError;
     private RecentWorkspaceEntry? _selectedRecentWorkspace;
+    private SnapshotMessage? _snapshotMessage;
     private const int RecentWorkspaceLimit = 5;
 
     /// <summary>Safe presentation category for the most recent workspace-opening failure.</summary>
@@ -37,11 +39,13 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
     }
 
     /// <summary>Creates the workspace presentation with the shared window owner and the existing transition collaborator.</summary>
-    internal WorkspaceViewModel(OpenWorkspace openWorkspace, WorkspacePresentationContext presentation,
+    internal WorkspaceViewModel(OpenWorkspace openWorkspace, CreateWorkspaceSnapshot createWorkspaceSnapshot,
+        WorkspacePresentationContext presentation,
         WorkspaceOperationLifecycle operations, IUiDispatcher uiDispatcher,
         Action<WorkspaceOpenPresentation> applyWorkspaceAdoption)
     {
         _openWorkspace = openWorkspace ?? throw new ArgumentNullException(nameof(openWorkspace));
+        _createWorkspaceSnapshot = createWorkspaceSnapshot ?? throw new ArgumentNullException(nameof(createWorkspaceSnapshot));
         _presentation = presentation ?? throw new ArgumentNullException(nameof(presentation));
         _operations = operations ?? throw new ArgumentNullException(nameof(operations));
         _uiDispatcher = uiDispatcher ?? throw new ArgumentNullException(nameof(uiDispatcher));
@@ -58,6 +62,9 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
             _operations.WhenAnyValue(owner => owner.IsBusy)
                 .CombineLatest(this.WhenAnyValue(owner => owner.SelectedRecentWorkspace),
                     (busy, selected) => !busy && selected is not null));
+        SaveWorkspaceSnapshotCommand = ReactiveCommand.CreateFromTask(SaveWorkspaceSnapshotAsync,
+            _operations.WhenAnyValue(owner => owner.IsBusy)
+                .CombineLatest(this.WhenAnyValue(owner => owner.IsWorkspaceOpen), (busy, open) => !busy && open));
 
         this.WhenActivated(disposables =>
         {
@@ -70,6 +77,8 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
                     this.RaisePropertyChanged(nameof(RecentWorkspacesLabel));
                     this.RaisePropertyChanged(nameof(OpenRecentWorkspaceLabel));
                     this.RaisePropertyChanged(nameof(Status));
+                    this.RaisePropertyChanged(nameof(SaveWorkspaceSnapshotLabel));
+                    this.RaisePropertyChanged(nameof(SnapshotStatus));
                 })
                 .DisposeWith(disposables);
 
@@ -96,11 +105,17 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
     /// <summary>Interaction handled by the window's native folder-picker adapter.</summary>
     public Interaction<WorkspacePickerRequest, FolderPickerOperation> PickFolder { get; } = new();
 
+    /// <summary>Native save-file dialog handled by the workspace view.</summary>
+    public Interaction<WorkspaceSnapshotPickerRequest, FolderPickerOperation> PickWorkspaceSnapshotFile { get; } = new();
+
     /// <summary>Opens a folder explicitly selected by the user.</summary>
     public ReactiveCommand<Unit, Unit> OpenWorkspaceCommand { get; }
 
     /// <summary>Explicitly opens the selected session-local recent workspace.</summary>
     public ReactiveCommand<Unit, Unit> OpenRecentWorkspaceCommand { get; }
+
+    /// <summary>Explicitly saves a snapshot of the selected workspace.</summary>
+    public ReactiveCommand<Unit, Unit> SaveWorkspaceSnapshotCommand { get; }
 
     /// <summary>Switches the shared window language between German and English.</summary>
     public ReactiveCommand<Unit, Unit> ToggleLanguage { get; }
@@ -143,6 +158,27 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
     /// <summary>Localized explicit action for opening the selected recent workspace.</summary>
     public string OpenRecentWorkspaceLabel => Copy.OpenRecentWorkspace;
 
+    /// <summary>Localized label for the explicit workspace backup action.</summary>
+    public string SaveWorkspaceSnapshotLabel => WorkspaceSnapshotCopy.For(Language).Save;
+
+    /// <summary>Localized, data-free status of the most recent explicit snapshot operation.</summary>
+    public string SnapshotStatus
+    {
+        get
+        {
+            if (_snapshotMessage is not { } message) return string.Empty;
+            var copy = WorkspaceSnapshotCopy.For(Language);
+            return message switch
+            {
+                SnapshotMessage.Saved => copy.Saved,
+                SnapshotMessage.Cancelled => copy.Cancelled,
+                SnapshotMessage.DestinationExists => copy.DestinationExists,
+                SnapshotMessage.DestinationNotAllowed => copy.DestinationNotAllowed,
+                _ => copy.Failed
+            };
+        }
+    }
+
     /// <summary>Whether a workspace owner is currently published.</summary>
     public bool IsWorkspaceOpen => _presentation.CaptureOwner().Session is not null;
 
@@ -164,6 +200,72 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
 
     /// <summary>Whether the latest workspace-opening command produced a safe failure.</summary>
     public bool HasOperationError => OperationError.HasValue;
+
+    private Task SaveWorkspaceSnapshotAsync(CancellationToken commandToken) =>
+        _operations.RunAsync(SaveWorkspaceSnapshotCoreAsync, commandToken,
+            (error, operation, token) => _uiDispatcher.Post(() =>
+            {
+                if (!_operations.CanApply(operation, token)) return;
+                _snapshotMessage = SnapshotMessage.Failed;
+                this.RaisePropertyChanged(nameof(SnapshotStatus));
+            }),
+            () =>
+            {
+                _snapshotMessage = null;
+                this.RaisePropertyChanged(nameof(SnapshotStatus));
+            });
+
+    private async Task SaveWorkspaceSnapshotCoreAsync(CancellationToken token, WorkspaceOperationSession operation)
+    {
+        var owner = _presentation.CaptureOwner();
+        if (owner.Session is null || !WorkspaceId.TryParse(owner.Session.Id, out var workspaceId)) return;
+        var copy = WorkspaceSnapshotCopy.For(Language);
+        string? destinationPath;
+        try
+        {
+            destinationPath = await _operations.PickFolderAsync(
+                async () => await PickWorkspaceSnapshotFile.Handle(new WorkspaceSnapshotPickerRequest(copy.PickerTitle, token)),
+                token, operation.Lifetime.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            if (_operations.CanApply(operation, CancellationToken.None) &&
+                _presentation.IsCurrent(owner.Session, owner.WorkspaceEpoch))
+                await SetSnapshotStatusAsync(operation, CancellationToken.None, SnapshotMessage.Cancelled).ConfigureAwait(false);
+            return;
+        }
+        if (!_operations.CanApply(operation, token) || !_presentation.IsCurrent(owner.Session, owner.WorkspaceEpoch)) return;
+        if (destinationPath is null)
+        {
+            await SetSnapshotStatusAsync(operation, token, SnapshotMessage.Cancelled).ConfigureAwait(false);
+            return;
+        }
+
+        var result = await _createWorkspaceSnapshot.ExecuteAsync(workspaceId,
+            owner.Session.SnapshotStore, destinationPath, token).ConfigureAwait(false);
+        if (!_operations.CanApply(operation, token) || !_presentation.IsCurrent(owner.Session, owner.WorkspaceEpoch)) return;
+        var status = result.Status switch
+        {
+            WorkspaceSnapshotStatus.Created => SnapshotMessage.Saved,
+            WorkspaceSnapshotStatus.DestinationExists => SnapshotMessage.DestinationExists,
+            WorkspaceSnapshotStatus.DestinationNotAllowed => SnapshotMessage.DestinationNotAllowed,
+            WorkspaceSnapshotStatus.Cancelled => null,
+            _ => SnapshotMessage.Failed
+        };
+        await SetSnapshotStatusAsync(operation, token, status).ConfigureAwait(false);
+    }
+
+    private async Task SetSnapshotStatusAsync(WorkspaceOperationSession? operation, CancellationToken token, SnapshotMessage? status)
+    {
+        await _uiDispatcher.InvokeAsync(() =>
+        {
+            if (operation is not null && !_operations.CanApply(operation, token)) return;
+            _snapshotMessage = status;
+            this.RaisePropertyChanged(nameof(SnapshotStatus));
+        }).ConfigureAwait(false);
+    }
+
+    private enum SnapshotMessage { Saved, Cancelled, DestinationExists, DestinationNotAllowed, Failed }
 
     /// <summary>Opens one explicit root through the UI-independent preparation use case.</summary>
     public Task OpenWorkspaceAsync(string root, CancellationToken cancellationToken = default) =>
@@ -237,6 +339,8 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
                         this.RaisePropertyChanged(nameof(WorkspaceHeader));
                         this.RaisePropertyChanged(nameof(IsWorkspaceOpen));
                         OperationError = null;
+                        _snapshotMessage = null;
+                        this.RaisePropertyChanged(nameof(SnapshotStatus));
                     }
                     finally { adopted!.Activate(); }
                 }

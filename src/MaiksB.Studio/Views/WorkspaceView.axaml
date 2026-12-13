@@ -10,6 +10,11 @@
             AutomationProperties.Name="{Binding OpenWorkspaceLabel}">
       <TextBlock Text="{Binding OpenWorkspaceLabel}" />
     </Button>
+    <Button x:Name="SaveWorkspaceSnapshotButton" Command="{Binding SaveWorkspaceSnapshotCommand}"
+            IsVisible="{Binding IsWorkspaceOpen}" AutomationProperties.Name="{Binding SaveWorkspaceSnapshotLabel}">
+      <TextBlock Text="{Binding SaveWorkspaceSnapshotLabel}" />
+    </Button>
+    <TextBlock x:Name="WorkspaceSnapshotStatus" Text="{Binding SnapshotStatus}" TextWrapping="Wrap" />
     <StackPanel IsVisible="{Binding HasRecentWorkspaces}" Spacing="2">
       <TextBlock Text="{Binding RecentWorkspacesLabel}" />
       <ComboBox x:Name="RecentWorkspaceSelector"
