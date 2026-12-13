@@ -4,6 +4,7 @@ using MaiksB.Studio.ViewModels;
 using MaiksB.Studio.Sources;
 using System.Reactive.Disposables;
 using Avalonia.Controls;
+using ReactiveUI;
 
 namespace MaiksB.Studio.Views;
 
