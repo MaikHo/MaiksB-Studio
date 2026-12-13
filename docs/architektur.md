@@ -52,7 +52,7 @@ sequenceDiagram
     participant Core as OpenBookmark
     participant VM as BookmarkVM
     participant Doc as DocumentVM
-    Note over Core: Identität aus Inhalt bilden; Workspace, Quelle, Pfad und Revision vergleichen
+    Note over Core: Identität aus Inhalt bilden, dann Workspace, Quelle, Pfad und Revision vergleichen
     alt Identität oder Pfad ungültig
         Core-->>VM: Unavailable, ohne Inhalt
     else Revision weicht ab
