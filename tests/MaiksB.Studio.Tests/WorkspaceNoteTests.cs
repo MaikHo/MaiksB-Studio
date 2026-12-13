@@ -71,6 +71,7 @@ public sealed class WorkspaceNoteTests
             Assert.Equal(first.CreatedAtUtc, edited.CreatedAtUtc);
             Assert.True(edited.UpdatedAtUtc >= edited.CreatedAtUtc);
             Assert.Equal("edited note", edited.Content);
+            Assert.Equal(1L, edited.Revision);
 
             Assert.Equal(NoteOperationStatus.Completed,
                 await operations.DeleteAsync(workspaceId, firstStore, second));
@@ -84,11 +85,13 @@ public sealed class WorkspaceNoteTests
             var afterRestart = Assert.Single((await operations.ListAsync(workspaceId, reopenedStore)).Notes);
             Assert.Equal(first.Id, afterRestart.Id);
             Assert.Equal("edited note", afterRestart.Content);
+            Assert.Equal(edited.Revision, afterRestart.Revision);
 
             await reopenedSession.RebuildIndexAsync();
             var afterIndexRebuild = Assert.Single((await operations.ListAsync(workspaceId, reopenedStore)).Notes);
             Assert.Equal(first.Id, afterIndexRebuild.Id);
             Assert.Equal("edited note", afterIndexRebuild.Content);
+            Assert.Equal(edited.Revision, afterIndexRebuild.Revision);
 
             var otherSession = await WorkspaceStore.OpenAsync(dataRoot, otherWorkspaceId);
             var otherStore = otherSession.Notes;
