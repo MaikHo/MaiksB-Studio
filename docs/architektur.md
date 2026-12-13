@@ -10,49 +10,58 @@ Die Referenz enthält Workspace, Quelle, relativen Pfad und die beim Speichern g
 
 ```mermaid
 sequenceDiagram
-    actor Person as Person
-    participant View as BookmarkView
-    participant VM as BookmarkViewModel
-    participant Core as OpenBookmark / BrowseSourceDocuments
-    participant Store as Workspace-Session
-    participant Source as MarkdownSourceBrowser
-    participant Doc as DocumentViewModel
-
-    Person->>View: Lesezeichen öffnen
-    View->>VM: OpenCommand
-    VM->>Core: Session, Workspace-ID, Referenz, aktueller Hostscope
-    Core->>Store: aktuelle Grants lesen
-    Store-->>Core: autoritative Grantliste
+    participant VM as BookmarkVM
+    participant Core as OpenBookmark
+    participant Store as Workspace
+    participant Source as SourceBrowser
+    VM->>Core: Referenz + aktueller Hostscope
+    Core->>Store: Grants für Workspace lesen
+    Store-->>Core: autoritative Grants
     Note over Core,Store: Workspace, aktiver Grant und Hostscope müssen passen
-    Core->>Store: Grant vor der ersten Liste frisch prüfen
-    Core->>Source: begrenzte Kandidatenliste für freigegebenen Root
-    Source-->>Core: relative Pfade, kein Dokumenttext
-    Core->>Store: Grant nach der ersten Liste erneut prüfen
-    alt Vollständige erste Liste ohne passenden Pfad
-        Core-->>VM: Missing, ohne Dokumentinhalt
-    else Unvollständige erste Liste ohne passenden Pfad
-        Core-->>VM: Unavailable, ohne Dokumentinhalt
-    else Mehr als ein passender Pfad
-        Core-->>VM: Ambiguous, ohne Dokumentinhalt
-    else Genau ein passender Pfad
-        Note over Core: Auch ein Treffer in einer unvollständigen Liste darf weiter geprüft werden
-        Core->>Store: Grant vor der zweiten Liste frisch prüfen
-        Core->>Source: Quelle erneut listen und Kandidat validieren
-        Source-->>Core: aktueller Kandidat, weiterhin ohne Dokumenttext
-        Core->>Store: Grant unmittelbar vor dem Lesen frisch prüfen
-        Core->>Source: genau den ausgewählten Kandidaten lesen
-        Source-->>Core: MarkdownDocument mit Inhalt
-        Core->>Store: Grant nach dem Lesen erneut prüfen
-        Note over Core: Core erzeugt die gelesene Identität/Revision aus dem Inhalt und vergleicht die gespeicherte Referenz
-        alt Identität oder Pfad ungültig
-            Core-->>VM: Unavailable, ohne Dokumentinhalt
-        else Revision weicht ab
-            Core-->>VM: Changed, ohne Dokumentinhalt
-        else Identität und Revision stimmen exakt
-            Core-->>VM: Opened mit Dokument
-            VM->>Doc: Dokument übernehmen, falls Auswahl und Workspace-Epoche aktuell
-        end
+    Core->>Store: Grant vor erster Liste frisch prüfen
+    Core->>Source: freigegebenen Root begrenzt listen
+    Source-->>Core: relative Pfade, kein Text
+    Core->>Store: Grant nach erster Liste erneut prüfen
+    alt Pfad fehlt, Liste vollständig
+        Core-->>VM: Missing, ohne Inhalt
+    else Pfad fehlt, Liste unvollständig
+        Core-->>VM: Unavailable, ohne Inhalt
+    else Mehrere Pfade passen
+        Core-->>VM: Ambiguous, ohne Inhalt
+    else Genau ein Pfad passt
+        Note over Core: Einzelner Treffer darf auch bei unvollständiger Liste weiter
     end
+```
+
+```mermaid
+sequenceDiagram
+    participant Core as BrowseCore
+    participant Store as Workspace
+    participant Source as SourceBrowser
+    Core->>Store: Grant vor zweiter Liste frisch prüfen
+    Core->>Source: Quelle erneut listen
+    Source-->>Core: Kandidat + Rootbindung, kein Text
+    Core->>Store: Grant direkt vor Lesen erneut prüfen
+    Core->>Source: exakt den relativen Pfad lesen
+    Source-->>Core: MarkdownDocument
+    Core->>Store: Grant nach Lesen erneut prüfen
+```
+
+```mermaid
+sequenceDiagram
+    participant Core as OpenBookmark
+    participant VM as BookmarkVM
+    participant Doc as DocumentVM
+    Note over Core: Identität aus Inhalt bilden; Workspace, Quelle, Pfad und Revision vergleichen
+    alt Identität oder Pfad ungültig
+        Core-->>VM: Unavailable, ohne Inhalt
+    else Revision weicht ab
+        Core-->>VM: Changed, ohne Inhalt
+    else Identität und Revision exakt gleich
+        Core-->>VM: Opened mit Dokument
+        VM->>Doc: übernehmen, wenn Auswahl und UI-Epoche aktuell
+    end
+    Note over Core,Doc: FTS wird nicht gelesen
 ```
 
 **Textalternative:** Die Oberfläche übergibt das ausgewählte Lesezeichen an das ViewModel. Core prüft Workspace, Hostscope und aktuellen Grant, lässt den begrenzten Quellenbrowser die freigegebene Quelle auflisten und prüft den Grant danach erneut. Fehlt der Pfad in einer vollständigen Liste, ist das Ergebnis `Missing`; fehlt er in einer unvollständigen Liste, ist es `Unavailable`. Ein einzelner Treffer darf auch aus einer unvollständigen Liste in den nächsten Prüfschritt gehen, mehrere Treffer bleiben `Ambiguous`. Vor der zweiten Liste prüft Core den Grant erneut; nach dieser Liste prüft es ihn unmittelbar vor dem Lesen und danach erneut. Der Quellenbrowser gibt nur den Text des ausgewählten Dokuments zurück. Core erzeugt aus diesem Inhalt die aktuelle Workspace-/Quellen-/Pfadidentität und Revision und vergleicht sie mit der gespeicherten Referenz. Nur bei exakter Übereinstimmung wird das Dokument über `DocumentViewModel` in die `DocumentView` übernommen, sofern Auswahl und Workspace-Epoche noch aktuell sind. Widerruf, fehlende Berechtigung, geänderte Revision, Abbruch und unsichere Ergebnisse liefern keinen neuen Dokumentinhalt.
