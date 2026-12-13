@@ -4,7 +4,9 @@
 **Prüfbasis:** `main` `324580892b7f76094acb929d89800999b3abe1f4`  
 **Scope:** ausschließlich die optional erfasste stabile Fundstelle einer lokalen Notiz.
 
-## Vorhandene Verträge
+> **Zeitbezug der folgenden Bestandsaufnahme:** Die Abschnitte „Vorhandene Verträge“, „Datenform des Schnitts“ und „Prüfverträge“ beschreiben den Ausgangsstand vor dem Schnitt aus PR #162. Aussagen wie „WorkspaceNote hat bislang nur …“ und „workspace.sqlite steht auf Schema 6“ sind historische Baseline-Aussagen, keine Beschreibung des implementierten PR-Heads. Der frühere Abschnitt „Stand dieses Schritts“ und die zugehörigen Testzahlen beziehen sich auf den zwischenzeitlichen Implementierungsstand und werden durch den aktuellen Nachweis am Ende ergänzt.
+
+## Vorhandene Verträge (Ausgangsstand vor PR #162)
 
 `BookmarkReference` enthält Workspace-ID, Source-ID, kanonischen relativen Pfad und die exakte kleingeschriebene SHA-256-Revision. `TryCapture` nimmt die Identität nur aus dem Ergebnis eines erfolgreichen Source-Document-Opens; der Wert ist ausdrücklich keine Berechtigung.
 
@@ -22,7 +24,7 @@ Die bereits geöffnete Identität wird nur nach erfolgreichem Öffnen an `Bookma
 
 PR #134 berührt Shell-Dateien, die für diesen Schnitt nicht nötig sind; der vorhandene Notes-Einstieg bleibt unberührt. PR #143 ist ein separater Avalonia-Upgrade-Kandidat; seine Änderungen werden nicht in diesen Branch übernommen und sind keine Produktvoraussetzung. Issue #157 ist ein separater sporadischer Headless-Befund zur Wiederöffnung eines Such-Lesezeichens, keine generelle Sperre des bestehenden Use Cases. Diese Arbeiten werden hier nicht verändert.
 
-## Datenform des Schnitts
+## Datenform des Schnitts (Ausgangsanforderung)
 
 Die optionale Referenz sollte ein Wert auf der Notiz sein, der ausschließlich aus `BookmarkReference.TryCapture` eines erfolgreich geöffneten, autorisierten Dokuments entsteht. In der SQLite-Zeile entspricht ihr Vorhandensein nullable Feldern für Workspace-ID, Source-ID, kanonischen relativen Pfad und Revision. Alle vier Felder sind gemeinsam entweder leer oder vollständig validiert. Die Workspace-ID wird mitgespeichert und beim Lesen mit der gebundenen Datenbank-ID verglichen. Keine absoluten Pfade, URLs, Grants oder FTS-Treffer übernehmen.
 
@@ -30,7 +32,7 @@ Die Workspace-Datenform verwendet Schema 7. Schema 6 wird in einer Transaktion m
 
 Der Notes-Befehl „Fundstelle erfassen/entfernen“ verwendet nur die aktuell gehaltene, validierte Referenz nach einem erfolgreichen Open. Er konstruiert sie nicht aus Vorschau, Notiztext, Suchindex oder Dateipfad. Öffnen einer Notizreferenz verwendet denselben `OpenBookmark`-Pfad wie Lesezeichen. Bei jedem Ergebnis außer `Opened` zeigt die Notes-Ansicht einen sicheren Status ohne Dokument und lässt die gespeicherte Referenz unverändert. Die Notiz bleibt unabhängig lesbar; der Standardexport bleibt ihr unveränderter Text.
 
-## Prüfverträge für den Code-Schnitt
+## Prüfverträge für den Code-Schnitt (ursprüngliche Akzeptanzbasis)
 
 - **Positiv:** nur Identität aus erfolgreich geöffnetem Dokument; Workspace-/Source-ID, relativer Pfad und exakte Revision bleiben gleich; Notiz bleibt nach Neustart, Snapshot und FTS-Rebuild lesbar. Eine unvollständige Liste mit genau einem passenden Kandidaten darf nach aktueller Grant-/Scopeprüfung zum gezielten Open fortfahren.
 - **Negativ:** Vorschau/fehlende Identität, falscher Workspace, Widerruf, geänderte Revision, fehlender oder mehrdeutiger Pfad und Persistenzfehler liefern kein Dokument und ändern keine Referenz. Ein fehlender Treffer ist bei unvollständiger Liste `Unavailable`, nicht `Missing`; ein exakter Kandidat darf gemäß bestehendem Vertrag trotzdem geöffnet werden.
@@ -45,7 +47,7 @@ Der Schnitt ist auf dem bestehenden Draft umgesetzt. `WorkspaceNote` hält eine 
 
 Schema 6→7 ist per validiertem Rollenvertrag und transaktionalem Tabellenumbau umgesetzt; alte Notizen behalten ID, Text, Zeitpunkte und Revision, alle Referenzfelder beginnen NULL. Snapshot- und synthetische Restoreprobe prüfen Referenzform, bewahren den Wert und aktivieren keinen alten Grant. Die neuen synthetischen Proben umfassen zwei konkurrierende Notizsnapshots, falschen Workspace, widerrufenen Grant, partielle Snapshotform, echtes Notes-Panel-Binden/Öffnen und Wiederöffnung nach Widerruf.
 
-Prüfungen in der isolierten Arbeitskopie auf Basis des PR-Heads `1d0af57ede170e013b14821ee2bd691bbfe6130f`, mit .NET SDK 10.0.404, bestehendem NuGet-Cache und normalem Dateisystem:
+Historischer Prüflauf in der isolierten Arbeitskopie auf Basis des früheren PR-Heads `1d0af57ede170e013b14821ee2bd691bbfe6130f`, mit .NET SDK 10.0.404, bestehendem NuGet-Cache und normalem Dateisystem (nicht der Nachweis für den aktuellen Head):
 
 - `dotnet restore MaiksB.Studio.sln --locked-mode` — erfolgreich.
 - `dotnet build MaiksB.Studio.sln -c Release --no-restore` — erfolgreich; bestehende Avalonia-Warnung AVLN3001 zur Runtime-Ladebarkeit von MainWindow blieb bestehen.
@@ -53,3 +55,17 @@ Prüfungen in der isolierten Arbeitskopie auf Basis des PR-Heads `1d0af57ede170e
 - `dotnet test tests/MaiksB.Studio.Core.Tests/MaiksB.Studio.Core.Tests.csproj -c Release --no-restore` — 120/120 bestanden.
 
 Nicht geprüft wurden native Desktopoberfläche/Barrierefreiheit und die vollständige plattformübergreifende CI-Matrix. Die Testprobe für Restore bleibt ein synthetisches Testfixture, kein Produkt-Restore. Standard-Markdown-Export wurde in der vorhandenen Notes-Testgruppe mitgeprüft.
+
+## Defensive Persistenzinvarianten im Follow-up
+
+Der aktuelle Follow-up auf `dfa8dd994466921ea8133008369bace999d6053d` schließt zwei Persistenzlücken, ohne den Notes-Einstieg oder das Datenformat zu ändern. `CreateNoteAsync` akzeptiert nur ungebundene neue Notizen; die Referenz wird später ausschließlich über die explizite Bindungsaktion gesetzt. Bei `UpdateNoteAsync` wird der tatsächlich gespeicherte Referenzwert innerhalb derselben unmittelbaren SQLite-Schreibtransaktion gelesen und zur Entscheidung über eine neue Bindung verwendet. Der Aufrufersnapshot liefert weiterhin die ID und Revision für den Compare-and-Swap, ist aber keine Autorität über den Referenzzustand. Eine unveränderte historische Referenz darf daher auch nach Grant-Widerruf zusammen mit einer Textänderung erhalten bleiben; eine neue Bindung prüft weiterhin Workspace und aktuellen Grant, und das ausdrückliche Entfernen bleibt möglich. CAS und Transaktionsgrenzen bleiben bestehen.
+
+Die aktuelle gezielte Integration prüft gebundene Neuanlage wird abgewiesen und erzeugt keine Zeile, legitime explizite Bindung, Textpflege nach Widerruf bei Erhalt der gespeicherten Referenz, explizites Entfernen sowie Konflikt einer veralteten konkurrierenden Revision. Die Probe zur Textpflege verwendet einen Vergleichssnapshot ohne Referenz bei gleicher ID/Revision, um die Persistenzregel unabhängig von Caller-Metadaten zu belegen. Der Persistenztest verwendet ausschließlich synthetische IDs, Pfade und Text. Es wurden keine Produktdaten oder Sicherheitsfehler reproduziert.
+
+**Aktueller Prüfnachweis:** Basis-Commit `dfa8dd994466921ea8133008369bace999d6053d` plus genau diese drei geänderten Dateien; .NET SDK 10.0.404, vorhandener NuGet-Cache, `DOTNET_CLI_TELEMETRY_OPTOUT=1`, `DOTNET_NOLOGO=1` und `AVALONIA_TELEMETRY_OPTOUT=1`. Vor Restore/Build waren 6.259.372.032 normale Dateispeicher-Bytes und 518.580 Inodes frei; nach den Tests 5.893.824.512 Bytes und 517.835 Inodes; nach gezieltem Entfernen der eigenen Release-`bin`/`obj`-Ausgaben 6.259.351.552 Bytes und 518.576 Inodes. Der NuGet-Paketcache lag unter `/workspace/.maiksb-tools/.nuget/packages`; Restore, Build und Tests nutzten normales Overlay-Dateisystem, nicht `/dev/shm`.
+
+- `dotnet restore MaiksB.Studio.sln --locked-mode` — Exit 0.
+- `dotnet build MaiksB.Studio.sln -c Release --no-restore` — Exit 0; eine bestehende Avalonia-Warnung AVLN3001 zu `MainWindow.axaml`, null Fehler.
+- Gezielter Release-Test mit `FullyQualifiedName~WorkspaceNoteReferenceTests|FullyQualifiedName~WorkspaceNoteTests|FullyQualifiedName~NotesSourceReferenceHeadlessTests|FullyQualifiedName~NotesDesktopEntryHeadlessTests|FullyQualifiedName~WorkspaceSnapshotTests|FullyQualifiedName~WorkspaceRestoreProbeTests` — 23/23 bestanden. Darin liegen die neuen Persistenzinvarianten, CAS-Konkurrenzprobe und der bestehende Headless-Notes-Einstieg.
+
+Native Desktop-GUI, Accessibility und die vollständige plattformübergreifende CI-Matrix bleiben außerhalb dieses Headless-Laufs.
