@@ -1,5 +1,6 @@
 using Microsoft.Data.Sqlite;
 using MaiksB.Studio.Core.Bookmarks;
+using MaiksB.Studio.Core.Notes;
 using MaiksB.Studio.Core.Sources;
 using MaiksB.Studio.Core.Workspaces;
 
@@ -90,6 +91,97 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
         return removed;
     }
 
+    internal Task CreateNoteAsync(WorkspaceNote note, CancellationToken cancellationToken) => Task.Run(() =>
+    {
+        ArgumentNullException.ThrowIfNull(note);
+        ValidateNote(note);
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        try
+        {
+            using var command = connection.CreateCommand(); command.Transaction = transaction;
+            command.CommandText = "INSERT INTO notes(note_id,content,created_utc_ticks,updated_utc_ticks,revision) VALUES($id,$content,$created,$updated,$revision);";
+            BindNote(command, note);
+            command.ExecuteNonQuery();
+            cancellationToken.ThrowIfCancellationRequested();
+            transaction.Commit();
+        }
+        catch { transaction.Rollback(); throw; }
+    }, cancellationToken);
+
+    internal WorkspaceNote? GetNote(string noteId, CancellationToken cancellationToken, Action? afterRead = null)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        using var connection = database.Open(); using var command = connection.CreateCommand();
+        command.CommandText = "SELECT note_id,content,created_utc_ticks,updated_utc_ticks,revision FROM notes WHERE note_id=$id;";
+        command.Parameters.AddWithValue("$id", noteId);
+        using var reader = command.ExecuteReader();
+        var hasNote = reader.Read();
+        afterRead?.Invoke();
+        cancellationToken.ThrowIfCancellationRequested();
+        return hasNote ? ReadNote(reader) : null;
+    }
+
+    internal IReadOnlyList<WorkspaceNote> ListNotes(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        using var connection = database.Open(); using var command = connection.CreateCommand();
+        command.CommandText = "SELECT note_id,content,created_utc_ticks,updated_utc_ticks,revision FROM notes ORDER BY created_utc_ticks,note_id;";
+        using var reader = command.ExecuteReader();
+        var notes = new List<WorkspaceNote>();
+        while (reader.Read())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            notes.Add(ReadNote(reader));
+        }
+        return notes;
+    }
+
+    internal Task<bool> UpdateNoteAsync(WorkspaceNote note, WorkspaceNote expectedSnapshot,
+        CancellationToken cancellationToken) => Task.Run(() =>
+    {
+        ArgumentNullException.ThrowIfNull(note);
+        ArgumentNullException.ThrowIfNull(expectedSnapshot);
+        ValidateNote(note);
+        if (!string.Equals(note.Id, expectedSnapshot.Id, StringComparison.Ordinal) ||
+            note.CreatedAtUtc != expectedSnapshot.CreatedAtUtc || expectedSnapshot.Revision < 0 ||
+            note.Revision != checked(expectedSnapshot.Revision + 1))
+            throw new ArgumentException("Der Notiz-Snapshot passt nicht zur Schreibvorbedingung.", nameof(note));
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        try
+        {
+            using var command = connection.CreateCommand(); command.Transaction = transaction;
+            command.CommandText = "UPDATE notes SET content=$content,updated_utc_ticks=$updated,revision=$revision WHERE note_id=$expectedId AND revision=$expectedRevision;";
+            BindNote(command, note);
+            command.Parameters.AddWithValue("$expectedId", expectedSnapshot.Id);
+            command.Parameters.AddWithValue("$expectedRevision", expectedSnapshot.Revision);
+            var updated = command.ExecuteNonQuery() == 1;
+            cancellationToken.ThrowIfCancellationRequested();
+            transaction.Commit();
+            return updated;
+        }
+        catch { transaction.Rollback(); throw; }
+    }, cancellationToken);
+
+    internal Task<bool> DeleteNoteAsync(WorkspaceNote snapshot,
+        CancellationToken cancellationToken) => Task.Run(() =>
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+        if (!IsNoteId(snapshot.Id) || snapshot.Revision < 0)
+            throw new ArgumentException("Ungültige Notiz-ID oder Revision.", nameof(snapshot));
+        cancellationToken.ThrowIfCancellationRequested();
+        using var connection = database.Open(); using var transaction = connection.BeginTransaction(deferred: false);
+        using var command = connection.CreateCommand(); command.Transaction = transaction;
+        command.CommandText = "DELETE FROM notes WHERE note_id=$id AND revision=$revision;";
+        command.Parameters.AddWithValue("$id", snapshot.Id);
+        command.Parameters.AddWithValue("$revision", snapshot.Revision);
+        var removed = command.ExecuteNonQuery() == 1;
+        cancellationToken.ThrowIfCancellationRequested();
+        transaction.Commit();
+        return removed;
+    }, cancellationToken);
+
     internal Task WriteAsync(Action<WorkspaceWriteSession> write, CancellationToken cancellationToken) => Task.Run(() =>
     {
         ArgumentNullException.ThrowIfNull(write);
@@ -113,6 +205,33 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
         command.Parameters.AddWithValue("$key", key); command.Parameters.AddWithValue("$value", value);
         command.ExecuteNonQuery();
     }
+
+    private static void BindNote(SqliteCommand command, WorkspaceNote note)
+    {
+        command.Parameters.AddWithValue("$id", note.Id);
+        command.Parameters.AddWithValue("$content", note.Content);
+        command.Parameters.AddWithValue("$created", note.CreatedAtUtc.UtcTicks);
+        command.Parameters.AddWithValue("$updated", note.UpdatedAtUtc.UtcTicks);
+        command.Parameters.AddWithValue("$revision", note.Revision);
+    }
+
+    private static WorkspaceNote ReadNote(SqliteDataReader reader)
+    {
+        if (!WorkspaceNote.TryCreateStored(reader.GetString(0), reader.GetString(1), reader.GetInt64(2),
+                reader.GetInt64(3), reader.GetInt64(4), out var note))
+            throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält eine ungültige Notiz.");
+        return note!;
+    }
+
+    private static void ValidateNote(WorkspaceNote note)
+    {
+        if (!WorkspaceNote.TryCreateStored(note.Id, note.Content, note.CreatedAtUtc.UtcTicks,
+                note.UpdatedAtUtc.UtcTicks, note.Revision, out _))
+            throw new ArgumentException("Ungültige Notiz.", nameof(note));
+    }
+
+    private static bool IsNoteId(string? noteId) => Guid.TryParseExact(noteId, "N", out var parsed) &&
+        string.Equals(parsed.ToString("N"), noteId, StringComparison.Ordinal);
 
     internal (string Root, bool Existed) BeginGrant(string sourceId, string root, int maxSources,
         CancellationToken cancellationToken)
@@ -198,14 +317,14 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
         return ids;
     }
 
-    internal IReadOnlyList<MaiksB.Studio.Core.Sources.SourceGrant> GetGrants(CancellationToken cancellationToken) =>
-        ReadGrants(includeDisabled: true, cancellationToken);
+    internal IReadOnlyList<MaiksB.Studio.Core.Sources.SourceGrant> GetGrants(CancellationToken cancellationToken,
+        Action? afterRead = null) => ReadGrants(includeDisabled: true, cancellationToken, afterRead);
 
     internal IReadOnlyList<MaiksB.Studio.Core.Sources.SourceGrant> GetEnabledGrants(CancellationToken cancellationToken) =>
-        ReadGrants(includeDisabled: false, cancellationToken);
+        ReadGrants(includeDisabled: false, cancellationToken, afterRead: null);
 
     private IReadOnlyList<MaiksB.Studio.Core.Sources.SourceGrant> ReadGrants(bool includeDisabled,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, Action? afterRead)
     {
         cancellationToken.ThrowIfCancellationRequested();
         using var connection = database.Open(); using var command = connection.CreateCommand();
@@ -215,6 +334,7 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
         using var reader = command.ExecuteReader(); var grants = new List<MaiksB.Studio.Core.Sources.SourceGrant>();
         while (reader.Read())
         {
+            afterRead?.Invoke();
             cancellationToken.ThrowIfCancellationRequested();
             grants.Add(new(reader.GetString(0), reader.GetString(1), reader.GetInt32(2) == 1));
         }

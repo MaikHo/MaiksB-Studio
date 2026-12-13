@@ -18,6 +18,7 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
     private readonly WorkspaceOperationLifecycle _operations;
     private readonly IUiDispatcher _uiDispatcher;
     private readonly Action<WorkspaceOpenPresentation> _applyWorkspaceAdoption;
+    private Func<bool> _canSwitchWorkspace = () => true;
     private readonly object _openGate = new();
     private readonly ObservableCollection<RecentWorkspaceEntry> _recentWorkspaceItems = [];
     private readonly ReadOnlyObservableCollection<RecentWorkspaceEntry> _recentWorkspaces;
@@ -84,6 +85,10 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
 
     /// <summary>The single window lifecycle instance shared with the other presentation modules.</summary>
     internal WorkspaceOperationLifecycle Operations => _operations;
+
+    /// <summary>Installs the notes editor precondition without adding another workspace service.</summary>
+    internal void SetWorkspaceSwitchGuard(Func<bool> canSwitchWorkspace) =>
+        _canSwitchWorkspace = canSwitchWorkspace ?? throw new ArgumentNullException(nameof(canSwitchWorkspace));
 
     /// <summary>The window owner for the current session, resources, and local scope projections.</summary>
     internal WorkspacePresentationContext Presentation => _presentation;
@@ -166,6 +171,7 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
 
     private Task OpenWorkspaceFromPickerAsync(CancellationToken commandToken) => _operations.RunAsync(async (token, session) =>
     {
+        if (!await _uiDispatcher.InvokeAsync(_canSwitchWorkspace)) return;
         var folder = await _operations.PickFolderAsync(
             async () => await PickFolder.Handle(new WorkspacePickerRequest(token)), token, session.Token);
         token.ThrowIfCancellationRequested();
@@ -182,6 +188,7 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
     private async Task OpenWorkspaceCoreAsync(string root, CancellationToken cancellationToken,
         WorkspaceOperationSession? operationSession)
     {
+        if (!await _uiDispatcher.InvokeAsync(_canSwitchWorkspace).ConfigureAwait(false)) return;
         int openAttempt;
         lock (_openGate) openAttempt = ++_openAttempt;
         await using var preparation = await _openWorkspace.PrepareAsync(root, cancellationToken).ConfigureAwait(false);
@@ -199,6 +206,10 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
                 lock (_openGate)
                 {
                     if (openAttempt != _openAttempt || !_operations.CanApply(operationSession, cancellationToken)) return;
+                    if (!_canSwitchWorkspace())
+                    {
+                        return;
+                    }
                     var resources = preparation.TransferResources();
                     transferred = resources;
                     var adoption = _presentation.AdoptWorkspace(resources.Session, resources,

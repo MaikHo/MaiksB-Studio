@@ -3,11 +3,12 @@ using MaiksB.Studio.Core.Workspaces;
 using MaiksB.Studio.Core.Sources;
 using MaiksB.Studio.Core.Search;
 using MaiksB.Studio.Core.Bookmarks;
+using MaiksB.Studio.Core.Notes;
 
 namespace MaiksB.Studio.Persistence;
 
 /// <summary>Small local store with separate authoritative workspace and rebuildable index files.</summary>
-internal sealed class WorkspaceStore : IWorkspaceSession, IWorkspaceSnapshotStore, IWorkspaceIndexWriteRetirement
+internal sealed class WorkspaceStore : IWorkspaceSession, IWorkspaceNoteStore, IWorkspaceNoteMarkdownExportStore, IWorkspaceSnapshotStore, IWorkspaceIndexWriteRetirement
 {
     private const int MaxSourcesPerWorkspace = 512;
     private readonly WorkspaceDatabaseFiles _databases;
@@ -17,6 +18,10 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IWorkspaceSnapshotStor
     private readonly WorkspaceIndexWriteAdmission _indexWriteAdmission = new();
 
     internal Func<CancellationToken, Task>? SearchQueryCompletedOverride { get; set; }
+    internal Action? NoteExportReadCheckpointOverride { get; set; }
+    internal Action? NoteExportGrantReadCheckpointOverride { get; set; }
+    internal Action? NoteExportStagedCheckpointOverride { get; set; }
+    internal Action? NoteExportCleanupCheckpointOverride { get; set; }
 
     private WorkspaceStore(WorkspaceDatabaseFiles databases, WorkspaceId workspaceId)
     {
@@ -29,7 +34,47 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IWorkspaceSnapshotStor
     /// <summary>Opaque identity of the workspace to which this store is bound.</summary>
     public string Id => _workspaceId.Value;
 
+    /// <summary>Opaque identity of the workspace represented by the notes capability.</summary>
+    public string WorkspaceId => Id;
+
+    /// <summary>Returns the note capability bound to this authoritative workspace store.</summary>
+    public IWorkspaceNoteStore Notes => this;
+
+    /// <summary>Returns the Markdown export capability bound to this workspace.</summary>
+    public IWorkspaceNoteMarkdownExportStore NoteMarkdownExport => this;
+
     string IWorkspaceSnapshotStore.WorkspaceId => Id;
+
+    string IWorkspaceNoteMarkdownExportStore.WorkspaceId => Id;
+
+    Task<WorkspaceNoteMarkdownExportResult> IWorkspaceNoteMarkdownExportStore.ExportAsync(string workspaceId,
+        string noteId, string destinationPath, CancellationToken cancellationToken) => Task.Run(() =>
+    {
+        if (!string.Equals(workspaceId, Id, StringComparison.Ordinal))
+            return new WorkspaceNoteMarkdownExportResult(WorkspaceNoteMarkdownExportStatus.WorkspaceMismatch);
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var note = _values.GetNote(noteId, cancellationToken, NoteExportReadCheckpointOverride);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (note is null) return new WorkspaceNoteMarkdownExportResult(WorkspaceNoteMarkdownExportStatus.NoteNotFound);
+
+            var grants = _values.GetGrants(cancellationToken, NoteExportGrantReadCheckpointOverride);
+            cancellationToken.ThrowIfCancellationRequested();
+            return _databases.ExportWorkspaceNoteMarkdown(note, destinationPath, grants, cancellationToken,
+                NoteExportStagedCheckpointOverride, NoteExportCleanupCheckpointOverride);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return new WorkspaceNoteMarkdownExportResult(WorkspaceNoteMarkdownExportStatus.Cancelled);
+        }
+        catch (Exception exception) when (exception is WorkspacePersistenceException or SqliteException or
+                                               IOException or UnauthorizedAccessException or NotSupportedException or
+                                               System.Security.SecurityException)
+        {
+            return new WorkspaceNoteMarkdownExportResult(WorkspaceNoteMarkdownExportStatus.Failed);
+        }
+    }, CancellationToken.None);
 
     Task<WorkspaceSnapshotResult> IWorkspaceSnapshotStore.CreateSnapshotAsync(string workspaceId,
         string destinationPath, CancellationToken cancellationToken) => Task.Run(() =>
@@ -80,6 +125,48 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IWorkspaceSnapshotStor
         catch (WorkspaceDatabaseException) { throw; }
         catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
     }, cancellationToken);
+
+    /// <summary>Creates one independent note in this workspace's authoritative file.</summary>
+    public async Task CreateNoteAsync(WorkspaceNote note, CancellationToken cancellationToken = default)
+    {
+        try { await _values.CreateNoteAsync(note, cancellationToken).ConfigureAwait(false); }
+        catch (WorkspaceDatabaseException) { throw; }
+        catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
+    }
+
+    /// <summary>Reads one note from this workspace's authoritative file.</summary>
+    public Task<WorkspaceNote?> GetNoteAsync(string noteId, CancellationToken cancellationToken = default) => Task.Run(() =>
+    {
+        try { return _values.GetNote(noteId, cancellationToken); }
+        catch (WorkspaceDatabaseException) { throw; }
+        catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
+    }, cancellationToken);
+
+    /// <summary>Lists notes stored for this workspace.</summary>
+    public Task<IReadOnlyList<WorkspaceNote>> ListNotesAsync(CancellationToken cancellationToken = default) => Task.Run<IReadOnlyList<WorkspaceNote>>(() =>
+    {
+        try { return _values.ListNotes(cancellationToken); }
+        catch (WorkspaceDatabaseException) { throw; }
+        catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
+    }, cancellationToken);
+
+    /// <summary>Atomically updates a note when its persisted revision matches the supplied precondition.</summary>
+    public async Task<bool> UpdateNoteAsync(WorkspaceNote note, WorkspaceNote expectedSnapshot,
+        CancellationToken cancellationToken = default)
+    {
+        try { return await _values.UpdateNoteAsync(note, expectedSnapshot, cancellationToken).ConfigureAwait(false); }
+        catch (WorkspaceDatabaseException) { throw; }
+        catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
+    }
+
+    /// <summary>Atomically deletes a note when its persisted revision matches the supplied precondition.</summary>
+    public async Task<bool> DeleteNoteAsync(WorkspaceNote snapshot,
+        CancellationToken cancellationToken = default)
+    {
+        try { return await _values.DeleteNoteAsync(snapshot, cancellationToken).ConfigureAwait(false); }
+        catch (WorkspaceDatabaseException) { throw; }
+        catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
+    }
 
     /// <summary>Executes caller writes atomically in the authoritative file; exceptions roll back.</summary>
     public Task WriteAsync(Action<MaiksB.Studio.Persistence.WorkspaceWriteSession> write, CancellationToken cancellationToken = default) =>

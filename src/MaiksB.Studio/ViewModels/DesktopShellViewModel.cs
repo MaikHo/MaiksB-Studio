@@ -8,11 +8,12 @@ public sealed class DesktopShellViewModel : ReactiveObject
 {
     private DesktopThemeMode _themeMode = DesktopThemeMode.System;
     private bool _isLocalProviderPanelOpen;
+    private bool _isNotesPanelOpen;
 
     /// <summary>Composes the feature modules used by the desktop shell.</summary>
     public DesktopShellViewModel(WorkspaceViewModel workspace, SearchViewModel search,
         SourceManagerViewModel sources, DocumentViewModel document, BookmarkViewModel? bookmarks = null,
-        LocalModelProviderViewModel? localProviders = null)
+        LocalModelProviderViewModel? localProviders = null, NotesViewModel? notes = null)
     {
         Workspace = workspace ?? throw new ArgumentNullException(nameof(workspace));
         Search = search ?? throw new ArgumentNullException(nameof(search));
@@ -20,11 +21,21 @@ public sealed class DesktopShellViewModel : ReactiveObject
         Document = document ?? throw new ArgumentNullException(nameof(document));
         Bookmarks = bookmarks;
         LocalProviders = localProviders;
-        Setup = new WorkspaceSetupViewModel(Workspace, () => IsLocalProviderPanelOpen = false);
+        Notes = notes;
+        Setup = new WorkspaceSetupViewModel(Workspace, () =>
+        {
+            IsLocalProviderPanelOpen = false;
+            IsNotesPanelOpen = false;
+        });
         ToggleLocalProviderPanelCommand = ReactiveCommand.Create(
             () => { IsLocalProviderPanelOpen = !IsLocalProviderPanelOpen; },
             this.WhenAnyValue(shell => shell.Setup.IsClosed, shell => shell.HasLocalProviders,
                 (isClosed, hasProviders) => isClosed && hasProviders));
+        ToggleNotesPanelCommand = ReactiveCommand.Create(() =>
+        {
+            IsNotesPanelOpen = !IsNotesPanelOpen;
+        }, this.WhenAnyValue(shell => shell.Setup.IsClosed, shell => shell.HasNotes,
+            (isClosed, hasNotes) => isClosed && hasNotes));
     }
 
     /// <summary>Workspace module composed into the shell.</summary>
@@ -41,11 +52,20 @@ public sealed class DesktopShellViewModel : ReactiveObject
     /// <summary>Optional local-provider feature explicitly composed by the production desktop root.</summary>
     public LocalModelProviderViewModel? LocalProviders { get; }
 
+    /// <summary>Workspace-bound notes feature explicitly composed by the production desktop root.</summary>
+    public NotesViewModel? Notes { get; }
+
     /// <summary>Whether the composed local-provider panel can be opened from the shell.</summary>
     public bool HasLocalProviders => LocalProviders is not null;
 
+    /// <summary>Whether the composed notes feature can be opened from the shell.</summary>
+    public bool HasNotes => Notes is not null;
+
     /// <summary>Explicitly opens or closes the local-provider panel without starting a provider request.</summary>
     public ReactiveCommand<Unit, Unit> ToggleLocalProviderPanelCommand { get; }
+
+    /// <summary>Explicitly opens or closes the workspace notes panel.</summary>
+    public ReactiveCommand<Unit, Unit> ToggleNotesPanelCommand { get; }
 
     /// <summary>Controls visibility of the local-provider panel.</summary>
     public bool IsLocalProviderPanelOpen
@@ -55,7 +75,20 @@ public sealed class DesktopShellViewModel : ReactiveObject
         {
             if (_isLocalProviderPanelOpen == value) return;
             this.RaiseAndSetIfChanged(ref _isLocalProviderPanelOpen, value);
-            if (!value) LocalProviders?.CancelPendingOperation();
+            if (value) IsNotesPanelOpen = false;
+            else LocalProviders?.CancelPendingOperation();
+        }
+    }
+
+    /// <summary>Controls visibility of the workspace notes panel.</summary>
+    public bool IsNotesPanelOpen
+    {
+        get => _isNotesPanelOpen;
+        set
+        {
+            if (_isNotesPanelOpen == value) return;
+            this.RaiseAndSetIfChanged(ref _isNotesPanelOpen, value);
+            if (value) IsLocalProviderPanelOpen = false;
         }
     }
 
