@@ -69,13 +69,13 @@ public sealed class NotesWorkspaceSwitchSerializationHeadlessTests
             await WaitForCanExecute(workspace.OpenWorkspaceCommand, expected: false);
 
             Assert.True(operations.IsBusy);
-            Assert.False(workspace.OpenWorkspaceCommand.CanExecute(Unit.Default));
+            Assert.False(((System.Windows.Input.ICommand)workspace.OpenWorkspaceCommand).CanExecute(Unit.Default));
 
             gate.ReleaseCapturedSnapshot();
             await refreshTask.WaitAsync(TimeSpan.FromSeconds(10));
             refreshTask = null;
             await WaitForCanExecute(workspace.OpenWorkspaceCommand, expected: true);
-            Assert.True(workspace.OpenWorkspaceCommand.CanExecute(Unit.Default));
+            Assert.True(((System.Windows.Input.ICommand)workspace.OpenWorkspaceCommand).CanExecute(Unit.Default));
             Assert.Equal("marker from workspace A", Assert.Single(notes.Notes).Content);
             Assert.Equal(0, sessionFactory.NoteWrites - writesBeforeRefresh);
 
