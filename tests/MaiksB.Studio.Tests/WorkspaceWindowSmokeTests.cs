@@ -247,7 +247,7 @@ public sealed class WorkspaceWindowSmokeTests
         using var workspaceRoot = new TemporaryDirectory();
         using var outputRoot = new TemporaryDirectory();
         var destination = Path.Combine(outputRoot.Path, "selected-backup.sqlite");
-        var modules = WorkspaceViewModelFixture.Create(resourcesFactory: new EmptyWorkspaceResourcesFactory());
+        var modules = WorkspaceViewModelFixture.Create();
         var window = new MainWindow(modules.Workspace, modules.Search, modules.Document, modules.SourceManager);
         var view = window.FindControl<WorkspaceView>("WorkspaceSelectionView")!;
         var nextSelection = (string?)null;
