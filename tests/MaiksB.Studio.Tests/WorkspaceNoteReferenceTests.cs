@@ -64,7 +64,12 @@ public sealed class WorkspaceNoteReferenceTests
             var snapshot = Path.Combine(output, "reference-snapshot.sqlite");
             Assert.Equal(WorkspaceSnapshotStatus.Created,
                 (await new CreateWorkspaceSnapshot().ExecuteAsync(id, (IWorkspaceSnapshotStore)store, snapshot)).Status);
-            using var snapshotConnection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = snapshot, Mode = SqliteOpenMode.ReadOnly }.ToString());
+            using var snapshotConnection = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = snapshot,
+                Mode = SqliteOpenMode.ReadOnly,
+                Pooling = false
+            }.ToString());
             snapshotConnection.Open();
             using var command = snapshotConnection.CreateCommand();
             command.CommandText = "SELECT source_workspace_id,source_id,source_relative_path,source_revision,revision FROM notes WHERE note_id=$id;";
@@ -79,7 +84,11 @@ public sealed class WorkspaceNoteReferenceTests
 
             var malformed = Path.Combine(output, "partial-reference.sqlite");
             File.Copy(snapshot, malformed);
-            using (var malformedConnection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = malformed }.ToString()))
+            using (var malformedConnection = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = malformed,
+                Pooling = false
+            }.ToString()))
             {
                 malformedConnection.Open();
                 using var malformedCommand = malformedConnection.CreateCommand();
