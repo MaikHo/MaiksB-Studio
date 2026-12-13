@@ -22,6 +22,7 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IWorkspaceNoteStore, I
     internal Action? NoteExportGrantReadCheckpointOverride { get; set; }
     internal Action? NoteExportStagedCheckpointOverride { get; set; }
     internal Action? NoteExportCleanupCheckpointOverride { get; set; }
+    internal Action? SnapshotValidatedCheckpointOverride { get; set; }
 
     private WorkspaceStore(WorkspaceDatabaseFiles databases, WorkspaceId workspaceId)
     {
@@ -83,7 +84,8 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IWorkspaceNoteStore, I
             return new WorkspaceSnapshotResult(WorkspaceSnapshotStatus.WorkspaceMismatch);
         if (cancellationToken.IsCancellationRequested)
             return new WorkspaceSnapshotResult(WorkspaceSnapshotStatus.Cancelled);
-        return _databases.CreateWorkspaceSnapshot(destinationPath, cancellationToken);
+        return _databases.CreateWorkspaceSnapshot(destinationPath, cancellationToken,
+            SnapshotValidatedCheckpointOverride);
     }, CancellationToken.None);
 
     /// <summary>Opens or creates files under an explicit local data root and opaque ID.</summary>
