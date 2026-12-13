@@ -134,6 +134,45 @@ public sealed class BookmarkViewModel : ReactiveObject, IActivatableViewModel
         this.RaisePropertyChanged(nameof(CanSave));
     }
 
+    internal BookmarkReference? CaptureCurrentReference()
+    {
+        var owner = _presentation.CaptureOwner();
+        var reference = _currentReference;
+        return owner.Session is not null && reference is not null &&
+            string.Equals(reference.WorkspaceId.Value, owner.Session.Id, StringComparison.Ordinal) &&
+            _presentation.CaptureOpenScope().Any(grant => grant.IsEnabled && grant.SourceId == reference.SourceId)
+            ? reference : null;
+    }
+
+    internal async Task<OpenBookmarkResult> OpenNoteReferenceAsync(BookmarkReference reference,
+        CancellationToken cancellationToken)
+    {
+        var owner = _presentation.CaptureOwner();
+        if (owner.Session is null || owner.Resources is null ||
+            !string.Equals(owner.Session.Id, reference.WorkspaceId.Value, StringComparison.Ordinal))
+            return new OpenBookmarkResult(OpenBookmarkStatus.WorkspaceMismatch);
+        var result = await _openBookmark.ExecuteAsync(owner.Session, owner.Session.Id, reference,
+            _presentation.CaptureOpenScope(), cancellationToken).ConfigureAwait(false);
+        if (result.Status == OpenBookmarkStatus.Cancelled || cancellationToken.IsCancellationRequested) return result;
+        await _dispatcher.InvokeAsync(() =>
+        {
+            var current = _presentation.CaptureOwner();
+            if (!ReferenceEquals(current.Session, owner.Session) || current.WorkspaceEpoch != owner.WorkspaceEpoch) return;
+            if (result.Status == OpenBookmarkStatus.Opened && result.Document is { } document)
+            {
+                _presentDocument(reference, document);
+                _currentReference = reference;
+            }
+            else
+            {
+                _presentDocument(reference, null);
+                if (_currentReference == reference) _currentReference = null;
+            }
+            this.RaisePropertyChanged(nameof(CanSave));
+        }).ConfigureAwait(false);
+        return result;
+    }
+
     internal void ApplyWorkspaceAdoption()
     {
         Items.Clear();

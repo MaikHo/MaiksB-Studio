@@ -1,4 +1,5 @@
 using MaiksB.Studio.Core.Workspaces;
+using MaiksB.Studio.Core.Bookmarks;
 
 namespace MaiksB.Studio.Core.Notes;
 
@@ -61,6 +62,23 @@ public sealed class NoteOperations
         var updated = await session.UpdateNoteAsync(replacement, snapshot, cancellationToken).ConfigureAwait(false);
         return updated
             ? new NoteUpdateResult(NoteOperationStatus.Completed, replacement)
+            : new NoteUpdateResult(NoteOperationStatus.Conflict, null);
+    }
+
+    /// <summary>Sets or clears an explicitly supplied source reference with the note revision CAS.</summary>
+    public async Task<NoteUpdateResult> SetSourceReferenceAsync(WorkspaceId activeWorkspace,
+        IWorkspaceNoteStore session, WorkspaceNote snapshot, BookmarkReference? reference,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(snapshot);
+        if (!WorkspaceMatches(activeWorkspace, session) ||
+            (reference is not null && reference.WorkspaceId != activeWorkspace))
+            return new NoteUpdateResult(NoteOperationStatus.WorkspaceMismatch, null);
+        if (!IsNoteId(snapshot.Id)) return new NoteUpdateResult(NoteOperationStatus.NotFound, null);
+        var replacement = snapshot.WithSourceReference(reference);
+        var updated = await session.UpdateNoteAsync(replacement, snapshot, cancellationToken).ConfigureAwait(false);
+        return updated ? new NoteUpdateResult(NoteOperationStatus.Completed, replacement)
             : new NoteUpdateResult(NoteOperationStatus.Conflict, null);
     }
 
