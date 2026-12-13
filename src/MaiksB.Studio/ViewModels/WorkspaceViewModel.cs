@@ -243,13 +243,19 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
 
         var result = await _createWorkspaceSnapshot.ExecuteAsync(workspaceId,
             owner.Session.SnapshotStore, destinationPath, token).ConfigureAwait(false);
+        if (result.Status == WorkspaceSnapshotStatus.Cancelled)
+        {
+            if (_operations.CanApply(operation, CancellationToken.None) &&
+                _presentation.IsCurrent(owner.Session, owner.WorkspaceEpoch))
+                await SetSnapshotStatusAsync(operation, CancellationToken.None, SnapshotMessage.Cancelled).ConfigureAwait(false);
+            return;
+        }
         if (!_operations.CanApply(operation, token) || !_presentation.IsCurrent(owner.Session, owner.WorkspaceEpoch)) return;
         var status = result.Status switch
         {
             WorkspaceSnapshotStatus.Created => SnapshotMessage.Saved,
             WorkspaceSnapshotStatus.DestinationExists => SnapshotMessage.DestinationExists,
             WorkspaceSnapshotStatus.DestinationNotAllowed => SnapshotMessage.DestinationNotAllowed,
-            WorkspaceSnapshotStatus.Cancelled => null,
             _ => SnapshotMessage.Failed
         };
         await SetSnapshotStatusAsync(operation, token, status).ConfigureAwait(false);
