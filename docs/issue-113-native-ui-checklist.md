@@ -5,7 +5,8 @@ Diese Checkliste ergänzt die bestehende [Offline-Explorer-Abnahme](offline-expl
 ## Status
 
 - **Headless:** Die versionierten Tests prüfen die gebundene Auswahl und den ausdrücklichen Öffnen-Befehl für sitzungsinterne zuletzt geöffnete Workspaces sowie System/Hell/Dunkel, DE/EN, Automation-Namen und Tastaturfokus am Avalonia-Fenster. Der Einrichtungsdialog verwendet dieselben Öffnen-/Import-Commands und den gemeinsamen Operations-Lifecycle; Headless prüft Picker-Abbruch in beiden Schritten, den unveränderten Ist-Zustand vor Erfolg, die erhaltene Öffnung nach Importabbruch und den Erhalt eines ausdrücklich hinzugefügten Grants beim Schließen. Ein widerrufener Grant bleibt nach erneutem Öffnen widerrufen.
-- **Native GUI / HiDPI / Screenreader:** Nicht in dieser Cloud-Umgebung ausgeführt. Die Punkte unten sind noch offene manuelle Abnahmen; sie sind keine Produktfreigabe.
+- **Cloud-X11-Sichtprobe:** Die Release-App lief im eigenen virtuellen X11-Desktop mit 1364×1024. Der Setup-Einstieg öffnete das Overlay, Tab/Enter schloss es, und das Notizenpanel ließ sich öffnen, durch Setup ausblenden und danach erneut öffnen. App-Datenverzeichnisse zeigten auf einen frischen temporären Pfad. Das ist eine Desktop-Shell-Sichtprobe, keine native Hostplattform-Abnahme. Der X11-AX-Fallback lieferte nur den Fenstereintrag, keine Controlnamen.
+- **Native Host-GUI / HiDPI / Screenreader:** Weiter offen. Es wurde keine native Hostplattform und keine 200-%-Skalierung geprüft. Die Xfce-Anzeige-/Barrierefreiheitseinstellungen sind vorhanden, aber Orca ist nicht installiert; es gab keinen Screenreaderlauf. Die Punkte unten bleiben manuelle Abnahmen und sind keine Produktfreigabe.
 - **Persönliche Daten:** Für die Probe ausschließlich frische, synthetische Workspaces verwenden. Keine privaten Pfade oder Quellen in Rückmeldungen kopieren.
 
 ## Manuelle Abnahme
