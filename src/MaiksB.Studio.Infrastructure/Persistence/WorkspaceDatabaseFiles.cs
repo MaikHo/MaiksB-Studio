@@ -68,7 +68,7 @@ internal sealed class WorkspaceDatabaseFiles
 
     /// <summary>Copies only the validated authoritative database to a same-directory temporary file.</summary>
     internal WorkspaceSnapshotResult CreateWorkspaceSnapshot(string destinationPath,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, Action? afterValidation = null)
     {
         string? temporaryPath = null;
         try
@@ -109,17 +109,12 @@ internal sealed class WorkspaceDatabaseFiles
             cancellationToken.ThrowIfCancellationRequested();
             ValidateSnapshot(temporaryPath);
             cancellationToken.ThrowIfCancellationRequested();
-            try
-            {
-                // File.Move without overwrite is the publication boundary. Both paths share one directory.
-                File.Move(temporaryPath, fullDestination);
-                temporaryPath = null;
-                return new WorkspaceSnapshotResult(WorkspaceSnapshotStatus.Created);
-            }
-            catch (IOException) when (File.Exists(fullDestination))
-            {
+            afterValidation?.Invoke();
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!NoReplaceFilePublisher.TryPublish(temporaryPath, fullDestination))
                 return new WorkspaceSnapshotResult(WorkspaceSnapshotStatus.DestinationExists);
-            }
+            // The destination is published; finally removes only this call's staging link best effort.
+            return new WorkspaceSnapshotResult(WorkspaceSnapshotStatus.Created);
         }
         catch (OperationCanceledException)
         {

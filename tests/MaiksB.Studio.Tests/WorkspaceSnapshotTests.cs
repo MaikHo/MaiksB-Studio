@@ -216,7 +216,7 @@ public sealed class WorkspaceSnapshotTests
 
     [Fact]
     [Trait("Suite", "Integration")]
-    public async Task SnapshotPreservesExistingTargetAndDoesNotPublishAfterCancellationOrMoveFailure()
+    public async Task SnapshotPreservesExistingTargetAndDoesNotPublishAfterCancellationOrExistingDirectoryConflict()
     {
         var root = NewRoot();
         try
@@ -248,7 +248,7 @@ public sealed class WorkspaceSnapshotTests
             var invalidFilePath = Path.Combine(outputDirectory, "cannot-be-a-file");
             Directory.CreateDirectory(invalidFilePath);
             var failure = await useCase.ExecuteAsync(id, (IWorkspaceSnapshotStore)store, invalidFilePath);
-            Assert.Equal(WorkspaceSnapshotStatus.Failed, failure.Status);
+            Assert.Equal(WorkspaceSnapshotStatus.DestinationExists, failure.Status);
             Assert.Empty(Directory.GetFiles(outputDirectory, ".maiksb-snapshot-*.tmp*"));
             Assert.Equal("source-value", await store.GetAsync("preserve"));
             Assert.Equal(sentinel, await File.ReadAllBytesAsync(target));
@@ -258,6 +258,52 @@ public sealed class WorkspaceSnapshotTests
         {
             Directory.Delete(root, recursive: true);
             var outputDirectory = root + "-output";
+            if (Directory.Exists(outputDirectory)) Directory.Delete(outputDirectory, recursive: true);
+        }
+    }
+
+    [Fact]
+    [Trait("Suite", "Integration")]
+    public async Task ConcurrentSnapshotsToSameTargetPublishExactlyOneValidatedDatabaseAndCleanStaging()
+    {
+        var root = NewRoot();
+        try
+        {
+            var id = WorkspaceId.Create();
+            var store = await WorkspaceStore.OpenAsync(root, id);
+            await store.SetAsync("synthetic", "complete workspace snapshot");
+            var outputDirectory = root + "-concurrent-output";
+            Directory.CreateDirectory(outputDirectory);
+            var target = Path.Combine(outputDirectory, "one-winner.sqlite");
+            using var barrier = new Barrier(2);
+            store.SnapshotValidatedCheckpointOverride = () =>
+            {
+                if (!barrier.SignalAndWait(TimeSpan.FromSeconds(15)))
+                    throw new TimeoutException("Both validated snapshots did not reach publication.");
+            };
+
+            var useCase = new CreateWorkspaceSnapshot();
+            var first = useCase.ExecuteAsync(id, (IWorkspaceSnapshotStore)store, target);
+            var second = useCase.ExecuteAsync(id, (IWorkspaceSnapshotStore)store, target);
+            var outcomes = await Task.WhenAll(first, second);
+
+            Assert.Single(outcomes, result => result.Status == WorkspaceSnapshotStatus.Created);
+            Assert.Single(outcomes, result => result.Status == WorkspaceSnapshotStatus.DestinationExists);
+            Assert.True(File.Exists(target));
+            WorkspaceDatabaseFiles.ValidateWorkspaceSnapshotReadOnly(target, id);
+            using (var snapshot = SqliteTestConnectionFactory.Open(target, SqliteOpenMode.ReadOnly))
+            {
+                Assert.Equal("ok", Scalar(snapshot, "PRAGMA integrity_check;")?.ToString());
+                Assert.Equal(id.Value, Scalar(snapshot, "SELECT id FROM workspace_identity;"));
+                Assert.Equal("complete workspace snapshot", Scalar(snapshot,
+                    "SELECT value FROM workspace_values WHERE key='synthetic';"));
+            }
+            Assert.Empty(Directory.GetFiles(outputDirectory, ".maiksb-snapshot-*.tmp*"));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+            var outputDirectory = root + "-concurrent-output";
             if (Directory.Exists(outputDirectory)) Directory.Delete(outputDirectory, recursive: true);
         }
     }
