@@ -72,6 +72,7 @@ public sealed class BuildSelectedRetrievalContext
         var selections = selectedHits.ToArray();
         var sourceScope = authorizedSourceScope.ToArray();
         var items = new List<RetrievalContextItem>(selections.Length);
+        var confirmedGrants = new Dictionary<string, SourceGrant>(StringComparer.Ordinal);
         long totalBytes = 0;
         var identities = new HashSet<(string Workspace, string Source, string Path)>(IdentityComparer.Instance);
         foreach (var hit in selections)
@@ -86,14 +87,21 @@ public sealed class BuildSelectedRetrievalContext
                 return Empty(RetrievalContextStatus.Cancelled);
             if (opened.Disposition != OpenSearchHitDisposition.Opened || opened.Document is null ||
                 opened.OpenedDocumentIdentity is not { } identity ||
+                opened.Grant is not { IsEnabled: true } confirmedGrant ||
                 !SourceDocumentPathRules.TryCanonicalizeNativeScanPath(opened.Document.RelativePath,
                     out var canonicalDocumentPath) ||
                 !string.Equals(identity.WorkspaceId, workspaceId, StringComparison.Ordinal) ||
                 !string.Equals(identity.WorkspaceId, hit.WorkspaceId, StringComparison.Ordinal) ||
                 !string.Equals(identity.SourceId, hit.SourceId, StringComparison.Ordinal) ||
+                !string.Equals(identity.SourceId, confirmedGrant.SourceId, StringComparison.Ordinal) ||
                 !string.Equals(identity.RelativePath, canonicalDocumentPath, StringComparison.Ordinal) ||
                 !string.Equals(identity.Revision, hit.Revision, StringComparison.Ordinal))
                 return Empty(RetrievalContextStatus.Rejected);
+
+            if (confirmedGrants.TryGetValue(confirmedGrant.SourceId, out var previousGrant) &&
+                !SameGrant(previousGrant, confirmedGrant))
+                return Empty(RetrievalContextStatus.Rejected);
+            confirmedGrants[confirmedGrant.SourceId] = confirmedGrant;
 
             var contentBytes = Encoding.UTF8.GetByteCount(opened.Document.Content);
             var provenanceBytes = (long)Encoding.UTF8.GetByteCount(identity.WorkspaceId) +
@@ -107,6 +115,46 @@ public sealed class BuildSelectedRetrievalContext
                 identity.RelativePath, identity.Revision), opened.Document.Content));
         }
 
+        if (cancellationToken.IsCancellationRequested) return Empty(RetrievalContextStatus.Cancelled);
+        if (!string.Equals(session.WorkspaceId, workspaceId, StringComparison.Ordinal))
+            return Empty(RetrievalContextStatus.Rejected);
+
+        // One final aggregate read rejects if an earlier selected source was revoked while another was opening.
+        IReadOnlyList<SourceGrant> currentGrants;
+        try
+        {
+            currentGrants = await session.ReadSourceGrantsAsync(workspaceId, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return Empty(RetrievalContextStatus.Cancelled);
+        }
+        catch
+        {
+            return Empty(RetrievalContextStatus.Rejected);
+        }
+
+        if (cancellationToken.IsCancellationRequested || currentGrants is null ||
+            !string.Equals(session.WorkspaceId, workspaceId, StringComparison.Ordinal))
+            return Empty(cancellationToken.IsCancellationRequested
+                ? RetrievalContextStatus.Cancelled
+                : RetrievalContextStatus.Rejected);
+
+        try
+        {
+            foreach (var expectedGrant in confirmedGrants.Values)
+            {
+                var matchingGrants = currentGrants.Where(grant => grant is not null &&
+                    string.Equals(grant.SourceId, expectedGrant.SourceId, StringComparison.Ordinal)).Take(2).ToArray();
+                if (matchingGrants.Length != 1 || !SameGrant(expectedGrant, matchingGrants[0]))
+                    return Empty(RetrievalContextStatus.Rejected);
+            }
+        }
+        catch
+        {
+            return Empty(RetrievalContextStatus.Rejected);
+        }
+
         return cancellationToken.IsCancellationRequested
             ? Empty(RetrievalContextStatus.Cancelled)
             : new RetrievalContextResult(RetrievalContextStatus.Ready, Array.AsReadOnly(items.ToArray()));
@@ -114,6 +162,15 @@ public sealed class BuildSelectedRetrievalContext
 
     private static RetrievalContextResult Empty(RetrievalContextStatus status) =>
         new(status, Array.Empty<RetrievalContextItem>());
+
+    private static bool SameGrant(SourceGrant expected, SourceGrant actual)
+    {
+        if (!actual.IsEnabled || !string.Equals(expected.SourceId, actual.SourceId, StringComparison.Ordinal))
+            return false;
+        try { return SourcePathRules.SamePath(expected.Root, actual.Root); }
+        catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException)
+        { return false; }
+    }
 
     private sealed class IdentityComparer : IEqualityComparer<(string Workspace, string Source, string Path)>
     {

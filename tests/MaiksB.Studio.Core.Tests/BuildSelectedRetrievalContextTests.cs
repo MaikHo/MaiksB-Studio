@@ -106,6 +106,15 @@ public sealed class BuildSelectedRetrievalContextTests
     }
 
     [Fact]
+    public async Task FailedFinalGrantReadbackRejectsBufferedContext()
+    {
+        var reader = new SyntheticGrantReader([s_grant]) { FailOnRead = 3 };
+        var result = await CreateWorkflow(Body).ExecuteAsync(reader, Workspace, [Hit(Body)], [s_grant]);
+        AssertRejectedWithoutPartialDelivery(result);
+        Assert.Equal(3, reader.ReadCount);
+    }
+
+    [Fact]
     public async Task CancellationAndDuplicateOrExcessSelectionReturnNoContext()
     {
         using var cancelled = new CancellationTokenSource();
@@ -145,6 +154,8 @@ public sealed class BuildSelectedRetrievalContextTests
     {
         private IReadOnlyList<SourceGrant> _grants;
         public SyntheticGrantReader(IReadOnlyList<SourceGrant> grants) => _grants = grants;
+        public int ReadCount { get; private set; }
+        public int FailOnRead { get; init; }
         public string WorkspaceId => Workspace;
         public void Revoke(string sourceId) => Volatile.Write(ref _grants,
             Volatile.Read(ref _grants).Select(grant => grant.SourceId == sourceId ? grant with { IsEnabled = false } : grant).ToArray());
@@ -152,6 +163,8 @@ public sealed class BuildSelectedRetrievalContextTests
             CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (++ReadCount == FailOnRead)
+                return Task.FromException<IReadOnlyList<SourceGrant>>(new InvalidOperationException("synthetic read failure"));
             return Task.FromResult<IReadOnlyList<SourceGrant>>(workspaceId == Workspace ? Volatile.Read(ref _grants) : []);
         }
     }
