@@ -1670,6 +1670,8 @@ public sealed class WorkspaceWindowSmokeTests
         Assert.Equal(DocumentRevision.Compute(originContent), backlink.Revision);
 
         var browser = Assert.IsType<SourceBrowserViewModel>(viewModel.Browser);
+        viewModelSources.SelectedSource = Assert.Single(viewModelSources.Sources);
+        await WaitForBrowserCandidateAsync(browser, "a-first.md");
         var browsedDocument = Assert.Single(browser.Candidates, candidate => candidate.RelativePath == "a-first.md");
         await browser.OpenDocumentCommand.Execute(browsedDocument).ToTask().WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal("a-first.md", viewModel.SelectedDocument?.RelativePath);
