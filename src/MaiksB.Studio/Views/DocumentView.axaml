@@ -57,6 +57,7 @@
                   <TextBlock Text="{Binding RelativePath}" TextWrapping="Wrap" />
                   <TextBlock Text="{Binding Revision}" FontSize="11" TextWrapping="Wrap" />
                   <Button x:CompileBindings="False" x:Name="OpenBacklinkButton"
+                          AutomationProperties.Name="{Binding BacklinkOpenLabel, ElementName=DocumentRoot}"
                           Command="{Binding OpenBacklinkCommand, ElementName=DocumentRoot}"
                           CommandParameter="{Binding .}">
                     <TextBlock Text="{Binding BacklinkOpenLabel, ElementName=DocumentRoot}" />

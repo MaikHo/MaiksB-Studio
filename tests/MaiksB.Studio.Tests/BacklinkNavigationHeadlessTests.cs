@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Automation;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -30,8 +31,7 @@ public sealed class BacklinkNavigationHeadlessTests
             var backlink = Assert.Single(modules.Document.Backlinks);
             Assert.Equal("origin.md", backlink.RelativePath);
             var documentView = window.FindControl<DocumentView>("DocumentView")!;
-            var button = documentView.GetVisualDescendants().OfType<Button>()
-                .Single(item => item.Name == "OpenBacklinkButton");
+            var button = FindBacklinkButton(documentView, modules.Document.BacklinkOpenLabel);
             Assert.Same(modules.Document.OpenBacklinkCommand, button.Command);
             Assert.Same(backlink, button.CommandParameter);
 
@@ -59,8 +59,7 @@ public sealed class BacklinkNavigationHeadlessTests
         {
             var backlink = Assert.Single(modules.Document.Backlinks);
             var documentView = window.FindControl<DocumentView>("DocumentView")!;
-            var button = documentView.GetVisualDescendants().OfType<Button>()
-                .Single(item => item.Name == "OpenBacklinkButton");
+            var button = FindBacklinkButton(documentView, modules.Document.BacklinkOpenLabel);
             await File.WriteAllTextAsync(Path.Combine(sourcePath, "origin.md"), "[target](foobar.md)");
 
             await ((ReactiveCommand<MarkdownBacklink, Unit>)button.Command!)
@@ -87,8 +86,7 @@ public sealed class BacklinkNavigationHeadlessTests
         using var nextWorkspace = new TemporaryDirectory();
         try
         {
-            var button = window.FindControl<DocumentView>("DocumentView")!.GetVisualDescendants().OfType<Button>()
-                .Single(item => item.Name == "OpenBacklinkButton");
+            var button = FindBacklinkButton(window.FindControl<DocumentView>("DocumentView")!, modules.Document.BacklinkOpenLabel);
             var opening = ((ReactiveCommand<MarkdownBacklink, Unit>)button.Command!)
                 .Execute((MarkdownBacklink)button.CommandParameter!).ToTask();
             await browser.OpenStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -136,10 +134,14 @@ public sealed class BacklinkNavigationHeadlessTests
         modules.Search.SelectedHit = hit;
         Assert.True(await modules.Document.OpenSelectedHitAsync(hit));
         Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
-        Assert.NotNull(window.FindControl<DocumentView>("DocumentView")!
-            .GetVisualDescendants().OfType<Button>().SingleOrDefault(item => item.Name == "OpenBacklinkButton"));
+        Assert.Single(modules.Document.Backlinks);
+        Assert.NotNull(FindBacklinkButton(window.FindControl<DocumentView>("DocumentView")!, modules.Document.BacklinkOpenLabel));
         return (modules, window, sourcePath);
     }
+
+    private static Button FindBacklinkButton(DocumentView documentView, string label) =>
+        documentView.GetVisualDescendants().OfType<Button>()
+            .Single(button => string.Equals(AutomationProperties.GetName(button), label, StringComparison.Ordinal));
 
     private sealed class TemporaryDirectory : IDisposable
     {
