@@ -58,7 +58,7 @@
                   <TextBlock Text="{Binding Revision}" FontSize="11" TextWrapping="Wrap" />
                   <Button x:CompileBindings="False" x:Name="OpenBacklinkButton"
                           AutomationProperties.Name="{Binding BacklinkOpenLabel, ElementName=DocumentRoot}"
-                          Command="{Binding OpenBacklinkCommand, ElementName=DocumentRoot}"
+                          Command="{Binding DataContext.OpenBacklinkCommand, RelativeSource={RelativeSource AncestorType=views:DocumentView}}"
                           CommandParameter="{Binding .}">
                     <TextBlock Text="{Binding BacklinkOpenLabel, ElementName=DocumentRoot}" />
                   </Button>
