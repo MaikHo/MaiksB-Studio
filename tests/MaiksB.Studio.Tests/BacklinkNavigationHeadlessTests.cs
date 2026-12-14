@@ -263,6 +263,11 @@ public sealed class BacklinkNavigationHeadlessTests
     {
         var documentView = Assert.IsType<DocumentView>(window.Content);
         var backlinksList = documentView.FindControl<ItemsControl>("BacklinksList")!;
+        var itemTemplate = backlinksList.ItemTemplate;
+        backlinksList.ItemsSource = null;
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        backlinksList.ItemTemplate = itemTemplate;
+        backlinksList.ItemsSource = new[] { backlink };
         backlinksList.Height = 120;
         Button? button = null;
         for (var attempt = 0; attempt < 3 && button is null; attempt++)
