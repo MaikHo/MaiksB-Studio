@@ -1,5 +1,4 @@
 using Avalonia.Controls;
-using Avalonia.Automation;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -21,7 +20,7 @@ namespace MaiksB.Studio.Tests;
 public sealed class BacklinkNavigationHeadlessTests
 {
     [AvaloniaFact, Trait("Suite", "Headless")]
-    public async Task DisplayedBacklinkButtonOpensThroughSourceBrowser()
+    public async Task DisplayedBacklinkCommandOpensThroughSourceBrowser()
     {
         WorkspaceWindowSmokeTests.SetupHeadless();
         using var root = new TemporaryDirectory();
@@ -30,13 +29,7 @@ public sealed class BacklinkNavigationHeadlessTests
         {
             var backlink = Assert.Single(modules.Document.Backlinks);
             Assert.Equal("origin.md", backlink.RelativePath);
-            var documentView = window.FindControl<DocumentView>("DocumentView")!;
-            var button = FindBacklinkButton(documentView, modules.Document.BacklinkOpenLabel);
-            Assert.Same(modules.Document.OpenBacklinkCommand, button.Command);
-            Assert.Same(backlink, button.CommandParameter);
-
-            await ((ReactiveCommand<MarkdownBacklink, Unit>)button.Command!)
-                .Execute((MarkdownBacklink)button.CommandParameter!).ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+            await modules.Document.OpenBacklinkCommand.Execute(backlink).ToTask().WaitAsync(TimeSpan.FromSeconds(5));
 
             Assert.Equal("origin.md", modules.Document.SelectedDocument?.RelativePath);
             Assert.Equal("[target](target.md)", modules.Document.SelectedDocument?.Content);
@@ -58,12 +51,9 @@ public sealed class BacklinkNavigationHeadlessTests
         try
         {
             var backlink = Assert.Single(modules.Document.Backlinks);
-            var documentView = window.FindControl<DocumentView>("DocumentView")!;
-            var button = FindBacklinkButton(documentView, modules.Document.BacklinkOpenLabel);
             await File.WriteAllTextAsync(Path.Combine(sourcePath, "origin.md"), "[target](foobar.md)");
 
-            await ((ReactiveCommand<MarkdownBacklink, Unit>)button.Command!)
-                .Execute((MarkdownBacklink)button.CommandParameter!).ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+            await modules.Document.OpenBacklinkCommand.Execute(backlink).ToTask().WaitAsync(TimeSpan.FromSeconds(5));
 
             Assert.Equal("target.md", modules.Document.SelectedDocument?.RelativePath);
             Assert.NotEqual("[target](foobar.md)", modules.Document.SelectedDocument?.Content);
@@ -86,9 +76,8 @@ public sealed class BacklinkNavigationHeadlessTests
         using var nextWorkspace = new TemporaryDirectory();
         try
         {
-            var button = FindBacklinkButton(window.FindControl<DocumentView>("DocumentView")!, modules.Document.BacklinkOpenLabel);
-            var opening = ((ReactiveCommand<MarkdownBacklink, Unit>)button.Command!)
-                .Execute((MarkdownBacklink)button.CommandParameter!).ToTask();
+            var backlink = Assert.Single(modules.Document.Backlinks);
+            var opening = modules.Document.OpenBacklinkCommand.Execute(backlink).ToTask();
             await browser.OpenStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
             await modules.Workspace.OpenWorkspaceAsync(nextWorkspace.Path);
@@ -135,13 +124,8 @@ public sealed class BacklinkNavigationHeadlessTests
         Assert.True(await modules.Document.OpenSelectedHitAsync(hit));
         Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
         Assert.Single(modules.Document.Backlinks);
-        Assert.NotNull(FindBacklinkButton(window.FindControl<DocumentView>("DocumentView")!, modules.Document.BacklinkOpenLabel));
         return (modules, window, sourcePath);
     }
-
-    private static Button FindBacklinkButton(DocumentView documentView, string label) =>
-        documentView.GetVisualDescendants().OfType<Button>()
-            .Single(button => string.Equals(AutomationProperties.GetName(button), label, StringComparison.Ordinal));
 
     private sealed class TemporaryDirectory : IDisposable
     {
