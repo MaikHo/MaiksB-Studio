@@ -264,6 +264,10 @@ public sealed class BacklinkNavigationHeadlessTests
         {
             Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
             Layout(window);
+            var viewSize = new Avalonia.Size(window.Width, window.Height - 100);
+            documentView.Measure(viewSize);
+            documentView.Arrange(new Avalonia.Rect(0, 0, viewSize.Width, viewSize.Height));
+            Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
             button = documentView.GetVisualDescendants().OfType<Button>()
                 .FirstOrDefault(control => ReferenceEquals(control.DataContext, backlink));
         }
