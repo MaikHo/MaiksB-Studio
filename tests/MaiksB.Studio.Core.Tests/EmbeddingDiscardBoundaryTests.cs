@@ -10,63 +10,87 @@ public sealed class EmbeddingDiscardBoundaryTests
 {
     private const string WorkspaceIdentity = "0123456789abcdef0123456789abcdef";
     private const string SourceId = "abcdef0123456789abcdef0123456789";
-    private const string OtherSourceId = "fedcba9876543210fedcba9876543210";
+    private static readonly TimeSpan TestTimeout = TimeSpan.FromSeconds(5);
 
     [Fact]
     public async Task CurrentGrantAndScopeAllowSyntheticResultToReachSink()
     {
-        var fixture = new Fixture();
+        await using var fixture = new Fixture();
         var operation = fixture.StartEmbedding();
 
-        await fixture.Provider.WaitUntilStartedAsync();
+        await fixture.Provider.WaitUntilStartedAsync(TestTimeout);
         fixture.Provider.ReturnLateResult();
 
-        Assert.True(await operation);
+        Assert.True(await operation.WaitAsync(TestTimeout));
         Assert.Single(fixture.Sink.Results);
         Assert.Equal(WorkspaceIdentity, fixture.Sink.Results[0].WorkspaceId.Value);
         Assert.Equal(SourceId, fixture.Sink.Results[0].SourceId);
     }
 
     [Fact]
-    public async Task RevokedGrantInSameWorkspaceDiscardsLateProviderResult()
+    public async Task CancellationDiscardsLateProviderResultBeforeConsumerChecks()
     {
-        var fixture = new Fixture();
+        await using var fixture = new Fixture();
         var operation = fixture.StartEmbedding();
 
-        await fixture.Provider.WaitUntilStartedAsync();
-        fixture.Reader.SetGrants(new SourceGrant(SourceId, "/synthetic/root", false));
-        fixture.Owner.AdvanceSourceEpoch(SourceId);
+        await fixture.Provider.WaitUntilStartedAsync(TestTimeout);
         fixture.Cancellation.Cancel();
         fixture.Provider.ReturnLateResult();
 
-        Assert.False(await operation);
+        Assert.False(await operation.WaitAsync(TestTimeout));
         Assert.Empty(fixture.Sink.Results);
         Assert.Equal(WorkspaceIdentity, fixture.Reader.WorkspaceId);
         Assert.Equal(1, fixture.Provider.ReturnedAfterCancellation);
     }
 
     [Fact]
-    public async Task SourceGrantSwitchInSameWorkspaceDiscardsLateProviderResult()
+    public async Task DisabledGrantDiscardsLateResultWithoutChangingWorkspaceSourceRootOrEpoch()
     {
-        var fixture = new Fixture();
+        await using var fixture = new Fixture();
         var operation = fixture.StartEmbedding();
+        var capturedSourceEpoch = fixture.Owner.SourceEpoch(SourceId);
 
-        await fixture.Provider.WaitUntilStartedAsync();
-        fixture.Reader.SetGrants(new SourceGrant(OtherSourceId, "/synthetic/other-root", true));
-        fixture.Owner.AdvanceSourceEpoch(SourceId);
+        await fixture.Provider.WaitUntilStartedAsync(TestTimeout);
+        fixture.Reader.SetGrants(new SourceGrant(SourceId, "/synthetic/root", false));
         fixture.Provider.ReturnLateResult();
 
-        Assert.False(await operation);
+        Assert.False(await operation.WaitAsync(TestTimeout));
         Assert.Empty(fixture.Sink.Results);
         Assert.Equal(WorkspaceIdentity, fixture.Reader.WorkspaceId);
+        Assert.Equal(SourceId, Assert.Single(fixture.Reader.CurrentGrants).SourceId);
+        Assert.Equal("/synthetic/root", fixture.Reader.CurrentGrants[0].Root);
+        Assert.Equal(capturedSourceEpoch, fixture.Owner.SourceEpoch(SourceId));
+        Assert.False(fixture.Cancellation.IsCancellationRequested);
         Assert.Equal(0, fixture.Provider.ReturnedAfterCancellation);
     }
 
-    private sealed class Fixture
+    [Fact]
+    public async Task ChangedSourceEpochDiscardsLateResultWithoutChangingValidGrant()
+    {
+        await using var fixture = new Fixture();
+        var operation = fixture.StartEmbedding();
+        var capturedSourceEpoch = fixture.Owner.SourceEpoch(SourceId);
+
+        await fixture.Provider.WaitUntilStartedAsync(TestTimeout);
+        fixture.Owner.AdvanceSourceEpoch(SourceId);
+        fixture.Provider.ReturnLateResult();
+
+        Assert.False(await operation.WaitAsync(TestTimeout));
+        Assert.Empty(fixture.Sink.Results);
+        Assert.Equal(WorkspaceIdentity, fixture.Reader.WorkspaceId);
+        Assert.Equal(new SourceGrant(SourceId, "/synthetic/root", true),
+            Assert.Single(fixture.Reader.CurrentGrants));
+        Assert.NotEqual(capturedSourceEpoch, fixture.Owner.SourceEpoch(SourceId));
+        Assert.False(fixture.Cancellation.IsCancellationRequested);
+        Assert.Equal(0, fixture.Provider.ReturnedAfterCancellation);
+    }
+
+    private sealed class Fixture : IAsyncDisposable
     {
         private const string SyntheticContent = "synthetic embedding text";
         private readonly int _capturedWorkspaceEpoch;
         private readonly int _capturedSourceEpoch;
+        private Task<bool>? _operation;
 
         public Fixture()
         {
@@ -85,7 +109,9 @@ public sealed class EmbeddingDiscardBoundaryTests
         public CancellationTokenSource Cancellation { get; }
         public SyntheticSink Sink { get; }
 
-        public async Task<bool> StartEmbedding()
+        public Task<bool> StartEmbedding() => _operation = RunEmbeddingAsync();
+
+        private async Task<bool> RunEmbeddingAsync()
         {
             DocumentEmbeddingResult result;
             try
@@ -109,6 +135,24 @@ public sealed class EmbeddingDiscardBoundaryTests
             return true;
         }
 
+        public async ValueTask DisposeAsync()
+        {
+            Cancellation.Cancel();
+            Provider.ReturnLateResult();
+            if (_operation is not null)
+            {
+                try
+                {
+                    await _operation.WaitAsync(TestTimeout);
+                }
+                catch (Exception)
+                {
+                    // Observe errors and guarantee the controlled fake does not remain blocked after a failed assertion.
+                }
+            }
+            Cancellation.Dispose();
+        }
+
         private static bool HasCurrentGrant(IReadOnlyList<SourceGrant> grants) => grants.Any(grant =>
             grant.IsEnabled && string.Equals(grant.SourceId, SourceId, StringComparison.Ordinal) &&
             string.Equals(grant.Root, "/synthetic/root", StringComparison.Ordinal));
@@ -119,6 +163,7 @@ public sealed class EmbeddingDiscardBoundaryTests
     {
         private IReadOnlyList<SourceGrant> _grants = grants;
         public string WorkspaceId { get; } = workspaceId;
+        public IReadOnlyList<SourceGrant> CurrentGrants => _grants;
 
         public void SetGrants(params SourceGrant[] grants) => _grants = grants;
 
@@ -165,7 +210,7 @@ public sealed class EmbeddingDiscardBoundaryTests
             return response;
         }
 
-        public Task WaitUntilStartedAsync() => _started.Task;
+        public Task WaitUntilStartedAsync(TimeSpan timeout) => _started.Task.WaitAsync(timeout);
 
         public void ReturnLateResult() => _response.TrySetResult(new EmbeddingModelResponse("synthetic-model",
             [new float[] { 1f, 2f, 3f }]));
