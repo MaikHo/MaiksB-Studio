@@ -178,6 +178,8 @@ public sealed class BacklinkNavigationHeadlessTests
 
         var modules = WorkspaceViewModelFixture.Create(sourceBrowser: sourceBrowser);
         var window = new MainWindow(modules.Workspace, modules.Search, modules.Document, modules.SourceManager);
+        window.Width = 1100;
+        window.Height = 800;
         window.Show();
         window.Activate();
         Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
