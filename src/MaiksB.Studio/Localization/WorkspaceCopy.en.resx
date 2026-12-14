@@ -75,6 +75,7 @@
   <data name="BrowseOpenUnavailable" xml:space="preserve"><value>The selected document is no longer available.</value></data>
   <data name="BackDocument" xml:space="preserve"><value>Back</value></data>
   <data name="MarkdownLinkUnavailable" xml:space="preserve"><value>Internal link is not available in the current source list</value></data>
+  <data name="BacklinksHeading" xml:space="preserve"><value>Linked from</value></data>
   <data name="Heading" xml:space="preserve"><value>Bookmarks</value></data>
   <data name="Save" xml:space="preserve"><value>Bookmark current document</value></data>
   <data name="Refresh" xml:space="preserve"><value>Refresh</value></data>
