@@ -1265,9 +1265,9 @@ public sealed class WorkspaceWindowSmokeTests
         revocationScanner.BlockNextScan();
         var inFlightReindex = viewModelSources.ReindexAsync();
         await revocationScanner.ScanStarted.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        throwOnBacklinks = true;
         var revoke = viewModelSources.RevokeSelectedSourceAsync();
         await resourcesFactory.DrainStarted.Task.WaitAsync(TimeSpan.FromSeconds(3));
-        throwOnBacklinks = true;
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
             Assert.Empty(viewModelSearch.Results);
