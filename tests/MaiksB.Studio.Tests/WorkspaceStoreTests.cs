@@ -59,16 +59,25 @@ public sealed class WorkspaceStoreTests
             };
             Assert.Equal(backlink, Assert.Single(MarkdownBacklinkFinder.Find(nativeSeparatorScan,
                 workspaceId.Value, authorizedGrant, identity)));
-            var candidates = scan.Documents.Select(document => new MarkdownDocumentCandidate(document.RelativePath,
-                Encoding.UTF8.GetByteCount(document.Content))).ToArray();
+            var candidates = scan.Documents
+                .Where(document => SourceDocumentPathRules.TryCanonicalizeNativeScanPath(document.RelativePath, out _))
+                .Select(document =>
+                {
+                    SourceDocumentPathRules.TryCanonicalizeNativeScanPath(document.RelativePath, out var canonicalPath);
+                    return new MarkdownDocumentCandidate(canonicalPath, Encoding.UTF8.GetByteCount(document.Content));
+                }).ToArray();
             Assert.Null(BrowseSourceDocuments.ResolveRelativeTarget("notes/origin.md", "../guide/missing.md", candidates));
+            var targetCandidate = Assert.Single(candidates.Where(candidate => candidate.RelativePath == identity.RelativePath));
             Assert.Null(BrowseSourceDocuments.ResolveRelativeTarget("notes/origin.md", "../guide/target.md",
-                candidates.Append(candidates.Single(candidate => candidate.RelativePath == identity.RelativePath)).ToArray()));
+                candidates.Append(targetCandidate).ToArray()));
 
             Assert.Empty(MarkdownBacklinkFinder.Find(scan with { Status = ScanStatus.Incomplete },
                 workspaceId.Value, authorizedGrant, identity));
             Assert.Empty(MarkdownBacklinkFinder.Find(scan, WorkspaceId.Create().Value, authorizedGrant, identity));
-            var ambiguous = scan with { Documents = scan.Documents.Concat([scan.Documents.Single(document => document.RelativePath == identity.RelativePath)]).ToArray() };
+            var targetDocument = Assert.Single(scan.Documents.Where(document =>
+                SourceDocumentPathRules.TryCanonicalizeNativeScanPath(document.RelativePath, out var canonicalPath) &&
+                canonicalPath == identity.RelativePath));
+            var ambiguous = scan with { Documents = scan.Documents.Concat([targetDocument]).ToArray() };
             Assert.Empty(MarkdownBacklinkFinder.Find(ambiguous, workspaceId.Value, authorizedGrant, identity));
 
             await store.DisableSourceAsync(grant.SourceId);
