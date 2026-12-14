@@ -1236,11 +1236,13 @@ public sealed class WorkspaceWindowSmokeTests
 
         var throwOnBacklinks = false;
         var backlinkObserverFailures = 0;
+        var backlinkObserverStacks = new List<string>();
         PropertyChangedEventHandler throwOnBacklinkPublication = (_, args) =>
         {
             if (throwOnBacklinks && args.PropertyName == nameof(viewModel.Backlinks))
             {
                 backlinkObserverFailures++;
+                backlinkObserverStacks.Add(new System.Diagnostics.StackTrace(skipFrames: 1, fNeedFileInfo: true).ToString());
                 throw new InvalidOperationException("Synthetic Backlinks observer failure.");
             }
         };
@@ -1283,7 +1285,8 @@ public sealed class WorkspaceWindowSmokeTests
             Assert.Null(FindDocumentControl<MarkdownDocumentPresenter>(window, "MarkdownPreview")!.Content);
             Assert.Empty(viewModelSources.Sources);
         });
-        Assert.Equal(1, backlinkObserverFailures);
+        Assert.True(backlinkObserverFailures == 1,
+            $"Expected one backlink publication; observed {backlinkObserverFailures}.\n{string.Join("\n---\n", backlinkObserverStacks)}");
         throwOnBacklinks = false;
         viewModel.PropertyChanged -= throwOnBacklinkPublication;
         var workspaceId = WorkspaceId.Parse((await File.ReadAllTextAsync(Path.Combine(workspace.Path, ".maiksb-workspace-id"))).Trim());
@@ -1674,6 +1677,8 @@ public sealed class WorkspaceWindowSmokeTests
         await WaitForBrowserCandidateAsync(browser, "a-first.md");
         var browsedDocument = Assert.Single(browser.Candidates, candidate => candidate.RelativePath == "a-first.md");
         browser.SelectedCandidate = browsedDocument;
+        await browser.OpenDocumentCommand.CanExecute.FirstAsync(value => value).ToTask().WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.True(browser.OpenDocumentCommand.CanExecute(browsedDocument));
         await browser.OpenDocumentCommand.Execute(browsedDocument).ToTask().WaitAsync(TimeSpan.FromSeconds(5));
         await WaitForDocumentIdleAsync(viewModel);
         Assert.Equal("a-first.md", viewModel.SelectedDocument?.RelativePath);
