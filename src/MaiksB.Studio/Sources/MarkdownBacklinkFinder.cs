@@ -1,6 +1,7 @@
 using Markdig;
 using Markdig.Syntax;
 using Markdig.Syntax.Inlines;
+using MaiksB.Studio.Core.Search;
 using MaiksB.Studio.Core.Sources;
 
 namespace MaiksB.Studio.Sources;
