@@ -67,16 +67,16 @@ public sealed class WorkspaceStoreTests
                     return new MarkdownDocumentCandidate(canonicalPath, Encoding.UTF8.GetByteCount(document.Content));
                 }).ToArray();
             Assert.Null(BrowseSourceDocuments.ResolveRelativeTarget("notes/origin.md", "../guide/missing.md", candidates));
-            var targetCandidate = Assert.Single(candidates.Where(candidate => candidate.RelativePath == identity.RelativePath));
+            var targetCandidate = Assert.Single(candidates, candidate => candidate.RelativePath == identity.RelativePath);
             Assert.Null(BrowseSourceDocuments.ResolveRelativeTarget("notes/origin.md", "../guide/target.md",
                 candidates.Append(targetCandidate).ToArray()));
 
             Assert.Empty(MarkdownBacklinkFinder.Find(scan with { Status = ScanStatus.Incomplete },
                 workspaceId.Value, authorizedGrant, identity));
             Assert.Empty(MarkdownBacklinkFinder.Find(scan, WorkspaceId.Create().Value, authorizedGrant, identity));
-            var targetDocument = Assert.Single(scan.Documents.Where(document =>
+            var targetDocument = Assert.Single(scan.Documents, document =>
                 SourceDocumentPathRules.TryCanonicalizeNativeScanPath(document.RelativePath, out var canonicalPath) &&
-                canonicalPath == identity.RelativePath));
+                canonicalPath == identity.RelativePath);
             var ambiguous = scan with { Documents = scan.Documents.Concat([targetDocument]).ToArray() };
             Assert.Empty(MarkdownBacklinkFinder.Find(ambiguous, workspaceId.Value, authorizedGrant, identity));
 
