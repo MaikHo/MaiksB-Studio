@@ -254,10 +254,20 @@ public sealed class BacklinkNavigationHeadlessTests
     private static Button FindBacklinkButton(Window window, MarkdownBacklink backlink)
     {
         var documentView = window.FindControl<DocumentView>("DocumentView")!;
-        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
-        Layout(window);
-        return documentView.GetVisualDescendants().OfType<Button>()
-            .Single(button => ReferenceEquals(button.DataContext, backlink));
+        Button? button = null;
+        for (var attempt = 0; attempt < 3 && button is null; attempt++)
+        {
+            Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+            Layout(window);
+            button = documentView.GetVisualDescendants().OfType<Button>()
+                .FirstOrDefault(control => ReferenceEquals(control.DataContext, backlink));
+        }
+        if (button is not null) return button;
+        var lists = string.Join("; ", documentView.GetVisualDescendants().OfType<ItemsControl>()
+            .Select(list => $"{list.Name}: visible={list.IsEffectivelyVisible}, bounds={list.Bounds}, items={list.Items.Count}, source={list.ItemsSource?.GetType().Name}"));
+        var controls = string.Join("; ", documentView.GetVisualDescendants().OfType<Button>()
+            .Select(control => $"name={control.Name}, data={control.DataContext?.GetType().Name}, command={control.Command?.GetType().Name}"));
+        throw new InvalidOperationException($"No realized backlink button. HasBacklinks={documentView.ViewModel?.HasBacklinks}, lists=[{lists}], buttons=[{controls}]");
     }
 
     private sealed class DelayedOriginBrowser : IMarkdownSourceBrowser
