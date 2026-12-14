@@ -1642,6 +1642,12 @@ public sealed class WorkspaceWindowSmokeTests
         var backlink = Assert.Single(viewModel.Backlinks);
         Assert.Equal("m-origin.md", backlink.RelativePath);
         Assert.Equal(DocumentRevision.Compute(originContent), backlink.Revision);
+
+        var browser = Assert.IsType<SourceBrowserViewModel>(viewModel.Browser);
+        var browsedDocument = Assert.Single(browser.Candidates, candidate => candidate.RelativePath == "a-first.md");
+        await browser.OpenDocumentCommand.Execute(browsedDocument).ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal("a-first.md", viewModel.SelectedDocument?.RelativePath);
+        Assert.Empty(viewModel.Backlinks);
         window.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
         await viewModelSources.DisposeWatchersAsync();
     }

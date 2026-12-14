@@ -92,10 +92,10 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
         if (!keepLastScan) _lastCompleteScan = null;
         if (!keepDocument)
         {
+            InvalidateOpenHitProjection();
             _selectedDocumentSourceId = null;
             _hasExplicitlyOpenedDocument = false;
             _selectedDocument = null;
-            _backlinks = Array.Empty<MarkdownBacklink>();
             _bookmarks?.SetCurrentDocument(null);
         }
         List<Exception>? failures = null;
@@ -167,14 +167,12 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
         get => _selectedDocument;
         set
         {
+            InvalidateOpenHitProjection();
             _browser?.InvalidateDocumentNavigation();
             _hasExplicitlyOpenedDocument = false;
             _selectedDocumentSourceId = null;
             _bookmarks?.SetCurrentDocument(null);
-            var hadBacklinks = _backlinks.Count > 0;
-            _backlinks = Array.Empty<MarkdownBacklink>();
             this.RaiseAndSetIfChanged(ref _selectedDocument, value);
-            if (hadBacklinks) { this.RaisePropertyChanged(nameof(Backlinks)); this.RaisePropertyChanged(nameof(HasBacklinks)); }
         }
     }
     /// <summary>Explicit incoming links from the same complete, grant-checked scan as the opened search hit.</summary>
@@ -209,7 +207,7 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
         var statusChanged = _documentStatus != DocumentStatusKind.Empty;
         _scan = null;
         _selectedDocument = null;
-        _backlinks = Array.Empty<MarkdownBacklink>();
+        InvalidateOpenHitProjection();
         _selectedDocumentSourceId = null;
         _hasExplicitlyOpenedDocument = false;
         _lastCompleteScan = null;
@@ -266,9 +264,9 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
         var lastScanChanged = ownsDocument && _lastCompleteScan is not null;
         if (ownsDocument)
         {
+            InvalidateOpenHitProjection();
             _scan = null;
             _selectedDocument = null;
-            _backlinks = Array.Empty<MarkdownBacklink>();
             _selectedDocumentSourceId = null;
             _hasExplicitlyOpenedDocument = false;
             _lastCompleteScan = null;
@@ -296,6 +294,7 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
         if (!_uiDispatcher.CheckAccess())
             throw new InvalidOperationException("Browsed document projection must be committed on the UI thread.");
         if (_selectedDocumentSourceId != sourceId && document is null) return;
+        InvalidateOpenHitProjection();
         if (document is null)
         {
             _selectedDocumentSourceId = null;
@@ -495,6 +494,7 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
     internal void ApplyBookmarkedDocument(BookmarkReference reference, MarkdownDocument document)
     {
         if (!_uiDispatcher.CheckAccess()) throw new InvalidOperationException("Bookmark document projection must be committed on the UI thread.");
+        InvalidateOpenHitProjection();
         _browser?.InvalidateDocumentNavigation();
         _selectedDocumentSourceId = reference.SourceId;
         _hasExplicitlyOpenedDocument = true;
@@ -505,11 +505,21 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
     {
         if (!_uiDispatcher.CheckAccess()) throw new InvalidOperationException("Bookmark document reset must be committed on the UI thread.");
         if (_selectedDocumentSourceId != reference.SourceId || _selectedDocument?.RelativePath != reference.RelativePath) return;
+        InvalidateOpenHitProjection();
         _browser?.InvalidateDocumentNavigation();
         _selectedDocumentSourceId = null;
         _hasExplicitlyOpenedDocument = false;
         this.RaiseAndSetIfChanged(ref _selectedDocument, null, nameof(SelectedDocument));
         _bookmarks?.SetCurrentDocument(null);
+    }
+
+    private void InvalidateOpenHitProjection()
+    {
+        Interlocked.Increment(ref _openHitRequestGeneration);
+        if (_backlinks.Count == 0) return;
+        _backlinks = Array.Empty<MarkdownBacklink>();
+        this.RaisePropertyChanged(nameof(Backlinks));
+        this.RaisePropertyChanged(nameof(HasBacklinks));
     }
 
     private void SetExplicitlyOpenedDocument(string sourceId, MarkdownDocument document, OpenedSourceDocumentIdentity? identity = null)
