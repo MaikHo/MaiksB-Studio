@@ -47,7 +47,7 @@ internal sealed class LocalModelProviderHttpTransport : IDisposable
             !string.Equals(target.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) ||
             !string.Equals(target.GetLeftPart(UriPartial.Authority), _client.BaseAddress!.GetLeftPart(UriPartial.Authority), StringComparison.OrdinalIgnoreCase) ||
             !LocalModelProviderProfile.IsExplicitLoopback(target) || target.UserInfo.Length != 0 || target.Query.Length != 0 || target.Fragment.Length != 0 ||
-            target.AbsolutePath is not ("/api/tags" or "/api/show" or "/api/chat" or "/api/v1/models" or "/api/v1/chat"))
+            target.AbsolutePath is not ("/api/tags" or "/api/show" or "/api/chat" or "/api/embed" or "/api/v1/models" or "/api/v1/chat"))
             throw new TextModelProviderException(TextModelProviderErrorKind.RequestRejected);
         request.RequestUri = target;
         try

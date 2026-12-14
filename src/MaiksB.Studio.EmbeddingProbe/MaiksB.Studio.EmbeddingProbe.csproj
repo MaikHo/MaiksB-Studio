@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>MaiksB.Studio.EmbeddingProbe</RootNamespace>
+    <AssemblyName>MaiksB.Studio.EmbeddingProbe</AssemblyName>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../MaiksB.Studio.Core/MaiksB.Studio.Core.csproj" />
+    <ProjectReference Include="../MaiksB.Studio.Infrastructure/MaiksB.Studio.Infrastructure.csproj" />
+  </ItemGroup>
+</Project>

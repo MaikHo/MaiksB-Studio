@@ -56,7 +56,7 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IWorkspaceNoteStore, I
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var note = _values.GetNote(noteId, cancellationToken, NoteExportReadCheckpointOverride);
+            var note = _values.GetNote(Id, noteId, cancellationToken, NoteExportReadCheckpointOverride);
             cancellationToken.ThrowIfCancellationRequested();
             if (note is null) return new WorkspaceNoteMarkdownExportResult(WorkspaceNoteMarkdownExportStatus.NoteNotFound);
 
@@ -139,7 +139,7 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IWorkspaceNoteStore, I
     /// <summary>Reads one note from this workspace's authoritative file.</summary>
     public Task<WorkspaceNote?> GetNoteAsync(string noteId, CancellationToken cancellationToken = default) => Task.Run(() =>
     {
-        try { return _values.GetNote(noteId, cancellationToken); }
+        try { return _values.GetNote(Id, noteId, cancellationToken); }
         catch (WorkspaceDatabaseException) { throw; }
         catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
     }, cancellationToken);
@@ -147,7 +147,7 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IWorkspaceNoteStore, I
     /// <summary>Lists notes stored for this workspace.</summary>
     public Task<IReadOnlyList<WorkspaceNote>> ListNotesAsync(CancellationToken cancellationToken = default) => Task.Run<IReadOnlyList<WorkspaceNote>>(() =>
     {
-        try { return _values.ListNotes(cancellationToken); }
+        try { return _values.ListNotes(Id, cancellationToken); }
         catch (WorkspaceDatabaseException) { throw; }
         catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
     }, cancellationToken);
@@ -156,7 +156,7 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IWorkspaceNoteStore, I
     public async Task<bool> UpdateNoteAsync(WorkspaceNote note, WorkspaceNote expectedSnapshot,
         CancellationToken cancellationToken = default)
     {
-        try { return await _values.UpdateNoteAsync(note, expectedSnapshot, cancellationToken).ConfigureAwait(false); }
+        try { return await _values.UpdateNoteAsync(Id, note, expectedSnapshot, cancellationToken).ConfigureAwait(false); }
         catch (WorkspaceDatabaseException) { throw; }
         catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
     }

@@ -76,7 +76,7 @@ public static class DesktopServices
                 sourceManager.WhenAnyValue(owner => owner.SelectedSource), presentation, operations, dispatcher,
                 document.ApplyBrowsedDocument, () => document.SelectedDocument?.RelativePath,
                 bookmarks.SetCurrentDocument));
-            var notes = new NotesViewModel(new NoteOperations(), presentation, operations, dispatcher);
+            var notes = new NotesViewModel(new NoteOperations(), presentation, operations, dispatcher, bookmarks);
             var workspace = new WorkspaceViewModel(provider.GetRequiredService<OpenWorkspace>(),
                 provider.GetRequiredService<CreateWorkspaceSnapshot>(), presentation,
                 operations, dispatcher, opened => ApplyWorkspaceAdoption(opened, document, search, sourceManager, bookmarks, notes));

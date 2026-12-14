@@ -12,6 +12,10 @@
       <Button x:Name="NotesNewButton" Content="{Binding Copy.NewNote}" Command="{Binding NewNoteCommand}" />
       <Button x:Name="NotesExportButton" Content="{Binding Copy.Export}" Command="{Binding ExportCommand}"
               IsEnabled="{Binding CanRemove}" />
+      <Button x:Name="NotesSourceReferenceButton" Content="{Binding Copy.SetSourceReference}" Command="{Binding SourceReferenceCommand}"
+              IsEnabled="{Binding CanChangeSourceReference}" />
+      <Button x:Name="NotesOpenSourceReferenceButton" Content="{Binding Copy.OpenSourceReference}" Command="{Binding OpenSourceReferenceCommand}"
+              IsEnabled="{Binding CanOpenSourceReference}" />
     </StackPanel>
     <ListBox x:CompileBindings="False" x:Name="NotesList" ItemsSource="{Binding Notes}" SelectedItem="{Binding SelectedNote, Mode=TwoWay}"
              IsEnabled="{Binding CanSelect}" MinHeight="100">
