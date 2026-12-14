@@ -32,7 +32,7 @@ public sealed class BacklinkNavigationHeadlessTests
         {
             var backlink = Assert.Single(modules.Document.Backlinks);
             Assert.Equal("origin.md", backlink.RelativePath);
-            var button = FindBacklinkButton(window);
+            var button = FindBacklinkButton(window, backlink);
             Assert.True(button.IsEffectivelyVisible);
             Assert.True(button.Bounds.Width > 0 && button.Bounds.Height > 0);
             Assert.Same(modules.Document.OpenBacklinkCommand, button.Command);
@@ -62,7 +62,7 @@ public sealed class BacklinkNavigationHeadlessTests
         try
         {
             var backlink = Assert.Single(modules.Document.Backlinks);
-            var button = FindBacklinkButton(window);
+            var button = FindBacklinkButton(window, backlink);
             button.Command = null;
             Assert.Null(button.Command);
             Assert.Same(backlink, button.CommandParameter);
@@ -179,6 +179,7 @@ public sealed class BacklinkNavigationHeadlessTests
         var modules = WorkspaceViewModelFixture.Create(sourceBrowser: sourceBrowser);
         var window = new MainWindow(modules.Workspace, modules.Search, modules.Document, modules.SourceManager);
         window.Show();
+        window.Activate();
         Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
         await modules.Workspace.OpenWorkspaceAsync(workspacePath);
         await modules.SourceManager.ImportFolderAsync(sourcePath);
@@ -250,13 +251,13 @@ public sealed class BacklinkNavigationHeadlessTests
         Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Render);
     }
 
-    private static Button FindBacklinkButton(Window window)
+    private static Button FindBacklinkButton(Window window, MarkdownBacklink backlink)
     {
         var documentView = window.FindControl<DocumentView>("DocumentView")!;
         Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
         Layout(window);
         return documentView.GetVisualDescendants().OfType<Button>()
-            .Single(button => button.Name == "OpenBacklinkButton");
+            .Single(button => ReferenceEquals(button.DataContext, backlink));
     }
 
     private sealed class DelayedOriginBrowser : IMarkdownSourceBrowser
