@@ -1,8 +1,8 @@
 # Issue #121: Grenze des ersten Linkschnitts
 
-Stand: `main` bei `91c15d66fc6a94d58b099c4bd159e633a3fd6b1a` (14.12.2026).
-Diese Notiz grenzt einen überprüfbaren Folgeschritt für explizite Markdown-Links
-und Quellenherkunft ab. Sie führt keine Produktfunktion ein.
+Ausgangsstand: `main` bei `01dd02ec75f4b711dc9e43fd91b54bd5147bc82a` (14.12.2026).
+Diese Notiz grenzt einen überprüfbaren Schnitt für explizite Markdown-Links
+und Quellenherkunft ab und dokumentiert die folgende Anwendungserweiterung.
 
 ## Bereits vorhandene sichere Navigation
 
@@ -33,42 +33,37 @@ Kandidaten, fehlende/unsichere Ziele, veraltete Klickkontexte und Widerruf.
 Widerrufsfall. Der sichere Öffnungspfad existiert also bereits für ausgehende
 Links aus dem gerade geöffneten Dokument.
 
-## Noch nicht vorhandene Backlinks und Provenienz
+## Kleiner Anwendungsschnitt: Backlinks beim Öffnen eines Suchtreffers
 
-Der vorhandene Pfad erstellt keine eingehende Linkliste und keine dauerhaften
-Kanten. Der Renderer parst nur das gerade präsentierte Dokument; die Browse-
-Kandidaten enthalten Pfade und Metadaten, nicht die Inhalte aller Dokumente.
-Der Linkkontext trägt keine Herkunftsrevision. Die vom Suchpfad gehaltene
-`LastCompleteScan`-Probe wird nicht mit Markdig-Links zu autorisierten,
-revisionsgebundenen Kanten verknüpft. FTS ist ein abgeleiteter Suchindex und
-keine Autorität für Zugriffsrechte oder aktuelle Linkziele.
+Der tatsächliche Einstieg `DocumentViewModel.OpenSelectedHitAsync` ruft `OpenSearchHit` auf. Dieser Use Case liest den aktuellen Grant vor und nach dem vollständigen begrenzten Markdown-Scan erneut, verlangt den exakt gebundenen Quellpfad, prüft die Revision des angeklickten Treffers und gibt Scan sowie geöffnete Identität nur bei Erfolg zurück. Damit steht ein Runner mit konkretem Nutzeraufruf und einer revisionsgebundenen Zielidentität zur Verfügung.
 
-Damit erfüllt die sichere Vorwärtsnavigation noch nicht die #121-Kriterien für
-Backlinks aus autorisierten Quellen, Quellenherkunft/Revision, Kennzeichnung
-fehlender oder mehrdeutiger Ziele, Rekonstruktion nach Reindex, Workspace-
-Isolation und Navigation zurück zum Ursprung. Es gibt derzeit keinen sicheren
-Produktionsaufrufer, der explizite Links aus einem vollständigen, grant-
-geprüften Quellbestand extrahiert und als revisionsgebundene Beziehungen
-bereitstellt. Ein isolierter Extractor oder Graph-Service hätte keinen
-Nutzerpfad und würde diesen fehlenden Datenfluss nur verdecken.
+`MarkdownBacklinkFinder` wertet in dieser erfolgreichen Präsentierungsübergabe Markdown-Linkknoten mit derselben Markdig-Pipeline aus und löst ihre Ziele ausschließlich über `BrowseSourceDocuments.ResolveRelativeTarget` gegen Kandidaten desselben vollständigen Scans auf. Die Anzeige enthält nur eindeutige eingehende Links und zeigt Ursprungspfad plus SHA-256-Revision des Ursprungsinhalts. Der `DocumentViewModel` verwirft die Liste beim Quellen-/Workspacewechsel und bei Widerruf; der Finder akzeptiert keine unvollständigen Scans, falsche Workspace-/Quellenbindung oder eine abweichende Zielrevision.
+
+Dieser Schnitt erstellt keine dauerhaften Kanten, keinen rekonstruierbaren Backlink-Index, keine eigenständige Backlink-Suche und keine Navigation aus der Liste. Fehlende oder mehrdeutige Auflösungen werden nicht als Backlink ausgegeben. Ein späterer größerer Slice muss entscheiden, wie solche Links separat kenntlich gemacht werden und wie Reindex/Widerruf die Rekonstruktion behandeln. Es gibt weiterhin keine atomare Sicht auf konkurrierende Änderungen des lokalen Dateisystems.
+
+## Weitere offene Backlink- und Provenienzgrenzen
+
+Der vorhandene Browse-Pfad erstellt keine dauerhaften Kanten. Die Backlinkliste
+ist nur eine flüchtige Ableitung beim Öffnen eines Suchtreffers; FTS bleibt ein
+abgeleiteter Suchindex und keine Autorität für Zugriffsrechte oder aktuelle
+Linkziele.
+
+Der neue Anwendungsschnitt erfüllt noch nicht die #121-Kriterien für
+Kennzeichnung fehlender oder mehrdeutiger Ziele, Rekonstruktion nach Reindex
+und Navigation zurück zum Ursprung. Er behauptet keine persistente Beziehung
+und ersetzt keine bestehende Berechtigungsprüfung.
 
 ## Kleinster nächster Produktschnitt
 
-Vor einer Backlink-Oberfläche ist ein Anwendungspfad erforderlich, der genau
-einen autorisierten Workspace-/Source-Scope vollständig und erfolgreich
-auflistet und dessen Dokumente unter aktuellen Grants öffnet. Er kann dann
-Markdig-`LinkInline`-Ziele aus den erfolgreich geöffneten Markdown-Inhalten
-auswerten und jeden Ursprung mit seiner exakten geöffneten Revision binden.
-Auflösung muss ausschließlich gegen die Kandidaten desselben Scans und
-Workspace-/Source-Scopes erfolgen. Nur ein eindeutiger, zulässiger relativer
-Treffer darf als Ziel erscheinen. Fehlend, mehrdeutig, unzulässig,
-unvollständige Auflistung, Widerruf oder Revisionswechsel dürfen weder ein
-Dokument öffnen noch eine alte Kante als aktuell ausgeben. Kein Pfad aus Linktext
-allein darf gelesen werden. Bestehende Navigations- und Grant-Prüfungen bleiben
-die Öffnungsautorität; ein Index kann sie nicht ersetzen.
+Der nächste Schnitt kann eine getrennte Darstellung unaufgelöster lokaler
+Links ergänzen. Dafür müssen fehlend und mehrdeutig als unterschiedliche
+Ergebnisse geprüft werden; unzulässige Ziele, unvollständige Auflistung,
+Widerruf oder Revisionswechsel dürfen weder ein Dokument öffnen noch eine alte
+Kante als aktuell ausgeben. Kein Pfad aus Linktext allein darf gelesen werden.
+Bestehende Navigations- und Grant-Prüfungen bleiben die Öffnungsautorität; ein
+Index kann sie nicht ersetzen.
 
-Der dafür erforderliche nächste Testvertrag sollte synthetische Fixtures für
-Folgendes enthalten:
+Weitere Backlink-Schnitte benötigen synthetische Fixtures für Folgendes:
 
 - eindeutigen relativen Link mit Ursprungspfad und exakter Ursprungsrevision;
 - fehlendes und mehrdeutiges Ziel sowie absolute/URI-Ziele, Query/Fragment,
@@ -79,18 +74,17 @@ Folgendes enthalten:
   automatische Kantenaktualisierung;
 - Rekonstruktion nach Reindex und Isolation zwischen Workspaces.
 
-Die spätere Nutzeranzeige muss Quelle, relativen Pfad und Revision der
-eingehenden Kante erkennbar machen. Reindex-/Invalidierungsregeln und ein
-verlässlicher Provenienzspeicher sind offen. Diese Notiz behauptet keine
-Lösung dieser offenen Punkte und ändert weder Persistenz noch Provider,
-Restore, Grant-Vertrag oder UI.
+Der aktuelle flüchtige Anwendungsschnitt zeigt relativen Ursprungspfad und
+Revision. Reindex-/Invalidierungsregeln und ein verlässlicher Provenienzspeicher
+sind offen. Der Schnitt ändert weder Persistenz noch Provider, Restore oder
+Grant-Vertrag.
 
-## Abnahme dieser Notiz
+## Nachweis und Grenzen dieses Schnitts
 
-Dieser Commit dokumentiert nur die vorhandenen Codepfade und die Grenze zum
-Backlink-Anwendungsfall. Es wurden keine Produktdateien, Tests, Pakete,
-Persistenzformen oder Netzwerkpfade geändert. Die vorhandenen Synthetic-Tests
-belegen den Vorwärtsnavigationsvertrag; sie belegen keine Backlink-
-Rekonstruktion oder Provenienzfunktion. Ein Build und die Tests konnten in der
-aktuellen Umgebung mangels .NET SDK nicht ausgeführt werden. Das SDK wurde
-gemäß Aufgabenrahmen nicht installiert.
+Der Schnitt ergänzt eine flüchtige Backlink-Projektion am vorhandenen
+Suchtreffer-Einstieg und synthetische SQLite-Integrationstests. Es wurden keine
+Pakete, Persistenzformen oder Netzwerkpfade geändert. Die Tests decken den
+eindeutigen relativen Treffer samt Ursprungsrevision, fehlende und mehrdeutige
+Resolverziele, unvollständigen Scan, Widerruf und Workspace-Bindung ab. Der
+Build und die Tests konnten in der aktuellen Umgebung mangels .NET SDK nicht
+ausgeführt werden.

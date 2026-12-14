@@ -81,6 +81,7 @@ public enum UiLanguage
 /// <param name="ThemeDark">Label for the dark theme.</param>
 /// <param name="RecentWorkspaces">Heading for recently opened workspaces in this application session.</param>
 /// <param name="OpenRecentWorkspace">Explicit action to open the selected recent workspace.</param>
+/// <param name="BacklinksHeading">Heading for explicit incoming links.</param>
 public sealed record WorkspaceCopy(
     string AppTitle,
     string WorkspaceLabel,
@@ -152,7 +153,8 @@ public sealed record WorkspaceCopy(
     string ThemeLight,
     string ThemeDark,
     string RecentWorkspaces,
-    string OpenRecentWorkspace)
+    string OpenRecentWorkspace,
+    string BacklinksHeading)
 {
     /// <summary>Returns the shell text from the localized resources for the requested language.</summary>
     /// <param name="language">The selected interface language.</param>
@@ -237,6 +239,7 @@ public sealed record WorkspaceCopy(
             WorkspaceResources.GetString(nameof(ThemeLight), culture),
             WorkspaceResources.GetString(nameof(ThemeDark), culture),
             WorkspaceResources.GetString(nameof(RecentWorkspaces), culture),
-            WorkspaceResources.GetString(nameof(OpenRecentWorkspace), culture));
+            WorkspaceResources.GetString(nameof(OpenRecentWorkspace), culture),
+            WorkspaceResources.GetString(nameof(BacklinksHeading), culture));
     }
 }

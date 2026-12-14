@@ -1603,9 +1603,12 @@ public sealed class WorkspaceWindowSmokeTests
         using var workspace = new TemporaryDirectory();
         using var source = new TemporaryDirectory();
         await File.WriteAllTextAsync(Path.Combine(source.Path, "a-first.md"), "first synthetic document");
+        const string originContent = "[target](z-target.md) [missing](does-not-exist.md)";
+        await File.WriteAllTextAsync(Path.Combine(source.Path, "m-origin.md"), originContent);
         await File.WriteAllTextAsync(Path.Combine(source.Path, "z-target.md"), "target synthetic needle");
         var openScanner = new OrderedSearchHitScanner(source.Path,
             new MarkdownDocument("a-first.md", "first synthetic document"),
+            new MarkdownDocument("m-origin.md", originContent),
             new MarkdownDocument("z-target.md", "target synthetic needle"));
         var viewModelModules = WorkspaceViewModelFixture.Create(openHitScanner: openScanner);
         var viewModel = viewModelModules.Document;
@@ -1636,6 +1639,9 @@ public sealed class WorkspaceWindowSmokeTests
         Assert.Equal("z-target.md", viewModel.SelectedDocument?.RelativePath);
         Assert.Equal(ScanStatus.Complete, viewModel.Scan?.Status);
         Assert.Same(viewModel.Scan, viewModel.LastCompleteScan);
+        var backlink = Assert.Single(viewModel.Backlinks);
+        Assert.Equal("m-origin.md", backlink.RelativePath);
+        Assert.Equal(DocumentRevision.Compute(originContent), backlink.Revision);
         window.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
         await viewModelSources.DisposeWatchersAsync();
     }
