@@ -262,11 +262,16 @@ public sealed class BacklinkNavigationHeadlessTests
     private static Button FindBacklinkButton(Window window, MarkdownBacklink backlink)
     {
         var documentView = Assert.IsType<DocumentView>(window.Content);
+        var backlinksList = documentView.FindControl<ItemsControl>("BacklinksList")!;
+        backlinksList.Height = 120;
         Button? button = null;
         for (var attempt = 0; attempt < 3 && button is null; attempt++)
         {
             Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
             Layout(window);
+            backlinksList.Measure(new Avalonia.Size(window.Width, 120));
+            backlinksList.Arrange(new Avalonia.Rect(0, 0, window.Width, 120));
+            backlinksList.ApplyTemplate();
             var viewSize = new Avalonia.Size(window.Width, window.Height - 100);
             documentView.Measure(viewSize);
             documentView.Arrange(new Avalonia.Rect(0, 0, viewSize.Width, viewSize.Height));
