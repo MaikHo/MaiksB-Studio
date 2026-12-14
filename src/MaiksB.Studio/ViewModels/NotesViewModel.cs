@@ -4,6 +4,7 @@ using System.Reactive.Disposables;
 using System.Reactive.Linq;
 using MaiksB.Studio.Core.Notes;
 using MaiksB.Studio.Core.Workspaces;
+using MaiksB.Studio.Core.Bookmarks;
 using MaiksB.Studio.Localization;
 using MaiksB.Studio.Sources;
 using ReactiveUI;
@@ -77,6 +78,7 @@ public sealed class NotesViewModel : ReactiveObject, IActivatableViewModel
     private readonly WorkspacePresentationContext _presentation;
     private readonly WorkspaceOperationLifecycle _operations;
     private readonly IUiDispatcher _dispatcher;
+    private readonly BookmarkViewModel? _bookmarks;
     private WorkspaceNote? _selectedNote;
     private string _editorText = string.Empty;
     private NotesPresentationState _state = NotesPresentationState.NoWorkspace;
@@ -88,12 +90,13 @@ public sealed class NotesViewModel : ReactiveObject, IActivatableViewModel
 
     /// <summary>Creates this module over the shared workspace owner and window operation lifecycle.</summary>
     internal NotesViewModel(NoteOperations noteOperations, WorkspacePresentationContext presentation,
-        WorkspaceOperationLifecycle operations, IUiDispatcher dispatcher)
+        WorkspaceOperationLifecycle operations, IUiDispatcher dispatcher, BookmarkViewModel? bookmarks = null)
     {
         _noteOperations = noteOperations ?? throw new ArgumentNullException(nameof(noteOperations));
         _presentation = presentation ?? throw new ArgumentNullException(nameof(presentation));
         _operations = operations ?? throw new ArgumentNullException(nameof(operations));
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
+        _bookmarks = bookmarks;
 
         var idle = _operations.WhenAnyValue(owner => owner.IsBusy).Select(busy => !busy);
         RefreshCommand = ReactiveCommand.CreateFromTask(token => RunRefreshAsync(token),
@@ -109,9 +112,18 @@ public sealed class NotesViewModel : ReactiveObject, IActivatableViewModel
                 (isIdle, hasExportableSavedNote) => isIdle && hasExportableSavedNote));
         DiscardCommand = ReactiveCommand.Create(DiscardChanges,
             idle.CombineLatest(this.WhenAnyValue(owner => owner.CanDiscard), (isIdle, canDiscard) => isIdle && canDiscard));
+        SourceReferenceCommand = ReactiveCommand.CreateFromTask(token => RunSourceReferenceAsync(token),
+            idle.CombineLatest(this.WhenAnyValue(owner => owner.CanChangeSourceReference), (isIdle, canChange) => isIdle && canChange));
+        OpenSourceReferenceCommand = ReactiveCommand.CreateFromTask(token => RunOpenSourceReferenceAsync(token),
+            idle.CombineLatest(this.WhenAnyValue(owner => owner.CanOpenSourceReference), (isIdle, canOpen) => isIdle && canOpen));
 
         this.WhenActivated(disposables =>
         {
+            _bookmarks?.WhenAnyValue(owner => owner.CanSave).Subscribe(_ =>
+            {
+                this.RaisePropertyChanged(nameof(CanChangeSourceReference));
+                this.RaisePropertyChanged(nameof(CanOpenSourceReference));
+            }).DisposeWith(disposables);
             _presentation.WhenAnyValue(owner => owner.Language).Subscribe(_ =>
             {
                 this.RaisePropertyChanged(nameof(Copy));
@@ -157,6 +169,15 @@ public sealed class NotesViewModel : ReactiveObject, IActivatableViewModel
 
     /// <summary>Explicitly discards the current unsaved draft or edit.</summary>
     public ReactiveCommand<Unit, Unit> DiscardCommand { get; }
+    /// <summary>Explicitly binds the open document reference to the selected note, or clears it.</summary>
+    public ReactiveCommand<Unit, Unit> SourceReferenceCommand { get; }
+    /// <summary>Reopens the selected note's saved source reference after current authorization checks.</summary>
+    public ReactiveCommand<Unit, Unit> OpenSourceReferenceCommand { get; }
+    /// <summary>Whether the selected saved reference can be reopened.</summary>
+    public bool CanOpenSourceReference => !HasUnsavedChanges && _selectedNote?.SourceReference is not null && HasWorkspace;
+    /// <summary>Whether an explicit source reference can be added or removed.</summary>
+    public bool CanChangeSourceReference => !HasUnsavedChanges && _selectedNote is not null && HasWorkspace &&
+        (_selectedNote.SourceReference is not null || _bookmarks?.CaptureCurrentReference() is not null);
 
     /// <summary>Current German or English text for this feature; independent from shared shell resources.</summary>
     public NotesCopy Copy => NotesCopy.For(_presentation.Language);
@@ -299,6 +320,8 @@ public sealed class NotesViewModel : ReactiveObject, IActivatableViewModel
             this.RaisePropertyChanged(nameof(CanSelectNotes));
             this.RaisePropertyChanged(nameof(CanBeginNew));
             this.RaisePropertyChanged(nameof(CanDiscard));
+            this.RaisePropertyChanged(nameof(CanChangeSourceReference));
+            this.RaisePropertyChanged(nameof(CanOpenSourceReference));
         }
     }
 
@@ -317,6 +340,8 @@ public sealed class NotesViewModel : ReactiveObject, IActivatableViewModel
                 this.RaisePropertyChanged(nameof(Status));
             }
             this.RaisePropertyChanged(nameof(HasUnsavedChanges));
+            this.RaisePropertyChanged(nameof(CanChangeSourceReference));
+            this.RaisePropertyChanged(nameof(CanOpenSourceReference));
             this.RaisePropertyChanged(nameof(CanSelect));
             this.RaisePropertyChanged(nameof(CanSelectNotes));
             this.RaisePropertyChanged(nameof(CanBeginNew));
@@ -406,6 +431,38 @@ public sealed class NotesViewModel : ReactiveObject, IActivatableViewModel
         if (!TryCapture(out var capture)) return Task.CompletedTask;
         return _operations.RunAsync((token, operation) => RefreshCoreAsync(capture, operation, token), commandToken,
             (error, operation, token) => ApplyError(capture, operation, token, error));
+    }
+
+    private Task RunSourceReferenceAsync(CancellationToken commandToken)
+    {
+        if (!TryCapture(out var capture) || _selectedNote is not { } note) return Task.CompletedTask;
+        var reference = note.SourceReference is null ? _bookmarks?.CaptureCurrentReference() : null;
+        if (note.SourceReference is null && reference is null) return Task.CompletedTask;
+        return _operations.RunAsync(async (token, operation) =>
+        {
+            var result = await _noteOperations.SetSourceReferenceAsync(capture.WorkspaceId, capture.Session.Notes,
+                note, reference, token).ConfigureAwait(false);
+            if (!CanApplyAfterWrite(capture, operation)) return;
+            if (result.Status == NoteOperationStatus.Completed)
+                await ReloadAfterWriteAsync(capture, note.Id, NotesPresentationState.Updated, operation, token).ConfigureAwait(false);
+            else await ApplyStateAsync(capture, operation, token,
+                result.Status == NoteOperationStatus.Conflict ? NotesPresentationState.Conflict : NotesPresentationState.WorkspaceMismatch).ConfigureAwait(false);
+        }, commandToken, (error, operation, token) => ApplyError(capture, operation, token, error));
+    }
+
+    private Task RunOpenSourceReferenceAsync(CancellationToken commandToken)
+    {
+        var reference = _selectedNote?.SourceReference;
+        if (!TryCapture(out var capture) || reference is null) return Task.CompletedTask;
+        return _operations.RunAsync(async (token, operation) =>
+        {
+            if (_bookmarks is null) return;
+            var result = await _bookmarks.OpenNoteReferenceAsync(reference, token).ConfigureAwait(false);
+            if (!CanApply(capture, operation, token)) return;
+            if (result.Status != OpenBookmarkStatus.Opened)
+                await ApplyStateAsync(capture, operation, token,
+                    result.Status == OpenBookmarkStatus.WorkspaceMismatch ? NotesPresentationState.WorkspaceMismatch : NotesPresentationState.Unavailable).ConfigureAwait(false);
+        }, commandToken, (error, operation, token) => ApplyError(capture, operation, token, error));
     }
 
     private Task RunSaveAsync(CancellationToken commandToken)
@@ -668,6 +725,8 @@ public sealed class NotesViewModel : ReactiveObject, IActivatableViewModel
             this.RaisePropertyChanged(nameof(CanSave));
             this.RaisePropertyChanged(nameof(CanRemove));
             this.RaisePropertyChanged(nameof(CanSelectNotes));
+            this.RaisePropertyChanged(nameof(CanChangeSourceReference));
+            this.RaisePropertyChanged(nameof(CanOpenSourceReference));
             ListRefreshState = NotesListRefreshState.Current;
             State = successState ?? preservedEditor?.State ?? (Notes.Count == 0 ? NotesPresentationState.Empty : NotesPresentationState.Ready);
         }).ConfigureAwait(false);
@@ -700,6 +759,8 @@ public sealed class NotesViewModel : ReactiveObject, IActivatableViewModel
             this.RaisePropertyChanged(nameof(CanSave));
             this.RaisePropertyChanged(nameof(CanRemove));
             this.RaisePropertyChanged(nameof(CanSelectNotes));
+            this.RaisePropertyChanged(nameof(CanChangeSourceReference));
+            this.RaisePropertyChanged(nameof(CanOpenSourceReference));
             ListRefreshState = NotesListRefreshState.NotLoaded;
             State = successState;
         }).ConfigureAwait(false);

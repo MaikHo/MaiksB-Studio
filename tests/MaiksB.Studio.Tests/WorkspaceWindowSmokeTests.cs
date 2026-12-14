@@ -2578,6 +2578,7 @@ public sealed class WorkspaceWindowSmokeTests
         Assert.Equal(currentSource.Path, Assert.Single(viewModelSources.Sources).Root);
         Assert.Null(viewModelSources.OperationError);
         secondWindow.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        await viewModelSources.DisposeWatchersAsync();
     }
 
     /// <summary>A late workspace-picker fault is observed before a later source-module picker can start.</summary>

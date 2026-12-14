@@ -1,4 +1,5 @@
 using Microsoft.Data.Sqlite;
+using MaiksB.Studio.Core.Bookmarks;
 using MaiksB.Studio.Core.Workspaces;
 using MaiksB.Studio.Core.Notes;
 using MaiksB.Studio.Core.Sources;
@@ -10,12 +11,13 @@ namespace MaiksB.Studio.Persistence;
 internal sealed class WorkspaceDatabaseFiles
 {
     internal enum DatabaseKind { Workspace, Index }
-    private const int SchemaVersion = 6;
-    private const int PreviousSchemaVersion = 5;
+    private const int SchemaVersion = 7;
+    private const int PreviousSchemaVersion = 6;
+    private const int PreviousRevisionSchemaVersion = 5;
     private const int PreviousSchemaWithoutNotesVersion = 4;
     private const int PreviousBookmarkSchemaVersion = 3;
     private const int LegacySchemaVersion = 1;
-    private const string NotesTableDdl = "CREATE TABLE notes (note_id TEXT PRIMARY KEY NOT NULL, content TEXT NOT NULL CHECK(length(content) <= 1000000), created_utc_ticks INTEGER NOT NULL, updated_utc_ticks INTEGER NOT NULL CHECK(updated_utc_ticks >= created_utc_ticks), revision INTEGER NOT NULL CHECK(revision >= 0));";
+    private const string NotesTableDdl = "CREATE TABLE notes (note_id TEXT PRIMARY KEY NOT NULL, content TEXT NOT NULL CHECK(length(content) <= 1000000), created_utc_ticks INTEGER NOT NULL, updated_utc_ticks INTEGER NOT NULL CHECK(updated_utc_ticks >= created_utc_ticks), revision INTEGER NOT NULL CHECK(revision >= 0), source_workspace_id TEXT, source_id TEXT, source_relative_path TEXT, source_revision TEXT, CHECK((source_workspace_id IS NULL AND source_id IS NULL AND source_relative_path IS NULL AND source_revision IS NULL) OR (source_workspace_id IS NOT NULL AND source_id IS NOT NULL AND source_relative_path IS NOT NULL AND source_revision IS NOT NULL)));";
     private static readonly TimeSpan BusyTimeout = TimeSpan.FromSeconds(2);
     private readonly string _workspacePath;
     private readonly string _indexPath;
@@ -346,6 +348,8 @@ internal sealed class WorkspaceDatabaseFiles
             else if (version == SchemaVersion)
                 ValidateCurrentSchema(connection, transaction, id, kind);
             else if (version == PreviousSchemaVersion)
+                ValidateVersionSixSchema(connection, transaction, id, kind);
+            else if (version == PreviousRevisionSchemaVersion)
                 ValidateVersionFiveSchema(connection, transaction, id, kind);
             else if (version == PreviousSchemaWithoutNotesVersion)
                 ValidateVersionFourSchema(connection, transaction, id, kind);
@@ -430,10 +434,17 @@ internal sealed class WorkspaceDatabaseFiles
             }
             else if (version == PreviousSchemaVersion)
             {
+                ValidateVersionSixSchema(connection, transaction, id, kind);
+                if (kind == DatabaseKind.Workspace) MigrateNotesToSeven(connection, transaction);
+                Execute(connection, transaction, $"PRAGMA user_version = {SchemaVersion};");
+            }
+            else if (version == PreviousRevisionSchemaVersion)
+            {
                 ValidateVersionFiveSchema(connection, transaction, id, kind);
                 if (kind == DatabaseKind.Workspace)
                     Execute(connection, transaction,
                         "ALTER TABLE notes ADD COLUMN revision INTEGER NOT NULL DEFAULT 0 CHECK(revision >= 0);");
+                if (kind == DatabaseKind.Workspace) MigrateNotesToSeven(connection, transaction);
                 Execute(connection, transaction, $"PRAGMA user_version = {SchemaVersion};");
             }
             else if (version == 2)
@@ -511,12 +522,59 @@ internal sealed class WorkspaceDatabaseFiles
         {
             EnsureColumns(connection, transaction, "source_grants", "source_id", "root", "enabled");
             EnsureColumns(connection, transaction, "bookmarks", "workspace_id", "source_id", "relative_path", "revision");
-            EnsureColumns(connection, transaction, "notes", "note_id", "content", "created_utc_ticks", "updated_utc_ticks", "revision");
+            EnsureColumns(connection, transaction, "notes", "note_id", "content", "created_utc_ticks", "updated_utc_ticks", "revision", "source_workspace_id", "source_id", "source_relative_path", "source_revision");
+            ValidateNoteReferences(connection, transaction, id);
         }
         else
         {
             EnsureColumns(connection, transaction, "search_fts", "source_id", "relative_path", "revision", "content");
         }
+    }
+
+    private static void ValidateNoteReferences(SqliteConnection connection, SqliteTransaction? transaction,
+        WorkspaceId workspaceId)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT source_workspace_id,source_id,source_relative_path,source_revision FROM notes WHERE source_workspace_id IS NOT NULL OR source_id IS NOT NULL OR source_relative_path IS NOT NULL OR source_revision IS NOT NULL;";
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            if (reader.IsDBNull(0) || reader.IsDBNull(1) || reader.IsDBNull(2) || reader.IsDBNull(3) ||
+                !WorkspaceId.TryParse(reader.GetString(0), out var savedWorkspace) || savedWorkspace != workspaceId ||
+                !BookmarkReference.TryCreate(savedWorkspace, reader.GetString(1), reader.GetString(2), reader.GetString(3), out _))
+                throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält eine ungültige optionale Notizreferenz.");
+        }
+    }
+
+    private static void ValidateVersionSixSchema(SqliteConnection connection, SqliteTransaction transaction,
+        WorkspaceId id, DatabaseKind kind)
+    {
+        var expectedTable = kind == DatabaseKind.Workspace ? "workspace_values" : "index_entries";
+        var oppositeTable = kind == DatabaseKind.Workspace ? "index_entries" : "workspace_values";
+        EnsureColumns(connection, transaction, "workspace_identity", "id", "kind");
+        EnsureIdentity(connection, transaction, id, kind, isLegacy: false);
+        if (ObjectExists(connection, transaction, oppositeTable)) throw WrongKind(kind);
+        EnsureColumns(connection, transaction, expectedTable, "key", "value");
+        var expected = kind == DatabaseKind.Workspace
+            ? new[] { "workspace_identity", expectedTable, "source_grants", "bookmarks", "notes" }
+            : new[] { "workspace_identity", expectedTable, "search_fts", "search_fts_config", "search_fts_content", "search_fts_data", "search_fts_docsize", "search_fts_idx" };
+        var actual = ReadSchemaObjects(connection, transaction);
+        if (actual.Any(item => item.Type != "table" || !expected.Contains(item.Name, StringComparer.Ordinal)) ||
+            expected.Any(name => !actual.Any(item => item.Name == name)))
+            throw new WorkspaceDatabaseException("Die SQLite-Datei enthält kein vollständiges, unterstütztes Studio-Schema. Sie wurde nicht geändert.");
+        if (kind == DatabaseKind.Workspace)
+        {
+            EnsureColumns(connection, transaction, "source_grants", "source_id", "root", "enabled");
+            EnsureColumns(connection, transaction, "bookmarks", "workspace_id", "source_id", "relative_path", "revision");
+            EnsureColumns(connection, transaction, "notes", "note_id", "content", "created_utc_ticks", "updated_utc_ticks", "revision");
+        }
+        else EnsureColumns(connection, transaction, "search_fts", "source_id", "relative_path", "revision", "content");
+    }
+
+    private static void MigrateNotesToSeven(SqliteConnection connection, SqliteTransaction transaction)
+    {
+        Execute(connection, transaction, "CREATE TABLE notes_v7 (note_id TEXT PRIMARY KEY NOT NULL, content TEXT NOT NULL CHECK(length(content) <= 1000000), created_utc_ticks INTEGER NOT NULL, updated_utc_ticks INTEGER NOT NULL CHECK(updated_utc_ticks >= created_utc_ticks), revision INTEGER NOT NULL CHECK(revision >= 0), source_workspace_id TEXT, source_id TEXT, source_relative_path TEXT, source_revision TEXT, CHECK((source_workspace_id IS NULL AND source_id IS NULL AND source_relative_path IS NULL AND source_revision IS NULL) OR (source_workspace_id IS NOT NULL AND source_id IS NOT NULL AND source_relative_path IS NOT NULL AND source_revision IS NOT NULL))); INSERT INTO notes_v7(note_id,content,created_utc_ticks,updated_utc_ticks,revision) SELECT note_id,content,created_utc_ticks,updated_utc_ticks,revision FROM notes; DROP TABLE notes; ALTER TABLE notes_v7 RENAME TO notes;");
     }
 
     private static void ValidateVersionFiveSchema(SqliteConnection connection, SqliteTransaction transaction,
