@@ -43,6 +43,7 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
     private DocumentOperationError? _operationError;
     private SourceGrant? _selectedSourceGrant;
     private bool _hasExplicitlyOpenedDocument;
+    private bool _suppressBacklinkPublicationDuringRevocation;
     private long _openHitRequestGeneration;
     private SourceBrowserViewModel? _browser;
     private BookmarkViewModel? _bookmarks;
@@ -265,6 +266,7 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
     {
         List<Exception>? failures = null;
         var ownsDocument = _selectedDocumentSourceId == sourceId;
+        var backlinksChanged = _backlinks.Count > 0 && (ownsDocument || _browser?.HasSource == true);
         var scanChanged = ownsDocument && _scan is not null;
         var documentChanged = ownsDocument && _selectedDocument is not null;
         var lastScanChanged = ownsDocument && _lastCompleteScan is not null;
@@ -278,8 +280,10 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
             _lastCompleteScan = null;
             _bookmarks?.SetCurrentDocument(null);
         }
+        _suppressBacklinkPublicationDuringRevocation = true;
         try { _browser?.OnSourceRevoked(sourceId); }
         catch (Exception error) { (failures ??= []).Add(error); }
+        finally { _suppressBacklinkPublicationDuringRevocation = false; }
         void Publish(string property)
         {
             try { this.RaisePropertyChanged(property); }
@@ -288,7 +292,7 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
         if (scanChanged) Publish(nameof(Scan));
         if (ownsDocument) Publish(nameof(ScanSummary));
         if (documentChanged) Publish(nameof(SelectedDocument));
-        if (ownsDocument) { Publish(nameof(Backlinks)); Publish(nameof(HasBacklinks)); }
+        if (backlinksChanged) { Publish(nameof(Backlinks)); Publish(nameof(HasBacklinks)); }
         if (lastScanChanged) Publish(nameof(LastCompleteScan));
         if (failures is { Count: 1 }) ExceptionDispatchInfo.Capture(failures[0]).Throw();
         if (failures is not null) throw new AggregateException("Document revocation reset observers failed.", failures);
@@ -307,7 +311,7 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
             _selectedDocumentSourceId = null;
             _hasExplicitlyOpenedDocument = false;
             SelectedDocument = null;
-            if (hadBacklinks)
+            if (hadBacklinks && !_suppressBacklinkPublicationDuringRevocation)
             {
                 this.RaisePropertyChanged(nameof(Backlinks));
                 this.RaisePropertyChanged(nameof(HasBacklinks));
