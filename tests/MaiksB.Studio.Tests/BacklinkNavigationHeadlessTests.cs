@@ -263,18 +263,17 @@ public sealed class BacklinkNavigationHeadlessTests
     {
         var documentView = Assert.IsType<DocumentView>(window.Content);
         var backlinksList = documentView.FindControl<ItemsControl>("BacklinksList")!;
-        var itemRoot = backlinksList.ItemTemplate!.Build(backlink)
-            ?? throw new InvalidOperationException("The backlink item template did not create its visual root.");
-        itemRoot.DataContext = backlink;
+        var presenter = new ContentPresenter { Content = backlink, ContentTemplate = backlinksList.ItemTemplate };
         var itemHost = documentView.GetVisualDescendants().OfType<StackPanel>()
             .Single(panel => panel.Children.Contains(backlinksList));
-        itemHost.Children.Add(itemRoot);
+        itemHost.Children.Add(presenter);
+        presenter.ApplyTemplate();
         var viewSize = new Avalonia.Size(window.Width, window.Height - 100);
         documentView.Measure(viewSize);
         documentView.Arrange(new Avalonia.Rect(0, 0, viewSize.Width, viewSize.Height));
         Layout(window);
         Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
-        return itemRoot.GetVisualDescendants().OfType<Button>().Single();
+        return presenter.GetVisualDescendants().OfType<Button>().Single();
     }
 
     private static Window CreateBacklinkWindow(
