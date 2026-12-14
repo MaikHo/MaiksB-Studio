@@ -43,6 +43,7 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
     private DocumentOperationError? _operationError;
     private SourceGrant? _selectedSourceGrant;
     private bool _hasExplicitlyOpenedDocument;
+    private long _openHitRequestGeneration;
     private SourceBrowserViewModel? _browser;
     private BookmarkViewModel? _bookmarks;
 
@@ -313,6 +314,7 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
 
     private async Task<bool> OpenSelectedHitCoreAsync(SearchHit hit, CancellationToken token, WorkspaceOperationSession? session)
     {
+        var requestGeneration = Interlocked.Increment(ref _openHitRequestGeneration);
         var capture = await _uiDispatcher.InvokeAsync(() =>
         {
             var owner = _presentation.CaptureOwner();
@@ -322,20 +324,35 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
         if (capture.Session is null || capture.Resources is null || !ReferenceEquals(capture.Resources.Session, capture.Session) ||
             !_operations.CanApply(session, token)) return false;
         var opened = await _openSearchHit.ExecuteAsync(capture.Session, capture.Session.Id, hit, capture.Scope, token).ConfigureAwait(false);
-        if (token.IsCancellationRequested || !_presentation.IsCurrent(capture.Session, capture.WorkspaceEpoch) || !_operations.CanApply(session, token)) return false;
+        if (token.IsCancellationRequested || requestGeneration != Volatile.Read(ref _openHitRequestGeneration) ||
+            !_presentation.IsCurrent(capture.Session, capture.WorkspaceEpoch) || !_operations.CanApply(session, token)) return false;
         if (opened.Disposition == OpenSearchHitDisposition.Opened && opened.Grant is { } grant && opened.Scan is { } scan && opened.Document is { } document)
         {
+            if (opened.OpenedDocumentIdentity is not { } openedIdentity || !MatchesOpenedHit(openedIdentity, hit, capture.Session.Id, document))
+                return false;
+            IReadOnlyList<MarkdownBacklink> backlinks;
+            try
+            {
+                backlinks = await MarkdownBacklinkFinder.FindAsync(scan, capture.Session.Id, grant, openedIdentity, token)
+                    .ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                return false;
+            }
+            if (token.IsCancellationRequested || requestGeneration != Volatile.Read(ref _openHitRequestGeneration) ||
+                !_presentation.IsCurrent(capture.Session, capture.WorkspaceEpoch) || !_operations.CanApply(session, token)) return false;
+
             var committed = false;
             await _uiDispatcher.InvokeAsync(() =>
             {
-                if (!_operations.CanApply(session, token) || !_presentation.IsSourceProjectionCurrent(capture.Resources, capture.Session,
+                if (requestGeneration != Volatile.Read(ref _openHitRequestGeneration) || !_operations.CanApply(session, token) ||
+                    !_presentation.IsSourceProjectionCurrent(capture.Resources, capture.Session,
                         hit.SourceId, capture.SourceEpoch, requireVisible: true) || !_isSelectedHit(hit) ||
                     !_presentation.Sources.Any(source => source.SourceId == hit.SourceId && SourcePathRules.SamePath(source.Root, grant.Root))) return;
                 SetScan(scan, false); _lastCompleteScan = scan;
                 this.RaisePropertyChanged(nameof(LastCompleteScan)); SetExplicitlyOpenedDocument(hit.SourceId, document, opened.OpenedDocumentIdentity);
-                _backlinks = opened.OpenedDocumentIdentity is { } identity
-                    ? MarkdownBacklinkFinder.Find(scan, capture.Session.Id, grant, identity)
-                    : Array.Empty<MarkdownBacklink>();
+                _backlinks = backlinks;
                 this.RaisePropertyChanged(nameof(Backlinks)); this.RaisePropertyChanged(nameof(HasBacklinks)); committed = true;
             });
             return committed;
@@ -357,6 +374,15 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
                 hit, capture, session, token);
         return false;
     }
+
+    private static bool MatchesOpenedHit(OpenedSourceDocumentIdentity identity, SearchHit hit, string workspaceId,
+        MarkdownDocument document) =>
+        string.Equals(identity.WorkspaceId, workspaceId, StringComparison.Ordinal) &&
+        string.Equals(identity.SourceId, hit.SourceId, StringComparison.Ordinal) &&
+        SourceDocumentPathRules.TryCanonicalizeNativeScanPath(hit.RelativePath, out var hitPath) &&
+        string.Equals(identity.RelativePath, hitPath, StringComparison.Ordinal) &&
+        string.Equals(identity.Revision, hit.Revision, StringComparison.Ordinal) &&
+        string.Equals(document.RelativePath, hit.RelativePath, StringComparison.Ordinal);
 
     private async Task<bool> ReconcileStaleHitAsync(SearchHit hit, SourceGrant grant, IWorkspaceSession store,
         IWorkspaceResources owner, int epoch, int sourceEpoch, WorkspaceOperationSession? session, CancellationToken token)

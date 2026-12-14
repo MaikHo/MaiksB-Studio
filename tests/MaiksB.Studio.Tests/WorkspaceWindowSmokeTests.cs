@@ -1710,6 +1710,7 @@ public sealed class WorkspaceWindowSmokeTests
         using var workspaceB = new TemporaryDirectory();
         using var source = new TemporaryDirectory();
         await File.WriteAllTextAsync(Path.Combine(source.Path, "note.md"), "workspace A open hit marker");
+        await File.WriteAllTextAsync(Path.Combine(source.Path, "origin.md"), "[note](note.md)");
         var delayedScanner = new DelayedOpenHitScanner(new MarkdownSourceScanner());
         var viewModelModules = WorkspaceViewModelFixture.Create(openHitScanner: delayedScanner);
         var viewModel = viewModelModules.Document;
@@ -1740,6 +1741,7 @@ public sealed class WorkspaceWindowSmokeTests
         Assert.Null(viewModel.Scan);
         Assert.Null(viewModel.LastCompleteScan);
         Assert.Empty(viewModelSearch.Results);
+        Assert.Empty(viewModel.Backlinks);
         Assert.DoesNotContain("workspace A open hit marker", viewModel.DocumentStatus, StringComparison.Ordinal);
 
         window.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
