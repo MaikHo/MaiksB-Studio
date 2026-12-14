@@ -1,6 +1,7 @@
 using MaiksB.Studio.Localization;
 using System.Reactive;
 using System.Reactive.Linq;
+using System.Reactive.Threading.Tasks;
 using ReactiveUI;
 using System.Reactive.Disposables;
 using MaiksB.Studio.Sources;
