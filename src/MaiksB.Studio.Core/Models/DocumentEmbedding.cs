@@ -5,7 +5,8 @@ using MaiksB.Studio.Core.Workspaces;
 
 namespace MaiksB.Studio.Core.Models;
 
-/// <summary>One deterministic, bounded segment embedding, with UTF-16 source positions and verified provenance.</summary>
+/// <summary>One deterministic, bounded text segment with its exact UTF-16 source positions and optional vector.</summary>
+/// <remarks><see cref="Vector"/> is empty when this segment contains only whitespace and was not sent to the provider.</remarks>
 public sealed record DocumentEmbeddingSegment(int StartUtf16, int EndUtf16, string Text,
     IReadOnlyList<float> Vector);
 
@@ -75,16 +76,30 @@ public sealed class EmbedDocument(ILocalEmbeddingProvider provider)
 
         var segments = Segment(documentContent);
         var revision = DocumentRevision.Compute(documentContent);
+        cancellationToken.ThrowIfCancellationRequested();
         if (segments.Count == 0)
             return new DocumentEmbeddingResult(validWorkspaceId, sourceId, revision, modelId, modelRevision, 0,
                 Array.Empty<DocumentEmbeddingSegment>());
 
+        var providerSegments = segments.Where(segment => !string.IsNullOrWhiteSpace(segment.Text)).ToArray();
+        if (providerSegments.Length == 0)
+        {
+            var whitespaceOnlySegments = segments.Select(segment => new DocumentEmbeddingSegment(segment.StartUtf16,
+                segment.EndUtf16, segment.Text, Array.Empty<float>())).ToArray();
+            return new DocumentEmbeddingResult(validWorkspaceId, sourceId, revision, modelId, modelRevision, 0,
+                Array.AsReadOnly(whitespaceOnlySegments));
+        }
+
         var probe = await new LocalEmbeddingProbe(provider).ExecuteAsync(modelId,
-            segments.Select(segment => segment.Text).ToArray(), cancellationToken: cancellationToken).ConfigureAwait(false);
+            providerSegments.Select(segment => segment.Text).ToArray(), cancellationToken: cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
 
-        var resultSegments = segments.Select((segment, index) => new DocumentEmbeddingSegment(segment.StartUtf16,
-            segment.EndUtf16, segment.Text, Array.AsReadOnly(probe.Vectors[index].ToArray()))).ToArray();
+        var vectorIndex = 0;
+        var resultSegments = segments.Select(segment => new DocumentEmbeddingSegment(segment.StartUtf16,
+            segment.EndUtf16, segment.Text,
+            string.IsNullOrWhiteSpace(segment.Text)
+                ? Array.Empty<float>()
+                : Array.AsReadOnly(probe.Vectors[vectorIndex++].ToArray()))).ToArray();
         return new DocumentEmbeddingResult(validWorkspaceId, sourceId, revision, probe.ModelId, modelRevision,
             probe.Dimensions, Array.AsReadOnly(resultSegments));
     }

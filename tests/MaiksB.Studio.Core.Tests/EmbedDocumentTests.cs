@@ -70,6 +70,66 @@ public sealed class EmbedDocumentTests
     }
 
     [Fact]
+    public async Task WhitespaceOnlySegmentIsPreservedWithoutEmbeddingWhileFollowingTextIsEmbedded()
+    {
+        var content = new string(' ', EmbedDocument.MaximumScalarsPerSegment) + "x";
+        var provider = new FakeEmbeddingProvider();
+
+        var result = await new EmbedDocument(provider).ExecuteAsync(Workspace, SourceId, content,
+            "synthetic-embedder", "fixture-v1");
+
+        Assert.Equal(1, provider.CallCount);
+        Assert.Equal(new[] { "x" }, provider.LastInputs);
+        Assert.Equal(2, result.Segments.Count);
+        Assert.Equal(new string(' ', EmbedDocument.MaximumScalarsPerSegment), result.Segments[0].Text);
+        Assert.Empty(result.Segments[0].Vector);
+        Assert.Equal(0, result.Segments[0].StartUtf16);
+        Assert.Equal(EmbedDocument.MaximumScalarsPerSegment, result.Segments[0].EndUtf16);
+        Assert.Equal("x", result.Segments[1].Text);
+        Assert.Equal(EmbedDocument.MaximumScalarsPerSegment, result.Segments[1].StartUtf16);
+        Assert.Equal(content.Length, result.Segments[1].EndUtf16);
+        Assert.Equal(new[] { 0f, 1f, 2f }, result.Segments[1].Vector);
+        Assert.Equal(3, result.Dimensions);
+        Assert.Equal(content, string.Concat(result.Segments.Select(segment => segment.Text)));
+        Assert.Equal(DocumentRevision.Compute(content), result.DocumentRevision);
+    }
+
+    [Fact]
+    public async Task WhitespaceOnlyDocumentKeepsSegmentsWithoutProviderVectors()
+    {
+        var content = new string(' ', EmbedDocument.MaximumScalarsPerSegment + 1);
+        var provider = new FakeEmbeddingProvider();
+
+        var result = await new EmbedDocument(provider).ExecuteAsync(Workspace, SourceId, content,
+            "synthetic-embedder", "fixture-v1");
+
+        Assert.Equal(0, provider.CallCount);
+        Assert.Equal(2, result.Segments.Count);
+        Assert.All(result.Segments, segment => Assert.Empty(segment.Vector));
+        Assert.Equal(0, result.Dimensions);
+        Assert.Equal(content, string.Concat(result.Segments.Select(segment => segment.Text)));
+        Assert.Equal(DocumentRevision.Compute(content), result.DocumentRevision);
+    }
+
+    [Fact]
+    public async Task WhitespaceOnlyMiddleSegmentDoesNotShiftFollowingVectorAlignment()
+    {
+        var first = "a" + new string(' ', EmbedDocument.MaximumScalarsPerSegment - 1);
+        var content = first + new string(' ', EmbedDocument.MaximumScalarsPerSegment) + "z";
+        var provider = new FakeEmbeddingProvider();
+
+        var result = await new EmbedDocument(provider).ExecuteAsync(Workspace, SourceId, content,
+            "synthetic-embedder", "fixture-v1");
+
+        Assert.Equal(new[] { first, "z" }, provider.LastInputs);
+        Assert.Equal(3, result.Segments.Count);
+        Assert.Equal(new[] { 0f, 1f, 2f }, result.Segments[0].Vector);
+        Assert.Empty(result.Segments[1].Vector);
+        Assert.Equal(new[] { 1f, 2f, 3f }, result.Segments[2].Vector);
+        Assert.Equal(content, string.Concat(result.Segments.Select(segment => segment.Text)));
+    }
+
+    [Fact]
     public async Task OverlongDocumentIsRejectedBeforeProviderCall()
     {
         var provider = new FakeEmbeddingProvider();
@@ -142,7 +202,7 @@ public sealed class EmbedDocumentTests
             LastInputs = request.Inputs.ToArray();
             afterAwait?.Invoke();
             IReadOnlyList<IReadOnlyList<float>> vectors = request.Inputs
-                .Select(_ => (IReadOnlyList<float>)new[] { 0f, 1f, 2f }).ToArray();
+                .Select((_, index) => (IReadOnlyList<float>)new[] { (float)index, index + 1f, index + 2f }).ToArray();
             return Task.FromResult(new EmbeddingModelResponse(request.ModelId, vectors));
         }
     }
