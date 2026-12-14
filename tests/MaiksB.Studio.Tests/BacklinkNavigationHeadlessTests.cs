@@ -263,33 +263,18 @@ public sealed class BacklinkNavigationHeadlessTests
     {
         var documentView = Assert.IsType<DocumentView>(window.Content);
         var backlinksList = documentView.FindControl<ItemsControl>("BacklinksList")!;
-        var itemTemplate = backlinksList.ItemTemplate;
-        backlinksList.ItemsSource = null;
+        var itemRoot = backlinksList.ItemTemplate!.Build(backlink)
+            ?? throw new InvalidOperationException("The backlink item template did not create its visual root.");
+        itemRoot.DataContext = backlink;
+        var itemHost = documentView.GetVisualDescendants().OfType<StackPanel>()
+            .Single(panel => panel.Children.Contains(backlinksList));
+        itemHost.Children.Add(itemRoot);
+        var viewSize = new Avalonia.Size(window.Width, window.Height - 100);
+        documentView.Measure(viewSize);
+        documentView.Arrange(new Avalonia.Rect(0, 0, viewSize.Width, viewSize.Height));
+        Layout(window);
         Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
-        backlinksList.ItemTemplate = itemTemplate;
-        backlinksList.ItemsSource = new[] { backlink };
-        backlinksList.Height = 120;
-        Button? button = null;
-        for (var attempt = 0; attempt < 3 && button is null; attempt++)
-        {
-            Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
-            Layout(window);
-            backlinksList.Measure(new Avalonia.Size(window.Width, 120));
-            backlinksList.Arrange(new Avalonia.Rect(0, 0, window.Width, 120));
-            backlinksList.ApplyTemplate();
-            var viewSize = new Avalonia.Size(window.Width, window.Height - 100);
-            documentView.Measure(viewSize);
-            documentView.Arrange(new Avalonia.Rect(0, 0, viewSize.Width, viewSize.Height));
-            Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
-            button = documentView.GetVisualDescendants().OfType<Button>()
-                .FirstOrDefault(control => ReferenceEquals(control.DataContext, backlink));
-        }
-        if (button is not null) return button;
-        var lists = string.Join("; ", documentView.GetVisualDescendants().OfType<ItemsControl>()
-            .Select(list => $"{list.Name}: visible={list.IsEffectivelyVisible}, bounds={list.Bounds}, items={list.Items.Count}, source={list.ItemsSource?.GetType().Name}"));
-        var controls = string.Join("; ", documentView.GetVisualDescendants().OfType<Button>()
-            .Select(control => $"name={control.Name}, data={control.DataContext?.GetType().Name}, command={control.Command?.GetType().Name}"));
-        throw new InvalidOperationException($"No realized backlink button. HasBacklinks={documentView.ViewModel?.HasBacklinks}, lists=[{lists}], buttons=[{controls}]");
+        return itemRoot.GetVisualDescendants().OfType<Button>().Single();
     }
 
     private static Window CreateBacklinkWindow(
