@@ -79,6 +79,33 @@ public sealed class BuildSelectedRetrievalContextTests
     }
 
     [Fact]
+    public async Task RevokingFirstGrantWhileSecondSelectionIsBlockedRejectsWholeContext()
+    {
+        var grantA = new SourceGrant("source-a", "/synthetic/a", true);
+        var grantB = new SourceGrant("source-b", "/synthetic/b", true);
+        var reader = new SyntheticGrantReader([grantA, grantB]);
+        var scanner = new GatedSecondSourceScanner();
+        var workflow = new BuildSelectedRetrievalContext(new OpenSearchHit(scanner));
+        var operation = workflow.ExecuteAsync(reader, Workspace,
+            [Hit("content-a", "a.md", source: grantA.SourceId), Hit("content-b", "b.md", source: grantB.SourceId)],
+            [grantA, grantB]);
+
+        try
+        {
+            await scanner.SecondSourceStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            reader.Revoke(grantA.SourceId);
+        }
+        finally
+        {
+            scanner.ContinueSecondSource.TrySetResult();
+        }
+
+        var result = await operation;
+        AssertRejectedWithoutPartialDelivery(result);
+        Assert.Equal(2, scanner.Calls);
+    }
+
+    [Fact]
     public async Task CancellationAndDuplicateOrExcessSelectionReturnNoContext()
     {
         using var cancelled = new CancellationTokenSource();
@@ -111,17 +138,44 @@ public sealed class BuildSelectedRetrievalContextTests
         new(new OpenSearchHit(new SyntheticScanner(_ => new MarkdownScanResult(ScanStatus.Complete,
             [new MarkdownDocument("notes/synthetic.md", currentContent)], SourcePath: Root))));
 
-    private static SearchHit Hit(string content, string path = "notes/synthetic.md", string workspace = Workspace) =>
-        new(workspace, Source, path, DocumentRevision.Compute(content), "untrusted search snippet");
+    private static SearchHit Hit(string content, string path = "notes/synthetic.md", string workspace = Workspace,
+        string source = Source) => new(workspace, source, path, DocumentRevision.Compute(content), "untrusted search snippet");
 
-    private sealed class SyntheticGrantReader(IReadOnlyList<SourceGrant> grants) : IWorkspaceSourceGrantReader
+    private sealed class SyntheticGrantReader : IWorkspaceSourceGrantReader
     {
+        private IReadOnlyList<SourceGrant> _grants;
+        public SyntheticGrantReader(IReadOnlyList<SourceGrant> grants) => _grants = grants;
         public string WorkspaceId => Workspace;
+        public void Revoke(string sourceId) => Volatile.Write(ref _grants,
+            Volatile.Read(ref _grants).Select(grant => grant.SourceId == sourceId ? grant with { IsEnabled = false } : grant).ToArray());
         public Task<IReadOnlyList<SourceGrant>> ReadSourceGrantsAsync(string workspaceId,
             CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            return Task.FromResult<IReadOnlyList<SourceGrant>>(workspaceId == Workspace ? grants : []);
+            return Task.FromResult<IReadOnlyList<SourceGrant>>(workspaceId == Workspace ? Volatile.Read(ref _grants) : []);
+        }
+    }
+
+    private sealed class GatedSecondSourceScanner : IMarkdownSourceScanner
+    {
+        public TaskCompletionSource SecondSourceStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource ContinueSecondSource { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public int Calls { get; private set; }
+
+        public async Task<MarkdownScanResult> ScanAsync(string root, CancellationToken cancellationToken = default,
+            IProgress<string>? inspectedEntries = null)
+        {
+            Calls++;
+            if (root == "/synthetic/b")
+            {
+                SecondSourceStarted.TrySetResult();
+                await ContinueSecondSource.Task.WaitAsync(cancellationToken);
+                return new MarkdownScanResult(ScanStatus.Complete,
+                    [new MarkdownDocument("b.md", "content-b")], SourcePath: root);
+            }
+
+            return new MarkdownScanResult(ScanStatus.Complete,
+                [new MarkdownDocument("a.md", "content-a")], SourcePath: root);
         }
     }
 
