@@ -43,23 +43,28 @@ public static class MarkdownBacklinkFinder
             return Array.Empty<MarkdownBacklink>();
         }
 
-        var documents = scan.Documents.ToArray();
-        var targetMatches = documents.Where(document =>
-            string.Equals(document.RelativePath, openedDocument.RelativePath, StringComparison.Ordinal)).ToArray();
+        var documents = scan.Documents
+            .Select(document => SourceDocumentPathRules.TryCanonicalizeNativeScanPath(document.RelativePath, out var canonicalPath)
+                ? (Document: document, RelativePath: canonicalPath)
+                : (Document: document, RelativePath: string.Empty))
+            .Where(item => item.RelativePath.Length > 0)
+            .ToArray();
+        var targetMatches = documents.Where(item =>
+            string.Equals(item.RelativePath, openedDocument.RelativePath, StringComparison.Ordinal)).ToArray();
         if (targetMatches.Length != 1 ||
-            !string.Equals(DocumentRevision.Compute(targetMatches[0].Content), openedDocument.Revision, StringComparison.Ordinal))
+            !string.Equals(DocumentRevision.Compute(targetMatches[0].Document.Content), openedDocument.Revision, StringComparison.Ordinal))
             return Array.Empty<MarkdownBacklink>();
 
-        var candidates = documents.Select(document => new MarkdownDocumentCandidate(document.RelativePath,
-            System.Text.Encoding.UTF8.GetByteCount(document.Content))).ToArray();
+        var candidates = documents.Select(item => new MarkdownDocumentCandidate(item.RelativePath,
+            System.Text.Encoding.UTF8.GetByteCount(item.Document.Content))).ToArray();
         var backlinks = new List<MarkdownBacklink>();
-        foreach (var origin in documents)
+        foreach (var item in documents)
         {
-            if (string.Equals(origin.RelativePath, openedDocument.RelativePath, StringComparison.Ordinal) ||
-                !SourceDocumentPathRules.IsCanonicalIdentityPath(origin.RelativePath)) continue;
-            var parsed = Markdown.Parse(origin.Content, Pipeline);
-            if (ContainsTarget(parsed, origin.RelativePath, openedDocument.RelativePath, candidates))
-                backlinks.Add(new MarkdownBacklink(origin.RelativePath, DocumentRevision.Compute(origin.Content)));
+            if (string.Equals(item.RelativePath, openedDocument.RelativePath, StringComparison.Ordinal) ||
+                !SourceDocumentPathRules.IsCanonicalIdentityPath(item.RelativePath)) continue;
+            var parsed = Markdown.Parse(item.Document.Content, Pipeline);
+            if (ContainsTarget(parsed, item.RelativePath, openedDocument.RelativePath, candidates))
+                backlinks.Add(new MarkdownBacklink(item.RelativePath, DocumentRevision.Compute(item.Document.Content)));
         }
         return Array.AsReadOnly(backlinks.OrderBy(item => item.RelativePath, StringComparer.Ordinal).ToArray());
     }

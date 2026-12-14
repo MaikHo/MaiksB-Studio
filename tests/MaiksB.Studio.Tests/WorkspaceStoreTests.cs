@@ -50,6 +50,15 @@ public sealed class WorkspaceStoreTests
             var backlink = Assert.Single(MarkdownBacklinkFinder.Find(scan, workspaceId.Value, authorizedGrant, identity));
             Assert.Equal("notes/origin.md", backlink.RelativePath);
             Assert.Equal(DocumentRevision.Compute(originContent), backlink.Revision);
+            var nativeSeparatorScan = scan with
+            {
+                Documents = scan.Documents.Select(document => document with
+                {
+                    RelativePath = document.RelativePath.Replace('/', Path.DirectorySeparatorChar)
+                }).ToArray()
+            };
+            Assert.Equal(backlink, Assert.Single(MarkdownBacklinkFinder.Find(nativeSeparatorScan,
+                workspaceId.Value, authorizedGrant, identity)));
             var candidates = scan.Documents.Select(document => new MarkdownDocumentCandidate(document.RelativePath,
                 Encoding.UTF8.GetByteCount(document.Content))).ToArray();
             Assert.Null(BrowseSourceDocuments.ResolveRelativeTarget("notes/origin.md", "../guide/missing.md", candidates));
