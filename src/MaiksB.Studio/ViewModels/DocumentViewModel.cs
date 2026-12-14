@@ -167,12 +167,18 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
         get => _selectedDocument;
         set
         {
+            var hadBacklinks = _backlinks.Count > 0;
             InvalidateOpenHitProjection();
             _browser?.InvalidateDocumentNavigation();
             _hasExplicitlyOpenedDocument = false;
             _selectedDocumentSourceId = null;
             _bookmarks?.SetCurrentDocument(null);
             this.RaiseAndSetIfChanged(ref _selectedDocument, value);
+            if (hadBacklinks)
+            {
+                this.RaisePropertyChanged(nameof(Backlinks));
+                this.RaisePropertyChanged(nameof(HasBacklinks));
+            }
         }
     }
     /// <summary>Explicit incoming links from the same complete, grant-checked scan as the opened search hit.</summary>
@@ -294,17 +300,28 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
         if (!_uiDispatcher.CheckAccess())
             throw new InvalidOperationException("Browsed document projection must be committed on the UI thread.");
         if (_selectedDocumentSourceId != sourceId && document is null) return;
+        var hadBacklinks = _backlinks.Count > 0;
         InvalidateOpenHitProjection();
         if (document is null)
         {
             _selectedDocumentSourceId = null;
             _hasExplicitlyOpenedDocument = false;
             SelectedDocument = null;
+            if (hadBacklinks)
+            {
+                this.RaisePropertyChanged(nameof(Backlinks));
+                this.RaisePropertyChanged(nameof(HasBacklinks));
+            }
             return;
         }
         _selectedDocumentSourceId = sourceId;
         _hasExplicitlyOpenedDocument = true;
         this.RaiseAndSetIfChanged(ref _selectedDocument, document, nameof(SelectedDocument));
+        if (hadBacklinks)
+        {
+            this.RaisePropertyChanged(nameof(Backlinks));
+            this.RaisePropertyChanged(nameof(HasBacklinks));
+        }
     }
 
     /// <summary>Opens a selected search hit only after current workspace, source, grant, and revision checks.</summary>
@@ -494,32 +511,41 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
     internal void ApplyBookmarkedDocument(BookmarkReference reference, MarkdownDocument document)
     {
         if (!_uiDispatcher.CheckAccess()) throw new InvalidOperationException("Bookmark document projection must be committed on the UI thread.");
+        var hadBacklinks = _backlinks.Count > 0;
         InvalidateOpenHitProjection();
         _browser?.InvalidateDocumentNavigation();
         _selectedDocumentSourceId = reference.SourceId;
         _hasExplicitlyOpenedDocument = true;
         this.RaiseAndSetIfChanged(ref _selectedDocument, document, nameof(SelectedDocument));
+        if (hadBacklinks)
+        {
+            this.RaisePropertyChanged(nameof(Backlinks));
+            this.RaisePropertyChanged(nameof(HasBacklinks));
+        }
     }
 
     internal void ClearForBookmarkFailure(BookmarkReference reference)
     {
         if (!_uiDispatcher.CheckAccess()) throw new InvalidOperationException("Bookmark document reset must be committed on the UI thread.");
         if (_selectedDocumentSourceId != reference.SourceId || _selectedDocument?.RelativePath != reference.RelativePath) return;
+        var hadBacklinks = _backlinks.Count > 0;
         InvalidateOpenHitProjection();
         _browser?.InvalidateDocumentNavigation();
         _selectedDocumentSourceId = null;
         _hasExplicitlyOpenedDocument = false;
         this.RaiseAndSetIfChanged(ref _selectedDocument, null, nameof(SelectedDocument));
         _bookmarks?.SetCurrentDocument(null);
+        if (hadBacklinks)
+        {
+            this.RaisePropertyChanged(nameof(Backlinks));
+            this.RaisePropertyChanged(nameof(HasBacklinks));
+        }
     }
 
     private void InvalidateOpenHitProjection()
     {
         Interlocked.Increment(ref _openHitRequestGeneration);
-        if (_backlinks.Count == 0) return;
         _backlinks = Array.Empty<MarkdownBacklink>();
-        this.RaisePropertyChanged(nameof(Backlinks));
-        this.RaisePropertyChanged(nameof(HasBacklinks));
     }
 
     private void SetExplicitlyOpenedDocument(string sourceId, MarkdownDocument document, OpenedSourceDocumentIdentity? identity = null)

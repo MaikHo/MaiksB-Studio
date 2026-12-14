@@ -1204,6 +1204,7 @@ public sealed class WorkspaceWindowSmokeTests
         using var source = new TemporaryDirectory();
         using var liveSource = new TemporaryDirectory();
         await File.WriteAllTextAsync(Path.Combine(source.Path, "private.md"), "private phrase revoked");
+        await File.WriteAllTextAsync(Path.Combine(source.Path, "origin.md"), "[private](private.md)");
         await File.WriteAllTextAsync(Path.Combine(liveSource.Path, "live.md"), "delayed phrase allowed");
         var revocationScanner = new RevocationBarrierScanner();
         var delayedOpenScanner = new DelayedOpenHitScanner(new MarkdownSourceScanner());
@@ -1228,8 +1229,22 @@ public sealed class WorkspaceWindowSmokeTests
         var revokedHit = Assert.Single(viewModelSearch.Results);
         viewModelSearch.SelectedHit = revokedHit;
         Assert.True(await viewModel.OpenSelectedHitAsync(viewModelSearch.SelectedHit!));
+        Assert.Equal("private.md", viewModel.SelectedDocument?.RelativePath);
+        Assert.Single(viewModel.Backlinks);
         viewModelSources.SelectedSource = Assert.Single(viewModelSources.Sources);
         await WaitForDocumentIdleAsync(viewModel);
+
+        var throwOnBacklinks = false;
+        var backlinkObserverFailures = 0;
+        PropertyChangedEventHandler throwOnBacklinkPublication = (_, args) =>
+        {
+            if (throwOnBacklinks && args.PropertyName == nameof(viewModel.Backlinks))
+            {
+                backlinkObserverFailures++;
+                throw new InvalidOperationException("Synthetic Backlinks observer failure.");
+            }
+        };
+        viewModel.PropertyChanged += throwOnBacklinkPublication;
 
         var oldSearchEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseOldSearch = new TaskCompletionSource<IReadOnlyList<SearchHit>>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1252,14 +1267,25 @@ public sealed class WorkspaceWindowSmokeTests
         await revocationScanner.ScanStarted.Task.WaitAsync(TimeSpan.FromSeconds(3));
         var revoke = viewModelSources.RevokeSelectedSourceAsync();
         await resourcesFactory.DrainStarted.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        throwOnBacklinks = true;
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
             Assert.Empty(viewModelSearch.Results);
             Assert.Null(viewModelSearch.SelectedHit);
             Assert.Null(viewModel.SelectedDocument);
+            Assert.Empty(viewModel.Backlinks);
+            Assert.False(viewModel.HasBacklinks);
+            Assert.Null(viewModel.Scan);
+            Assert.Null(viewModel.LastCompleteScan);
+            Assert.False(viewModel.Bookmarks!.CanSave);
+            Assert.Empty(viewModel.Browser!.Candidates);
+            Assert.Empty(viewModel.Browser.TreeRoots);
             Assert.Null(FindDocumentControl<MarkdownDocumentPresenter>(window, "MarkdownPreview")!.Content);
             Assert.Empty(viewModelSources.Sources);
         });
+        Assert.Equal(1, backlinkObserverFailures);
+        throwOnBacklinks = false;
+        viewModel.PropertyChanged -= throwOnBacklinkPublication;
         var workspaceId = WorkspaceId.Parse((await File.ReadAllTextAsync(Path.Combine(workspace.Path, ".maiksb-workspace-id"))).Trim());
         var indexPath = Path.Combine(workspace.Path, workspaceId.Value, "index.sqlite");
         Assert.Equal(1, await CountSourceIndexRowsAsync(indexPath, revokedHit.SourceId));
