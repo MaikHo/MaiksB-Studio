@@ -69,7 +69,8 @@ public sealed class SourceBrowserViewModel : ReactiveObject, IActivatableViewMod
         OpenLinkedDocumentCommand = ReactiveCommand.CreateFromTask<MarkdownLinkProposal>((proposal, token) => RunLinkedOpenAsync(proposal, token),
             _operations.WhenAnyValue(owner => owner.IsBusy).Select(busy => !busy)
                 .CombineLatest(this.WhenAnyValue(owner => owner.HasSource), (idle, selected) => idle && selected));
-        OpenBacklinkCommand = ReactiveCommand.CreateFromTask<MarkdownBacklinkProposal>((proposal, token) => RunBacklinkOpenAsync(proposal, token),
+        OpenBacklinkCommand = ReactiveCommand.CreateFromTask<MarkdownBacklinkProposal>(
+            (proposal, token) => OpenBacklinkAsync(proposal, token),
             _operations.WhenAnyValue(owner => owner.IsBusy).Select(busy => !busy));
         BackCommand = ReactiveCommand.CreateFromTask(token => RunBackAsync(token),
             _operations.WhenAnyValue(owner => owner.IsBusy).Select(busy => !busy)
@@ -331,8 +332,7 @@ public sealed class SourceBrowserViewModel : ReactiveObject, IActivatableViewMod
     }
 
     private async Task RunOpenAsync(MarkdownDocumentCandidate candidate, CancellationToken commandToken,
-        bool fromLink = false, NavigationReference? fromBack = null, PresentedDocumentLinkContext? linkContext = null,
-        string? expectedRevision = null)
+        bool fromLink = false, NavigationReference? fromBack = null, PresentedDocumentLinkContext? linkContext = null)
     {
         var source = _source;
         var lifetime = _selectionLifetime;
@@ -370,12 +370,6 @@ public sealed class SourceBrowserViewModel : ReactiveObject, IActivatableViewMod
                                 !string.Equals(openedIdentity.RelativePath, candidate.RelativePath, StringComparison.Ordinal) ||
                                 !string.Equals(document.RelativePath, candidate.RelativePath, StringComparison.Ordinal) ||
                                 !IsSha256Revision(openedIdentity.Revision))
-                            {
-                                SetOpeningState(OpeningState.Unavailable);
-                                break;
-                            }
-                            if (expectedRevision is not null &&
-                                !string.Equals(openedIdentity.Revision, expectedRevision, StringComparison.Ordinal))
                             {
                                 SetOpeningState(OpeningState.Unavailable);
                                 break;
@@ -448,6 +442,10 @@ public sealed class SourceBrowserViewModel : ReactiveObject, IActivatableViewMod
             !proposal.Presentation.Candidates.Any(item => ReferenceEquals(item, proposal.Candidate))) return;
         await RunOpenAsync(proposal.Candidate, token, fromLink: true, linkContext: proposal.Presentation).ConfigureAwait(false);
     }
+
+    /// <summary>Runs the revision-bound backlink open path with cooperative cancellation.</summary>
+    public Task OpenBacklinkAsync(MarkdownBacklinkProposal proposal, CancellationToken cancellationToken) =>
+        RunBacklinkOpenAsync(proposal, cancellationToken);
 
     private async Task RunBacklinkOpenAsync(MarkdownBacklinkProposal proposal, CancellationToken token)
     {

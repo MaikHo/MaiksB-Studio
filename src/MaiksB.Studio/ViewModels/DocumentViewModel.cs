@@ -70,7 +70,8 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
             (error, session, ct) => SetOpenHitError(Classify(error), session, ct), ClearDocumentStatus),
             _operations.WhenAnyValue(owner => owner.IsBusy).Select(busy => !busy)
                 .CombineLatest(selectedHit.Select(hit => hit is not null), (idle, selected) => idle && selected));
-        OpenBacklinkCommand = ReactiveCommand.CreateFromTask<MarkdownBacklink>(OpenBacklinkAsync,
+        OpenBacklinkCommand = ReactiveCommand.CreateFromTask<MarkdownBacklink>(
+            (backlink, token) => OpenBacklinkAsync(backlink, token),
             _operations.WhenAnyValue(owner => owner.IsBusy).Select(busy => !busy)
                 .CombineLatest(this.WhenAnyValue(owner => owner.HasBacklinks), (idle, available) => idle && available));
         this.WhenActivated(disposables =>
@@ -422,7 +423,8 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
         string.Equals(identity.Revision, hit.Revision, StringComparison.Ordinal) &&
         string.Equals(document.RelativePath, hit.RelativePath, StringComparison.Ordinal);
 
-    private async Task OpenBacklinkAsync(MarkdownBacklink backlink, CancellationToken token)
+    /// <summary>Opens the currently displayed backlink and forwards command cancellation to the browser path.</summary>
+    public async Task OpenBacklinkAsync(MarkdownBacklink backlink, CancellationToken token)
     {
         if (backlink is null || !_backlinks.Any(item => ReferenceEquals(item, backlink)) ||
             _currentOpenedIdentity is not { } origin || _browser?.ActiveLinkContext is not { } context ||
@@ -441,8 +443,8 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
             sourceEpoch != context.SourceEpoch || !_presentation.IsCurrent(owner.Session, owner.WorkspaceEpoch) ||
             !_presentation.IsSourceProjectionCurrent(owner.Resources, owner.Session,
                 origin.SourceId, sourceEpoch, requireVisible: true)) return;
-        await _browser.OpenBacklinkCommand.Execute(new MarkdownBacklinkProposal(context, matches[0], backlink.Revision))
-            .ToTask().ConfigureAwait(false);
+        await _browser.OpenBacklinkAsync(
+            new MarkdownBacklinkProposal(context, matches[0], backlink.Revision), token).ConfigureAwait(false);
     }
 
     private static IReadOnlyList<MarkdownDocumentCandidate> BuildCandidates(MarkdownScanResult scan) =>
