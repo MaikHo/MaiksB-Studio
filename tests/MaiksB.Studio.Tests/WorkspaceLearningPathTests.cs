@@ -1,0 +1,121 @@
+using MaiksB.Studio.Core.LearningPaths;
+using MaiksB.Studio.Core.Workspaces;
+using MaiksB.Studio.Persistence;
+using MaiksB.Studio.Core.Notes;
+using Microsoft.Data.Sqlite;
+
+namespace MaiksB.Studio.Tests;
+
+/// <summary>Verifies that named manual learning paths are authoritative and bound to one workspace.</summary>
+public sealed class WorkspaceLearningPathTests
+{
+    [Fact]
+    [Trait("Suite", "Integration")]
+    public async Task PathsAreIsolatedByWorkspaceAndReadableAfterReopen()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "maiksb-learning-path-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var firstId = WorkspaceId.Create();
+            var secondId = WorkspaceId.Create();
+            var operations = new LearningPathOperations();
+            var firstSession = await WorkspaceStore.OpenAsync(root, firstId);
+            var firstStore = (IWorkspaceLearningPathStore)firstSession;
+
+            var created = await operations.CreateAsync(firstId, firstStore, "  Synthetic algebra  ");
+            Assert.Equal(LearningPathOperationStatus.Completed, created.Status);
+            var path = Assert.IsType<WorkspaceLearningPath>(created.Path);
+            Assert.Equal("Synthetic algebra", path.Name);
+
+            var displayed = await operations.GetAsync(firstId, firstStore, path.Id);
+            Assert.Equal(LearningPathOperationStatus.Completed, displayed.Status);
+            Assert.Equal(path, displayed.Path);
+            Assert.Equal(new[] { path }, (await operations.ListAsync(firstId, firstStore)).Paths);
+
+            var reopenedSession = await WorkspaceStore.OpenAsync(root, firstId);
+            var reopenedStore = (IWorkspaceLearningPathStore)reopenedSession;
+            var reopened = await operations.GetAsync(firstId, reopenedStore, path.Id);
+            Assert.Equal(LearningPathOperationStatus.Completed, reopened.Status);
+            Assert.Equal(path, reopened.Path);
+
+            var snapshotPath = Path.Combine(Path.GetTempPath(), "maiksb-learning-path-snapshot-" + Guid.NewGuid().ToString("N") + ".sqlite");
+            var snapshot = await new CreateWorkspaceSnapshot().ExecuteAsync(firstId,
+                (IWorkspaceSnapshotStore)reopenedSession, snapshotPath);
+            Assert.Equal(WorkspaceSnapshotStatus.Created, snapshot.Status);
+            Assert.Equal(path.Id, ReadString(snapshotPath, "SELECT path_id FROM learning_paths;"));
+            Assert.Equal(path.Name, ReadString(snapshotPath, "SELECT name FROM learning_paths;"));
+
+            var secondSession = await WorkspaceStore.OpenAsync(root, secondId);
+            var secondStore = (IWorkspaceLearningPathStore)secondSession;
+            Assert.Empty((await operations.ListAsync(secondId, secondStore)).Paths);
+            Assert.Equal(LearningPathOperationStatus.WorkspaceMismatch,
+                (await operations.ListAsync(firstId, secondStore)).Status);
+
+            // Targeted counterprobe: a stale selected identity cannot write through the first workspace's old capability.
+            var staleWrite = await operations.CreateAsync(secondId, firstStore, "Must not be stored");
+            Assert.Equal(LearningPathOperationStatus.WorkspaceMismatch, staleWrite.Status);
+            Assert.Single((await operations.ListAsync(firstId, reopenedStore)).Paths);
+            Assert.Empty((await operations.ListAsync(secondId, secondStore)).Paths);
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
+    [Trait("Suite", "Integration")]
+    public async Task SchemaSevenWorkspaceUpgradesWithoutLosingAuthoritativeData()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "maiksb-learning-path-migration-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var id = WorkspaceId.Create();
+            var opened = await WorkspaceStore.OpenAsync(root, id);
+            var learningPaths = (IWorkspaceLearningPathStore)opened;
+            var created = await new LearningPathOperations().CreateAsync(id, learningPaths, "Synthetic path");
+            Assert.Equal(LearningPathOperationStatus.Completed, created.Status);
+            var note = Assert.IsType<WorkspaceNote>((await new NoteOperations().CreateAsync(id, opened.Notes,
+                "Synthetic note retained through migration")).Note);
+            var workspacePath = Path.Combine(root, id.Value, "workspace.sqlite");
+
+            // Recreate the exact pre-feature schema marker and object set. No real user data is used.
+            using (var connection = SqliteTestConnectionFactory.Open(workspacePath))
+            using (var command = connection.CreateCommand())
+            {
+                command.CommandText = "DELETE FROM learning_paths; DROP TABLE learning_paths; PRAGMA user_version=7;";
+                command.ExecuteNonQuery();
+            }
+
+            var migrated = await WorkspaceStore.OpenAsync(root, id);
+            Assert.Equal(8L, ReadLong(workspacePath, "PRAGMA user_version;"));
+            Assert.Empty(await ((IWorkspaceLearningPathStore)migrated).ListLearningPathsAsync());
+            Assert.Equal(note, await migrated.Notes.GetNoteAsync(note.Id));
+            Assert.Equal(id.Value, migrated.Id);
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
+    [Trait("Suite", "Unit")]
+    public void PathNameRejectsEmptyAndOversizedValues()
+    {
+        Assert.Throws<ArgumentException>(() => WorkspaceLearningPath.Create(" \t "));
+        Assert.Throws<ArgumentException>(() => WorkspaceLearningPath.Create(new string('x', WorkspaceLearningPath.MaximumNameLength + 1)));
+    }
+
+    private static long ReadLong(string path, string sql)
+    {
+        using var connection = SqliteTestConnectionFactory.Open(path, SqliteOpenMode.ReadOnly);
+        using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        return (long)command.ExecuteScalar()!;
+    }
+
+    private static string ReadString(string path, string sql)
+    {
+        using var connection = SqliteTestConnectionFactory.Open(path, SqliteOpenMode.ReadOnly);
+        using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        return (string)command.ExecuteScalar()!;
+    }
+}
