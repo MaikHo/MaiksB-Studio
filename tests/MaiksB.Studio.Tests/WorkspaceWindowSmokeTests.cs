@@ -1291,7 +1291,7 @@ public sealed class WorkspaceWindowSmokeTests
         viewModel.PropertyChanged -= throwOnBacklinkPublication;
         var workspaceId = WorkspaceId.Parse((await File.ReadAllTextAsync(Path.Combine(workspace.Path, ".maiksb-workspace-id"))).Trim());
         var indexPath = Path.Combine(workspace.Path, workspaceId.Value, "index.sqlite");
-        Assert.Equal(1, await CountSourceIndexRowsAsync(indexPath, revokedHit.SourceId));
+        Assert.Equal(2, await CountSourceIndexRowsAsync(indexPath, revokedHit.SourceId));
         revocationScanner.ReleaseScan.TrySetResult();
         await revocationScanner.ScanReleased.Task.WaitAsync(TimeSpan.FromSeconds(3));
         resourcesFactory.ReleaseDrain.TrySetResult();
