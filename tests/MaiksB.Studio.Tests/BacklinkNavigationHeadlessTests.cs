@@ -246,8 +246,10 @@ public sealed class BacklinkNavigationHeadlessTests
 
     private static void Layout(Window window)
     {
-        window.Measure(new Avalonia.Size(window.Bounds.Width, window.Bounds.Height));
-        window.Arrange(new Avalonia.Rect(0, 0, window.Bounds.Width, window.Bounds.Height));
+        var size = new Avalonia.Size(window.Width, window.Height);
+        window.Measure(size);
+        window.Arrange(new Avalonia.Rect(0, 0, size.Width, size.Height));
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
         Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Render);
     }
 
