@@ -273,6 +273,9 @@ public sealed class BacklinkNavigationHeadlessTests
         documentView.Arrange(new Avalonia.Rect(0, 0, viewSize.Width, viewSize.Height));
         Layout(window);
         Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        backlinksList.ApplyTemplate();
+        Layout(window);
+        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
 
         var sourceItemCount = 0;
         var sourceHasExpectedReference = false;
