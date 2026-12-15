@@ -29,19 +29,18 @@ public sealed class BacklinkNavigationHeadlessTests
         WorkspaceWindowSmokeTests.SetupHeadless();
         using var root = new TemporaryDirectory();
         var (modules, window, sourcePath) = await OpenSearchHitAsync(root);
-        var backlinkWindow = CreateBacklinkWindow(modules);
         try
         {
             var backlink = Assert.Single(modules.Document.Backlinks);
             Assert.Equal("origin.md", backlink.RelativePath);
-            var button = FindBacklinkButton(backlinkWindow, backlink);
+            var button = FindBacklinkButton(window, backlink);
             Assert.True(button.IsEffectivelyVisible);
             Assert.True(button.Bounds.Width > 0 && button.Bounds.Height > 0);
             Assert.Same(modules.Document.OpenBacklinkCommand, button.Command);
             Assert.Same(backlink, button.CommandParameter);
             Assert.True(button.Command!.CanExecute(button.CommandParameter));
             var opened = WaitForSelectedDocumentAsync(modules.Document, "origin.md", "[target](target.md)");
-            Click(backlinkWindow, button);
+            Click(window, button);
             await opened.WaitAsync(TimeSpan.FromSeconds(5));
 
             Assert.Equal("origin.md", modules.Document.SelectedDocument?.RelativePath);
@@ -49,8 +48,6 @@ public sealed class BacklinkNavigationHeadlessTests
         }
         finally
         {
-            backlinkWindow.Close();
-            Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
             window.Close();
             Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
             await modules.SourceManager.DisposeWatchersAsync();
@@ -63,23 +60,20 @@ public sealed class BacklinkNavigationHeadlessTests
         WorkspaceWindowSmokeTests.SetupHeadless();
         using var root = new TemporaryDirectory();
         var (modules, window, _) = await OpenSearchHitAsync(root);
-        var backlinkWindow = CreateBacklinkWindow(modules);
         try
         {
             var backlink = Assert.Single(modules.Document.Backlinks);
-            var button = FindBacklinkButton(backlinkWindow, backlink);
+            var button = FindBacklinkButton(window, backlink);
             button.Command = null;
             Assert.Null(button.Command);
             Assert.Same(backlink, button.CommandParameter);
 
-            Click(backlinkWindow, button);
+            Click(window, button);
             Assert.Equal("target.md", modules.Document.SelectedDocument?.RelativePath);
             Assert.Equal("unique backlink navigation phrase", modules.Document.SelectedDocument?.Content);
         }
         finally
         {
-            backlinkWindow.Close();
-            Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
             window.Close();
             Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
             await modules.SourceManager.DisposeWatchersAsync();
@@ -262,7 +256,7 @@ public sealed class BacklinkNavigationHeadlessTests
 
     private static Button FindBacklinkButton(Window window, MarkdownBacklink backlink)
     {
-        var documentView = Assert.IsType<DocumentView>(window.Content);
+        var documentView = window.FindControl<DocumentView>("DocumentView")!;
         var backlinksList = documentView.FindControl<ItemsControl>("BacklinksList")!;
         var viewModel = documentView.ViewModel;
         var viewBacklinks = viewModel?.Backlinks ?? Array.Empty<MarkdownBacklink>();
@@ -304,31 +298,6 @@ public sealed class BacklinkNavigationHeadlessTests
         Assert.True(containerForExpected is not null, diagnostic);
         Assert.Same(backlink, containerForExpected!.DataContext);
         return Assert.Single(containerForExpected.GetVisualDescendants().OfType<Button>());
-    }
-
-    private static Window CreateBacklinkWindow(
-        (DocumentViewModel Document, SourceBrowserViewModel Browser, SearchViewModel Search,
-            SourceManagerViewModel SourceManager, WorkspaceViewModel Workspace, BookmarkViewModel Bookmarks) modules)
-    {
-        var view = new DocumentView
-        {
-            ViewModel = modules.Document,
-            DataContext = modules.Document,
-            Search = modules.Search
-        };
-        var sourceBrowser = view.FindControl<SourceBrowserView>("SourceBrowserView")!;
-        sourceBrowser.ViewModel = modules.Browser;
-        sourceBrowser.DataContext = modules.Browser;
-        var bookmarks = view.FindControl<BookmarkView>("BookmarkView")!;
-        bookmarks.ViewModel = modules.Bookmarks;
-        bookmarks.DataContext = modules.Bookmarks;
-        var window = new Window { Width = 1100, Height = 800, Content = view };
-        window.Show();
-        window.Activate();
-        Layout(window);
-        Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
-        Layout(window);
-        return window;
     }
 
     private sealed class DelayedOriginBrowser : IMarkdownSourceBrowser
