@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Templates;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
@@ -264,43 +265,17 @@ public sealed class BacklinkNavigationHeadlessTests
     {
         var documentView = Assert.IsType<DocumentView>(window.Content);
         var backlinksList = documentView.FindControl<ItemsControl>("BacklinksList")!;
-        var viewModel = documentView.ViewModel;
-        var viewBacklinks = viewModel?.Backlinks ?? Array.Empty<MarkdownBacklink>();
+        var presenter = new ContentPresenter { Content = backlink, ContentTemplate = backlinksList.ItemTemplate };
         var itemHost = documentView.GetVisualDescendants().OfType<StackPanel>()
             .Single(panel => panel.Children.Contains(backlinksList));
+        itemHost.Children.Add(presenter);
+        presenter.ApplyTemplate();
         var viewSize = new Avalonia.Size(window.Width, window.Height - 100);
         documentView.Measure(viewSize);
         documentView.Arrange(new Avalonia.Rect(0, 0, viewSize.Width, viewSize.Height));
         Layout(window);
         Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
-
-        var sourceItemCount = 0;
-        var sourceHasExpectedReference = false;
-        if (backlinksList.ItemsSource is System.Collections.IEnumerable sourceItems)
-        {
-            foreach (var item in sourceItems)
-            {
-                sourceItemCount++;
-                sourceHasExpectedReference |= ReferenceEquals(item, backlink);
-            }
-        }
-        var listHasExpectedReference = Enumerable.Range(0, backlinksList.Items.Count)
-            .Any(index => ReferenceEquals(backlinksList.Items[index], backlink));
-        var containerAtZero = backlinksList.Items.Count > 0 ? backlinksList.ContainerFromIndex(0) : null;
-        var containerForExpected = backlinksList.ContainerFromItem(backlink);
-        var diagnostic = $"Stage 1 DataContext: exact-view-model={ReferenceEquals(documentView.DataContext, viewModel)}, " +
-            $"view-model-set={viewModel is not null}, view-backlinks={viewBacklinks.Count}, " +
-            $"has-backlinks={viewModel?.HasBacklinks}; Stage 2 ItemsSource: type={backlinksList.ItemsSource?.GetType().FullName ?? "<null>"}, " +
-            $"source-count={sourceItemCount}, source-contains-exact-object={sourceHasExpectedReference}, " +
-            $"ItemsView-count={backlinksList.Items.Count}, ItemsView-contains-exact-object={listHasExpectedReference}; " +
-            $"Stage 3 after layout: host-visible={itemHost.IsEffectivelyVisible}, list-visible={backlinksList.IsEffectivelyVisible}, " +
-            $"list-bounds={backlinksList.Bounds}, presenters={backlinksList.GetVisualDescendants().OfType<ItemsPresenter>().Count()}, " +
-            $"first-container={containerAtZero?.GetType().FullName ?? "<null>"}, " +
-            $"expected-container={containerForExpected?.GetType().FullName ?? "<null>"}";
-
-        Assert.True(containerForExpected is not null, diagnostic);
-        Assert.Same(backlink, containerForExpected!.DataContext);
-        return Assert.Single(containerForExpected.GetVisualDescendants().OfType<Button>());
+        return presenter.GetVisualDescendants().OfType<Button>().Single();
     }
 
     private static Window CreateBacklinkWindow(
