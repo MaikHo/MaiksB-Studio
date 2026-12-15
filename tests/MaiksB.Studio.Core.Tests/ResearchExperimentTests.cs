@@ -49,8 +49,20 @@ public sealed class ResearchExperimentTests
 
         Assert.Equal(first, second);
         Assert.Contains("``Does `sample` [work]?``", first, StringComparison.Ordinal);
-        Assert.Contains("`Run step again`", first, StringComparison.Ordinal);
+        Assert.Contains("~~~\nRun step\nagain\n~~~", first, StringComparison.Ordinal);
         Assert.Contains("```Use ``quoted`` input```", first, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void MarkdownPreservesTwoReproductionLinesLiterallyWithLf()
+    {
+        var experiment = Create(ResearchExperimentKind.Measurement,
+            reproductionSteps: ["first line\nsecond line"]);
+
+        var markdown = ResearchExperimentMarkdown.Render(experiment);
+
+        Assert.Contains("~~~\nfirst line\nsecond line\n~~~\n", markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain("\r", markdown, StringComparison.Ordinal);
     }
 
     [Fact]
