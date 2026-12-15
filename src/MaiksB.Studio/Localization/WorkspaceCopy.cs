@@ -89,6 +89,7 @@ public enum UiLanguage
 /// <param name="SetupFinish">Action to finish optional setup.</param>
 /// <param name="SetupCancel">Action to close the setup overlay.</param>
 /// <param name="SetupCancelOperation">Action to cancel the active shared operation.</param>
+/// <param name="BacklinksHeading">Heading for explicit incoming links.</param>
 public sealed record WorkspaceCopy(
     string AppTitle,
     string WorkspaceLabel,
@@ -168,7 +169,8 @@ public sealed record WorkspaceCopy(
     string SetupSourcesExplanation,
     string SetupFinish,
     string SetupCancel,
-    string SetupCancelOperation)
+    string SetupCancelOperation,
+    string BacklinksHeading)
 {
     /// <summary>Returns the shell text from the localized resources for the requested language.</summary>
     /// <param name="language">The selected interface language.</param>
@@ -261,6 +263,7 @@ public sealed record WorkspaceCopy(
             WorkspaceResources.GetString(nameof(SetupSourcesExplanation), culture),
             WorkspaceResources.GetString(nameof(SetupFinish), culture),
             WorkspaceResources.GetString(nameof(SetupCancel), culture),
-            WorkspaceResources.GetString(nameof(SetupCancelOperation), culture));
+            WorkspaceResources.GetString(nameof(SetupCancelOperation), culture),
+            WorkspaceResources.GetString(nameof(BacklinksHeading), culture));
     }
 }
