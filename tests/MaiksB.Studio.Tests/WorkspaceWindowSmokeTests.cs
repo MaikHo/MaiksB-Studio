@@ -1274,6 +1274,7 @@ public sealed class WorkspaceWindowSmokeTests
         using var source = new TemporaryDirectory();
         using var liveSource = new TemporaryDirectory();
         await File.WriteAllTextAsync(Path.Combine(source.Path, "private.md"), "private phrase revoked");
+        await File.WriteAllTextAsync(Path.Combine(source.Path, "origin.md"), "[private](private.md)");
         await File.WriteAllTextAsync(Path.Combine(liveSource.Path, "live.md"), "delayed phrase allowed");
         var revocationScanner = new RevocationBarrierScanner();
         var delayedOpenScanner = new DelayedOpenHitScanner(new MarkdownSourceScanner());
@@ -1298,8 +1299,24 @@ public sealed class WorkspaceWindowSmokeTests
         var revokedHit = Assert.Single(viewModelSearch.Results);
         viewModelSearch.SelectedHit = revokedHit;
         Assert.True(await viewModel.OpenSelectedHitAsync(viewModelSearch.SelectedHit!));
+        Assert.Equal("private.md", viewModel.SelectedDocument?.RelativePath);
+        Assert.Single(viewModel.Backlinks);
         viewModelSources.SelectedSource = Assert.Single(viewModelSources.Sources);
         await WaitForDocumentIdleAsync(viewModel);
+
+        var throwOnBacklinks = false;
+        var backlinkObserverFailures = 0;
+        var backlinkObserverStacks = new List<string>();
+        PropertyChangedEventHandler throwOnBacklinkPublication = (_, args) =>
+        {
+            if (throwOnBacklinks && args.PropertyName == nameof(viewModel.Backlinks))
+            {
+                backlinkObserverFailures++;
+                backlinkObserverStacks.Add(new System.Diagnostics.StackTrace(skipFrames: 1, fNeedFileInfo: true).ToString());
+                throw new InvalidOperationException("Synthetic Backlinks observer failure.");
+            }
+        };
+        viewModel.PropertyChanged += throwOnBacklinkPublication;
 
         var oldSearchEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseOldSearch = new TaskCompletionSource<IReadOnlyList<SearchHit>>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1320,6 +1337,7 @@ public sealed class WorkspaceWindowSmokeTests
         revocationScanner.BlockNextScan();
         var inFlightReindex = viewModelSources.ReindexAsync();
         await revocationScanner.ScanStarted.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        throwOnBacklinks = true;
         var revoke = viewModelSources.RevokeSelectedSourceAsync();
         await resourcesFactory.DrainStarted.Task.WaitAsync(TimeSpan.FromSeconds(3));
         await Dispatcher.UIThread.InvokeAsync(() =>
@@ -1327,12 +1345,23 @@ public sealed class WorkspaceWindowSmokeTests
             Assert.Empty(viewModelSearch.Results);
             Assert.Null(viewModelSearch.SelectedHit);
             Assert.Null(viewModel.SelectedDocument);
+            Assert.Empty(viewModel.Backlinks);
+            Assert.False(viewModel.HasBacklinks);
+            Assert.Null(viewModel.Scan);
+            Assert.Null(viewModel.LastCompleteScan);
+            Assert.False(viewModel.Bookmarks!.CanSave);
+            Assert.Empty(viewModel.Browser!.Candidates);
+            Assert.Empty(viewModel.Browser.TreeRoots);
             Assert.Null(FindDocumentControl<MarkdownDocumentPresenter>(window, "MarkdownPreview")!.Content);
             Assert.Empty(viewModelSources.Sources);
         });
+        Assert.True(backlinkObserverFailures == 1,
+            $"Expected one backlink publication; observed {backlinkObserverFailures}.\n{string.Join("\n---\n", backlinkObserverStacks)}");
+        throwOnBacklinks = false;
+        viewModel.PropertyChanged -= throwOnBacklinkPublication;
         var workspaceId = WorkspaceId.Parse((await File.ReadAllTextAsync(Path.Combine(workspace.Path, ".maiksb-workspace-id"))).Trim());
         var indexPath = Path.Combine(workspace.Path, workspaceId.Value, "index.sqlite");
-        Assert.Equal(1, await CountSourceIndexRowsAsync(indexPath, revokedHit.SourceId));
+        Assert.Equal(2, await CountSourceIndexRowsAsync(indexPath, revokedHit.SourceId));
         revocationScanner.ReleaseScan.TrySetResult();
         await revocationScanner.ScanReleased.Task.WaitAsync(TimeSpan.FromSeconds(3));
         resourcesFactory.ReleaseDrain.TrySetResult();
@@ -1673,9 +1702,12 @@ public sealed class WorkspaceWindowSmokeTests
         using var workspace = new TemporaryDirectory();
         using var source = new TemporaryDirectory();
         await File.WriteAllTextAsync(Path.Combine(source.Path, "a-first.md"), "first synthetic document");
+        const string originContent = "[target](z-target.md) [missing](does-not-exist.md)";
+        await File.WriteAllTextAsync(Path.Combine(source.Path, "m-origin.md"), originContent);
         await File.WriteAllTextAsync(Path.Combine(source.Path, "z-target.md"), "target synthetic needle");
         var openScanner = new OrderedSearchHitScanner(source.Path,
             new MarkdownDocument("a-first.md", "first synthetic document"),
+            new MarkdownDocument("m-origin.md", originContent),
             new MarkdownDocument("z-target.md", "target synthetic needle"));
         var viewModelModules = WorkspaceViewModelFixture.Create(openHitScanner: openScanner);
         var viewModel = viewModelModules.Document;
@@ -1706,6 +1738,20 @@ public sealed class WorkspaceWindowSmokeTests
         Assert.Equal("z-target.md", viewModel.SelectedDocument?.RelativePath);
         Assert.Equal(ScanStatus.Complete, viewModel.Scan?.Status);
         Assert.Same(viewModel.Scan, viewModel.LastCompleteScan);
+        var backlink = Assert.Single(viewModel.Backlinks);
+        Assert.Equal("m-origin.md", backlink.RelativePath);
+        Assert.Equal(DocumentRevision.Compute(originContent), backlink.Revision);
+
+        var browser = Assert.IsType<SourceBrowserViewModel>(viewModel.Browser);
+        viewModelSources.SelectedSource = Assert.Single(viewModelSources.Sources);
+        await WaitForBrowserCandidateAsync(browser, "a-first.md");
+        var browsedDocument = Assert.Single(browser.Candidates, candidate => candidate.RelativePath == "a-first.md");
+        browser.SelectedCandidate = browsedDocument;
+        await browser.OpenDocumentCommand.CanExecute.FirstAsync(value => value).ToTask().WaitAsync(TimeSpan.FromSeconds(3));
+        await browser.OpenDocumentCommand.Execute(browsedDocument).ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+        await WaitForDocumentIdleAsync(viewModel);
+        Assert.Equal("a-first.md", viewModel.SelectedDocument?.RelativePath);
+        Assert.Empty(viewModel.Backlinks);
         window.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
         await viewModelSources.DisposeWatchersAsync();
     }
@@ -1774,6 +1820,7 @@ public sealed class WorkspaceWindowSmokeTests
         using var workspaceB = new TemporaryDirectory();
         using var source = new TemporaryDirectory();
         await File.WriteAllTextAsync(Path.Combine(source.Path, "note.md"), "workspace A open hit marker");
+        await File.WriteAllTextAsync(Path.Combine(source.Path, "origin.md"), "[note](note.md)");
         var delayedScanner = new DelayedOpenHitScanner(new MarkdownSourceScanner());
         var viewModelModules = WorkspaceViewModelFixture.Create(openHitScanner: delayedScanner);
         var viewModel = viewModelModules.Document;
@@ -1804,6 +1851,7 @@ public sealed class WorkspaceWindowSmokeTests
         Assert.Null(viewModel.Scan);
         Assert.Null(viewModel.LastCompleteScan);
         Assert.Empty(viewModelSearch.Results);
+        Assert.Empty(viewModel.Backlinks);
         Assert.DoesNotContain("workspace A open hit marker", viewModel.DocumentStatus, StringComparison.Ordinal);
 
         window.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
