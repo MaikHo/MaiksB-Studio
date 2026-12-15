@@ -1,7 +1,5 @@
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Controls.Presenters;
-using Avalonia.Controls.Templates;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
@@ -42,7 +40,7 @@ public sealed class BacklinkNavigationHeadlessTests
             Assert.Same(backlink, button.CommandParameter);
             Assert.True(button.Command!.CanExecute(button.CommandParameter));
             var opened = WaitForSelectedDocumentAsync(modules.Document, "origin.md", "[target](target.md)");
-            Click(backlinkWindow, button);
+            PressEnter(backlinkWindow, button);
             await opened.WaitAsync(TimeSpan.FromSeconds(5));
 
             Assert.Equal("origin.md", modules.Document.SelectedDocument?.RelativePath);
@@ -73,7 +71,7 @@ public sealed class BacklinkNavigationHeadlessTests
             Assert.Null(button.Command);
             Assert.Same(backlink, button.CommandParameter);
 
-            Click(backlinkWindow, button);
+            PressEnter(backlinkWindow, button);
             Assert.Equal("target.md", modules.Document.SelectedDocument?.RelativePath);
             Assert.Equal("unique backlink navigation phrase", modules.Document.SelectedDocument?.Content);
         }
@@ -231,24 +229,14 @@ public sealed class BacklinkNavigationHeadlessTests
         }
     }
 
-    private static void Click(Window window, Control target)
+    private static void PressEnter(Window window, Button target)
     {
         Layout(window);
-        target.Focus(NavigationMethod.Tab, KeyModifiers.None);
+        Assert.True(target.Focus(NavigationMethod.Tab, KeyModifiers.None));
         var focusManager = TopLevel.GetTopLevel(target)?.FocusManager;
-        if (ReferenceEquals(target, focusManager?.GetFocusedElement()))
-        {
-            window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "\r");
-            window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "\r");
-        }
-        else
-        {
-            var point = target.TranslatePoint(new Avalonia.Point(target.Bounds.Width / 2, target.Bounds.Height / 2), window);
-            Assert.True(point.HasValue);
-            window.MouseMove(point!.Value, RawInputModifiers.None);
-            window.MouseDown(point.Value, MouseButton.Left, RawInputModifiers.None);
-            window.MouseUp(point.Value, MouseButton.Left, RawInputModifiers.None);
-        }
+        Assert.Same(target, focusManager?.GetFocusedElement());
+        window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "\r");
+        window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "\r");
         Dispatcher.UIThread.RunJobs();
     }
 
@@ -265,17 +253,14 @@ public sealed class BacklinkNavigationHeadlessTests
     {
         var documentView = Assert.IsType<DocumentView>(window.Content);
         var backlinksList = documentView.FindControl<ItemsControl>("BacklinksList")!;
-        var presenter = new ContentPresenter { Content = backlink, ContentTemplate = backlinksList.ItemTemplate };
-        var itemHost = documentView.GetVisualDescendants().OfType<StackPanel>()
-            .Single(panel => panel.Children.Contains(backlinksList));
-        itemHost.Children.Add(presenter);
-        presenter.ApplyTemplate();
         var viewSize = new Avalonia.Size(window.Width, window.Height - 100);
         documentView.Measure(viewSize);
         documentView.Arrange(new Avalonia.Rect(0, 0, viewSize.Width, viewSize.Height));
         Layout(window);
         Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
-        return presenter.GetVisualDescendants().OfType<Button>().Single();
+        var container = Assert.IsAssignableFrom<Control>(backlinksList.ContainerFromItem(backlink));
+        Assert.Same(backlink, container.DataContext);
+        return Assert.Single(container.GetVisualDescendants().OfType<Button>());
     }
 
     private static Window CreateBacklinkWindow(
