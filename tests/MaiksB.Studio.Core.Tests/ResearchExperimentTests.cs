@@ -1,4 +1,5 @@
 using MaiksB.Studio.Core.Research;
+using System.Text.Json;
 
 namespace MaiksB.Studio.Core.Tests;
 
@@ -73,6 +74,57 @@ public sealed class ResearchExperimentTests
         steps[0] = "changed";
 
         Assert.Equal("step 1", experiment.ReproductionSteps[0]);
+    }
+
+    [Fact]
+    public void JsonExportIsParseableStableVersionedAndKeepsKindsAndListOrder()
+    {
+        var experiments = new[]
+        {
+            Create(ResearchExperimentKind.Measurement, question: "third"),
+            Create(ResearchExperimentKind.Example, question: "first"),
+            Create(ResearchExperimentKind.Simulation, question: "second")
+        };
+
+        var first = ResearchExperimentJson.Export(experiments);
+        var second = ResearchExperimentJson.Export(experiments);
+
+        Assert.Equal(first, second);
+        using var json = JsonDocument.Parse(first);
+        var root = json.RootElement;
+        Assert.Equal(1, root.GetProperty("schemaVersion").GetInt32());
+        Assert.Equal(["schemaVersion", "experiments"], root.EnumerateObject().Select(property => property.Name));
+        var exported = root.GetProperty("experiments").EnumerateArray().ToArray();
+        Assert.Equal(["measurement", "example", "simulation"],
+            exported.Select(item => item.GetProperty("kind").GetString()));
+        Assert.Equal(["third", "first", "second"],
+            exported.Select(item => item.GetProperty("question").GetString()));
+        Assert.Equal(["kind", "question", "setup", "softwareVersion", "dataVersion", "reproductionSteps",
+                "sourceReferences", "measures"],
+            exported[0].EnumerateObject().Select(property => property.Name));
+    }
+
+    [Fact]
+    public void JsonExportPreservesLiteralStringsAndIncludesOptionalUnitsAsNull()
+    {
+        const string question = "line one\nquoted: \"literal\"";
+        const string sourceReference = "source\n\"reference\"";
+        const string measureValue = "12\n\"raw value\"";
+        Assert.True(ResearchExperiment.TryCreate(ResearchExperimentKind.Measurement, question, "setup", "tool",
+            "data", ["step\n\"two\""], [sourceReference],
+            [new ResearchExperimentMeasure("duration", measureValue, "ms"),
+                new ResearchExperimentMeasure("note", "not converted", null)], out var experiment));
+
+        using var json = JsonDocument.Parse(ResearchExperimentJson.Export([experiment!]));
+        var exported = json.RootElement.GetProperty("experiments")[0];
+        Assert.Equal(question, exported.GetProperty("question").GetString());
+        Assert.Equal("step\n\"two\"", exported.GetProperty("reproductionSteps")[0].GetString());
+        Assert.Equal(sourceReference, exported.GetProperty("sourceReferences")[0].GetString());
+        var measures = exported.GetProperty("measures").EnumerateArray().ToArray();
+        Assert.Equal("12\n\"raw value\"", measures[0].GetProperty("value").GetString());
+        Assert.Equal("ms", measures[0].GetProperty("unit").GetString());
+        Assert.Equal(JsonValueKind.Null, measures[1].GetProperty("unit").ValueKind);
+        Assert.Equal("not converted", measures[1].GetProperty("value").GetString());
     }
 
     private static ResearchExperiment Create(ResearchExperimentKind kind,
