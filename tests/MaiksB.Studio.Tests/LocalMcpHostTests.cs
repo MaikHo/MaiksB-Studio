@@ -386,14 +386,21 @@ public sealed class LocalMcpHostTests
 
         var pending = CreateTool(index, [SyntheticSearchIndex.AllowedSourceId])
             .SearchDocumentsAsync("synthetic", 10);
-        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        await cancellationObserved.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        try
+        {
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await cancellationObserved.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
-        Assert.True(index.LastSearchToken.IsCancellationRequested);
-        Assert.False(adapterFinished.Task.IsCompleted);
-        Assert.False(pending.IsCompleted);
+            Assert.True(index.LastSearchToken.IsCancellationRequested);
+            Assert.False(adapterFinished.Task.IsCompleted);
+            Assert.False(pending.IsCompleted);
+        }
+        finally
+        {
+            // Always release the deliberately non-cooperative fixture if an assertion or watchdog fails.
+            finishAdapter.TrySetResult();
+        }
 
-        finishAdapter.TrySetResult();
         await adapterFinished.Task.WaitAsync(TimeSpan.FromSeconds(5));
         var result = await pending.WaitAsync(TimeSpan.FromSeconds(5));
 
