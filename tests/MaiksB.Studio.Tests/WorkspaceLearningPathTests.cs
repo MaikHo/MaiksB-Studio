@@ -14,7 +14,9 @@ public sealed class WorkspaceLearningPathTests
     public async Task PathsAreIsolatedByWorkspaceAndReadableAfterReopen()
     {
         var root = Path.Combine(Path.GetTempPath(), "maiksb-learning-path-" + Guid.NewGuid().ToString("N"));
+        var snapshotRoot = Path.Combine(Path.GetTempPath(), "maiksb-learning-path-snapshot-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
+        Directory.CreateDirectory(snapshotRoot);
         try
         {
             var firstId = WorkspaceId.Create();
@@ -39,7 +41,7 @@ public sealed class WorkspaceLearningPathTests
             Assert.Equal(LearningPathOperationStatus.Completed, reopened.Status);
             Assert.Equal(path, reopened.Path);
 
-            var snapshotPath = Path.Combine(Path.GetTempPath(), "maiksb-learning-path-snapshot-" + Guid.NewGuid().ToString("N") + ".sqlite");
+            var snapshotPath = Path.Combine(snapshotRoot, "workspace.sqlite");
             var snapshot = await new CreateWorkspaceSnapshot().ExecuteAsync(firstId,
                 (IWorkspaceSnapshotStore)reopenedSession, snapshotPath);
             Assert.Equal(WorkspaceSnapshotStatus.Created, snapshot.Status);
@@ -58,7 +60,11 @@ public sealed class WorkspaceLearningPathTests
             Assert.Single((await operations.ListAsync(firstId, reopenedStore)).Paths);
             Assert.Empty((await operations.ListAsync(secondId, secondStore)).Paths);
         }
-        finally { Directory.Delete(root, recursive: true); }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+            Directory.Delete(snapshotRoot, recursive: true);
+        }
     }
 
     [Fact]
@@ -91,6 +97,44 @@ public sealed class WorkspaceLearningPathTests
             Assert.Empty(await ((IWorkspaceLearningPathStore)migrated).ListLearningPathsAsync());
             Assert.Equal(note, await migrated.Notes.GetNoteAsync(note.Id));
             Assert.Equal(id.Value, migrated.Id);
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
+    [Trait("Suite", "Integration")]
+    public async Task SchemaSevenWorkspaceAndIndexPairUpgradesToSchemaEight()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "maiksb-learning-path-pair-migration-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var id = WorkspaceId.Create();
+            _ = await WorkspaceStore.OpenAsync(root, id);
+            var workspacePath = Path.Combine(root, id.Value, "workspace.sqlite");
+            var indexPath = Path.Combine(root, id.Value, "index.sqlite");
+
+            // Build a synthetic pre-feature pair: schema 7 has no learning-path table in either role.
+            using (var connection = SqliteTestConnectionFactory.Open(workspacePath))
+            using (var command = connection.CreateCommand())
+            {
+                command.CommandText = "DROP TABLE learning_paths; PRAGMA user_version=7;";
+                command.ExecuteNonQuery();
+            }
+            using (var connection = SqliteTestConnectionFactory.Open(indexPath))
+            using (var command = connection.CreateCommand())
+            {
+                command.CommandText = "PRAGMA user_version=7;";
+                command.ExecuteNonQuery();
+            }
+
+            var migrated = await WorkspaceStore.OpenAsync(root, id);
+
+            Assert.Equal(8L, ReadLong(workspacePath, "PRAGMA user_version;"));
+            Assert.Equal(8L, ReadLong(indexPath, "PRAGMA user_version;"));
+            Assert.Empty(await ((IWorkspaceLearningPathStore)migrated).ListLearningPathsAsync());
+            Assert.Equal(0L, ReadLong(indexPath,
+                "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='learning_paths';"));
         }
         finally { Directory.Delete(root, recursive: true); }
     }
