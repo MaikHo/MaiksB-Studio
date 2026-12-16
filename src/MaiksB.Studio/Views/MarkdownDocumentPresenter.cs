@@ -1,12 +1,13 @@
 using Avalonia;
 using Avalonia.Controls;
 using System.Windows.Input;
+using System.IO;
 using MaiksB.Studio.Core.Sources;
 using MaiksB.Studio.ViewModels;
 
 namespace MaiksB.Studio.Views;
 
-/// <summary>Adapts the selected document value to the existing inert Markdown text controls.</summary>
+/// <summary>Adapts selected Markdown and plain-text documents to inert native text controls.</summary>
 public sealed class MarkdownDocumentPresenter : ContentControl
 {
     /// <summary>Document selected by the presentation model.</summary>
@@ -60,10 +61,11 @@ public sealed class MarkdownDocumentPresenter : ContentControl
             change.Property == RenderLimitReachedProperty || change.Property == ImageNotLoadedProperty ||
             change.Property == LinkUnavailableProperty || change.Property == LinkCommandProperty || change.Property == LinkContextProperty)
         {
-            Content = Document is { } document
-                ? new MarkdownDocumentRenderer(UnsupportedContent, RenderLimitReached, ImageNotLoaded,
-                    LinkUnavailable, LinkCommand, LinkContext).Create(document.Content)
-                : null;
+            Content = Document is not { } document ? null :
+                string.Equals(Path.GetExtension(document.RelativePath), ".txt", StringComparison.OrdinalIgnoreCase)
+                    ? new TextBlock { Text = document.Content, TextWrapping = Avalonia.Media.TextWrapping.Wrap }
+                    : new MarkdownDocumentRenderer(UnsupportedContent, RenderLimitReached, ImageNotLoaded,
+                        LinkUnavailable, LinkCommand, LinkContext).Create(document.Content);
         }
     }
 }

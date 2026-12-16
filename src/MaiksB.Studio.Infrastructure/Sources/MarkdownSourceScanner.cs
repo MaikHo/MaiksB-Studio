@@ -6,11 +6,12 @@ namespace MaiksB.Studio.Infrastructure.Sources;
 /// <summary>Scans an explicitly selected local directory without following links or modifying files.</summary>
 public sealed partial class MarkdownSourceScanner : IMarkdownSourceScanner, IMarkdownSourceBrowser
 {
-    private static readonly HashSet<string> AllowedExtensions = new(StringComparer.OrdinalIgnoreCase) { ".md", ".markdown", ".mdown" };
+    private static readonly HashSet<string> AllowedExtensions = new(StringComparer.OrdinalIgnoreCase) { ".md", ".markdown", ".mdown", ".txt" };
     private static readonly HashSet<string> ExcludedDirectories = new(StringComparer.OrdinalIgnoreCase)
         { ".git", ".ssh", ".aws", ".azure", ".gnupg", ".config", ".secrets" };
     private static readonly HashSet<string> ExcludedFiles = new(StringComparer.OrdinalIgnoreCase)
-        { ".env", "id_rsa", "id_ed25519", "credentials", "secrets.md", "secret.md" };
+        { ".env", "id_rsa", "id_ed25519", "credentials", "secrets.md", "secret.md",
+            "id_rsa.txt", "id_ed25519.txt", "credentials.txt", "secrets.txt", "secret.txt" };
     private readonly MarkdownScanLimits _limits;
 
     /// <summary>Creates a scanner with conservative defaults or caller supplied test limits.</summary>

@@ -1,6 +1,6 @@
 namespace MaiksB.Studio.Core.Sources;
 
-/// <summary>Outcome of one bounded, read-only Markdown scan.</summary>
+/// <summary>Outcome of one bounded, read-only Markdown and plain-text source scan.</summary>
 public enum ScanStatus
 {
     /// <summary>Every eligible path was processed, including an empty source.</summary>
@@ -43,7 +43,7 @@ public sealed record SourceGrant(string SourceId, string Root, bool IsEnabled);
 /// <summary>Limits for a single explicit source-folder scan.</summary>
 /// <param name="MaxDepth">Maximum directory traversal depth.</param>
 /// <param name="MaxDirectories">Maximum visited directories.</param>
-/// <param name="MaxFiles">Maximum accepted Markdown files.</param>
+/// <param name="MaxFiles">Maximum accepted Markdown and plain-text files.</param>
 /// <param name="MaxFileBytes">Maximum bytes per file.</param>
 /// <param name="MaxTotalBytes">Maximum bytes read across the scan.</param>
 /// <param name="MaxInspectedEntries">Maximum entries inspected, including excluded entries.</param>
