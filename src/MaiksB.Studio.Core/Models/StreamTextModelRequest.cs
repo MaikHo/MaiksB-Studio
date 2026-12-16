@@ -91,14 +91,16 @@ public sealed class StreamTextModelRequest
             while (true)
             {
                 bool hasNext = false;
-                Exception? moveError = null;
+                TextModelStreamEvent? streamEvent = null;
+                Exception? readError = null;
                 try
                 {
                     hasNext = await stream!.MoveNextAsync().ConfigureAwait(false);
+                    if (hasNext) streamEvent = stream.Current;
                 }
                 catch (Exception error)
                 {
-                    moveError = error;
+                    readError = error;
                 }
 
                 if (cancellationToken.IsCancellationRequested)
@@ -106,14 +108,13 @@ public sealed class StreamTextModelRequest
                     yield return new TextModelRequestCancelled();
                     yield break;
                 }
-                if (moveError is not null)
+                if (readError is not null)
                 {
-                    yield return ToFailure(moveError);
+                    yield return ToFailure(readError);
                     yield break;
                 }
                 if (!hasNext) break;
 
-                var streamEvent = stream!.Current;
                 switch (streamEvent)
                 {
                     case TextModelTextDelta delta when !string.IsNullOrEmpty(delta.Text):

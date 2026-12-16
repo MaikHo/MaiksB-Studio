@@ -62,6 +62,32 @@ public sealed class StreamTextModelRequestTests
     }
 
     [Fact]
+    public async Task ThrowingCurrentGetterBecomesSafeFailureAndStillDisposesEnumerator()
+    {
+        var provider = new CurrentThrowingProvider();
+
+        var outcome = Assert.IsType<TextModelRequestFailed>(Assert.Single(await Collect(
+            new StreamTextModelRequest(new TextModelProviderCatalog([provider])).ExecuteAsync("local", "m", "prompt"))));
+
+        Assert.Equal(TextModelProviderErrorKind.InvalidResponse, outcome.Kind);
+        Assert.DoesNotContain("sensitive-current-error", outcome.ToString(), StringComparison.Ordinal);
+        Assert.True(provider.Stream.IsDisposed);
+    }
+
+    [Fact]
+    public async Task CancellationTakesPrecedenceWhenCurrentGetterAlsoThrows()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var provider = new CurrentThrowingProvider(cancellation.Cancel);
+
+        Assert.IsType<TextModelRequestCancelled>(Assert.Single(await Collect(
+            new StreamTextModelRequest(new TextModelProviderCatalog([provider]))
+                .ExecuteAsync("local", "m", "prompt", cancellation.Token))));
+
+        Assert.True(provider.Stream.IsDisposed);
+    }
+
+    [Fact]
     public async Task CancellationAndResponseLimitAreTerminalNonSuccessOutcomes()
     {
         var cancellationProvider = new SyntheticProvider("local", waitForCancellation: true);
@@ -122,6 +148,39 @@ public sealed class StreamTextModelRequestTests
                 cancellationToken.ThrowIfCancellationRequested();
                 yield return item;
             }
+        }
+    }
+
+    private sealed class CurrentThrowingProvider : ITextModelProvider
+    {
+        public string ProviderId => "local";
+        public ThrowingCurrentStream Stream { get; }
+        public CurrentThrowingProvider(Action? beforeThrow = null) => Stream = new ThrowingCurrentStream(beforeThrow);
+        public Task<TextModelProviderStatus> CheckConnectionAsync(CancellationToken cancellationToken) =>
+            Task.FromResult(new TextModelProviderStatus(true, 1));
+        public Task<IReadOnlyList<TextModel>> ListModelsAsync(CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<TextModel>>([new TextModel("m", "Synthetic")]);
+        public IAsyncEnumerable<TextModelStreamEvent> StreamAsync(string modelId, string prompt,
+            CancellationToken cancellationToken) => Stream;
+    }
+
+    private sealed class ThrowingCurrentStream(Action? beforeThrow) : IAsyncEnumerable<TextModelStreamEvent>, IAsyncEnumerator<TextModelStreamEvent>
+    {
+        public bool IsDisposed { get; private set; }
+        public TextModelStreamEvent Current
+        {
+            get
+            {
+                beforeThrow?.Invoke();
+                throw new InvalidOperationException("sensitive-current-error");
+            }
+        }
+        public IAsyncEnumerator<TextModelStreamEvent> GetAsyncEnumerator(CancellationToken cancellationToken = default) => this;
+        public ValueTask<bool> MoveNextAsync() => ValueTask.FromResult(true);
+        public ValueTask DisposeAsync()
+        {
+            IsDisposed = true;
+            return ValueTask.CompletedTask;
         }
     }
 }
