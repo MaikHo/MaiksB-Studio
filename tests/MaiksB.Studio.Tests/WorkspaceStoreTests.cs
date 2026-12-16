@@ -4,6 +4,7 @@ using MaiksB.Studio.Core.Workspaces;
 using MaiksB.Studio.Core.Search;
 using MaiksB.Studio.Core.Sources;
 using MaiksB.Studio.Core.Bookmarks;
+using MaiksB.Studio.Sources;
 using Microsoft.Data.Sqlite;
 using System.Diagnostics;
 using System.Security.Cryptography;
@@ -14,6 +15,83 @@ namespace MaiksB.Studio.Tests;
 /// <summary>Exercises the two-file workspace persistence boundary with synthetic data.</summary>
 public sealed class WorkspaceStoreTests
 {
+    [Fact]
+    [Trait("Suite", "Integration")]
+    public async Task SearchHitOpenProducesBacklinksOnlyFromItsCurrentCompleteRevisionAndWorkspace()
+    {
+        var workspaceRoot = NewRoot();
+        var sourceRoot = NewRoot();
+        try
+        {
+            var guide = Path.Combine(sourceRoot, "guide");
+            var notes = Path.Combine(sourceRoot, "notes");
+            Directory.CreateDirectory(guide);
+            Directory.CreateDirectory(notes);
+            const string targetContent = "Backlink target unique phrase";
+            const string originContent = "[go to target](../guide/target.md) and [missing](../guide/missing.md)";
+            await File.WriteAllTextAsync(Path.Combine(guide, "target.md"), targetContent);
+            await File.WriteAllTextAsync(Path.Combine(notes, "origin.md"), originContent);
+
+            var workspaceId = WorkspaceId.Create();
+            var store = await WorkspaceStore.OpenAsync(workspaceRoot, workspaceId);
+            var grant = new SourceGrant(Guid.NewGuid().ToString("N"), sourceRoot, IsEnabled: true);
+            await store.GrantSourceAsync(grant.SourceId, grant.Root);
+            var scanner = new MarkdownSourceScanner();
+            await store.IndexCompleteSourceAsync(grant.SourceId, await scanner.ScanAsync(grant.Root));
+
+            var hit = Assert.Single(await store.SearchAsync(workspaceId.Value, "backlink target unique phrase", 10,
+                [grant.SourceId], CancellationToken.None));
+            var opened = await new OpenSearchHit(scanner).ExecuteAsync(store, workspaceId.Value, hit, [grant]);
+            Assert.Equal(OpenSearchHitDisposition.Opened, opened.Disposition);
+            var scan = Assert.IsType<MarkdownScanResult>(opened.Scan);
+            var identity = Assert.IsType<OpenedSourceDocumentIdentity>(opened.OpenedDocumentIdentity);
+            var authorizedGrant = Assert.IsType<SourceGrant>(opened.Grant);
+
+            var backlink = Assert.Single(MarkdownBacklinkFinder.Find(scan, workspaceId.Value, authorizedGrant, identity));
+            Assert.Equal("notes/origin.md", backlink.RelativePath);
+            Assert.Equal(DocumentRevision.Compute(originContent), backlink.Revision);
+            var nativeSeparatorScan = scan with
+            {
+                Documents = scan.Documents.Select(document => document with
+                {
+                    RelativePath = document.RelativePath.Replace('/', Path.DirectorySeparatorChar)
+                }).ToArray()
+            };
+            Assert.Equal(backlink, Assert.Single(MarkdownBacklinkFinder.Find(nativeSeparatorScan,
+                workspaceId.Value, authorizedGrant, identity)));
+            var candidates = scan.Documents
+                .Where(document => SourceDocumentPathRules.TryCanonicalizeNativeScanPath(document.RelativePath, out _))
+                .Select(document =>
+                {
+                    SourceDocumentPathRules.TryCanonicalizeNativeScanPath(document.RelativePath, out var canonicalPath);
+                    return new MarkdownDocumentCandidate(canonicalPath, Encoding.UTF8.GetByteCount(document.Content));
+                }).ToArray();
+            Assert.Null(BrowseSourceDocuments.ResolveRelativeTarget("notes/origin.md", "../guide/missing.md", candidates));
+            var targetCandidate = Assert.Single(candidates, candidate => candidate.RelativePath == identity.RelativePath);
+            Assert.Null(BrowseSourceDocuments.ResolveRelativeTarget("notes/origin.md", "../guide/target.md",
+                candidates.Append(targetCandidate).ToArray()));
+
+            Assert.Empty(MarkdownBacklinkFinder.Find(scan with { Status = ScanStatus.Incomplete },
+                workspaceId.Value, authorizedGrant, identity));
+            Assert.Empty(MarkdownBacklinkFinder.Find(scan, WorkspaceId.Create().Value, authorizedGrant, identity));
+            var targetDocument = Assert.Single(scan.Documents, document =>
+                SourceDocumentPathRules.TryCanonicalizeNativeScanPath(document.RelativePath, out var canonicalPath) &&
+                canonicalPath == identity.RelativePath);
+            var ambiguous = scan with { Documents = scan.Documents.Concat([targetDocument]).ToArray() };
+            Assert.Empty(MarkdownBacklinkFinder.Find(ambiguous, workspaceId.Value, authorizedGrant, identity));
+
+            await store.DisableSourceAsync(grant.SourceId);
+            var revoked = await new OpenSearchHit(scanner).ExecuteAsync(store, workspaceId.Value, hit, [grant]);
+            Assert.Equal(OpenSearchHitDisposition.NotAuthorized, revoked.Disposition);
+            Assert.Null(revoked.Scan);
+        }
+        finally
+        {
+            Directory.Delete(workspaceRoot, recursive: true);
+            Directory.Delete(sourceRoot, recursive: true);
+        }
+    }
+
     [Fact]
     [Trait("Suite", "Integration")]
     public async Task BookmarksAreGrantCheckedWorkspaceBoundAndIndependentFromTheSearchIndex()

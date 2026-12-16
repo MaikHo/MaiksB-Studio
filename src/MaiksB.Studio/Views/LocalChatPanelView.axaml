@@ -1,0 +1,13 @@
+<rxui:ReactiveUserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:rxui="using:Avalonia.ReactiveUI" xmlns:vm="using:MaiksB.Studio.ViewModels" xmlns:models="using:MaiksB.Studio.Core.Models" x:Class="MaiksB.Studio.Views.LocalChatPanelView" x:DataType="vm:LocalChatPanelViewModel">
+  <StackPanel Spacing="8">
+    <TextBlock FontSize="18" FontWeight="SemiBold" Text="{Binding Labels.Title}" />
+    <TextBlock Text="{Binding Labels.Notice}" TextWrapping="Wrap" />
+    <ComboBox x:Name="ChatProviderSelector" ItemsSource="{Binding Providers}" SelectedItem="{Binding SelectedProvider, Mode=TwoWay}" AutomationProperties.Name="{Binding Labels.Provider}"><ComboBox.ItemTemplate><DataTemplate x:DataType="vm:LocalTextModelProviderChoice"><TextBlock Text="{Binding DisplayName}" /></DataTemplate></ComboBox.ItemTemplate></ComboBox>
+    <Button x:Name="ChatLoadModelsButton" Command="{Binding LoadModelsCommand}" Content="{Binding Labels.Model}" />
+    <ComboBox x:Name="ChatModelSelector" ItemsSource="{Binding Models}" SelectedItem="{Binding SelectedModel, Mode=TwoWay}" AutomationProperties.Name="{Binding Labels.Model}"><ComboBox.ItemTemplate><DataTemplate x:DataType="models:TextModel"><TextBlock Text="{Binding DisplayName}" /></DataTemplate></ComboBox.ItemTemplate></ComboBox>
+    <TextBox x:Name="ChatPromptInput" AcceptsReturn="True" MinHeight="80" TextWrapping="Wrap" Watermark="{Binding Labels.Prompt}" Text="{Binding Prompt, Mode=TwoWay}" AutomationProperties.Name="{Binding Labels.Prompt}" />
+    <WrapPanel ItemSpacing="6"><Button x:Name="ChatSendButton" Command="{Binding SendCommand}" Content="{Binding Labels.Send}" /><Button x:Name="ChatCancelButton" Command="{Binding CancelCommand}" Content="{Binding Labels.Cancel}" /></WrapPanel>
+    <TextBlock x:Name="ChatStatus" Text="{Binding StatusText}" TextWrapping="Wrap" />
+    <TextBox x:Name="ChatResponse" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" Text="{Binding Response}" AutomationProperties.Name="{Binding Labels.Title}" />
+  </StackPanel>
+</rxui:ReactiveUserControl>
