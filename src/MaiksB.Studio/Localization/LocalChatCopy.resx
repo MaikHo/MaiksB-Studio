@@ -11,6 +11,9 @@
   <data name="Notice" xml:space="preserve"><value>Erst der bewusste Klick auf „Nachricht senden“ übergibt den eingegebenen Text an den ausgewählten lokalen Anbieter. Localhost bestätigt weder das Backend noch dessen Serverprotokolle.</value></data>
   <data name="Ready" xml:space="preserve"><value>Bereit. Keine Anfrage wurde gesendet.</value></data>
   <data name="Running" xml:space="preserve"><value>Anfrage läuft …</value></data>
+  <data name="Loading" xml:space="preserve"><value>Modelle werden geladen …</value></data>
+  <data name="Cancelling" xml:space="preserve"><value>Abbruch läuft; der Anbieter beendet den Vorgang noch …</value></data>
+  <data name="ModelsLoaded" xml:space="preserve"><value>Modelle geladen; es wurde keine Promptanfrage gesendet.</value></data>
   <data name="Completed" xml:space="preserve"><value>Antwort abgeschlossen.</value></data>
   <data name="Cancelled" xml:space="preserve"><value>Anfrage abgebrochen.</value></data>
   <data name="Rejected" xml:space="preserve"><value>Anbieter, Modell oder Eingabe ist ungültig.</value></data>

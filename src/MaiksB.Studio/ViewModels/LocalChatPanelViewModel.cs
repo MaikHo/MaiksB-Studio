@@ -10,22 +10,36 @@ namespace MaiksB.Studio.ViewModels;
 /// <summary>Explicit, transient single-prompt presentation for an already selected local provider/model.</summary>
 public sealed class LocalChatPanelViewModel : ReactiveObject, IDisposable
 {
+    private enum OperationKind { LoadModels, Send }
+
+    /// <summary>Owns its cancellation source from admission through provider drain and terminal presentation.</summary>
+    private sealed class Operation(OperationKind kind, int epoch, string providerId, string? modelId, string? prompt)
+    {
+        public OperationKind Kind { get; } = kind;
+        public int Epoch { get; } = epoch;
+        public string ProviderId { get; } = providerId;
+        public string? ModelId { get; } = modelId;
+        public string? Prompt { get; } = prompt;
+        public CancellationTokenSource Cancellation { get; } = new();
+        public bool Invalidated { get; set; }
+    }
+
     private readonly StreamTextModelRequest _request;
     private readonly TextModelProviderCatalog _catalog;
     private readonly IUiDispatcher _dispatcher;
-    private readonly ObservableCollection<LocalTextModelProviderChoice> _providers;
     private readonly ObservableCollection<TextModel> _models = [];
-    private CancellationTokenSource? _active;
+    private Operation? _active;
     private string? _providerId;
     private TextModel? _model;
     private string _prompt = string.Empty;
     private string _response = string.Empty;
-    private string _status;
+    private string _statusText;
+    private string _statusKey = "Ready";
     private UiLanguage _language;
     private bool _busy;
     private bool _enabled = true;
     private int _epoch;
-    private int _disposed;
+    private int _disposeRequested;
 
     /// <summary>Creates the panel without contacting a provider.</summary>
     public LocalChatPanelViewModel(StreamTextModelRequest request, TextModelProviderCatalog catalog,
@@ -35,106 +49,341 @@ public sealed class LocalChatPanelViewModel : ReactiveObject, IDisposable
         _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         _language = language;
-        _status = Text("Ready");
-        _providers = new ObservableCollection<LocalTextModelProviderChoice>(catalog.Providers.Select(provider =>
-            new LocalTextModelProviderChoice(provider.ProviderId, provider.ProviderId switch { "ollama" => "Ollama", "lm-studio" => "LM Studio", _ => provider.ProviderId })));
-        Providers = new ReadOnlyObservableCollection<LocalTextModelProviderChoice>(_providers);
+        _statusText = Text(_statusKey);
+        Providers = Array.AsReadOnly(catalog.Providers.Select(provider =>
+            new LocalTextModelProviderChoice(provider.ProviderId, provider.ProviderId switch
+            {
+                "ollama" => "Ollama", "lm-studio" => "LM Studio", _ => provider.ProviderId
+            })).ToArray());
         Models = new ReadOnlyObservableCollection<TextModel>(_models);
-        var canLoad = this.WhenAnyValue(x => x.SelectedProviderId, x => x.IsBusy, (id, busy) => id is not null && !busy);
-        var canSend = this.WhenAnyValue(x => x.SelectedProviderId, x => x.SelectedModel, x => x.Prompt, x => x.IsBusy, x => x.IsEnabled,
-            (id, model, prompt, busy, enabled) => id is not null && model is not null && !string.IsNullOrWhiteSpace(prompt) && !busy && enabled);
+        var canLoad = this.WhenAnyValue(x => x.SelectedProviderId, x => x.IsBusy, x => x.IsEnabled,
+            (id, busy, enabled) => id is not null && !busy && enabled && !IsDisposed);
+        var canSend = this.WhenAnyValue(x => x.SelectedProviderId, x => x.SelectedModel, x => x.Prompt,
+            x => x.IsBusy, x => x.IsEnabled,
+            (id, model, prompt, busy, enabled) => id is not null && model is not null &&
+                !string.IsNullOrWhiteSpace(prompt) && !busy && enabled && !IsDisposed);
         LoadModelsCommand = ReactiveCommand.CreateFromTask(LoadModelsAsync, canLoad);
         SendCommand = ReactiveCommand.CreateFromTask(SendAsync, canSend);
         CancelCommand = ReactiveCommand.Create(Cancel, this.WhenAnyValue(x => x.IsBusy));
     }
 
     /// <summary>Provider choices from the existing catalog; choosing one makes no request.</summary>
-    public ReadOnlyObservableCollection<LocalTextModelProviderChoice> Providers { get; }
+    public IReadOnlyList<LocalTextModelProviderChoice> Providers { get; }
     /// <summary>Models populated only by the explicit load command.</summary>
     public ReadOnlyObservableCollection<TextModel> Models { get; }
     /// <summary>Gets or sets the explicitly selected catalog provider.</summary>
-    public string? SelectedProviderId { get => _providerId; set { if (_providerId == value) return; if (value is not null && !_catalog.TryGetProvider(value, out _)) throw new ArgumentException("Provider is not registered.", nameof(value)); _providerId = value; this.RaisePropertyChanged(); this.RaisePropertyChanged(nameof(SelectedProvider)); AdvanceEpoch(); _models.Clear(); SelectedModel = null; Prompt = string.Empty; Response = string.Empty; StatusText = Text("Ready"); } }
+    public string? SelectedProviderId
+    {
+        get => _providerId;
+        set
+        {
+            EnsureUiThread();
+            if (_providerId == value) return;
+            if (value is not null && !_catalog.TryGetProvider(value, out _))
+                throw new ArgumentException("Provider is not registered.", nameof(value));
+            _providerId = value;
+            this.RaisePropertyChanged();
+            this.RaisePropertyChanged(nameof(SelectedProvider));
+            InvalidateActiveOperation();
+            _models.Clear();
+            SelectedModel = null;
+            Prompt = string.Empty;
+            Response = string.Empty;
+            if (Volatile.Read(ref _active) is null) SetStatus("Ready");
+        }
+    }
     /// <summary>Selected provider item for the ComboBox.</summary>
-    public LocalTextModelProviderChoice? SelectedProvider { get => Providers.FirstOrDefault(item => item.Id == SelectedProviderId); set => SelectedProviderId = value?.Id; }
+    public LocalTextModelProviderChoice? SelectedProvider
+    {
+        get => Providers.FirstOrDefault(item => item.Id == SelectedProviderId);
+        set => SelectedProviderId = value?.Id;
+    }
     /// <summary>Gets or sets a model from the explicitly loaded current provider list.</summary>
-    public TextModel? SelectedModel { get => _model; set { if (value is not null && !_models.Contains(value)) throw new ArgumentException("Model is not in the current list.", nameof(value)); this.RaiseAndSetIfChanged(ref _model, value); } }
+    public TextModel? SelectedModel
+    {
+        get => _model;
+        set
+        {
+            EnsureUiThread();
+            if (value is not null && !_models.Contains(value))
+                throw new ArgumentException("Model is not in the current list.", nameof(value));
+            this.RaiseAndSetIfChanged(ref _model, value);
+        }
+    }
     /// <summary>Prompt submitted only by the explicit send command.</summary>
-    public string Prompt { get => _prompt; set => this.RaiseAndSetIfChanged(ref _prompt, value); }
+    public string Prompt { get => _prompt; set { EnsureUiThread(); this.RaiseAndSetIfChanged(ref _prompt, value); } }
     /// <summary>Plain text response only; no Markdown/HTML/link navigation is applied.</summary>
     public string Response { get => _response; private set => this.RaiseAndSetIfChanged(ref _response, value); }
-    /// <summary>Safe localized status.</summary>
-    public string StatusText { get => _status; private set => this.RaiseAndSetIfChanged(ref _status, value); }
+    /// <summary>Safe localized status corresponding to the current operation state.</summary>
+    public string StatusText { get => _statusText; private set => this.RaiseAndSetIfChanged(ref _statusText, value); }
     /// <summary>Localized labels.</summary>
     public LocalChatLabels Labels => new(Text("Title"), Text("Provider"), Text("Model"), Text("Prompt"), Text("Send"), Text("Cancel"), Text("Notice"));
-    /// <summary>Changes UI language without an operation.</summary>
-    public UiLanguage Language { get => _language; set { if (!Enum.IsDefined(value)) throw new ArgumentOutOfRangeException(nameof(value)); this.RaiseAndSetIfChanged(ref _language, value); this.RaisePropertyChanged(nameof(Labels)); StatusText = Text("Ready"); } }
-    /// <summary>Indicates an admitted request is running.</summary>
+    /// <summary>Changes UI language without changing operation status.</summary>
+    public UiLanguage Language
+    {
+        get => _language;
+        set
+        {
+            EnsureUiThread();
+            if (!Enum.IsDefined(value)) throw new ArgumentOutOfRangeException(nameof(value));
+            if (_language == value) return;
+            this.RaiseAndSetIfChanged(ref _language, value);
+            this.RaisePropertyChanged(nameof(Labels));
+            StatusText = Text(_statusKey);
+        }
+    }
+    /// <summary>Indicates an admitted provider operation, including cancellation drain, is still active.</summary>
     public bool IsBusy { get => _busy; private set => this.RaiseAndSetIfChanged(ref _busy, value); }
     /// <summary>Whether the containing panel is currently enabled.</summary>
-    public bool IsEnabled { get => _enabled; set { if (_enabled == value) return; this.RaiseAndSetIfChanged(ref _enabled, value); if (!value) AdvanceEpoch(); } }
+    public bool IsEnabled
+    {
+        get => _enabled;
+        set
+        {
+            EnsureUiThread();
+            if (_enabled == value) return;
+            this.RaiseAndSetIfChanged(ref _enabled, value);
+            if (!value) InvalidateActiveOperation();
+            else if (Volatile.Read(ref _active) is null && !IsDisposed) SetStatus("Ready");
+        }
+    }
     /// <summary>Loads model choices from the explicitly selected provider.</summary>
     public ReactiveCommand<Unit, Unit> LoadModelsCommand { get; }
     /// <summary>Submits the current prompt only after an explicit command invocation.</summary>
     public ReactiveCommand<Unit, Unit> SendCommand { get; }
-    /// <summary>Cooperatively cancels the current provider stream.</summary>
+    /// <summary>Requests cooperative cancellation; admission remains closed until provider work drains.</summary>
     public ReactiveCommand<Unit, Unit> CancelCommand { get; }
+
+    private bool IsDisposed => Volatile.Read(ref _disposeRequested) != 0;
 
     private async Task LoadModelsAsync()
     {
-        if (_providerId is null || !_catalog.TryGetProvider(_providerId, out var provider) || provider is null) return;
-        var epoch = _epoch;
-        using var cts = new CancellationTokenSource(); _active = cts;
+        var operation = await TryStartOperationAsync(OperationKind.LoadModels).ConfigureAwait(false);
+        if (operation is null) return;
+        string terminal = "Failed";
         try
         {
-            var models = await provider.ListModelsAsync(cts.Token).ConfigureAwait(false);
-            await _dispatcher.InvokeAsync(() => { if (epoch == _epoch && IsEnabled && models.Count <= 128) { _models.Clear(); foreach (var model in models) _models.Add(model); SelectedModel = null; } });
+            if (!_catalog.TryGetProvider(operation.ProviderId, out var provider) || provider is null) return;
+            var models = await provider.ListModelsAsync(operation.Cancellation.Token).ConfigureAwait(false);
+            if (models is null || models.Count > 128) return;
+            terminal = "ModelsLoaded";
+            await _dispatcher.InvokeAsync(() =>
+            {
+                if (!IsCurrent(operation)) return;
+                _models.Clear();
+                foreach (var model in models) _models.Add(model);
+                SelectedModel = null;
+            }).ConfigureAwait(false);
         }
-        catch (Exception) { await _dispatcher.InvokeAsync(() => { if (epoch == _epoch && IsEnabled) StatusText = Text("Failed"); }); }
-        finally { if (ReferenceEquals(_active, cts)) _active = null; }
+        catch (OperationCanceledException) when (operation.Cancellation.IsCancellationRequested) { }
+        catch (Exception) { terminal = "Failed"; }
+        finally { await FinishOperationAsync(operation, terminal).ConfigureAwait(false); }
     }
 
     private async Task SendAsync()
     {
-        if (!_enabled || _providerId is null || _model is null || IsBusy || !_models.Contains(_model)) return;
-        var provider = _providerId; var model = _model.Id; var prompt = _prompt; var epoch = _epoch;
-        using var cts = new CancellationTokenSource(); _active = cts;
-        await _dispatcher.InvokeAsync(() => { IsBusy = true; Response = string.Empty; StatusText = Text("Running"); });
-        var output = new StringBuilder(); string terminal = "Failed"; var ended = false;
+        var operation = await TryStartOperationAsync(OperationKind.Send).ConfigureAwait(false);
+        if (operation is null) return;
+        var output = new StringBuilder();
+        string terminal = "Failed";
         try
         {
-            await foreach (var item in _request.ExecuteAsync(provider, model, prompt, cts.Token).ConfigureAwait(false))
+            await foreach (var item in _request.ExecuteAsync(operation.ProviderId, operation.ModelId,
+                               operation.Prompt, operation.Cancellation.Token).ConfigureAwait(false))
             {
-                if (cts.IsCancellationRequested || epoch != _epoch) break;
+                if (operation.Cancellation.IsCancellationRequested) break;
                 switch (item)
                 {
                     case TextModelRequestStreamEvent { StreamEvent: TextModelTextDelta delta }:
                         output.Append(delta.Text);
-                        await _dispatcher.InvokeAsync(() => { if (epoch == _epoch && IsEnabled && !cts.IsCancellationRequested) Response = output.ToString(); });
+                        await _dispatcher.InvokeAsync(() =>
+                        {
+                            if (IsCurrent(operation)) Response = output.ToString();
+                        }).ConfigureAwait(false);
                         break;
                     case TextModelRequestStreamEvent { StreamEvent: TextModelStreamCompleted }:
-                        terminal = "Completed"; ended = true; break;
-                    case TextModelRequestRejected: terminal = "Rejected"; ended = true; break;
-                    case TextModelRequestEndedEarly: terminal = "Early"; ended = true; break;
-                    case TextModelRequestCancelled: terminal = "Cancelled"; ended = true; break;
-                    case TextModelRequestFailed: terminal = "Failed"; ended = true; break;
+                        terminal = "Completed";
+                        goto StreamEnded;
+                    case TextModelRequestRejected:
+                        terminal = "Rejected";
+                        goto StreamEnded;
+                    case TextModelRequestEndedEarly:
+                        terminal = "Early";
+                        goto StreamEnded;
+                    case TextModelRequestCancelled:
+                        terminal = "Cancelled";
+                        goto StreamEnded;
+                    case TextModelRequestFailed:
+                        terminal = "Failed";
+                        goto StreamEnded;
                 }
-                if (ended) break;
             }
+        StreamEnded:;
         }
-        catch (Exception) { terminal = "Failed"; ended = true; }
-        finally
-        {
-            await _dispatcher.InvokeAsync(() => { if (epoch == _epoch && IsEnabled && !cts.IsCancellationRequested) { StatusText = Text(terminal); if (terminal is not "Completed") Response = string.Empty; IsBusy = false; } });
-            if (ReferenceEquals(_active, cts)) _active = null;
-        }
+        catch (OperationCanceledException) when (operation.Cancellation.IsCancellationRequested) { }
+        catch (Exception) { terminal = "Failed"; }
+        finally { await FinishOperationAsync(operation, terminal).ConfigureAwait(false); }
     }
 
-    /// <summary>Cancels the current operation and advances the publication epoch.</summary>
-    public void Cancel() { AdvanceEpoch(); IsBusy = false; StatusText = Text("Cancelled"); }
-    private void AdvanceEpoch() { _epoch++; _active?.Cancel(); IsBusy = false; }
+    private async Task<Operation?> TryStartOperationAsync(OperationKind kind)
+    {
+        Operation? admitted = null;
+        try
+        {
+            await _dispatcher.InvokeAsync(() =>
+            {
+                if (IsDisposed || !_enabled || _providerId is null || Volatile.Read(ref _active) is not null) return;
+                if (kind == OperationKind.Send && (_model is null || !_models.Contains(_model) || string.IsNullOrWhiteSpace(_prompt))) return;
+                var candidate = new Operation(kind, _epoch, _providerId,
+                    kind == OperationKind.Send ? _model!.Id : null,
+                    kind == OperationKind.Send ? _prompt : null);
+                if (Interlocked.CompareExchange(ref _active, candidate, null) is not null)
+                {
+                    candidate.Cancellation.Dispose();
+                    return;
+                }
+                admitted = candidate;
+                try
+                {
+                    IsBusy = true;
+                    if (kind == OperationKind.Send) Response = string.Empty;
+                    SetStatus(kind == OperationKind.Send ? "Running" : "Loading");
+                }
+                catch
+                {
+                    Interlocked.CompareExchange(ref _active, null, candidate);
+                    admitted = null;
+                    candidate.Cancellation.Dispose();
+                    try { IsBusy = false; } catch { }
+                    throw;
+                }
+            }).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            if (admitted is not null) ReleaseOperation(admitted);
+            return null;
+        }
+        return admitted;
+    }
+
+    private async Task FinishOperationAsync(Operation operation, string terminal)
+    {
+        try
+        {
+            await _dispatcher.InvokeAsync(() =>
+            {
+                if (!ReferenceEquals(Volatile.Read(ref _active), operation)) return;
+                try
+                {
+                    if (operation.Invalidated || operation.Epoch != _epoch || !IsEnabled || IsDisposed)
+                    {
+                        Response = string.Empty;
+                        SetStatus("Cancelled");
+                    }
+                    else
+                    {
+                        if (operation.Kind == OperationKind.Send && terminal != "Completed") Response = string.Empty;
+                        SetStatus(terminal);
+                    }
+                }
+                finally
+                {
+                    IsBusy = false;
+                    Interlocked.CompareExchange(ref _active, null, operation);
+                }
+            }).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // A dispatcher shutdown must not retain the operation slot or its cancellation source.
+            Interlocked.CompareExchange(ref _active, null, operation);
+            if (_dispatcher.CheckAccess())
+            {
+                try { IsBusy = false; } catch { }
+            }
+            else
+            {
+                try { _dispatcher.Post(() => { if (Volatile.Read(ref _active) is null) { try { IsBusy = false; } catch { } } }); }
+                catch (Exception) { }
+            }
+        }
+        finally { ReleaseOperation(operation); }
+    }
+
+    private void ReleaseOperation(Operation operation)
+    {
+        Interlocked.CompareExchange(ref _active, null, operation);
+        try { operation.Cancellation.Dispose(); } catch (ObjectDisposedException) { }
+    }
+
+    private bool IsCurrent(Operation operation) => ReferenceEquals(Volatile.Read(ref _active), operation) &&
+        operation.Epoch == _epoch && !operation.Cancellation.IsCancellationRequested && IsEnabled && !IsDisposed;
+
+    /// <summary>Requests cooperative cancellation while retaining exclusive admission until the provider drains.</summary>
+    public void Cancel()
+    {
+        if (!_dispatcher.CheckAccess())
+        {
+            try { _dispatcher.Post(Cancel); } catch (Exception) { }
+            return;
+        }
+        InvalidateActiveOperation();
+    }
+
+    private void InvalidateActiveOperation()
+    {
+        EnsureUiThread();
+        var operation = Volatile.Read(ref _active);
+        if (operation is null) return;
+        if (!operation.Invalidated)
+        {
+            operation.Invalidated = true;
+            _epoch++;
+            if (operation.Kind == OperationKind.Send)
+            {
+                try { Response = string.Empty; } catch (Exception) { }
+            }
+        }
+        try { SetStatus("Cancelling"); } catch (Exception) { }
+        try { operation.Cancellation.Cancel(); } catch (Exception) { }
+    }
+
+    private void SetStatus(string key)
+    {
+        EnsureUiThread();
+        _statusKey = key;
+        StatusText = Text(key);
+    }
+
     private string Text(string key) => LocalChatText.Get(key, Language);
-    /// <summary>Releases resources and invalidates all pending publications.</summary>
-    public void Dispose() { if (Interlocked.Exchange(ref _disposed, 1) != 0) return; AdvanceEpoch(); _active?.Dispose(); }
+
+    private void EnsureUiThread()
+    {
+        if (!_dispatcher.CheckAccess()) throw new InvalidOperationException("Chat presentation state must be changed on the UI thread.");
+    }
+
+    /// <summary>Closes admission immediately and requests cancellation; the active operation retains its source until drain.</summary>
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposeRequested, 1) != 0) return;
+        void CloseOnUi()
+        {
+            try { this.RaisePropertyChanged(nameof(IsEnabled)); }
+            catch (Exception) { }
+            finally { InvalidateActiveOperation(); }
+        }
+        if (_dispatcher.CheckAccess()) CloseOnUi();
+        else
+        {
+            try { _dispatcher.Post(CloseOnUi); }
+            catch (Exception)
+            {
+                var operation = Volatile.Read(ref _active);
+                try { operation?.Cancellation.Cancel(); } catch (Exception) { }
+            }
+        }
+    }
 }
 
 /// <summary>Localized control labels for the standalone local chat panel.</summary>

@@ -11,6 +11,9 @@
   <data name="Notice" xml:space="preserve"><value>Only clicking Send message hands the entered text to the selected local provider. Localhost does not attest to the backend or its server logs.</value></data>
   <data name="Ready" xml:space="preserve"><value>Ready. No request was sent.</value></data>
   <data name="Running" xml:space="preserve"><value>Request running …</value></data>
+  <data name="Loading" xml:space="preserve"><value>Loading models …</value></data>
+  <data name="Cancelling" xml:space="preserve"><value>Cancellation requested; waiting for the provider to stop …</value></data>
+  <data name="ModelsLoaded" xml:space="preserve"><value>Models loaded; no prompt was sent.</value></data>
   <data name="Completed" xml:space="preserve"><value>Response completed.</value></data>
   <data name="Cancelled" xml:space="preserve"><value>Request cancelled.</value></data>
   <data name="Rejected" xml:space="preserve"><value>Provider, model, or input is invalid.</value></data>

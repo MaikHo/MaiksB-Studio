@@ -5,6 +5,7 @@ using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
 using System.Reactive.Threading.Tasks;
+using System.Reactive.Linq;
 using System.Reactive;
 using System.Runtime.CompilerServices;
 using MaiksB.Studio.Core.Models;
@@ -61,7 +62,7 @@ public sealed class LocalChatPanelHeadlessTests
             vm.Language = UiLanguage.English;
             Assert.Equal("Send message", vm.Labels.Send);
             Assert.Contains("Only clicking Send message", vm.Labels.Notice);
-            Assert.Equal("Ready. No request was sent.", vm.StatusText);
+            Assert.Equal("Response completed.", vm.StatusText);
         }
         finally { window.Close(); Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded); }
     }
@@ -81,12 +82,132 @@ public sealed class LocalChatPanelHeadlessTests
         var run = vm.SendCommand.Execute().ToTask();
         await provider.StreamEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
         vm.Cancel();
+        Assert.True(vm.IsBusy);
+        Assert.Equal("Abbruch läuft; der Anbieter beendet den Vorgang noch …", vm.StatusText);
+        Assert.Equal(string.Empty, vm.Response);
+        Assert.False(await vm.SendCommand.CanExecute.FirstAsync().ToTask());
+        await vm.SendCommand.Execute().ToTask();
+        Assert.Equal(1, provider.StreamCalls);
+        vm.Language = UiLanguage.English;
+        Assert.Equal("Cancellation requested; waiting for the provider to stop …", vm.StatusText);
+        Assert.True(vm.IsBusy);
+
+        provider.HoldStream = false;
         provider.Release.TrySetResult();
         await run.WaitAsync(TimeSpan.FromSeconds(5));
 
         Assert.Equal(string.Empty, vm.Response);
+        Assert.Equal("Request cancelled.", vm.StatusText);
+        Assert.False(vm.IsBusy);
+        Assert.Equal(1, provider.StreamCalls);
+
+        vm.Language = UiLanguage.Deutsch;
+        await vm.SendCommand.Execute().ToTask();
+        Assert.Equal(2, provider.StreamCalls);
+        Assert.Equal("plain <a>text</a> https://example.invalid", vm.Response);
+    }
+
+    [AvaloniaFact, Trait("Suite", "Headless")]
+    public async Task ModelLoadingOwnsTheSingleOperationSlotAndRepeatedTriggersDoNotStartMoreWork()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var provider = new FakeProvider();
+        var catalog = new TextModelProviderCatalog([provider]);
+        using var vm = new LocalChatPanelViewModel(new StreamTextModelRequest(catalog), catalog, new TestDispatcher());
+        vm.SelectedProviderId = "synthetic";
+        await vm.LoadModelsCommand.Execute().ToTask();
+        vm.SelectedModel = vm.Models.Single();
+        vm.Prompt = "one prompt";
+        provider.HoldModelList = true;
+
+        var load = vm.LoadModelsCommand.Execute().ToTask();
+        await provider.HeldListEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(vm.IsBusy);
+        Assert.False(await vm.SendCommand.CanExecute.FirstAsync().ToTask());
+        await vm.SendCommand.Execute().ToTask();
+        await vm.LoadModelsCommand.Execute().ToTask();
+        Assert.Equal(0, provider.StreamCalls);
+        Assert.Equal(2, provider.ModelCalls);
+        Assert.Equal("Modelle werden geladen …", vm.StatusText);
+
+        provider.HoldModelList = false;
+        provider.ReleaseList.TrySetResult();
+        await load.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.False(vm.IsBusy);
+        Assert.Equal("Modelle geladen; es wurde keine Promptanfrage gesendet.", vm.StatusText);
+        vm.SelectedModel = vm.Models.Single();
+        await vm.SendCommand.Execute().ToTask();
+        Assert.Equal(1, provider.StreamCalls);
+        Assert.Equal("Antwort abgeschlossen.", vm.StatusText);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StaleStreamCannotPublishAfterProviderChangeOrPanelDeactivation(bool deactivate)
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var provider = new FakeProvider { HoldStream = true };
+        var alternate = new FakeProvider("alternate");
+        var catalog = new TextModelProviderCatalog([provider, alternate]);
+        using var vm = new LocalChatPanelViewModel(new StreamTextModelRequest(catalog), catalog, new TestDispatcher());
+        vm.SelectedProviderId = "synthetic";
+        await vm.LoadModelsCommand.Execute().ToTask();
+        vm.SelectedModel = vm.Models.Single();
+        vm.Prompt = "will become stale";
+
+        var run = vm.SendCommand.Execute().ToTask();
+        await provider.StreamEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal("plain ", vm.Response);
+        if (deactivate) vm.IsEnabled = false;
+        else vm.SelectedProviderId = "alternate";
+        Assert.Equal(string.Empty, vm.Response);
+        Assert.True(vm.IsBusy);
+        Assert.False(await vm.SendCommand.CanExecute.FirstAsync().ToTask());
+
+        provider.HoldStream = false;
+        provider.Release.TrySetResult();
+        await run.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(string.Empty, vm.Response);
         Assert.Equal("Anfrage abgebrochen.", vm.StatusText);
         Assert.False(vm.IsBusy);
+
+        vm.IsEnabled = true;
+        if (!deactivate) vm.SelectedProviderId = "synthetic";
+        await vm.LoadModelsCommand.Execute().ToTask();
+        vm.SelectedModel = vm.Models.Single();
+        vm.Prompt = "explicit retry";
+        await vm.SendCommand.Execute().ToTask();
+        Assert.Equal("Antwort abgeschlossen.", vm.StatusText);
+        Assert.Equal("plain <a>text</a> https://example.invalid", vm.Response);
+    }
+
+    [AvaloniaFact, Trait("Suite", "Headless")]
+    public async Task DisposeClosesAdmissionButRetainsBusyUntilTheAdapterDrains()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var provider = new FakeProvider { HoldStream = true };
+        var catalog = new TextModelProviderCatalog([provider]);
+        var vm = new LocalChatPanelViewModel(new StreamTextModelRequest(catalog), catalog, new TestDispatcher());
+        vm.SelectedProviderId = "synthetic";
+        await vm.LoadModelsCommand.Execute().ToTask();
+        vm.SelectedModel = vm.Models.Single();
+        vm.Prompt = "dispose while running";
+
+        var run = vm.SendCommand.Execute().ToTask();
+        await provider.StreamEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        vm.Dispose();
+        Assert.True(vm.IsBusy);
+        await vm.SendCommand.Execute().ToTask();
+        Assert.Equal(1, provider.StreamCalls);
+
+        provider.HoldStream = false;
+        provider.Release.TrySetResult();
+        await run.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.False(vm.IsBusy);
+        Assert.Equal(string.Empty, vm.Response);
+        Assert.Equal("Anfrage abgebrochen.", vm.StatusText);
+        await vm.SendCommand.Execute().ToTask();
         Assert.Equal(1, provider.StreamCalls);
     }
 
@@ -100,21 +221,31 @@ public sealed class LocalChatPanelHeadlessTests
 
     private sealed class FakeProvider : ITextModelProvider
     {
-        public bool HoldStream { get; init; }
+        public FakeProvider(string providerId = "synthetic") => ProviderId = providerId;
+        public bool HoldStream { get; set; }
+        public bool HoldModelList { get; set; }
         public TaskCompletionSource StreamEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource HeldListEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public int StreamCalls { get; private set; }
+        public int ModelCalls { get; private set; }
         public string? LastPrompt { get; private set; }
-        public string ProviderId => "synthetic";
+        public string ProviderId { get; }
         public Task<TextModelProviderStatus> CheckConnectionAsync(CancellationToken cancellationToken) => Task.FromResult(new TextModelProviderStatus(true, 1));
-        public Task<IReadOnlyList<TextModel>> ListModelsAsync(CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<TextModel>>([new("model-x", "Synthetic model")]);
+        public async Task<IReadOnlyList<TextModel>> ListModelsAsync(CancellationToken cancellationToken)
+        {
+            ModelCalls++;
+            if (HoldModelList) { HeldListEntered.TrySetResult(); await ReleaseList.Task; }
+            return [new("model-x", "Synthetic model")];
+        }
+        public TaskCompletionSource ReleaseList { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public async IAsyncEnumerable<TextModelStreamEvent> StreamAsync(string modelId, string prompt, [EnumeratorCancellation] CancellationToken cancellationToken)
         {
             StreamCalls++; LastPrompt = prompt;
-            StreamEntered.TrySetResult();
-            if (HoldStream) await Release.Task;
             await Task.Yield();
             yield return new TextModelTextDelta("plain ");
+            StreamEntered.TrySetResult();
+            if (HoldStream) await Release.Task;
             yield return new TextModelTextDelta("<a>text</a> https://example.invalid");
             yield return new TextModelStreamCompleted();
         }
