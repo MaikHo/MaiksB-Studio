@@ -21,14 +21,16 @@ public sealed class LocalChatPanelViewModel : ReactiveObject, IDisposable
         public string? ModelId { get; } = modelId;
         public string? Prompt { get; } = prompt;
         public CancellationTokenSource Cancellation { get; } = new();
-        public bool Invalidated { get; set; }
+        public volatile bool Invalidated;
     }
+    private sealed record TerminalPresentation(string StatusKey, bool ClearResponse, int Epoch);
 
     private readonly StreamTextModelRequest _request;
     private readonly TextModelProviderCatalog _catalog;
     private readonly IUiDispatcher _dispatcher;
     private readonly ObservableCollection<TextModel> _models = [];
     private Operation? _active;
+    private TerminalPresentation? _pendingTerminalPresentation;
     private string? _providerId;
     private TextModel? _model;
     private string _prompt = string.Empty;
@@ -40,6 +42,7 @@ public sealed class LocalChatPanelViewModel : ReactiveObject, IDisposable
     private bool _enabled = true;
     private int _epoch;
     private int _disposeRequested;
+    private int _presentationSyncRequired;
 
     /// <summary>Creates the panel without contacting a provider.</summary>
     public LocalChatPanelViewModel(StreamTextModelRequest request, TextModelProviderCatalog catalog,
@@ -84,6 +87,7 @@ public sealed class LocalChatPanelViewModel : ReactiveObject, IDisposable
             _providerId = value;
             this.RaisePropertyChanged();
             this.RaisePropertyChanged(nameof(SelectedProvider));
+            if (Volatile.Read(ref _active) is null) _epoch++;
             InvalidateActiveOperation();
             _models.Clear();
             SelectedModel = null;
@@ -129,11 +133,14 @@ public sealed class LocalChatPanelViewModel : ReactiveObject, IDisposable
             if (_language == value) return;
             this.RaiseAndSetIfChanged(ref _language, value);
             this.RaisePropertyChanged(nameof(Labels));
-            StatusText = Text(_statusKey);
+            if (Volatile.Read(ref _presentationSyncRequired) != 0) SynchronizePresentationAfterReactivation();
+            else StatusText = Text(_statusKey);
         }
     }
     /// <summary>Indicates an admitted provider operation, including cancellation drain, is still active.</summary>
     public bool IsBusy { get => _busy; private set => this.RaiseAndSetIfChanged(ref _busy, value); }
+    /// <summary>Whether a drained operation still needs UI-thread reconciliation before another admission.</summary>
+    public bool IsPresentationSynchronizationPending => Volatile.Read(ref _presentationSyncRequired) != 0;
     /// <summary>Whether the containing panel is currently enabled.</summary>
     public bool IsEnabled
     {
@@ -141,10 +148,17 @@ public sealed class LocalChatPanelViewModel : ReactiveObject, IDisposable
         set
         {
             EnsureUiThread();
-            if (_enabled == value) return;
-            this.RaiseAndSetIfChanged(ref _enabled, value);
-            if (!value) InvalidateActiveOperation();
-            else if (Volatile.Read(ref _active) is null && !IsDisposed) SetStatus("Ready");
+            if (_enabled == value)
+            {
+                if (value) SynchronizePresentationAfterReactivation();
+                return;
+            }
+            try { this.RaiseAndSetIfChanged(ref _enabled, value); }
+            finally
+            {
+                if (!value) InvalidateActiveOperation();
+                else SynchronizePresentationAfterReactivation();
+            }
         }
     }
     /// <summary>Loads model choices from the explicitly selected provider.</summary>
@@ -232,7 +246,8 @@ public sealed class LocalChatPanelViewModel : ReactiveObject, IDisposable
         {
             await _dispatcher.InvokeAsync(() =>
             {
-                if (IsDisposed || !_enabled || _providerId is null || Volatile.Read(ref _active) is not null) return;
+                if (IsDisposed || !_enabled || _providerId is null ||
+                    Volatile.Read(ref _presentationSyncRequired) != 0 || Volatile.Read(ref _active) is not null) return;
                 if (kind == OperationKind.Send && (_model is null || !_models.Contains(_model) || string.IsNullOrWhiteSpace(_prompt))) return;
                 var candidate = new Operation(kind, _epoch, _providerId,
                     kind == OperationKind.Send ? _model!.Id : null,
@@ -274,39 +289,33 @@ public sealed class LocalChatPanelViewModel : ReactiveObject, IDisposable
             await _dispatcher.InvokeAsync(() =>
             {
                 if (!ReferenceEquals(Volatile.Read(ref _active), operation)) return;
-                try
+                if (operation.Invalidated || operation.Epoch != _epoch || !IsEnabled || IsDisposed)
                 {
-                    if (operation.Invalidated || operation.Epoch != _epoch || !IsEnabled || IsDisposed)
-                    {
-                        Response = string.Empty;
-                        SetStatus("Cancelled");
-                    }
-                    else
-                    {
-                        if (operation.Kind == OperationKind.Send && terminal != "Completed") Response = string.Empty;
-                        SetStatus(terminal);
-                    }
+                    Response = string.Empty;
+                    SetStatus("Cancelled");
                 }
-                finally
+                else
                 {
-                    IsBusy = false;
-                    Interlocked.CompareExchange(ref _active, null, operation);
+                    if (operation.Kind == OperationKind.Send && terminal != "Completed") Response = string.Empty;
+                    SetStatus(terminal);
                 }
+                IsBusy = false;
+                Interlocked.CompareExchange(ref _active, null, operation);
             }).ConfigureAwait(false);
         }
         catch (Exception)
         {
-            // A dispatcher shutdown must not retain the operation slot or its cancellation source.
-            Interlocked.CompareExchange(ref _active, null, operation);
-            if (_dispatcher.CheckAccess())
-            {
-                try { IsBusy = false; } catch { }
-            }
-            else
-            {
-                try { _dispatcher.Post(() => { if (Volatile.Read(ref _active) is null) { try { IsBusy = false; } catch { } } }); }
-                catch (Exception) { }
-            }
+            // Drain is complete, but bindable state is not authoritative until a live UI sync runs.
+            var invalidated = operation.Invalidated || operation.Epoch != Volatile.Read(ref _epoch) ||
+                !Volatile.Read(ref _enabled) || IsDisposed;
+            var terminalKey = invalidated ? "Cancelled" : terminal;
+            var clearResponse = invalidated || operation.Kind == OperationKind.Send && terminalKey != "Completed";
+            Volatile.Write(ref _presentationSyncRequired, 1);
+            Volatile.Write(ref _pendingTerminalPresentation,
+                new TerminalPresentation(terminalKey, clearResponse, Volatile.Read(ref _epoch)));
+            ReleaseOperation(operation);
+            try { _dispatcher.Post(SynchronizePresentationAfterReactivation); }
+            catch (Exception) { /* A real panel reattachment retries this synchronization. */ }
         }
         finally { ReleaseOperation(operation); }
     }
@@ -319,6 +328,52 @@ public sealed class LocalChatPanelViewModel : ReactiveObject, IDisposable
 
     private bool IsCurrent(Operation operation) => ReferenceEquals(Volatile.Read(ref _active), operation) &&
         operation.Epoch == _epoch && !operation.Cancellation.IsCancellationRequested && IsEnabled && !IsDisposed;
+
+    /// <summary>Reconciles deferred terminal state when the actual panel is attached to a live UI dispatcher.</summary>
+    private void SynchronizePresentationAfterReactivation()
+    {
+        EnsureUiThread();
+        var active = Volatile.Read(ref _active);
+        if (Volatile.Read(ref _presentationSyncRequired) == 0)
+        {
+            IsBusy = active is not null;
+            if (active?.Invalidated == true) SetStatus("Cancelling");
+            return;
+        }
+
+        var pending = Volatile.Read(ref _pendingTerminalPresentation);
+        if (pending is not null && active is not null)
+        {
+            // The completion handoff has drained provider work and published its terminal snapshot;
+            // a reactivation racing its final release may safely finish that release on the UI thread.
+            ReleaseOperation(active);
+            active = Volatile.Read(ref _active);
+        }
+        if (pending is null || active is not null)
+        {
+            IsBusy = active is not null;
+            if (active?.Invalidated == true) SetStatus("Cancelling");
+            return;
+        }
+
+        var synchronized = false;
+        try
+        {
+            if (pending.ClearResponse || pending.Epoch != _epoch || IsDisposed) Response = string.Empty;
+            SetStatus(pending.Epoch == _epoch && !IsDisposed ? pending.StatusKey : IsDisposed ? "Cancelled" : "Ready");
+            IsBusy = false;
+            synchronized = true;
+        }
+        finally
+        {
+            if (synchronized)
+            {
+                Volatile.Write(ref _pendingTerminalPresentation, null);
+                Volatile.Write(ref _presentationSyncRequired, 0);
+                try { this.RaisePropertyChanged(nameof(IsPresentationSynchronizationPending)); } catch (Exception) { }
+            }
+        }
+    }
 
     /// <summary>Requests cooperative cancellation while retaining exclusive admission until the provider drains.</summary>
     public void Cancel()

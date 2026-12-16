@@ -211,6 +211,74 @@ public sealed class LocalChatPanelHeadlessTests
         Assert.Equal(1, provider.StreamCalls);
     }
 
+    [AvaloniaFact, Trait("Suite", "Headless")]
+    public async Task FailedCompletionDispatchAndPostReconcileOnlyWhenThePanelIsActuallyReattached()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var dispatcher = new RecoverableDispatcher();
+        var provider = new FakeProvider { HoldCompletion = true };
+        var catalog = new TextModelProviderCatalog([provider]);
+        using var vm = new LocalChatPanelViewModel(new StreamTextModelRequest(catalog), catalog, dispatcher);
+        var wrongThreadNotifications = 0;
+        vm.PropertyChanged += (_, _) =>
+        {
+            if (!Dispatcher.UIThread.CheckAccess()) Interlocked.Increment(ref wrongThreadNotifications);
+        };
+        var view = new LocalChatPanelView { DataContext = vm, Width = 600 };
+        var window = new Window { Content = view, Width = 620, Height = 700 };
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+            await dispatcher.InvokeAsync(() => vm.SelectedProviderId = "synthetic");
+            await vm.LoadModelsCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+            await dispatcher.InvokeAsync(() =>
+            {
+                vm.SelectedModel = vm.Models.Single();
+                vm.Prompt = "dispatcher recovery";
+            });
+
+            var send = vm.SendCommand.Execute().ToTask();
+            await provider.CompletionEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(vm.IsBusy);
+            Assert.False(await vm.SendCommand.CanExecute.FirstAsync().ToTask());
+            await vm.SendCommand.Execute().ToTask();
+            Assert.Equal(1, provider.StreamCalls);
+            dispatcher.FailNextInvoke();
+            dispatcher.FailNextPost();
+            provider.ReleaseCompletion.TrySetResult();
+            await send.WaitAsync(TimeSpan.FromSeconds(5));
+
+            Assert.Equal(1, dispatcher.FailedInvokeCount);
+            Assert.Equal(1, dispatcher.FailedPostCount);
+            Assert.True(vm.IsBusy, "Bindable busy state remains explicitly unsynchronized after both UI handoffs fail.");
+            Assert.True(vm.IsPresentationSynchronizationPending);
+            Assert.False(await vm.SendCommand.CanExecute.FirstAsync().ToTask());
+            Assert.Equal(1, provider.StreamCalls);
+
+            await dispatcher.InvokeAsync(() => window.Content = null);
+            Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+            await dispatcher.InvokeAsync(() => window.Content = view);
+            Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+
+            Assert.Same(view, window.Content);
+            Assert.False(vm.IsBusy);
+            Assert.Equal("Antwort abgeschlossen.", vm.StatusText);
+            Assert.Equal("plain <a>text</a> https://example.invalid", vm.Response);
+            Assert.False(vm.IsPresentationSynchronizationPending);
+            Assert.Equal(0, wrongThreadNotifications);
+            Assert.True(await vm.SendCommand.CanExecute.FirstAsync(canExecute => canExecute).ToTask().WaitAsync(TimeSpan.FromSeconds(5)));
+            await vm.SendCommand.Execute().ToTask();
+            Assert.Equal(2, provider.StreamCalls);
+        }
+        finally
+        {
+            provider.ReleaseCompletion.TrySetResult();
+            window.Close();
+            Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+        }
+    }
+
     private sealed class TestDispatcher : IUiDispatcher
     {
         public bool CheckAccess() => true;
@@ -219,14 +287,58 @@ public sealed class LocalChatPanelHeadlessTests
         public Task<T> InvokeAsync<T>(Func<T> action) => Task.FromResult(action());
     }
 
+    private sealed class RecoverableDispatcher : IUiDispatcher
+    {
+        private int _failInvoke;
+        private int _failPost;
+        private int _failedInvokeCount;
+        private int _failedPostCount;
+        public int FailedInvokeCount => Volatile.Read(ref _failedInvokeCount);
+        public int FailedPostCount => Volatile.Read(ref _failedPostCount);
+        public bool CheckAccess() => Dispatcher.UIThread.CheckAccess();
+        public void FailNextInvoke() => Interlocked.Exchange(ref _failInvoke, 1);
+        public void FailNextPost() => Interlocked.Exchange(ref _failPost, 1);
+        public void Post(Action action)
+        {
+            if (Interlocked.Exchange(ref _failPost, 0) != 0)
+            {
+                Interlocked.Increment(ref _failedPostCount);
+                throw new InvalidOperationException("Synthetic dispatcher post failure.");
+            }
+            Dispatcher.UIThread.Post(action);
+        }
+        public Task InvokeAsync(Action action)
+        {
+            if (Interlocked.Exchange(ref _failInvoke, 0) != 0)
+            {
+                Interlocked.Increment(ref _failedInvokeCount);
+                throw new InvalidOperationException("Synthetic dispatcher invoke failure.");
+            }
+            return CheckAccess() ? RunInline(action) : Dispatcher.UIThread.InvokeAsync(action).GetTask();
+        }
+        public Task<T> InvokeAsync<T>(Func<T> action)
+        {
+            if (Interlocked.Exchange(ref _failInvoke, 0) != 0)
+            {
+                Interlocked.Increment(ref _failedInvokeCount);
+                throw new InvalidOperationException("Synthetic dispatcher invoke failure.");
+            }
+            return CheckAccess() ? Task.FromResult(action()) : Dispatcher.UIThread.InvokeAsync(action).GetTask();
+        }
+        private static Task RunInline(Action action) { action(); return Task.CompletedTask; }
+    }
+
     private sealed class FakeProvider : ITextModelProvider
     {
         public FakeProvider(string providerId = "synthetic") => ProviderId = providerId;
         public bool HoldStream { get; set; }
         public bool HoldModelList { get; set; }
+        public bool HoldCompletion { get; init; }
         public TaskCompletionSource StreamEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource HeldListEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource CompletionEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource ReleaseCompletion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public int StreamCalls { get; private set; }
         public int ModelCalls { get; private set; }
         public string? LastPrompt { get; private set; }
@@ -247,6 +359,7 @@ public sealed class LocalChatPanelHeadlessTests
             StreamEntered.TrySetResult();
             if (HoldStream) await Release.Task;
             yield return new TextModelTextDelta("<a>text</a> https://example.invalid");
+            if (HoldCompletion) { CompletionEntered.TrySetResult(); await ReleaseCompletion.Task; }
             yield return new TextModelStreamCompleted();
         }
     }
