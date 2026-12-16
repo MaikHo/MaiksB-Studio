@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader><resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Windows.Forms</value></resheader><resheader name="writer"><value>System.Windows.Forms</value></resheader>
+  <data name="Title" xml:space="preserve"><value>Lokaler Chat</value></data>
+  <data name="Provider" xml:space="preserve"><value>Lokalen Anbieter auswählen</value></data>
+  <data name="Model" xml:space="preserve"><value>Modell auswählen</value></data>
+  <data name="Prompt" xml:space="preserve"><value>Deine Nachricht</value></data>
+  <data name="Send" xml:space="preserve"><value>Nachricht senden</value></data>
+  <data name="Cancel" xml:space="preserve"><value>Abbrechen</value></data>
+  <data name="Notice" xml:space="preserve"><value>Erst der bewusste Klick auf „Nachricht senden“ übergibt den eingegebenen Text an den ausgewählten lokalen Anbieter. Localhost bestätigt weder das Backend noch dessen Serverprotokolle.</value></data>
+  <data name="Ready" xml:space="preserve"><value>Bereit. Keine Anfrage wurde gesendet.</value></data>
+  <data name="Running" xml:space="preserve"><value>Anfrage läuft …</value></data>
+  <data name="Completed" xml:space="preserve"><value>Antwort abgeschlossen.</value></data>
+  <data name="Cancelled" xml:space="preserve"><value>Anfrage abgebrochen.</value></data>
+  <data name="Rejected" xml:space="preserve"><value>Anbieter, Modell oder Eingabe ist ungültig.</value></data>
+  <data name="Early" xml:space="preserve"><value>Der Stream endete ohne bestätigten Abschluss.</value></data>
+  <data name="Failed" xml:space="preserve"><value>Der lokale Anbieter konnte die Anfrage nicht abschließen.</value></data>
+</root>
