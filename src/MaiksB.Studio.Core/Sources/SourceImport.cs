@@ -10,10 +10,10 @@ public interface IMarkdownSourceScanner
         IProgress<string>? inspectedEntries = null);
 }
 
-/// <summary>Read-only boundary for listing and opening documents in an already granted Markdown source.</summary>
+/// <summary>Read-only boundary for listing and opening supported documents in an already granted local source.</summary>
 public interface IMarkdownSourceBrowser
 {
-    /// <summary>Lists bounded relative Markdown candidates without reading their contents.</summary>
+    /// <summary>Lists bounded relative Markdown and plain-text candidates without reading their contents.</summary>
     Task<MarkdownDocumentListResult> ListAsync(string root, CancellationToken cancellationToken = default);
     /// <summary>Reads one candidate under the root after repeating the scanner's path and file checks.</summary>
     Task<MarkdownDocument?> OpenAsync(string root, MarkdownDocumentCandidate candidate,
