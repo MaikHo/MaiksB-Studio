@@ -246,25 +246,26 @@ public sealed class LocalChatPanelHeadlessTests
             Assert.Equal(1, provider.StreamCalls);
             dispatcher.FailNextInvoke();
             dispatcher.FailNextPost();
+            dispatcher.OnFailedPost = () =>
+            {
+                window.Content = null;
+                Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+                window.Content = view;
+                Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+            };
             provider.ReleaseCompletion.TrySetResult();
             await send.WaitAsync(TimeSpan.FromSeconds(5));
 
             Assert.Equal(1, dispatcher.FailedInvokeCount);
             Assert.Equal(1, dispatcher.FailedPostCount);
-            Assert.True(vm.IsBusy, "Bindable busy state remains explicitly unsynchronized after both UI handoffs fail.");
-            Assert.True(vm.IsPresentationSynchronizationPending);
-            Assert.False(await vm.SendCommand.CanExecute.FirstAsync().ToTask());
+            Assert.False(vm.IsBusy, "Reattachment during the failed-post handoff reconciles the already published terminal snapshot.");
+            Assert.False(vm.IsPresentationSynchronizationPending);
             Assert.Equal(1, provider.StreamCalls);
-
-            await dispatcher.InvokeAsync(() => window.Content = null);
-            Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
-            await dispatcher.InvokeAsync(() => window.Content = view);
-            Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
 
             Assert.Same(view, window.Content);
             Assert.False(vm.IsBusy);
-            Assert.Equal("Antwort abgeschlossen.", vm.StatusText);
-            Assert.Equal("plain <a>text</a> https://example.invalid", vm.Response);
+            Assert.Equal("Anfrage abgebrochen.", vm.StatusText);
+            Assert.Equal(string.Empty, vm.Response);
             Assert.False(vm.IsPresentationSynchronizationPending);
             Assert.Equal(0, wrongThreadNotifications);
             Assert.True(await vm.SendCommand.CanExecute.FirstAsync(canExecute => canExecute).ToTask().WaitAsync(TimeSpan.FromSeconds(5)));
@@ -293,6 +294,7 @@ public sealed class LocalChatPanelHeadlessTests
         private int _failPost;
         private int _failedInvokeCount;
         private int _failedPostCount;
+        public Action? OnFailedPost { get; set; }
         public int FailedInvokeCount => Volatile.Read(ref _failedInvokeCount);
         public int FailedPostCount => Volatile.Read(ref _failedPostCount);
         public bool CheckAccess() => Dispatcher.UIThread.CheckAccess();
@@ -303,6 +305,12 @@ public sealed class LocalChatPanelHeadlessTests
             if (Interlocked.Exchange(ref _failPost, 0) != 0)
             {
                 Interlocked.Increment(ref _failedPostCount);
+                var onFailedPost = OnFailedPost;
+                if (onFailedPost is not null)
+                {
+                    if (CheckAccess()) onFailedPost();
+                    else Dispatcher.UIThread.InvokeAsync(onFailedPost).GetTask().GetAwaiter().GetResult();
+                }
                 throw new InvalidOperationException("Synthetic dispatcher post failure.");
             }
             Dispatcher.UIThread.Post(action);
