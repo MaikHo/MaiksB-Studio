@@ -360,6 +360,62 @@ public sealed class LocalMcpHostTests
 
     [Fact]
     [Trait("Suite", "Integration")]
+    public async Task ToolDeadlineDoesNotClaimAdapterStoppedAndRejectsLateFixtureHit()
+    {
+        var hit = new SearchHit(SyntheticSearchIndex.WorkspaceId, SyntheticSearchIndex.AllowedSourceId,
+            "docs/late-hit.md", "revision-late", "late synthetic body");
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancellationObserved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finishAdapter = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var adapterFinished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var index = new FakeIndex([SyntheticSearchIndex.AllowedSourceId], [hit], respectScope: true,
+            onSearch: async token =>
+            {
+                using var registration = token.Register(() => cancellationObserved.TrySetResult());
+                started.TrySetResult();
+                try
+                {
+                    // Deliberately ignore cancellation until the test releases this synthetic adapter.
+                    await finishAdapter.Task;
+                }
+                finally
+                {
+                    adapterFinished.TrySetResult();
+                }
+            });
+
+        var pending = CreateTool(index, [SyntheticSearchIndex.AllowedSourceId])
+            .SearchDocumentsAsync("synthetic", 10);
+        try
+        {
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await cancellationObserved.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+            Assert.True(index.LastSearchToken.IsCancellationRequested);
+            Assert.False(adapterFinished.Task.IsCompleted);
+            Assert.False(pending.IsCompleted);
+        }
+        finally
+        {
+            // Always release the deliberately non-cooperative fixture if an assertion or watchdog fails.
+            finishAdapter.TrySetResult();
+        }
+
+        await adapterFinished.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var result = await pending.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.True(result.IsError is true);
+        var error = Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text;
+        Assert.Contains("cooperative time limit", error, StringComparison.Ordinal);
+        Assert.DoesNotContain("late-hit", error, StringComparison.Ordinal);
+        Assert.DoesNotContain("revision-late", error, StringComparison.Ordinal);
+        Assert.DoesNotContain("docs/late-hit.md", error, StringComparison.Ordinal);
+        Assert.Equal(1, index.SearchCalls);
+        Assert.Equal(1, index.GrantReads);
+    }
+
+    [Fact]
+    [Trait("Suite", "Integration")]
     public async Task StreamWireDeadlineReturnsSafeMcpToolError()
     {
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
