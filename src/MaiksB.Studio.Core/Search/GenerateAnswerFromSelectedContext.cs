@@ -42,6 +42,7 @@ public sealed class GenerateAnswerFromSelectedContext
     /// <summary>Maximum UTF-8 bytes in the complete serialized prompt, including JSON structure and escaping.</summary>
     public const int MaximumSerializedPromptUtf8Bytes = StreamTextModelRequest.MaximumPromptUtf8Bytes;
     private static readonly JsonSerializerOptions s_jsonOptions = new(JsonSerializerDefaults.Web);
+    private static readonly UTF8Encoding s_strictUtf8 = new(false, true);
 
     private readonly BuildSelectedRetrievalContext _buildContext;
     private readonly StreamTextModelRequest _request;
@@ -59,7 +60,10 @@ public sealed class GenerateAnswerFromSelectedContext
         string providerId, string modelId, string question, CancellationToken cancellationToken = default)
     {
         if (cancellationToken.IsCancellationRequested) return Empty(SelectedAnswerStatus.Cancelled);
-        if (string.IsNullOrWhiteSpace(question)) return Empty(SelectedAnswerStatus.Rejected);
+        if (string.IsNullOrWhiteSpace(question) || question.Length > MaximumSerializedPromptUtf8Bytes)
+            return Empty(SelectedAnswerStatus.Rejected);
+        if (Encoding.UTF8.GetByteCount(question) > MaximumSerializedPromptUtf8Bytes)
+            return Empty(SelectedAnswerStatus.Rejected);
         var context = await _buildContext.ExecuteAsync(session, workspaceId, selectedHits, authorizedSourceScope,
             cancellationToken).ConfigureAwait(false);
         if (context.Status == RetrievalContextStatus.Cancelled || cancellationToken.IsCancellationRequested)
@@ -106,6 +110,7 @@ public sealed class GenerateAnswerFromSelectedContext
         if (!completed) return Empty(SelectedAnswerStatus.ModelFailed);
         if (!TryParseResponse(generated.ToString(), offered, out var answer, out var references, out var unmapped))
             return Empty(SelectedAnswerStatus.InvalidModelResponse);
+        if (cancellationToken.IsCancellationRequested) return Empty(SelectedAnswerStatus.Cancelled);
         return new SelectedAnswerResult(SelectedAnswerStatus.Ready, answer, Array.AsReadOnly(references),
             Array.AsReadOnly(unmapped), references.Length == 0 || unmapped.Length > 0, true);
     }
@@ -118,6 +123,7 @@ public sealed class GenerateAnswerFromSelectedContext
         unmapped = [];
         try
         {
+            _ = s_strictUtf8.GetByteCount(response);
             using var document = JsonDocument.Parse(response, new JsonDocumentOptions { MaxDepth = 8 });
             var root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("answer", out var answerElement) ||
@@ -126,6 +132,8 @@ public sealed class GenerateAnswerFromSelectedContext
                 return false;
 
             answer = answerElement.GetString() ?? string.Empty;
+            _ = s_strictUtf8.GetByteCount(answer);
+            if (string.IsNullOrWhiteSpace(answer)) return false;
             var byKey = offered.ToDictionary(reference => reference.Key, StringComparer.Ordinal);
             var accepted = new List<SelectedAnswerReference>();
             var unknown = new List<UnmappedAnswerReference>();
@@ -134,6 +142,7 @@ public sealed class GenerateAnswerFromSelectedContext
             {
                 if (element.ValueKind != JsonValueKind.String) return false;
                 var key = element.GetString() ?? string.Empty;
+                _ = s_strictUtf8.GetByteCount(key);
                 if (!seen.Add(key)) continue;
                 if (byKey.TryGetValue(key, out var reference)) accepted.Add(reference);
                 else unknown.Add(new UnmappedAnswerReference(key));
@@ -142,7 +151,7 @@ public sealed class GenerateAnswerFromSelectedContext
             unmapped = unknown.ToArray();
             return true;
         }
-        catch (JsonException)
+        catch (Exception error) when (error is JsonException or EncoderFallbackException or InvalidOperationException)
         {
             return false;
         }

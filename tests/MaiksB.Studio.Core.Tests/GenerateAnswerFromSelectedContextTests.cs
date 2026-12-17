@@ -83,6 +83,18 @@ public sealed class GenerateAnswerFromSelectedContextTests
     }
 
     [Fact]
+    public async Task OversizedQuestionIsRejectedBeforeGrantReadsOrSourceScanning()
+    {
+        var tooManyUtf16Characters = new string('q', StreamTextModelRequest.MaximumPromptUtf8Bytes + 1);
+        await AssertQuestionRejectedBeforeReads(tooManyUtf16Characters);
+
+        var withinUtf16LimitButOverUtf8Budget = string.Concat(Enumerable.Repeat("🧪", 4_097));
+        Assert.InRange(withinUtf16LimitButOverUtf8Budget.Length, 1, StreamTextModelRequest.MaximumPromptUtf8Bytes);
+        Assert.True(Encoding.UTF8.GetByteCount(withinUtf16LimitButOverUtf8Budget) > StreamTextModelRequest.MaximumPromptUtf8Bytes);
+        await AssertQuestionRejectedBeforeReads(withinUtf16LimitButOverUtf8Budget);
+    }
+
+    [Fact]
     public async Task CompleteUtf8JsonPromptBoundIncludesEscapingAndQuestionBeforeProviderCall()
     {
         var provider = new StubProvider(Response("answer"));
@@ -143,6 +155,48 @@ public sealed class GenerateAnswerFromSelectedContextTests
         Assert.Empty(result.References);
     }
 
+    [Fact]
+    public async Task InvalidTextEncodingAndEmptyOrWhitespaceAnswersAreRejectedWithoutSuccess()
+    {
+        var invalidUtf16Response = "{\"answer\":\"" + '\uD800' + "\",\"references\":[]}";
+        var escapedInvalidUtf16Response = "{\"answer\":\"\\uD800\",\"references\":[]}";
+        var responses = new[]
+        {
+            Response(string.Empty),
+            Response(" \t\r\n "),
+            invalidUtf16Response,
+            escapedInvalidUtf16Response
+        };
+
+        foreach (var response in responses)
+        {
+            var provider = new StubProvider(response);
+            var result = await CreateUseCase(Body, provider).ExecuteAsync(new GrantReader([s_grant]), Workspace,
+                [Hit(Body)], [s_grant], "synthetic", "fixed-model", "question");
+            Assert.Equal(SelectedAnswerStatus.InvalidModelResponse, result.Status);
+            Assert.Null(result.AnswerText);
+            Assert.Empty(result.References);
+        }
+    }
+
+    private static async Task AssertQuestionRejectedBeforeReads(string question)
+    {
+        var scanner = new SyntheticScanner(Body);
+        var reader = new GrantReader([s_grant]);
+        var provider = new StubProvider(Response("Should not run."));
+        var useCase = new GenerateAnswerFromSelectedContext(
+            new BuildSelectedRetrievalContext(new OpenSearchHit(scanner)),
+            new StreamTextModelRequest(new TextModelProviderCatalog([provider])));
+
+        var result = await useCase.ExecuteAsync(reader, Workspace, [Hit(Body)], [s_grant],
+            "synthetic", "fixed-model", question);
+
+        Assert.Equal(SelectedAnswerStatus.Rejected, result.Status);
+        Assert.Equal(0, reader.ReadCount);
+        Assert.Equal(0, scanner.Calls);
+        Assert.Equal(0, provider.Calls);
+    }
+
     private static GenerateAnswerFromSelectedContext CreateUseCase(string currentContent, StubProvider provider)
     {
         var scanner = new SyntheticScanner(currentContent);
@@ -159,8 +213,10 @@ public sealed class GenerateAnswerFromSelectedContextTests
     private sealed class GrantReader(IReadOnlyList<SourceGrant> grants) : IWorkspaceSourceGrantReader
     {
         public string WorkspaceId => Workspace;
+        public int ReadCount { get; private set; }
         public Task<IReadOnlyList<SourceGrant>> ReadSourceGrantsAsync(string workspaceId, CancellationToken cancellationToken)
         {
+            ReadCount++;
             cancellationToken.ThrowIfCancellationRequested();
             return Task.FromResult<IReadOnlyList<SourceGrant>>(workspaceId == Workspace ? grants : []);
         }
@@ -168,9 +224,11 @@ public sealed class GenerateAnswerFromSelectedContextTests
 
     private sealed class SyntheticScanner(string content) : IMarkdownSourceScanner
     {
+        public int Calls { get; private set; }
         public Task<MarkdownScanResult> ScanAsync(string root, CancellationToken cancellationToken = default,
             IProgress<string>? inspectedEntries = null)
         {
+            Calls++;
             cancellationToken.ThrowIfCancellationRequested();
             return Task.FromResult(new MarkdownScanResult(ScanStatus.Complete,
                 [new MarkdownDocument("notes/source.md", content)], SourcePath: Root));
