@@ -317,7 +317,17 @@ public sealed class WorkspaceWindowSmokeTests
             Assert.Same(importButton, AssertSetupFocusInside(window, setupOverlay));
 
             await ExecuteBoundCommand(importButton.Command!);
+            await WaitForCanExecute(importButton.Command!, expected: true);
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
             Assert.Equal(4, picker.CallCount);
+            AssertVisibleKeyboardFocus(importButton);
+            window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "\t");
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+            Assert.Same(window.FindControl<Button>("SetupCloseButton"), AssertSetupFocusInside(window, setupOverlay));
+            window.KeyPress(Key.Tab, RawInputModifiers.Shift, PhysicalKey.Tab, "\t");
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+            Assert.Same(importButton, AssertSetupFocusInside(window, setupOverlay));
+            AssertVisibleKeyboardFocus(importButton);
             Assert.True(setup.IsOpen);
             Assert.True(setup.IsSourceStep);
             Assert.Empty(sources.Sources);
@@ -346,6 +356,8 @@ public sealed class WorkspaceWindowSmokeTests
             Assert.Equal(reopened.Id, Assert.IsAssignableFrom<IWorkspaceSession>(workspace.Presentation.CaptureOwner().Session).Id);
 
             await ExecuteBoundCommand(importButton.Command!);
+            await WaitForCanExecute(importButton.Command!, expected: true);
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
             Assert.Equal(6, picker.CallCount);
             var addedGrant = Assert.Single(sources.Sources);
             Assert.Equal(Path.GetFullPath(newSource.Path), addedGrant.Root);

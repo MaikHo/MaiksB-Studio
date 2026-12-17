@@ -134,11 +134,55 @@ public sealed partial class MainWindow : ReactiveWindow<DesktopShellViewModel>
             sourceManager.PickFolder.RegisterHandler(context =>
             {
                 var initialPath = sourceManager.ImportLabel;
-                var pending = _folderPicker.PickFolderAsync(initialPath, context.Input.CancellationToken);
+                var operationToken = context.Input.CancellationToken;
+                var picker = _folderPicker.PickFolderAsync(initialPath, operationToken);
+                var pending = new FolderPickerOperation(AwaitSourcePickerAndRestoreFocusAsync(picker, operationToken));
                 context.SetOutput(pending);
             }).DisposeWith(disposables);
         });
         Closing += OnClosing;
+    }
+
+    private async Task<string?> AwaitSourcePickerAndRestoreFocusAsync(
+        FolderPickerOperation picker, CancellationToken operationToken)
+    {
+        try
+        {
+            // Keep the native picker slot alive until its dialog actually closes, even if its caller is cancelled.
+            return await picker.AwaitSelectionAsync(CancellationToken.None, CancellationToken.None);
+        }
+        finally
+        {
+            if (!operationToken.IsCancellationRequested)
+                RestoreSetupSourceFocusAfterImportCompletes(operationToken);
+        }
+    }
+
+    private void RestoreSetupSourceFocusAfterImportCompletes(CancellationToken operationToken)
+    {
+        var command = ViewModel?.Sources.ImportSourceCommand;
+        if (command is null) return;
+
+        command.IsExecuting
+            .Where(isExecuting => !isExecuting)
+            .Take(1)
+            .Subscribe(_ =>
+            {
+                if (operationToken.IsCancellationRequested) return;
+
+                void FocusImportButton()
+                {
+                    if (operationToken.IsCancellationRequested || !IsVisible || ViewModel?.Setup is not
+                        { IsOpen: true, IsSourceStep: true }) return;
+
+                    var target = this.FindControl<Button>("SetupImportSourceButton");
+                    if (target?.IsVisible == true && target.IsEnabled)
+                        target.Focus(NavigationMethod.Tab, KeyModifiers.None);
+                }
+
+                if (Dispatcher.UIThread.CheckAccess()) FocusImportButton();
+                else Dispatcher.UIThread.Post(FocusImportButton, DispatcherPriority.Input);
+            });
     }
 
     private void ApplyThemeMode(DesktopThemeMode mode) => RequestedThemeVariant = mode switch
