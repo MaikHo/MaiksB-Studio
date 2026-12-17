@@ -22,7 +22,9 @@ public static class DesktopServices
 {
     /// <summary>Creates the disposable root provider for one application lifetime.</summary>
     /// <returns>A validated provider owning shared services for one desktop application lifetime.</returns>
-    public static ServiceProvider CreateProvider()
+    public static ServiceProvider CreateProvider() => CreateProvider(null);
+
+    internal static ServiceProvider CreateProvider(ITextModelProvider? testProvider)
     {
         var services = new ServiceCollection();
         services.AddSingleton<MarkdownSourceScanner>();
@@ -47,7 +49,9 @@ public static class DesktopServices
             new LocalModelProviderProfile(new Uri("http://127.0.0.1:11434/"), TimeSpan.FromSeconds(30))));
         services.AddSingleton<ITextModelProvider>(_ => new LmStudioTextModelProvider(
             new LocalModelProviderProfile(new Uri("http://127.0.0.1:1234/"), TimeSpan.FromSeconds(30))));
-        services.AddSingleton(provider => new TextModelProviderCatalog(provider.GetServices<ITextModelProvider>()));
+        services.AddSingleton(provider => new TextModelProviderCatalog(
+            testProvider is null ? provider.GetServices<ITextModelProvider>() : [testProvider]));
+        services.AddSingleton<StreamTextModelRequest>();
         services.AddTransient<LocalModelProviderViewModel>();
         services.AddTransient<MainWindow>(provider =>
         {
@@ -76,11 +80,13 @@ public static class DesktopServices
                 document.ApplyBrowsedDocument, () => document.SelectedDocument?.RelativePath,
                 bookmarks.SetCurrentDocument));
             var notes = new NotesViewModel(new NoteOperations(), presentation, operations, dispatcher, bookmarks);
+            var chat = new LocalChatPanelViewModel(provider.GetRequiredService<StreamTextModelRequest>(),
+                provider.GetRequiredService<TextModelProviderCatalog>(), dispatcher, manualModelEntry: true);
             var workspace = new WorkspaceViewModel(provider.GetRequiredService<OpenWorkspace>(), presentation,
-                operations, dispatcher, opened => ApplyWorkspaceAdoption(opened, document, search, sourceManager, bookmarks, notes));
+                operations, dispatcher, opened => ApplyWorkspaceAdoption(opened, document, search, sourceManager, bookmarks, notes, chat));
             workspace.SetWorkspaceSwitchGuard(notes.CanSwitchWorkspace);
             return new MainWindow(workspace, search, document, sourceManager,
-                provider.GetRequiredService<LocalModelProviderViewModel>(), notes);
+                provider.GetRequiredService<LocalModelProviderViewModel>(), notes, chat);
         });
         return services.BuildServiceProvider(new ServiceProviderOptions
         {
@@ -92,9 +98,11 @@ public static class DesktopServices
     /// <summary>Resets each workspace-scoped presentation even if one module's synchronous observer throws.</summary>
     internal static void ApplyWorkspaceAdoption(WorkspaceOpenPresentation opened,
         DocumentViewModel document, SearchViewModel search, SourceManagerViewModel sourceManager,
-        BookmarkViewModel? bookmarks = null, NotesViewModel? notes = null)
+        BookmarkViewModel? bookmarks = null, NotesViewModel? notes = null, LocalChatPanelViewModel? chat = null)
     {
         List<Exception>? failures = null;
+        try { chat?.ClosePanel(); }
+        catch (Exception error) { (failures ??= []).Add(error); }
         try { document.Browser?.ApplyWorkspaceAdoption(opened); }
         catch (Exception error) { (failures ??= []).Add(error); }
         try { document.ApplyWorkspaceAdoption(opened); }

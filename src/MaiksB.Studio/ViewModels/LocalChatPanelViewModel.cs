@@ -33,6 +33,7 @@ public sealed class LocalChatPanelViewModel : ReactiveObject, IDisposable
     private TerminalPresentation? _pendingTerminalPresentation;
     private string? _providerId;
     private TextModel? _model;
+    private string? _manualModelId;
     private string _prompt = string.Empty;
     private string _response = string.Empty;
     private string _statusText;
@@ -45,11 +46,13 @@ public sealed class LocalChatPanelViewModel : ReactiveObject, IDisposable
 
     /// <summary>Creates the panel without contacting a provider.</summary>
     public LocalChatPanelViewModel(StreamTextModelRequest request, TextModelProviderCatalog catalog,
-        IUiDispatcher dispatcher, UiLanguage language = UiLanguage.Deutsch)
+        IUiDispatcher dispatcher, UiLanguage language = UiLanguage.Deutsch, bool manualModelEntry = false)
     {
         _request = request ?? throw new ArgumentNullException(nameof(request));
         _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
+        ManualModelEntry = manualModelEntry;
+        _enabled = !manualModelEntry;
         _language = language;
         _statusText = Text(_statusKey);
         Providers = Array.AsReadOnly(catalog.Providers.Select(provider =>
@@ -59,14 +62,37 @@ public sealed class LocalChatPanelViewModel : ReactiveObject, IDisposable
             })).ToArray());
         Models = new ReadOnlyObservableCollection<TextModel>(_models);
         var canLoad = this.WhenAnyValue(x => x.SelectedProviderId, x => x.IsBusy, x => x.IsEnabled,
-            (id, busy, enabled) => id is not null && !busy && enabled && !IsDisposed);
-        var canSend = this.WhenAnyValue(x => x.SelectedProviderId, x => x.SelectedModel, x => x.Prompt,
+            (id, busy, enabled) => !ManualModelEntry && id is not null && !busy && enabled && !IsDisposed);
+        var canSend = this.WhenAnyValue(x => x.SelectedProviderId, x => x.ModelId, x => x.Prompt,
             x => x.IsBusy, x => x.IsEnabled,
-            (id, model, prompt, busy, enabled) => id is not null && model is not null &&
+            (id, model, prompt, busy, enabled) => id is not null && !string.IsNullOrWhiteSpace(model) &&
                 !string.IsNullOrWhiteSpace(prompt) && !busy && enabled && !IsDisposed);
         LoadModelsCommand = ReactiveCommand.CreateFromTask(LoadModelsAsync, canLoad);
         SendCommand = ReactiveCommand.CreateFromTask(SendAsync, canSend);
         CancelCommand = ReactiveCommand.Create(Cancel, this.WhenAnyValue(x => x.IsBusy));
+    }
+
+    /// <summary>The shell accepts a model ID without fetching a model list.</summary>
+    public bool ManualModelEntry { get; }
+
+    /// <summary>Explicit local model choice for the shell only.</summary>
+    public string? ModelId
+    {
+        get => ManualModelEntry ? _manualModelId : SelectedModel?.Id;
+        set
+        {
+            EnsureUiThread();
+            if (ManualModelEntry) this.RaiseAndSetIfChanged(ref _manualModelId, value);
+        }
+    }
+
+    internal void ClosePanel()
+    {
+        IsEnabled = false;
+        SelectedProviderId = null;
+        ModelId = null;
+        Prompt = string.Empty;
+        Response = string.Empty;
     }
 
     /// <summary>Provider choices from the existing catalog; choosing one makes no request.</summary>
@@ -90,6 +116,7 @@ public sealed class LocalChatPanelViewModel : ReactiveObject, IDisposable
             InvalidateActiveOperation();
             _models.Clear();
             SelectedModel = null;
+            ModelId = null;
             Prompt = string.Empty;
             Response = string.Empty;
             if (Volatile.Read(ref _active) is null) SetStatus("Ready");
@@ -111,6 +138,7 @@ public sealed class LocalChatPanelViewModel : ReactiveObject, IDisposable
             if (value is not null && !_models.Contains(value))
                 throw new ArgumentException("Model is not in the current list.", nameof(value));
             this.RaiseAndSetIfChanged(ref _model, value);
+            this.RaisePropertyChanged(nameof(ModelId));
         }
     }
     /// <summary>Prompt submitted only by the explicit send command.</summary>
@@ -120,7 +148,7 @@ public sealed class LocalChatPanelViewModel : ReactiveObject, IDisposable
     /// <summary>Safe localized status corresponding to the current operation state.</summary>
     public string StatusText { get => _statusText; private set => this.RaiseAndSetIfChanged(ref _statusText, value); }
     /// <summary>Localized labels.</summary>
-    public LocalChatLabels Labels => new(Text("Title"), Text("Provider"), Text("Model"), Text("Prompt"), Text("Send"), Text("Cancel"), Text("Notice"));
+    public LocalChatLabels Labels => new(Text("Title"), Text("Provider"), Text(ManualModelEntry ? "ModelId" : "Model"), Text("Prompt"), Text("Send"), Text("Cancel"), Text("Notice"));
     /// <summary>Changes UI language without changing operation status.</summary>
     public UiLanguage Language
     {
@@ -245,11 +273,13 @@ public sealed class LocalChatPanelViewModel : ReactiveObject, IDisposable
         {
             await _dispatcher.InvokeAsync(() =>
             {
+                if (ManualModelEntry && kind == OperationKind.LoadModels) return;
                 if (IsDisposed || !_enabled || _providerId is null ||
                     Volatile.Read(ref _pendingTerminalPresentation) is not null || Volatile.Read(ref _active) is not null) return;
-                if (kind == OperationKind.Send && (_model is null || !_models.Contains(_model) || string.IsNullOrWhiteSpace(_prompt))) return;
+                if (kind == OperationKind.Send && (string.IsNullOrWhiteSpace(ModelId) ||
+                    (!ManualModelEntry && (_model is null || !_models.Contains(_model))) || string.IsNullOrWhiteSpace(_prompt))) return;
                 var candidate = new Operation(kind, _epoch, _providerId,
-                    kind == OperationKind.Send ? _model!.Id : null,
+                    kind == OperationKind.Send ? ModelId : null,
                     kind == OperationKind.Send ? _prompt : null);
                 if (Interlocked.CompareExchange(ref _active, candidate, null) is not null)
                 {

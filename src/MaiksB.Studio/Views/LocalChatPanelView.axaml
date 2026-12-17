@@ -3,8 +3,11 @@
     <TextBlock FontSize="18" FontWeight="SemiBold" Text="{Binding Labels.Title}" />
     <TextBlock Text="{Binding Labels.Notice}" TextWrapping="Wrap" />
     <ComboBox x:Name="ChatProviderSelector" ItemsSource="{Binding Providers}" SelectedItem="{Binding SelectedProvider, Mode=TwoWay}" AutomationProperties.Name="{Binding Labels.Provider}"><ComboBox.ItemTemplate><DataTemplate x:DataType="vm:LocalTextModelProviderChoice"><TextBlock Text="{Binding DisplayName}" /></DataTemplate></ComboBox.ItemTemplate></ComboBox>
-    <Button x:Name="ChatLoadModelsButton" Command="{Binding LoadModelsCommand}" Content="{Binding Labels.Model}" />
-    <ComboBox x:Name="ChatModelSelector" ItemsSource="{Binding Models}" SelectedItem="{Binding SelectedModel, Mode=TwoWay}" AutomationProperties.Name="{Binding Labels.Model}"><ComboBox.ItemTemplate><DataTemplate x:DataType="models:TextModel"><TextBlock Text="{Binding DisplayName}" /></DataTemplate></ComboBox.ItemTemplate></ComboBox>
+    <TextBox x:Name="ChatModelId" IsEnabled="{Binding !IsBusy}" IsVisible="{Binding ManualModelEntry}" MaxLength="256"
+             Watermark="{Binding Labels.Model}" AutomationProperties.Name="{Binding Labels.Model}"
+             Text="{Binding ModelId, Mode=TwoWay}" />
+    <Button x:Name="ChatLoadModelsButton" IsVisible="{Binding !ManualModelEntry}" Command="{Binding LoadModelsCommand}" Content="{Binding Labels.Model}" />
+    <ComboBox x:Name="ChatModelSelector" IsVisible="{Binding !ManualModelEntry}" ItemsSource="{Binding Models}" SelectedItem="{Binding SelectedModel, Mode=TwoWay}" AutomationProperties.Name="{Binding Labels.Model}"><ComboBox.ItemTemplate><DataTemplate x:DataType="models:TextModel"><TextBlock Text="{Binding DisplayName}" /></DataTemplate></ComboBox.ItemTemplate></ComboBox>
     <TextBox x:Name="ChatPromptInput" AcceptsReturn="True" MinHeight="80" TextWrapping="Wrap" Watermark="{Binding Labels.Prompt}" Text="{Binding Prompt, Mode=TwoWay}" AutomationProperties.Name="{Binding Labels.Prompt}" />
     <WrapPanel ItemSpacing="6"><Button x:Name="ChatSendButton" Command="{Binding SendCommand}" Content="{Binding Labels.Send}" /><Button x:Name="ChatCancelButton" Command="{Binding CancelCommand}" Content="{Binding Labels.Cancel}" /></WrapPanel>
     <TextBlock x:Name="ChatStatus" Text="{Binding StatusText}" TextWrapping="Wrap" />

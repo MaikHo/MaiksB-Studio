@@ -13,7 +13,7 @@ public sealed class DesktopShellViewModel : ReactiveObject
     /// <summary>Composes the feature modules used by the desktop shell.</summary>
     public DesktopShellViewModel(WorkspaceViewModel workspace, SearchViewModel search,
         SourceManagerViewModel sources, DocumentViewModel document, BookmarkViewModel? bookmarks = null,
-        LocalModelProviderViewModel? localProviders = null, NotesViewModel? notes = null)
+        LocalModelProviderViewModel? localProviders = null, NotesViewModel? notes = null, LocalChatPanelViewModel? chat = null)
     {
         Workspace = workspace ?? throw new ArgumentNullException(nameof(workspace));
         Search = search ?? throw new ArgumentNullException(nameof(search));
@@ -22,6 +22,18 @@ public sealed class DesktopShellViewModel : ReactiveObject
         Bookmarks = bookmarks;
         LocalProviders = localProviders;
         Notes = notes;
+        Chat = chat;
+        ToggleChatCommand = ReactiveCommand.Create(() =>
+        {
+            if (Chat is null) return;
+            if (Chat.IsEnabled) Chat.ClosePanel();
+            else
+            {
+                IsNotesPanelOpen = false;
+                IsLocalProviderPanelOpen = false;
+                Chat.IsEnabled = true;
+            }
+        });
         ToggleLocalProviderPanelCommand = ReactiveCommand.Create(() =>
         {
             IsLocalProviderPanelOpen = !IsLocalProviderPanelOpen;
@@ -31,6 +43,12 @@ public sealed class DesktopShellViewModel : ReactiveObject
             IsNotesPanelOpen = !IsNotesPanelOpen;
         });
     }
+
+    /// <summary>Window-local transient chat, when composed.</summary>
+    public LocalChatPanelViewModel? Chat { get; }
+
+    /// <summary>Opens or clears the chat without contacting a provider.</summary>
+    public ReactiveCommand<Unit, Unit> ToggleChatCommand { get; }
 
     /// <summary>Workspace module composed into the shell.</summary>
     public WorkspaceViewModel Workspace { get; }
@@ -69,7 +87,7 @@ public sealed class DesktopShellViewModel : ReactiveObject
         {
             if (_isLocalProviderPanelOpen == value) return;
             this.RaiseAndSetIfChanged(ref _isLocalProviderPanelOpen, value);
-            if (value) IsNotesPanelOpen = false;
+            if (value) { Chat?.ClosePanel(); IsNotesPanelOpen = false; }
             else LocalProviders?.CancelPendingOperation();
         }
     }
@@ -82,7 +100,7 @@ public sealed class DesktopShellViewModel : ReactiveObject
         {
             if (_isNotesPanelOpen == value) return;
             this.RaiseAndSetIfChanged(ref _isNotesPanelOpen, value);
-            if (value) IsLocalProviderPanelOpen = false;
+            if (value) { Chat?.ClosePanel(); IsLocalProviderPanelOpen = false; }
         }
     }
 
