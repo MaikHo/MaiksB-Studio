@@ -6,65 +6,70 @@ Der lokale SQLite-Persistenzadapter ist in [Lokale Workspace-Persistenz](persist
 
 ### Ein gespeichertes Lesezeichen erneut öffnen
 
-Die Referenz enthält Workspace, Quelle, relativen Pfad und die beim Speichern gelesene Revision, aber keine fortdauernde Leseberechtigung. Beim Öffnen prüft `BookmarkViewModel` die aktuelle Workspace-Epoche und ruft Core `OpenBookmark` mit dem aktuellen Hostscope auf. Core prüft den autoritativen Grant, listet die aktuelle Quelle begrenzt und öffnet nur den exakt passenden relativen Pfad. Der Quellenbrowser gibt lediglich das Dokument zurück; Core erzeugt daraus nach erneuter Grantprüfung die aktuelle Identität samt Revision und vergleicht sie mit der gespeicherten Referenz. Infrastructure stellt die Workspace-Grants und den read-only Dateisystembrowser bereit; FTS wird nicht gelesen. Nur wenn Auswahl und Workspace-Epoche beim UI-Übergang weiter aktuell sind, übernimmt das `DocumentViewModel` das Dokument zur Anzeige in `DocumentView`.
+Die Referenz enthält Workspace, Quelle, relativen Pfad und die beim Speichern gelesene Revision, aber keine fortdauernde Leseberechtigung. `OpenBookmark` vergleicht Workspace, Quelle, relativen Pfad und Revision mit der nach erneutem Grantcheck aus dem gelesenen Inhalt erzeugten Identität. Der zugrunde liegende `BrowseSourceDocuments`-Ablauf prüft Grants erneut, listet die Quelle ein zweites Mal, liest nur den eindeutigen Kandidaten und prüft den Grant anschließend nochmals. Ein eindeutiger Treffer aus einer unvollständigen ersten Liste darf weiterlaufen; fehlt der Pfad in einer vollständigen Liste, lautet das Ergebnis `Missing`, in einer unvollständigen `Unavailable`. FTS ist keine Wiederöffnungsautorität. Vor der Dokumentübergabe prüft das ViewModel aktuelle Auswahl, Workspace-Epoche, Ressourcenbesitz und aktive Operation.
 
 ```mermaid
 sequenceDiagram
-    participant VM as BookmarkVM
-    participant Core as OpenBookmark
-    participant Store as Workspace
-    participant Source as SourceBrowser
-    VM->>Core: Referenz + aktueller Hostscope
-    Core->>Store: Grants für Workspace lesen
-    Store-->>Core: autoritative Grants
-    Note over Core,Store: Workspace, aktiver Grant und Hostscope müssen passen
-    Core->>Store: Grant vor erster Liste frisch prüfen
-    Core->>Source: freigegebenen Root begrenzt listen
-    Source-->>Core: relative Pfade, kein Text
-    Core->>Store: Grant nach erster Liste erneut prüfen
+    participant VM as Bookmark<br/>ViewModel
+    participant Open as OpenBookmark
+    participant Browse as BrowseSource<br/>Documents
+    participant Store as Workspace<br/>Grants
+    participant FS as Source<br/>Browser
+    VM->>Open: Referenz + Hostscope
+    Open->>Store: aktuelle Grants lesen
+    Store-->>Open: Workspace-Grants
+    Open->>Browse: Workspace, Quelle, Pfad
+    Browse->>Store: Grant vor erster Liste prüfen
+    Browse->>FS: Root begrenzt listen
+    FS-->>Browse: Pfade, kein Text
+    Browse->>Store: Grant nach Liste prüfen
+    Browse-->>Open: Liste + Vollständigkeit
     alt Pfad fehlt, Liste vollständig
-        Core-->>VM: Missing, ohne Inhalt
+        Open-->>VM: Missing
     else Pfad fehlt, Liste unvollständig
-        Core-->>VM: Unavailable, ohne Inhalt
-    else Mehrere Pfade passen
-        Core-->>VM: Ambiguous, ohne Inhalt
-    else Genau ein Pfad passt
-        Note over Core: Einzelner Treffer darf auch bei unvollständiger Liste weiter
+        Open-->>VM: Unavailable
+    else Mehrere Treffer
+        Open-->>VM: Ambiguous
+    else Eindeutiger Treffer
+        Note over Open: Auch unvollständige Liste darf weiter
     end
 ```
 
 ```mermaid
 sequenceDiagram
-    participant Core as BrowseCore
-    participant Store as Workspace
-    participant Source as SourceBrowser
-    Core->>Store: Grant vor zweiter Liste frisch prüfen
-    Core->>Source: Quelle erneut listen
-    Source-->>Core: Kandidat + Rootbindung, kein Text
-    Core->>Store: Grant direkt vor Lesen erneut prüfen
-    Core->>Source: exakt den relativen Pfad lesen
-    Source-->>Core: MarkdownDocument
-    Core->>Store: Grant nach Lesen erneut prüfen
+    participant Open as OpenBookmark
+    participant Browse as BrowseSource<br/>Documents
+    participant Store as Workspace<br/>Grants
+    participant FS as Source<br/>Browser
+    Browse->>Store: Grant vor zweiter Liste prüfen
+    Browse->>FS: Quelle erneut listen
+    FS-->>Browse: Kandidat + Root, kein Text
+    Browse->>Store: Grant vor Lesen prüfen
+    Browse->>FS: relativen Pfad lesen
+    FS-->>Browse: Dokumenttext
+    Browse->>Store: Grant nach Lesen prüfen
+    Browse-->>Open: Dokument + geöffnete Identität
 ```
 
 ```mermaid
 sequenceDiagram
-    participant Core as OpenBookmark
-    participant VM as BookmarkVM
-    participant Doc as DocumentVM
-    Note over Core: Identität aus Inhalt bilden, dann Workspace, Quelle, Pfad und Revision vergleichen
+    participant Open as OpenBookmark
+    participant VM as Bookmark<br/>ViewModel
+    participant Doc as Document<br/>ViewModel
+    Note over Open: Identität bilden und Workspace, Quelle, Pfad, Revision vergleichen
     alt Identität oder Pfad ungültig
-        Core-->>VM: Unavailable, ohne Inhalt
+        Open-->>VM: Unavailable
     else Revision weicht ab
-        Core-->>VM: Changed, ohne Inhalt
+        Open-->>VM: Changed
     else Identität und Revision exakt gleich
-        Core-->>VM: Opened mit Dokument
-        VM->>Doc: übernehmen, wenn Auswahl und UI-Epoche aktuell
+        Open-->>VM: Opened + Dokument
+        Note over VM: Auswahl, Workspace-Epoche, Ressourcenbesitz und aktive Operation prüfen
+        VM->>Doc: übernehmen, wenn Prüfungen gelten
     end
-    Note over Core,Doc: FTS wird nicht gelesen
+    Note over Open,Doc: FTS wird nicht gelesen
 ```
 
-**Textalternative:** Die Oberfläche übergibt das ausgewählte Lesezeichen an das ViewModel. Core prüft Workspace, Hostscope und aktuellen Grant, lässt den begrenzten Quellenbrowser die freigegebene Quelle auflisten und prüft den Grant danach erneut. Fehlt der Pfad in einer vollständigen Liste, ist das Ergebnis `Missing`; fehlt er in einer unvollständigen Liste, ist es `Unavailable`. Ein einzelner Treffer darf auch aus einer unvollständigen Liste in den nächsten Prüfschritt gehen, mehrere Treffer bleiben `Ambiguous`. Vor der zweiten Liste prüft Core den Grant erneut; nach dieser Liste prüft es ihn unmittelbar vor dem Lesen und danach erneut. Der Quellenbrowser gibt nur den Text des ausgewählten Dokuments zurück. Core erzeugt aus diesem Inhalt die aktuelle Workspace-/Quellen-/Pfadidentität und Revision und vergleicht sie mit der gespeicherten Referenz. Nur bei exakter Übereinstimmung wird das Dokument über `DocumentViewModel` in die `DocumentView` übernommen, sofern Auswahl und Workspace-Epoche noch aktuell sind. Widerruf, fehlende Berechtigung, geänderte Revision, Abbruch und unsichere Ergebnisse liefern keinen neuen Dokumentinhalt.
+**Textalternative:** `BrowseSourceDocuments` prüft den Grant vor der ersten Liste und danach erneut. Ein eindeutiger Treffer darf auch bei unvollständiger Liste weitergehen; ein fehlender Pfad bedeutet `Missing` bei vollständiger und `Unavailable` bei unvollständiger Liste. Mehrere Treffer sind `Ambiguous`. Für den Treffer prüft der Use Case den Grant vor der zweiten Liste, unmittelbar vor dem Lesen und nach dem Lesen erneut. Er liefert den Inhalt und die daraus gebildete geöffnete Identität. `OpenBookmark` vergleicht Workspace, Quelle, Pfad und Revision mit der gespeicherten Referenz; FTS ist keine Autorität. Das ViewModel übergibt das Dokument nur, wenn Auswahl, Workspace-Epoche, Ressourcenbesitz und aktive Operation noch aktuell sind. Widerruf, geänderte Revision, Abbruch und unsichere Ergebnisse liefern keinen neuen Inhalt.
 
 Das Diagramm beschreibt die bestehende Wiederöffnungsstrecke aus [BookmarkViewModel](../src/MaiksB.Studio/ViewModels/BookmarkViewModel.cs), [OpenBookmark](../src/MaiksB.Studio.Core/Bookmarks/OpenBookmark.cs), [BrowseSourceDocuments](../src/MaiksB.Studio.Core/Sources/BrowseSourceDocuments.cs) und dem [MarkdownSourceBrowser](../src/MaiksB.Studio.Infrastructure/Sources/MarkdownSourceBrowser.cs). Es ist Dokumentation für Markdown-Renderer mit Mermaid-Unterstützung, kein ausführbarer Inhalt in B-Studio; der sichere lokale Renderer behandelt Mermaid als wörtlichen Code.
 
