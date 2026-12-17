@@ -6,67 +6,61 @@ Der lokale SQLite-Persistenzadapter ist in [Lokale Workspace-Persistenz](persist
 
 ### Ein gespeichertes Lesezeichen erneut öffnen
 
-Die Referenz enthält Workspace, Quelle, relativen Pfad und die beim Speichern gelesene Revision, aber keine fortdauernde Leseberechtigung. `OpenBookmark` vergleicht Workspace, Quelle, relativen Pfad und Revision mit der nach erneutem Grantcheck aus dem gelesenen Inhalt erzeugten Identität. Der zugrunde liegende `BrowseSourceDocuments`-Ablauf prüft Grants erneut, listet die Quelle ein zweites Mal, liest nur den eindeutigen Kandidaten und prüft den Grant anschließend nochmals. Ein eindeutiger Treffer aus einer unvollständigen ersten Liste darf weiterlaufen; fehlt der Pfad in einer vollständigen Liste, lautet das Ergebnis `Missing`, in einer unvollständigen `Unavailable`. FTS ist keine Wiederöffnungsautorität. Vor der Dokumentübergabe prüft das ViewModel aktuelle Auswahl, Workspace-Epoche, Ressourcenbesitz und aktive Operation.
+Die Referenz enthält Workspace, Quelle, relativen Pfad und die beim Speichern gelesene Revision, aber keine fortdauernde Leseberechtigung. `BrowseSourceDocuments` (im Diagramm `Browse`) prüft Grants erneut, listet die Quelle ein zweites Mal, liest nur den eindeutigen Kandidaten und bildet nach erneutem Grantcheck aus dem Inhalt die geöffnete Identität. `OpenBookmark` (im Diagramm `OB`) vergleicht Workspace, Quelle, relativen Pfad und Revision mit dieser Identität. Ein eindeutiger Treffer aus einer unvollständigen ersten Liste darf weiterlaufen; fehlt der Pfad in einer vollständigen Liste, lautet das Ergebnis `Missing`, in einer unvollständigen `Unavailable`. FTS ist keine Wiederöffnungsautorität. Vor der Dokumentübergabe prüft das ViewModel aktuelle Auswahl, Workspace-Epoche, Ressourcenbesitz und aktive Operation.
 
 ```mermaid
+%%{init: {"sequence": {"actorMargin": 20, "messageMargin": 18, "noteMargin": 5}}}%%
 sequenceDiagram
-    participant VM as Bookmark<br/>ViewModel
-    participant Open as OpenBookmark
-    participant Browse as BrowseSource<br/>Documents
-    participant Store as Workspace<br/>Grants
-    participant FS as Source<br/>Browser
-    VM->>Open: Referenz + Hostscope
-    Open->>Store: aktuelle Grants lesen
-    Store-->>Open: Workspace-Grants
-    Open->>Browse: Workspace, Quelle, Pfad
-    Browse->>Store: Grant vor erster Liste prüfen
-    Browse->>FS: Root begrenzt listen
-    FS-->>Browse: Pfade, kein Text
-    Browse->>Store: Grant nach Liste prüfen
-    Browse-->>Open: Liste + Vollständigkeit
-    alt Pfad fehlt, Liste vollständig
-        Open-->>VM: Missing
-    else Pfad fehlt, Liste unvollständig
-        Open-->>VM: Unavailable
-    else Mehrere Treffer
-        Open-->>VM: Ambiguous
-    else Eindeutiger Treffer
-        Note over Open: Auch unvollständige Liste darf weiter
+    participant VM
+    participant OB
+    participant B as Browse
+    VM->>OB: Bookmark + Scope
+    OB->>B: Workspace, Quelle, Pfad
+    B-->>OB: Liste + Vollständigkeit
+    alt kein Treffer, komplett
+        OB-->>VM: Missing
+    else kein Treffer, unvollständig
+        OB-->>VM: Unavailable
+    else mehrere Treffer
+        OB-->>VM: Ambiguous
+    else ein Treffer
+        Note over OB: Auch unvollständig: weiter
     end
 ```
 
 ```mermaid
+%%{init: {"sequence": {"actorMargin": 20, "messageMargin": 18, "noteMargin": 5}}}%%
 sequenceDiagram
-    participant Open as OpenBookmark
-    participant Browse as BrowseSource<br/>Documents
-    participant Store as Workspace<br/>Grants
-    participant FS as Source<br/>Browser
-    Browse->>Store: Grant vor zweiter Liste prüfen
-    Browse->>FS: Quelle erneut listen
-    FS-->>Browse: Kandidat + Root, kein Text
-    Browse->>Store: Grant vor Lesen prüfen
-    Browse->>FS: relativen Pfad lesen
-    FS-->>Browse: Dokumenttext
-    Browse->>Store: Grant nach Lesen prüfen
-    Browse-->>Open: Dokument + geöffnete Identität
+    participant B as Browse
+    participant G as Grant
+    participant FS as Files
+    B->>G: Grant prüfen
+    B->>FS: Quelle erneut listen
+    FS-->>B: Kandidat, kein Text
+    B->>G: Grant prüfen
+    B->>FS: Kandidat lesen
+    FS-->>B: Text
+    B->>G: Grant prüfen
+    Note over B: Text wird zur Identität
 ```
 
 ```mermaid
+%%{init: {"sequence": {"actorMargin": 20, "messageMargin": 18, "noteMargin": 5}}}%%
 sequenceDiagram
-    participant Open as OpenBookmark
-    participant VM as Bookmark<br/>ViewModel
-    participant Doc as Document<br/>ViewModel
-    Note over Open: Identität bilden und Workspace, Quelle, Pfad, Revision vergleichen
-    alt Identität oder Pfad ungültig
-        Open-->>VM: Unavailable
-    else Revision weicht ab
-        Open-->>VM: Changed
-    else Identität und Revision exakt gleich
-        Open-->>VM: Opened + Dokument
-        Note over VM: Auswahl, Workspace-Epoche, Ressourcenbesitz und aktive Operation prüfen
-        VM->>Doc: übernehmen, wenn Prüfungen gelten
+    participant OB
+    participant VM
+    participant Doc as DocumentVM
+    OB->>OB: Workspace, Quelle,<br/>Pfad, Revision prüfen
+    alt Identität ungültig
+        OB-->>VM: Unavailable
+    else Revision geändert
+        OB-->>VM: Changed
+    else identisch
+        OB-->>VM: Opened + Text
+        Note over VM: Auswahl, Epoche,<br/>Ressourcen, Operation prüfen
+        VM->>Doc: Text übernehmen
     end
-    Note over Open,Doc: FTS wird nicht gelesen
+    Note over OB,Doc: FTS bleibt außen vor
 ```
 
 **Textalternative:** `BrowseSourceDocuments` prüft den Grant vor der ersten Liste und danach erneut. Ein eindeutiger Treffer darf auch bei unvollständiger Liste weitergehen; ein fehlender Pfad bedeutet `Missing` bei vollständiger und `Unavailable` bei unvollständiger Liste. Mehrere Treffer sind `Ambiguous`. Für den Treffer prüft der Use Case den Grant vor der zweiten Liste, unmittelbar vor dem Lesen und nach dem Lesen erneut. Er liefert den Inhalt und die daraus gebildete geöffnete Identität. `OpenBookmark` vergleicht Workspace, Quelle, Pfad und Revision mit der gespeicherten Referenz; FTS ist keine Autorität. Das ViewModel übergibt das Dokument nur, wenn Auswahl, Workspace-Epoche, Ressourcenbesitz und aktive Operation noch aktuell sind. Widerruf, geänderte Revision, Abbruch und unsichere Ergebnisse liefern keinen neuen Inhalt.
