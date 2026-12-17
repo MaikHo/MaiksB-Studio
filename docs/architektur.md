@@ -50,7 +50,7 @@ sequenceDiagram
     participant OB
     participant VM
     participant Doc as DocumentVM
-    OB->>OB: Workspace, Quelle,<br/>Pfad, Revision prüfen
+    Note over OB: Identität vergleichen
     alt Identität ungültig
         OB-->>VM: Unavailable
     else Revision geändert
