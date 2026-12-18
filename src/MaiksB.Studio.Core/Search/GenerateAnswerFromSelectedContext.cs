@@ -19,7 +19,36 @@ public enum SelectedAnswerStatus
     /// <summary>The selected model request did not complete successfully.</summary>
     ModelFailed,
     /// <summary>The model returned an invalid answer envelope.</summary>
-    InvalidModelResponse
+    InvalidModelResponse,
+    /// <summary>The host denied the transfer or the active workspace changed during its decision.</summary>
+    TransferNotApproved,
+    /// <summary>The host could not complete its transfer decision.</summary>
+    TransferApprovalFailed
+}
+
+/// <summary>Identity-only input for an explicit host decision immediately before a selected-context model request.</summary>
+/// <param name="WorkspaceId">The active workspace identity bound to the reopened sources.</param>
+/// <param name="Sources">Revalidated source identities and revisions; contains no document or prompt text.</param>
+/// <param name="ProviderId">The explicitly selected provider registration identifier.</param>
+/// <param name="ModelId">The explicitly selected provider-specific model identifier.</param>
+public sealed record SelectedContextTransferApprovalContext(string WorkspaceId,
+    IReadOnlyList<RetrievalProvenance> Sources, string ProviderId, string ModelId);
+
+/// <summary>Host decision for one selected-context transfer.</summary>
+public enum SelectedContextTransferApprovalDecision
+{
+    /// <summary>The host explicitly allows this exact workspace, provenance, provider, and model selection.</summary>
+    Allow,
+    /// <summary>The host did not authorize this transfer.</summary>
+    Deny
+}
+
+/// <summary>Host seam for an explicit, late transfer decision; implementations must not require document or prompt text.</summary>
+public interface ISelectedContextTransferApproval
+{
+    /// <summary>Evaluates the bound identity before the first provider call.</summary>
+    ValueTask<SelectedContextTransferApprovalDecision> DecideAsync(
+        SelectedContextTransferApprovalContext context, CancellationToken cancellationToken);
 }
 
 /// <summary>A run-scoped key mapped to identity and revision from a successfully revalidated context item.</summary>
@@ -46,12 +75,15 @@ public sealed class GenerateAnswerFromSelectedContext
 
     private readonly BuildSelectedRetrievalContext _buildContext;
     private readonly StreamTextModelRequest _request;
+    private readonly ISelectedContextTransferApproval _transferApproval;
 
     /// <summary>Uses the existing retrieval revalidation and provider-neutral request use cases.</summary>
-    public GenerateAnswerFromSelectedContext(BuildSelectedRetrievalContext buildContext, StreamTextModelRequest request)
+    public GenerateAnswerFromSelectedContext(BuildSelectedRetrievalContext buildContext, StreamTextModelRequest request,
+        ISelectedContextTransferApproval transferApproval)
     {
         _buildContext = buildContext ?? throw new ArgumentNullException(nameof(buildContext));
         _request = request ?? throw new ArgumentNullException(nameof(request));
+        _transferApproval = transferApproval ?? throw new ArgumentNullException(nameof(transferApproval));
     }
 
     /// <summary>Runs one explicit bounded request; failed/rejected/cancelled runs expose no partial answer.</summary>
@@ -81,6 +113,29 @@ public sealed class GenerateAnswerFromSelectedContext
         if (Encoding.UTF8.GetByteCount(prompt) > MaximumSerializedPromptUtf8Bytes)
             return Empty(SelectedAnswerStatus.Rejected);
         if (cancellationToken.IsCancellationRequested) return Empty(SelectedAnswerStatus.Cancelled);
+
+        // The host sees only bound identities and the explicit route, never source, question, or serialized prompt text.
+        SelectedContextTransferApprovalDecision transferDecision;
+        bool workspaceStillCurrent;
+        try
+        {
+            if (!string.Equals(session.WorkspaceId, workspaceId, StringComparison.Ordinal))
+                return Empty(SelectedAnswerStatus.TransferNotApproved);
+            var approvalContext = new SelectedContextTransferApprovalContext(workspaceId,
+                Array.AsReadOnly(context.Items.Select(item => item.Provenance).ToArray()), providerId, modelId);
+            transferDecision = await _transferApproval.DecideAsync(approvalContext, cancellationToken)
+                .ConfigureAwait(false);
+            workspaceStillCurrent = string.Equals(session.WorkspaceId, workspaceId, StringComparison.Ordinal);
+        }
+        catch
+        {
+            return Empty(cancellationToken.IsCancellationRequested
+                ? SelectedAnswerStatus.Cancelled
+                : SelectedAnswerStatus.TransferApprovalFailed);
+        }
+        if (cancellationToken.IsCancellationRequested) return Empty(SelectedAnswerStatus.Cancelled);
+        if (transferDecision != SelectedContextTransferApprovalDecision.Allow || !workspaceStillCurrent)
+            return Empty(SelectedAnswerStatus.TransferNotApproved);
 
         var generated = new StringBuilder();
         var completed = false;

@@ -20,7 +20,8 @@ public sealed class GenerateAnswerFromSelectedContextTests
     public async Task CoreEntryRevalidatesThenMapsOnlyRunOfferedReferencesSeparatelyFromAnswer()
     {
         var provider = new StubProvider(Response("A generated answer.", "unknown-key"));
-        var useCase = CreateUseCase(Body, provider);
+        var approval = new RecordingApproval();
+        var useCase = CreateUseCase(Body, provider, approval);
 
         var result = await useCase.ExecuteAsync(new GrantReader([s_grant]), Workspace, [Hit(Body)], [s_grant],
             "synthetic", "fixed-model", "synthetic question");
@@ -30,6 +31,16 @@ public sealed class GenerateAnswerFromSelectedContextTests
         Assert.True(result.AnswerTextIsUnverified);
         Assert.Empty(result.References);
         Assert.Equal("unknown-key", Assert.Single(result.UnmappedReferences).Key);
+        Assert.Equal(1, approval.Calls);
+        Assert.Equal(1, provider.Calls);
+        Assert.Equal(Workspace, approval.Context!.WorkspaceId);
+        Assert.Equal("synthetic", approval.Context.ProviderId);
+        Assert.Equal("fixed-model", approval.Context.ModelId);
+        Assert.DoesNotContain(Body, JsonSerializer.Serialize(approval.Context));
+        Assert.DoesNotContain("synthetic question", JsonSerializer.Serialize(approval.Context));
+        var approvedSource = Assert.Single(approval.Context.Sources);
+        Assert.Equal(Source, approvedSource.SourceId);
+        Assert.Equal(DocumentRevision.Compute(Body), approvedSource.Revision);
         Assert.True(result.HasMissingEvidence);
         Assert.NotNull(provider.Prompt);
         Assert.InRange(Encoding.UTF8.GetByteCount(provider.Prompt!), 1, StreamTextModelRequest.MaximumPromptUtf8Bytes);
@@ -52,6 +63,7 @@ public sealed class GenerateAnswerFromSelectedContextTests
         var secondOfferedKey = Assert.Single(secondPromptDocument.RootElement.GetProperty("sources").EnumerateArray())
             .GetProperty("key").GetString();
         var mapped = Assert.Single(second.References);
+        Assert.Equal(1, secondProvider.Calls);
         Assert.Equal(secondOfferedKey, mapped.Key);
         Assert.Equal(Workspace, mapped.Provenance.WorkspaceId);
         Assert.Equal(Source, mapped.Provenance.SourceId);
@@ -60,6 +72,78 @@ public sealed class GenerateAnswerFromSelectedContextTests
         Assert.False(second.HasMissingEvidence);
         Assert.True(second.AnswerTextIsUnverified);
         Assert.NotEqual(offeredKey, secondOfferedKey);
+    }
+
+    [Fact]
+    public async Task HostDenialAfterSuccessfulRevalidationNeverCallsProvider()
+    {
+        var provider = new StubProvider(Response("must not escape"));
+        var approval = new RecordingApproval(_ => SelectedContextTransferApprovalDecision.Deny);
+        var reader = new GrantReader([s_grant]);
+
+        var result = await CreateUseCase(Body, provider, approval).ExecuteAsync(reader, Workspace, [Hit(Body)],
+            [s_grant], "synthetic", "fixed-model", "question");
+
+        Assert.Equal(SelectedAnswerStatus.TransferNotApproved, result.Status);
+        Assert.Null(result.AnswerText);
+        Assert.Empty(result.References);
+        Assert.Equal(2, reader.ReadCount);
+        Assert.Equal(1, approval.Calls);
+        Assert.Equal(0, provider.Calls);
+    }
+
+    [Fact]
+    public async Task WorkspaceSwitchOrStaleSelectedRouteCannotPassApproval()
+    {
+        var workspaceProvider = new StubProvider(Response("must not escape"));
+        var workspaceReader = new GrantReader([s_grant]);
+        var switchApproval = new RecordingApproval(_ =>
+        {
+            workspaceReader.WorkspaceId = "different-workspace";
+            return SelectedContextTransferApprovalDecision.Allow;
+        });
+        var workspaceResult = await CreateUseCase(Body, workspaceProvider, switchApproval).ExecuteAsync(
+            workspaceReader, Workspace, [Hit(Body)], [s_grant], "synthetic", "fixed-model", "question");
+        Assert.Equal(SelectedAnswerStatus.TransferNotApproved, workspaceResult.Status);
+        Assert.Null(workspaceResult.AnswerText);
+        Assert.Equal(0, workspaceProvider.Calls);
+
+        var routeProvider = new StubProvider(Response("must not escape"));
+        var routeApproval = new RecordingApproval(context =>
+            context.ProviderId == "synthetic" && context.ModelId == "fixed-model"
+                ? SelectedContextTransferApprovalDecision.Allow
+                : SelectedContextTransferApprovalDecision.Deny);
+        var routeResult = await CreateUseCase(Body, routeProvider, routeApproval).ExecuteAsync(
+            new GrantReader([s_grant]), Workspace, [Hit(Body)], [s_grant], "synthetic", "stale-model", "question");
+        Assert.Equal(SelectedAnswerStatus.TransferNotApproved, routeResult.Status);
+        Assert.Null(routeResult.AnswerText);
+        Assert.Equal(0, routeProvider.Calls);
+    }
+
+    [Fact]
+    public async Task ApprovalExceptionOrCancellationReturnsCategoricalEmptyResultWithoutProviderCall()
+    {
+        var failedProvider = new StubProvider(Response("must not escape"));
+        var throwingApproval = new RecordingApproval(_ => throw new InvalidOperationException("synthetic"));
+        var failed = await CreateUseCase(Body, failedProvider, throwingApproval).ExecuteAsync(
+            new GrantReader([s_grant]), Workspace, [Hit(Body)], [s_grant], "synthetic", "fixed-model", "question");
+        Assert.Equal(SelectedAnswerStatus.TransferApprovalFailed, failed.Status);
+        Assert.Null(failed.AnswerText);
+        Assert.Equal(0, failedProvider.Calls);
+
+        using var cancellation = new CancellationTokenSource();
+        var cancelledProvider = new StubProvider(Response("must not escape"));
+        var cancellingApproval = new RecordingApproval(_ =>
+        {
+            cancellation.Cancel();
+            return SelectedContextTransferApprovalDecision.Allow;
+        });
+        var cancelled = await CreateUseCase(Body, cancelledProvider, cancellingApproval).ExecuteAsync(
+            new GrantReader([s_grant]), Workspace, [Hit(Body)], [s_grant], "synthetic", "fixed-model", "question",
+            cancellation.Token);
+        Assert.Equal(SelectedAnswerStatus.Cancelled, cancelled.Status);
+        Assert.Null(cancelled.AnswerText);
+        Assert.Equal(0, cancelledProvider.Calls);
     }
 
     [Fact]
@@ -197,12 +281,14 @@ public sealed class GenerateAnswerFromSelectedContextTests
         Assert.Equal(0, provider.Calls);
     }
 
-    private static GenerateAnswerFromSelectedContext CreateUseCase(string currentContent, StubProvider provider)
+    private static GenerateAnswerFromSelectedContext CreateUseCase(string currentContent, StubProvider provider,
+        RecordingApproval? approval = null)
     {
         var scanner = new SyntheticScanner(currentContent);
         var context = new BuildSelectedRetrievalContext(new OpenSearchHit(scanner));
         var request = new StreamTextModelRequest(new TextModelProviderCatalog([provider]));
-        return new GenerateAnswerFromSelectedContext(context, request);
+        return new GenerateAnswerFromSelectedContext(context, request,
+            approval ?? new RecordingApproval(_ => SelectedContextTransferApprovalDecision.Allow));
     }
 
     private static SearchHit Hit(string content) => new(Workspace, Source, "notes/source.md",
@@ -212,13 +298,30 @@ public sealed class GenerateAnswerFromSelectedContextTests
 
     private sealed class GrantReader(IReadOnlyList<SourceGrant> grants) : IWorkspaceSourceGrantReader
     {
-        public string WorkspaceId => Workspace;
+        public string WorkspaceId { get; set; } = Workspace;
         public int ReadCount { get; private set; }
         public Task<IReadOnlyList<SourceGrant>> ReadSourceGrantsAsync(string workspaceId, CancellationToken cancellationToken)
         {
             ReadCount++;
             cancellationToken.ThrowIfCancellationRequested();
             return Task.FromResult<IReadOnlyList<SourceGrant>>(workspaceId == Workspace ? grants : []);
+        }
+    }
+
+    private sealed class RecordingApproval(
+        Func<SelectedContextTransferApprovalContext, SelectedContextTransferApprovalDecision>? decide = null)
+        : ISelectedContextTransferApproval
+    {
+        public int Calls { get; private set; }
+        public SelectedContextTransferApprovalContext? Context { get; private set; }
+
+        public ValueTask<SelectedContextTransferApprovalDecision> DecideAsync(
+            SelectedContextTransferApprovalContext context, CancellationToken cancellationToken)
+        {
+            Calls++;
+            Context = context;
+            cancellationToken.ThrowIfCancellationRequested();
+            return ValueTask.FromResult(decide?.Invoke(context) ?? SelectedContextTransferApprovalDecision.Deny);
         }
     }
 
