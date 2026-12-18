@@ -1,6 +1,6 @@
 # ADR 0028: Begrenzter Kontext aus erneut geöffneten Suchtreffern
 
-**Status:** Angenommen für den Core-Eingang zu #119
+**Status:** Angenommen für den Core-Eingang zu #119; begrenzter Antwortablauf als unregistrierter Core-Schnitt ergänzt
 **Datum:** 2026-12-14
 
 ## Kontext
@@ -21,4 +21,8 @@ Die Operation ist atomar nach außen: Auswahlfehler, doppelte Auswahl, fremder W
 
 ## Folgen und Grenzen
 
-Dokumentinhalt bleibt untrusted Datenmaterial. Diese Grenze interpretiert oder führt Inhalt nicht aus und akzeptiert keine Quellenbelege aus Modelltext. Das Ergebnis ist transient, nicht persistiert, und bewirkt keinen Versand oder keine Versandbefugnis. Der abschließende Grant-Read ist keine gemeinsame Transaktion über die vorigen Einzel-Reads und Scans; unmittelbar nach diesem letzten Read kann sich der Zustand ändern. Eine Garantie gegen konkurrierende Fremdprozesse oder Atomarität nach der letzten Prüfung wird nicht gegeben. Ein künftiger Caller muss `Ready` verlangen und weiterhin eigene Versand-/Providerbedingungen erfüllen.
+`GenerateAnswerFromSelectedContext` bildet einen kleinen Core-Ablauf aus genau diesem `Ready`-Ergebnis und dem vorhandenen `StreamTextModelRequest`. Er verwendet keine Such-Snippets, ruft nur die explizit benannte registrierte Provider-/Modell-Auswahl auf und ist weder im Desktop noch in einem anderen Host registriert. Dokumentinhalt und Frage werden als JSON-Stringwerte serialisiert; die vollständige UTF-8-Serialisierung einschließlich Escapezeichen und Instruktionen muss innerhalb des Promptlimits liegen, sonst erfolgt kein Provideraufruf. JSON-Abgrenzung und eine Instruktion, Quelldaten als nicht vertrauenswürdig zu behandeln, begrenzen die Datenform; sie garantieren keinen Schutz vor Prompt-Injection oder Modellfehlverhalten.
+
+Erst nach erfolgreicher Revalidierung entstehen zufällige, laufbezogene Referenzschlüssel. Die Schlüssel werden ausschließlich auf Workspace, Source-ID, relativen Pfad und Revision der akzeptierten Core-Provenienz abgebildet. Ein Modell kann nur einen dieser Schlüssel zu einer verifizierten Fundstellenidentität auflösen. Nicht angebotene Schlüssel erscheinen getrennt als unbelegt; ohne aufgelöste Referenz oder bei einem unbelegten Schlüssel ist `HasMissingEvidence` wahr. Das Ergebnis kennzeichnet generierten Freitext zusätzlich stets als unverified. Eine verifizierte Referenz belegt die Identität und Revision der Fundstelle, nicht die Wahrheit einer Aussage. Freitext bleibt untrusted und kann weiterhin unbelegte Behauptungen oder zusätzliche Pfade enthalten; Schlüssel, Pfade, Grants oder Provenienz aus diesem Text werden nie zu autoritativen Referenzen.
+
+Der Ablauf puffert die Antwort bis zum expliziten Streamabschluss und gibt bei Abbruch, Fehler, Antwortlimit oder ungültigem Antwort-JSON keinen Teiltext als Erfolg aus. Es gibt keine Persistenz, Logs, automatische Modellauswahl, Netzwerk-/Provideränderung oder Hostintegration in diesem Schnitt. Der abschließende Grant-Read des Retrieval-Use-Cases und der folgende Modellaufruf bilden keine gemeinsame Transaktion. Ein Widerruf oder Dateisystemwechsel nach dem letzten erfolgreichen Grant-/Revisionscheck und vor dem tatsächlichen Modellaufruf kann daher noch mit der bereits bestätigten Auswahl konkurrieren. Das ist eine ausdrücklich verbleibende Race-Grenze; Atomarität oder Schutz gegen parallele lokale Schreiber wird nicht behauptet.
