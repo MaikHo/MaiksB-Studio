@@ -188,9 +188,12 @@ public sealed class WorkspaceWindowSmokeTests
             LayoutWindow(window);
             Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
             var setupOverlay = window.FindControl<Border>("SetupOverlay")!;
+            var setupDialog = window.FindControl<Border>("SetupDialog")!;
             Assert.True(setupOverlay.IsVisible);
             AssertControlWithinClient(setupOverlay, window);
             Assert.Equal(workspace.Copy.SetupTitle, window.FindControl<TextBlock>("SetupTitle")!.Text);
+            AssertControlWithinDialog(window.FindControl<TextBlock>("SetupTitle")!, setupDialog);
+            AssertControlWithinDialog(window.FindControl<Button>("SetupLanguageButton")!, setupDialog);
             Assert.Equal(workspace.Copy.SetupWorkspaceStep, window.FindControl<TextBlock>("SetupWorkspaceHeading")!.Text);
             AssertVisibleKeyboardFocus(window.FindControl<Button>("SetupChooseWorkspaceButton")!);
             Assert.Same(activeBefore, workspace.Presentation.CaptureOwner().Session);
@@ -268,6 +271,24 @@ public sealed class WorkspaceWindowSmokeTests
             var explanation = window.FindControl<TextBlock>("SetupSourcesExplanation")!;
             var workspacePathText = window.FindControl<TextBlock>("SetupWorkspacePath")!;
             var importButton = window.FindControl<Button>("SetupImportSourceButton")!;
+            var setupScrollViewer = window.FindControl<ScrollViewer>("SetupDialogScrollViewer")!;
+            var setupScrollableContent = window.FindControl<StackPanel>("SetupDialogScrollableContent")!;
+            Assert.Equal(560, window.ClientSize.Width);
+            Assert.Equal(400, window.ClientSize.Height);
+            Assert.Equal(ScrollBarVisibility.Auto, setupScrollViewer.VerticalScrollBarVisibility);
+            Assert.Equal(ScrollBarVisibility.Disabled, setupScrollViewer.HorizontalScrollBarVisibility);
+            Assert.True(setupScrollViewer.Bounds.Height > 0);
+            Assert.True(setupScrollViewer.Extent.Height > setupScrollViewer.Viewport.Height,
+                $"Expected setup content to scroll at 560x400 DIP; viewport={setupScrollViewer.Bounds}, content={setupScrollableContent.Bounds}.");
+            Assert.True(workspacePathText.Bounds.Height > 24,
+                $"Expected the long workspace path to wrap; pathBounds={workspacePathText.Bounds}, viewport={setupScrollViewer.Bounds}.");
+            Assert.True(workspacePathText.Bounds.Width <= setupScrollViewer.Bounds.Width);
+            AssertControlWithinDialog(window.FindControl<TextBlock>("SetupTitle")!, setupDialog);
+            AssertControlWithinDialog(window.FindControl<Button>("SetupLanguageButton")!, setupDialog);
+            AssertControlWithinDialog(window.FindControl<Button>("SetupCloseButton")!, setupDialog);
+            AssertControlWithinDialog(window.FindControl<Button>("SetupFinishButton")!, setupDialog);
+            Assert.DoesNotContain(setupScrollViewer, window.FindControl<TextBlock>("SetupTitle")!.GetVisualAncestors());
+            Assert.DoesNotContain(setupScrollViewer, window.FindControl<Button>("SetupCloseButton")!.GetVisualAncestors());
             Assert.True(trustNotice.IsVisible);
             AssertControlWithinClient(trustNotice, window);
             Assert.Equal(workspace.Copy.SourceTrustNotice, trustNotice.Text);
@@ -283,6 +304,8 @@ public sealed class WorkspaceWindowSmokeTests
             AssertControlWithinClient(window.FindControl<Button>("SetupLanguageButton")!, window);
             var finish = window.FindControl<Button>("SetupFinishButton")!;
             Assert.True(finish.IsVisible);
+            BringIntoViewport(importButton, window, setupScrollViewer);
+            AssertControlWithinViewport(importButton, setupScrollViewer);
 
             await ExecuteBoundCommand(window.FindControl<Button>("SetupLanguageButton")!.Command!);
             LayoutWindow(window);
@@ -292,6 +315,10 @@ public sealed class WorkspaceWindowSmokeTests
             Assert.Equal(workspace.Copy.SetupEntry, AutomationProperties.GetName(setupEntry));
             Assert.Equal("Only folders you control. Untrusted concurrent writes are not detected or prevented.", trustNotice.Text);
             Assert.Contains("are not undone", explanation.Text, StringComparison.Ordinal);
+            AssertControlWithinDialog(window.FindControl<TextBlock>("SetupTitle")!, setupDialog);
+            AssertControlWithinDialog(window.FindControl<Button>("SetupLanguageButton")!, setupDialog);
+            AssertControlWithinDialog(window.FindControl<Button>("SetupCloseButton")!, setupDialog);
+            AssertControlWithinDialog(finish, setupDialog);
             await ExecuteBoundCommand(window.FindControl<Button>("SetupLanguageButton")!.Command!);
             LayoutWindow(window);
             Assert.Equal(UiLanguage.Deutsch, workspace.Language);
@@ -678,6 +705,18 @@ public sealed class WorkspaceWindowSmokeTests
         Assert.True(topLeft.Value.X + control.Bounds.Width <= window.ClientSize.Width);
         Assert.True(topLeft.Value.Y + control.Bounds.Height <= window.ClientSize.Height,
             $"{control.Name} bottom={topLeft.Value.Y + control.Bounds.Height}, clientHeight={window.ClientSize.Height}, bounds={control.Bounds}.");
+    }
+
+    private static void AssertControlWithinDialog(Control control, Border dialog)
+    {
+        var topLeft = control.TranslatePoint(new Point(0, 0), dialog);
+        Assert.True(topLeft.HasValue);
+        Assert.True(topLeft.Value.X >= 0);
+        Assert.True(topLeft.Value.Y >= 0);
+        Assert.True(topLeft.Value.X + control.Bounds.Width <= dialog.Bounds.Width,
+            $"{control.Name} right={topLeft.Value.X + control.Bounds.Width}, dialogWidth={dialog.Bounds.Width}, bounds={control.Bounds}.");
+        Assert.True(topLeft.Value.Y + control.Bounds.Height <= dialog.Bounds.Height,
+            $"{control.Name} bottom={topLeft.Value.Y + control.Bounds.Height}, dialogHeight={dialog.Bounds.Height}, bounds={control.Bounds}.");
     }
 
     private static Control AssertSetupFocusInside(Window window, Border setupOverlay)
