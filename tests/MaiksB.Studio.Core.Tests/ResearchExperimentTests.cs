@@ -1,4 +1,5 @@
 using MaiksB.Studio.Core.Research;
+using System.Globalization;
 using System.Text.Json;
 
 namespace MaiksB.Studio.Core.Tests;
@@ -125,6 +126,77 @@ public sealed class ResearchExperimentTests
         Assert.Equal("ms", measures[0].GetProperty("unit").GetString());
         Assert.Equal(JsonValueKind.Null, measures[1].GetProperty("unit").ValueKind);
         Assert.Equal("not converted", measures[1].GetProperty("value").GetString());
+    }
+
+    [Fact]
+    public void CsvExportUsesStableFlatColumnsAndPreservesInputOrderAndValues()
+    {
+        var first = Create(ResearchExperimentKind.Measurement, question: "second", reproductionSteps: ["step 2"]);
+        Assert.True(ResearchExperiment.TryCreate(ResearchExperimentKind.Example, "first", "setup", "tool 1", "data 1",
+            ["step 1", "step 1b"], ["source 1", "source 2"],
+            [new ResearchExperimentMeasure("duration", "12.50", "ms"),
+                new ResearchExperimentMeasure("temperature", "-3.25", "°C")], out var second));
+
+        var priorCulture = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("fr-FR");
+            var csv = ResearchExperimentCsv.Export([second!, first]);
+            Assert.Equal(csv, ResearchExperimentCsv.Export([second!, first]));
+            Assert.StartsWith("\"experiment_index\",\"kind\",\"question\",\"setup\",\"software_version\",\"data_version\",\"reproduction_steps\",\"source_references\",\"measure_name\",\"measure_value\",\"measure_unit\"\r\n", csv, StringComparison.Ordinal);
+            Assert.Contains("\"1\",\"example\",\"first\",\"setup\",\"tool 1\",\"data 1\",\"step 1\nstep 1b\",\"source 1\nsource 2\",\"duration\",\"12.50\",\"ms\"\r\n", csv, StringComparison.Ordinal);
+            Assert.Contains("\"1\",\"example\",\"first\",\"setup\",\"tool 1\",\"data 1\",\"step 1\nstep 1b\",\"source 1\nsource 2\",\"temperature\",\"-3.25\",\"°C\"\r\n", csv, StringComparison.Ordinal);
+            Assert.Contains("\"2\",\"measurement\",\"second\"", csv, StringComparison.Ordinal);
+            Assert.EndsWith("\r\n", csv, StringComparison.Ordinal);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = priorCulture;
+        }
+    }
+
+    [Fact]
+    public void CsvExportQuotesCommasQuotesAndLineBreaksAndUsesEmptyCellForMissingUnit()
+    {
+        var experiment = Create(ResearchExperimentKind.Measurement, question: "question, with \"quotes\"\r\nnext",
+            reproductionSteps: ["first\r\nsecond"]);
+        Assert.True(ResearchExperiment.TryCreate(ResearchExperimentKind.Measurement, "question", "setup", "tool",
+            "data", ["step"], ["source, \"quoted\"\r\nnext"],
+            [new ResearchExperimentMeasure("note, name", "line 1\r\nline 2, \"quoted\"", null)], out var withEmptyUnit));
+
+        var csv = ResearchExperimentCsv.Export([experiment, withEmptyUnit!]);
+
+        Assert.Contains("\"question, with \"\"quotes\"\"\r\nnext\"", csv, StringComparison.Ordinal);
+        Assert.Contains("\"first\r\nsecond\"", csv, StringComparison.Ordinal);
+        Assert.Contains("\"source, \"\"quoted\"\"\r\nnext\"", csv, StringComparison.Ordinal);
+        Assert.Contains("\"note, name\",\"line 1\r\nline 2, \"\"quoted\"\"\",\"\"\r\n", csv, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("=1+1", "'=1+1")]
+    [InlineData("  +SUM(A1:A2)", "'  +SUM(A1:A2)")]
+    [InlineData("\t@command", "'\t@command")]
+    [InlineData("-1+1", "'-1+1")]
+    [InlineData("-12.50", "-12.50")]
+    [InlineData("+2.5e3", "+2.5e3")]
+    public void CsvExportDefensivelyNeutralizesFormulaLikeFreeText(string value, string expected)
+    {
+        var experiment = Create(ResearchExperimentKind.Measurement);
+        Assert.True(ResearchExperiment.TryCreate(ResearchExperimentKind.Measurement, "synthetic question", "setup",
+            "tool", "data", ["step"], ["source"], [new ResearchExperimentMeasure("note", value)],
+            out var withFormulaLikeValue));
+
+        var csv = ResearchExperimentCsv.Export([experiment, withFormulaLikeValue!]);
+
+        Assert.Contains($"\"note\",\"{expected}\",\"\"\r\n", csv, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void CsvExportRejectsNullInputAndPreservesEmptyInputHeader()
+    {
+        Assert.Throws<ArgumentNullException>(() => ResearchExperimentCsv.Export(null!));
+        Assert.Equal("\"experiment_index\",\"kind\",\"question\",\"setup\",\"software_version\",\"data_version\",\"reproduction_steps\",\"source_references\",\"measure_name\",\"measure_value\",\"measure_unit\"\r\n",
+            ResearchExperimentCsv.Export([]));
     }
 
     private static ResearchExperiment Create(ResearchExperimentKind kind,
