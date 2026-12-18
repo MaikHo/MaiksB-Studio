@@ -548,9 +548,37 @@ public sealed class SearchResultSourceContextHeadlessTests
             Assert.Equal(saved, restored);
             list = bookmarkView.FindControl<ListBox>("BookmarkList")!;
             list.SelectedItem = restored;
-            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
             var openBookmarkButton = bookmarkView.FindControl<Button>("OpenBookmarkButton")!;
-            await ((ReactiveCommand<Unit, Unit>)openBookmarkButton.Command!).Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+            var selectedBookmarkReady = modules.Bookmarks.WhenAnyValue(viewModel => viewModel.SelectedBookmark)
+                .FirstAsync(selected => selected == restored).ToTask();
+            var openButtonReady = openBookmarkButton.WhenAnyValue(button => button.IsEffectivelyEnabled)
+                .FirstAsync(isEnabled => isEnabled).ToTask();
+            try
+            {
+                await selectedBookmarkReady.WaitAsync(TimeSpan.FromSeconds(5));
+            }
+            catch (TimeoutException exception)
+            {
+                throw new TimeoutException(
+                    $"Expected bookmark selection was not published to the view model; selectedMatchesExpected={modules.Bookmarks.SelectedBookmark == restored}, selectedPresent={modules.Bookmarks.SelectedBookmark is not null}, itemPresent={modules.Bookmarks.Items.Contains(restored)}.",
+                    exception);
+            }
+
+            try
+            {
+                await openButtonReady.WaitAsync(TimeSpan.FromSeconds(5));
+            }
+            catch (TimeoutException exception)
+            {
+                throw new TimeoutException(
+                    $"Selected bookmark exists, but the bound Open button never became enabled; selected={modules.Bookmarks.SelectedBookmark == restored}, busy={modules.Workspace.Operations.IsBusy}, canExecute={openBookmarkButton.Command?.CanExecute(openBookmarkButton.CommandParameter)}, effectivelyEnabled={openBookmarkButton.IsEffectivelyEnabled}.",
+                    exception);
+            }
+
+            Assert.Same(restored, modules.Bookmarks.SelectedBookmark);
+            Assert.True(openBookmarkButton.Command!.CanExecute(openBookmarkButton.CommandParameter));
+            Assert.True(openBookmarkButton.IsEffectivelyEnabled);
+            await ((ReactiveCommand<Unit, Unit>)openBookmarkButton.Command).Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
             Assert.Equal(content, modules.Document.SelectedDocument?.Content);
             Assert.Equal("Gespeicherte Revision geöffnet.", bookmarkView.FindControl<TextBlock>("BookmarkStatus")!.Text);
 
