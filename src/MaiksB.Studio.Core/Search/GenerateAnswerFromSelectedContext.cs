@@ -37,10 +37,10 @@ public sealed record SelectedContextTransferApprovalContext(string WorkspaceId,
 /// <summary>Host decision for one selected-context transfer.</summary>
 public enum SelectedContextTransferApprovalDecision
 {
-    /// <summary>The host explicitly allows this exact workspace, provenance, provider, and model selection.</summary>
-    Allow,
     /// <summary>The host did not authorize this transfer.</summary>
-    Deny
+    Deny = 0,
+    /// <summary>The host explicitly allows this exact workspace, provenance, provider, and model selection.</summary>
+    Allow = 1
 }
 
 /// <summary>Host seam for an explicit, late transfer decision; implementations must not require document or prompt text.</summary>

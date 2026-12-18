@@ -147,6 +147,30 @@ public sealed class GenerateAnswerFromSelectedContextTests
     }
 
     [Fact]
+    public async Task DefaultOrUndefinedApprovalDecisionNeverCallsProvider()
+    {
+        foreach (var decision in new[]
+                 {
+                     default(SelectedContextTransferApprovalDecision),
+                     (SelectedContextTransferApprovalDecision)int.MaxValue
+                 })
+        {
+            var provider = new StubProvider(Response("must not escape"));
+            var approval = new RecordingApproval(_ => decision);
+
+            var result = await CreateUseCase(Body, provider, approval).ExecuteAsync(
+                new GrantReader([s_grant]), Workspace, [Hit(Body)], [s_grant],
+                "synthetic", "fixed-model", "question");
+
+            Assert.Equal(SelectedAnswerStatus.TransferNotApproved, result.Status);
+            Assert.Null(result.AnswerText);
+            Assert.Empty(result.References);
+            Assert.Equal(1, approval.Calls);
+            Assert.Equal(0, provider.Calls);
+        }
+    }
+
+    [Fact]
     public async Task RejectedStaleOrRevokedContextNeverCallsTheModel()
     {
         var provider = new StubProvider(Response("Should not be returned."));
