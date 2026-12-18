@@ -1,0 +1,287 @@
+using System.Runtime.CompilerServices;
+using System.Text;
+using System.Text.Json;
+using MaiksB.Studio.Core.Models;
+using MaiksB.Studio.Core.Search;
+using MaiksB.Studio.Core.Sources;
+using MaiksB.Studio.Core.Workspaces;
+
+namespace MaiksB.Studio.Core.Tests;
+
+public sealed class GenerateAnswerFromSelectedContextTests
+{
+    private const string Workspace = "synthetic-workspace";
+    private const string Root = "/synthetic/source";
+    private const string Source = "synthetic-source";
+    private static readonly SourceGrant s_grant = new(Source, Root, true);
+    private const string Body = "synthetic body: \"keep as data\"";
+
+    [Fact]
+    public async Task CoreEntryRevalidatesThenMapsOnlyRunOfferedReferencesSeparatelyFromAnswer()
+    {
+        var provider = new StubProvider(Response("A generated answer.", "unknown-key"));
+        var useCase = CreateUseCase(Body, provider);
+
+        var result = await useCase.ExecuteAsync(new GrantReader([s_grant]), Workspace, [Hit(Body)], [s_grant],
+            "synthetic", "fixed-model", "synthetic question");
+
+        Assert.Equal(SelectedAnswerStatus.Ready, result.Status);
+        Assert.Equal("A generated answer.", result.AnswerText);
+        Assert.True(result.AnswerTextIsUnverified);
+        Assert.Empty(result.References);
+        Assert.Equal("unknown-key", Assert.Single(result.UnmappedReferences).Key);
+        Assert.True(result.HasMissingEvidence);
+        Assert.NotNull(provider.Prompt);
+        Assert.InRange(Encoding.UTF8.GetByteCount(provider.Prompt!), 1, StreamTextModelRequest.MaximumPromptUtf8Bytes);
+        using var prompt = JsonDocument.Parse(provider.Prompt!);
+        var source = Assert.Single(prompt.RootElement.GetProperty("sources").EnumerateArray());
+        Assert.Equal(Body, source.GetProperty("content").GetString());
+        var offeredKey = source.GetProperty("key").GetString();
+        Assert.StartsWith("r:", offeredKey);
+
+        var secondProvider = new StubProvider(promptText =>
+        {
+            using var secondPrompt = JsonDocument.Parse(promptText);
+            var secondKey = Assert.Single(secondPrompt.RootElement.GetProperty("sources").EnumerateArray())
+                .GetProperty("key").GetString();
+            return Response("Second answer.", secondKey!);
+        });
+        var second = await CreateUseCase(Body, secondProvider).ExecuteAsync(new GrantReader([s_grant]), Workspace,
+            [Hit(Body)], [s_grant], "synthetic", "fixed-model", "synthetic question");
+        using var secondPromptDocument = JsonDocument.Parse(secondProvider.Prompt!);
+        var secondOfferedKey = Assert.Single(secondPromptDocument.RootElement.GetProperty("sources").EnumerateArray())
+            .GetProperty("key").GetString();
+        var mapped = Assert.Single(second.References);
+        Assert.Equal(secondOfferedKey, mapped.Key);
+        Assert.Equal(Workspace, mapped.Provenance.WorkspaceId);
+        Assert.Equal(Source, mapped.Provenance.SourceId);
+        Assert.Equal("notes/source.md", mapped.Provenance.RelativePath);
+        Assert.Equal(DocumentRevision.Compute(Body), mapped.Provenance.Revision);
+        Assert.False(second.HasMissingEvidence);
+        Assert.True(second.AnswerTextIsUnverified);
+        Assert.NotEqual(offeredKey, secondOfferedKey);
+    }
+
+    [Fact]
+    public async Task RejectedStaleOrRevokedContextNeverCallsTheModel()
+    {
+        var provider = new StubProvider(Response("Should not be returned."));
+        var useCase = CreateUseCase("changed source", provider);
+
+        var result = await useCase.ExecuteAsync(new GrantReader([s_grant]), Workspace, [Hit(Body)], [s_grant],
+            "synthetic", "fixed-model", "question");
+
+        Assert.Equal(SelectedAnswerStatus.Rejected, result.Status);
+        Assert.Null(result.AnswerText);
+        Assert.Equal(0, provider.Calls);
+
+        var revokedProvider = new StubProvider(Response("Should not be returned."));
+        var revoked = await CreateUseCase(Body, revokedProvider).ExecuteAsync(new GrantReader([]), Workspace,
+            [Hit(Body)], [s_grant], "synthetic", "fixed-model", "question");
+        Assert.Equal(SelectedAnswerStatus.Rejected, revoked.Status);
+        Assert.Equal(0, revokedProvider.Calls);
+    }
+
+    [Fact]
+    public async Task OversizedQuestionIsRejectedBeforeGrantReadsOrSourceScanning()
+    {
+        var tooManyUtf16Characters = new string('q', StreamTextModelRequest.MaximumPromptUtf8Bytes + 1);
+        await AssertQuestionRejectedBeforeReads(tooManyUtf16Characters);
+
+        var withinUtf16LimitButOverUtf8Budget = string.Concat(Enumerable.Repeat("🧪", 4_097));
+        Assert.InRange(withinUtf16LimitButOverUtf8Budget.Length, 1, StreamTextModelRequest.MaximumPromptUtf8Bytes);
+        Assert.True(Encoding.UTF8.GetByteCount(withinUtf16LimitButOverUtf8Budget) > StreamTextModelRequest.MaximumPromptUtf8Bytes);
+        await AssertQuestionRejectedBeforeReads(withinUtf16LimitButOverUtf8Budget);
+    }
+
+    [Fact]
+    public async Task CompleteUtf8JsonPromptBoundIncludesEscapingAndQuestionBeforeProviderCall()
+    {
+        var provider = new StubProvider(Response("answer"));
+        var useCase = CreateUseCase("body", provider);
+        var question = string.Concat(Enumerable.Repeat("🧪", 5_000));
+
+        var result = await useCase.ExecuteAsync(new GrantReader([s_grant]), Workspace, [Hit("body")], [s_grant],
+            "synthetic", "fixed-model", question);
+
+        Assert.Equal(SelectedAnswerStatus.Rejected, result.Status);
+        Assert.Equal(0, provider.Calls);
+        Assert.Null(result.AnswerText);
+
+        var escapedProvider = new StubProvider(Response("answer"));
+        var escapeworthy = new string('"', 8_000);
+        var escaped = await CreateUseCase(escapeworthy, escapedProvider).ExecuteAsync(new GrantReader([s_grant]),
+            Workspace, [Hit(escapeworthy)], [s_grant], "synthetic", "fixed-model", "question");
+        Assert.Equal(SelectedAnswerStatus.Rejected, escaped.Status);
+        Assert.Equal(0, escapedProvider.Calls);
+    }
+
+    [Fact]
+    public async Task PartialGeneratedTextIsNotReportedWhenModelFailsOrIsCancelled()
+    {
+        var failedProvider = new StubProvider(new TextModelTextDelta("partial"),
+            new TextModelProviderException(TextModelProviderErrorKind.TimedOut));
+        var failed = await CreateUseCase(Body, failedProvider).ExecuteAsync(new GrantReader([s_grant]), Workspace,
+            [Hit(Body)], [s_grant], "synthetic", "fixed-model", "question");
+        Assert.Equal(SelectedAnswerStatus.ModelFailed, failed.Status);
+        Assert.Equal(TextModelProviderErrorKind.TimedOut, failed.FailureKind);
+        Assert.Null(failed.AnswerText);
+
+        using var cancellation = new CancellationTokenSource();
+        var cancelledProvider = new StubProvider(new TextModelTextDelta("partial"), cancelAfterFirstDelta: cancellation);
+        var cancelled = await CreateUseCase(Body, cancelledProvider).ExecuteAsync(new GrantReader([s_grant]), Workspace,
+            [Hit(Body)], [s_grant], "synthetic", "fixed-model", "question", cancellation.Token);
+        Assert.Equal(SelectedAnswerStatus.Cancelled, cancelled.Status);
+        Assert.Null(cancelled.AnswerText);
+        Assert.Empty(cancelled.References);
+
+        using var alreadyCancelled = new CancellationTokenSource();
+        alreadyCancelled.Cancel();
+        var noCallProvider = new StubProvider(Response("Should not run."));
+        var noCall = await CreateUseCase(Body, noCallProvider).ExecuteAsync(new GrantReader([s_grant]), Workspace,
+            [Hit(Body)], [s_grant], "synthetic", "fixed-model", "question", alreadyCancelled.Token);
+        Assert.Equal(SelectedAnswerStatus.Cancelled, noCall.Status);
+        Assert.Equal(0, noCallProvider.Calls);
+    }
+
+    [Fact]
+    public async Task InvalidOutputIsSeparateAndNoModelProducedPathBecomesVerifiedProvenance()
+    {
+        var provider = new StubProvider("not-json");
+        var result = await CreateUseCase(Body, provider).ExecuteAsync(new GrantReader([s_grant]), Workspace,
+            [Hit(Body)], [s_grant], "synthetic", "fixed-model", "question");
+        Assert.Equal(SelectedAnswerStatus.InvalidModelResponse, result.Status);
+        Assert.Null(result.AnswerText);
+        Assert.Empty(result.References);
+    }
+
+    [Fact]
+    public async Task InvalidTextEncodingAndEmptyOrWhitespaceAnswersAreRejectedWithoutSuccess()
+    {
+        var invalidUtf16Response = "{\"answer\":\"" + '\uD800' + "\",\"references\":[]}";
+        var escapedInvalidUtf16Response = "{\"answer\":\"\\uD800\",\"references\":[]}";
+        var responses = new[]
+        {
+            Response(string.Empty),
+            Response(" \t\r\n "),
+            invalidUtf16Response,
+            escapedInvalidUtf16Response
+        };
+
+        foreach (var response in responses)
+        {
+            var provider = new StubProvider(response);
+            var result = await CreateUseCase(Body, provider).ExecuteAsync(new GrantReader([s_grant]), Workspace,
+                [Hit(Body)], [s_grant], "synthetic", "fixed-model", "question");
+            Assert.Equal(SelectedAnswerStatus.InvalidModelResponse, result.Status);
+            Assert.Null(result.AnswerText);
+            Assert.Empty(result.References);
+        }
+    }
+
+    private static async Task AssertQuestionRejectedBeforeReads(string question)
+    {
+        var scanner = new SyntheticScanner(Body);
+        var reader = new GrantReader([s_grant]);
+        var provider = new StubProvider(Response("Should not run."));
+        var useCase = new GenerateAnswerFromSelectedContext(
+            new BuildSelectedRetrievalContext(new OpenSearchHit(scanner)),
+            new StreamTextModelRequest(new TextModelProviderCatalog([provider])));
+
+        var result = await useCase.ExecuteAsync(reader, Workspace, [Hit(Body)], [s_grant],
+            "synthetic", "fixed-model", question);
+
+        Assert.Equal(SelectedAnswerStatus.Rejected, result.Status);
+        Assert.Equal(0, reader.ReadCount);
+        Assert.Equal(0, scanner.Calls);
+        Assert.Equal(0, provider.Calls);
+    }
+
+    private static GenerateAnswerFromSelectedContext CreateUseCase(string currentContent, StubProvider provider)
+    {
+        var scanner = new SyntheticScanner(currentContent);
+        var context = new BuildSelectedRetrievalContext(new OpenSearchHit(scanner));
+        var request = new StreamTextModelRequest(new TextModelProviderCatalog([provider]));
+        return new GenerateAnswerFromSelectedContext(context, request);
+    }
+
+    private static SearchHit Hit(string content) => new(Workspace, Source, "notes/source.md",
+        DocumentRevision.Compute(content), "not used");
+
+    private static string Response(string answer, params string[] references) => JsonSerializer.Serialize(new { answer, references });
+
+    private sealed class GrantReader(IReadOnlyList<SourceGrant> grants) : IWorkspaceSourceGrantReader
+    {
+        public string WorkspaceId => Workspace;
+        public int ReadCount { get; private set; }
+        public Task<IReadOnlyList<SourceGrant>> ReadSourceGrantsAsync(string workspaceId, CancellationToken cancellationToken)
+        {
+            ReadCount++;
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult<IReadOnlyList<SourceGrant>>(workspaceId == Workspace ? grants : []);
+        }
+    }
+
+    private sealed class SyntheticScanner(string content) : IMarkdownSourceScanner
+    {
+        public int Calls { get; private set; }
+        public Task<MarkdownScanResult> ScanAsync(string root, CancellationToken cancellationToken = default,
+            IProgress<string>? inspectedEntries = null)
+        {
+            Calls++;
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(new MarkdownScanResult(ScanStatus.Complete,
+                [new MarkdownDocument("notes/source.md", content)], SourcePath: Root));
+        }
+    }
+
+    private sealed class StubProvider : ITextModelProvider
+    {
+        private readonly TextModelStreamEvent[] _events;
+        private readonly CancellationTokenSource? _cancelAfterFirstDelta;
+        private readonly Func<string, string>? _responseFromPrompt;
+        public StubProvider(string response) : this(new TextModelTextDelta(response), new TextModelStreamCompleted()) { }
+        public StubProvider(Func<string, string> responseFromPrompt)
+        {
+            _events = [];
+            _responseFromPrompt = responseFromPrompt;
+        }
+        public StubProvider(params TextModelStreamEvent[] events) => _events = events;
+        public StubProvider(TextModelStreamEvent first, Exception failure) => _events = [first, new FailureEvent(failure)];
+        public StubProvider(TextModelStreamEvent first, TextModelStreamCompleted final) => _events = [first, final];
+        public StubProvider(TextModelTextDelta delta, CancellationTokenSource cancelAfterFirstDelta)
+        {
+            _events = [delta, new TextModelStreamCompleted()];
+            _cancelAfterFirstDelta = cancelAfterFirstDelta;
+        }
+        public string ProviderId => "synthetic";
+        public int Calls { get; private set; }
+        public string? Prompt { get; private set; }
+        public Task<TextModelProviderStatus> CheckConnectionAsync(CancellationToken cancellationToken) =>
+            Task.FromResult(new TextModelProviderStatus(true, 1));
+        public Task<IReadOnlyList<TextModel>> ListModelsAsync(CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<TextModel>>([new TextModel("fixed-model", "Synthetic")]);
+        public async IAsyncEnumerable<TextModelStreamEvent> StreamAsync(string modelId, string prompt,
+            [EnumeratorCancellation] CancellationToken cancellationToken)
+        {
+            Calls++;
+            Prompt = prompt;
+            if (_responseFromPrompt is not null)
+            {
+                yield return new TextModelTextDelta(_responseFromPrompt(prompt));
+                yield return new TextModelStreamCompleted();
+                yield break;
+            }
+            foreach (var item in _events)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (item is FailureEvent failure) throw failure.Error;
+                yield return item;
+                if (item is TextModelTextDelta && _cancelAfterFirstDelta is not null)
+                    _cancelAfterFirstDelta.Cancel();
+            }
+        }
+    }
+
+    private sealed record FailureEvent(Exception Error) : TextModelStreamEvent;
+}
