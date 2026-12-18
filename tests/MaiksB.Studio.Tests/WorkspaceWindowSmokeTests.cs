@@ -5,6 +5,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Documents;
+using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Templates;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
@@ -273,13 +274,14 @@ public sealed class WorkspaceWindowSmokeTests
             var importButton = window.FindControl<Button>("SetupImportSourceButton")!;
             var setupScrollViewer = window.FindControl<ScrollViewer>("SetupDialogScrollViewer")!;
             var setupScrollableContent = window.FindControl<StackPanel>("SetupDialogScrollableContent")!;
+            setupScrollViewer.ApplyTemplate();
+            LayoutWindow(window);
             Assert.Equal(560, window.ClientSize.Width);
             Assert.Equal(400, window.ClientSize.Height);
             Assert.Equal(ScrollBarVisibility.Auto, setupScrollViewer.VerticalScrollBarVisibility);
             Assert.Equal(ScrollBarVisibility.Disabled, setupScrollViewer.HorizontalScrollBarVisibility);
             Assert.True(setupScrollViewer.Bounds.Height > 0);
-            Assert.True(setupScrollViewer.Extent.Height > setupScrollViewer.Viewport.Height,
-                $"Expected setup content to scroll at 560x400 DIP; viewport={setupScrollViewer.Bounds}, content={setupScrollableContent.Bounds}.");
+            Assert.True(setupScrollViewer.Bounds.Width > 0);
             Assert.True(workspacePathText.Bounds.Height > 24,
                 $"Expected the long workspace path to wrap; pathBounds={workspacePathText.Bounds}, viewport={setupScrollViewer.Bounds}.");
             Assert.True(workspacePathText.Bounds.Width <= setupScrollViewer.Bounds.Width);
@@ -304,7 +306,10 @@ public sealed class WorkspaceWindowSmokeTests
             AssertControlWithinClient(window.FindControl<Button>("SetupLanguageButton")!, window);
             var finish = window.FindControl<Button>("SetupFinishButton")!;
             Assert.True(finish.IsVisible);
-            BringIntoViewport(importButton, window, setupScrollViewer);
+            AssertControlWithinDialog(trustNotice, setupDialog);
+            AssertControlWithinDialog(explanation, setupDialog);
+            AssertControlWithinDialog(workspacePathText, setupDialog);
+            AssertControlWithinDialog(importButton, setupDialog);
             AssertControlWithinViewport(importButton, setupScrollViewer);
 
             await ExecuteBoundCommand(window.FindControl<Button>("SetupLanguageButton")!.Command!);
@@ -401,6 +406,89 @@ public sealed class WorkspaceWindowSmokeTests
             Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
             DeactivateWindowOperations(workspace);
             await sources.DisposeWatchersAsync();
+        }
+    }
+
+    /// <summary>Setup keeps its header and actions fixed while oversized content scrolls to a reachable action.</summary>
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public void GuidedSetupKeepsHeaderAndFooterVisibleWhenContentOverflows()
+    {
+        SetupHeadless();
+        var modules = WorkspaceViewModelFixture.Create();
+        var workspace = modules.Workspace;
+        var window = new MainWindow(workspace, modules.Search, modules.Document, modules.SourceManager)
+        {
+            Width = 560,
+            Height = 400
+        };
+        // The headless window stub does not apply the app's Fluent ScrollViewer template.
+        // Use Avalonia's real content presenter here so the overflow assertions exercise scrolling.
+        window.FindControl<ScrollViewer>("SetupDialogScrollViewer")!.Template =
+            new FuncControlTemplate<ScrollViewer>((scrollViewer, _) => new ScrollContentPresenter
+            {
+                Name = "PART_ContentPresenter",
+                Content = scrollViewer.Content,
+                CanVerticallyScroll = true,
+                CanHorizontallyScroll = false
+            });
+        try
+        {
+            var setupScrollViewer = window.FindControl<ScrollViewer>("SetupDialogScrollViewer")!;
+            var setupScrollableContent = window.FindControl<StackPanel>("SetupDialogScrollableContent")!;
+            var chooseWorkspace = window.FindControl<Button>("SetupChooseWorkspaceButton")!;
+            var spacerIndex = setupScrollableContent.Children.IndexOf(chooseWorkspace);
+            Assert.True(spacerIndex >= 0);
+            setupScrollableContent.Children.Insert(spacerIndex, new Border { Height = 500 });
+
+            window.Show();
+            LayoutWindow(window);
+            PressEnterOnButton(window, window.FindControl<Button>("SetupEntryButton")!);
+            LayoutWindow(window);
+
+            var setupDialog = window.FindControl<Border>("SetupDialog")!;
+            var setupTitle = window.FindControl<TextBlock>("SetupTitle")!;
+            var setupClose = window.FindControl<Button>("SetupCloseButton")!;
+            var setupFinish = window.FindControl<Button>("SetupFinishButton")!;
+            setupScrollViewer.ApplyTemplate();
+            LayoutWindow(window);
+            Assert.True(window.FindControl<Border>("SetupOverlay")!.IsVisible);
+            Assert.True(setupScrollViewer.IsVisible,
+                $"dialog={setupDialog.Bounds}, scroll={setupScrollViewer.Bounds}, content={setupScrollableContent.Bounds}.");
+            Assert.Equal(560, window.ClientSize.Width);
+            Assert.Equal(400, window.ClientSize.Height);
+            Assert.True(setupScrollViewer.Extent.Height > setupScrollViewer.Viewport.Height,
+                $"Synthetic setup content should overflow; scroll={setupScrollViewer.Bounds}, viewport={setupScrollViewer.Viewport}, extent={setupScrollViewer.Extent}.");
+            var titlePosition = setupTitle.TranslatePoint(new Point(0, 0), setupDialog);
+            var closePosition = setupClose.TranslatePoint(new Point(0, 0), setupDialog);
+            var finishPosition = setupFinish.TranslatePoint(new Point(0, 0), setupDialog);
+            Assert.True(titlePosition.HasValue);
+            Assert.True(closePosition.HasValue);
+            Assert.True(finishPosition.HasValue);
+
+            setupScrollViewer.ScrollToEnd();
+            LayoutWindow(window);
+            Assert.True(setupScrollViewer.Offset.Y > 0,
+                $"Expected positive vertical scroll movement; offset={setupScrollViewer.Offset}, viewport={setupScrollViewer.Viewport}, extent={setupScrollViewer.Extent}.");
+            Assert.Equal(titlePosition.Value, setupTitle.TranslatePoint(new Point(0, 0), setupDialog));
+            Assert.Equal(closePosition.Value, setupClose.TranslatePoint(new Point(0, 0), setupDialog));
+            Assert.Equal(finishPosition.Value, setupFinish.TranslatePoint(new Point(0, 0), setupDialog));
+            AssertControlWithinDialog(setupTitle, setupDialog);
+            AssertControlWithinDialog(setupClose, setupDialog);
+            AssertControlWithinDialog(setupFinish, setupDialog);
+            AssertControlWithinClient(setupTitle, window);
+            AssertControlWithinClient(setupClose, window);
+            AssertControlWithinClient(setupFinish, window);
+            BringIntoViewport(chooseWorkspace, window, setupScrollViewer);
+            AssertControlWithinViewport(chooseWorkspace, setupScrollViewer);
+            Assert.True(setupScrollViewer.Offset.Y > 0);
+        }
+        finally
+        {
+            if (window.IsVisible) window.Close();
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            DeactivateWindowOperations(workspace);
+            modules.SourceManager.DisposeWatchersAsync().GetAwaiter().GetResult();
         }
     }
 
