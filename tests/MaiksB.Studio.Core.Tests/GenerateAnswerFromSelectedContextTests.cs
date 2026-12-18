@@ -20,7 +20,7 @@ public sealed class GenerateAnswerFromSelectedContextTests
     public async Task CoreEntryRevalidatesThenMapsOnlyRunOfferedReferencesSeparatelyFromAnswer()
     {
         var provider = new StubProvider(Response("A generated answer.", "unknown-key"));
-        var approval = new RecordingApproval();
+        var approval = new RecordingApproval(_ => SelectedContextTransferApprovalDecision.Allow);
         var useCase = CreateUseCase(Body, provider, approval);
 
         var result = await useCase.ExecuteAsync(new GrantReader([s_grant]), Workspace, [Hit(Body)], [s_grant],
@@ -87,7 +87,7 @@ public sealed class GenerateAnswerFromSelectedContextTests
         Assert.Equal(SelectedAnswerStatus.TransferNotApproved, result.Status);
         Assert.Null(result.AnswerText);
         Assert.Empty(result.References);
-        Assert.Equal(2, reader.ReadCount);
+        Assert.Equal(3, reader.ReadCount);
         Assert.Equal(1, approval.Calls);
         Assert.Equal(0, provider.Calls);
     }
@@ -270,7 +270,8 @@ public sealed class GenerateAnswerFromSelectedContextTests
         var provider = new StubProvider(Response("Should not run."));
         var useCase = new GenerateAnswerFromSelectedContext(
             new BuildSelectedRetrievalContext(new OpenSearchHit(scanner)),
-            new StreamTextModelRequest(new TextModelProviderCatalog([provider])));
+            new StreamTextModelRequest(new TextModelProviderCatalog([provider])),
+            new RecordingApproval(_ => SelectedContextTransferApprovalDecision.Allow));
 
         var result = await useCase.ExecuteAsync(reader, Workspace, [Hit(Body)], [s_grant],
             "synthetic", "fixed-model", question);
