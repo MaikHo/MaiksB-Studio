@@ -549,33 +549,37 @@ public sealed class SearchResultSourceContextHeadlessTests
             list = bookmarkView.FindControl<ListBox>("BookmarkList")!;
             list.SelectedItem = restored;
             var openBookmarkButton = bookmarkView.FindControl<Button>("OpenBookmarkButton")!;
-            var selectedBookmarkReady = modules.Bookmarks.WhenAnyValue(viewModel => viewModel.SelectedBookmark)
-                .FirstAsync(selected => selected == restored).ToTask();
-            var openButtonReady = openBookmarkButton.WhenAnyValue(button => button.IsEffectivelyEnabled)
-                .FirstAsync(isEnabled => isEnabled).ToTask();
-            try
+            using (var selectionTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(5)))
             {
-                await selectedBookmarkReady.WaitAsync(TimeSpan.FromSeconds(5));
-            }
-            catch (TimeoutException exception)
-            {
-                throw new TimeoutException(
-                    $"Expected bookmark selection was not published to the view model; selectedMatchesExpected={modules.Bookmarks.SelectedBookmark == restored}, selectedPresent={modules.Bookmarks.SelectedBookmark is not null}, itemPresent={modules.Bookmarks.Items.Contains(restored)}.",
-                    exception);
-            }
-
-            try
-            {
-                await openButtonReady.WaitAsync(TimeSpan.FromSeconds(5));
-            }
-            catch (TimeoutException exception)
-            {
-                throw new TimeoutException(
-                    $"Selected bookmark exists, but the bound Open button never became enabled; selected={modules.Bookmarks.SelectedBookmark == restored}, busy={modules.Workspace.Operations.IsBusy}, canExecute={openBookmarkButton.Command?.CanExecute(openBookmarkButton.CommandParameter)}, effectivelyEnabled={openBookmarkButton.IsEffectivelyEnabled}.",
-                    exception);
+                try
+                {
+                    await modules.Bookmarks.WhenAnyValue(viewModel => viewModel.SelectedBookmark)
+                        .FirstAsync(selected => Equals(selected, restored)).ToTask(selectionTimeout.Token);
+                }
+                catch (OperationCanceledException exception) when (selectionTimeout.IsCancellationRequested)
+                {
+                    throw new TimeoutException(
+                        $"Expected bookmark selection was not published to the view model; selectedMatchesExpected={Equals(modules.Bookmarks.SelectedBookmark, restored)}, selectedPresent={modules.Bookmarks.SelectedBookmark is not null}, itemPresent={modules.Bookmarks.Items.Contains(restored)}.",
+                        exception);
+                }
             }
 
-            Assert.Same(restored, modules.Bookmarks.SelectedBookmark);
+            using (var openButtonTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(5)))
+            {
+                try
+                {
+                    await openBookmarkButton.WhenAnyValue(button => button.IsEffectivelyEnabled)
+                        .FirstAsync(isEnabled => isEnabled).ToTask(openButtonTimeout.Token);
+                }
+                catch (OperationCanceledException exception) when (openButtonTimeout.IsCancellationRequested)
+                {
+                    throw new TimeoutException(
+                        $"Selected bookmark exists, but the bound Open button never became enabled; selected={Equals(modules.Bookmarks.SelectedBookmark, restored)}, busy={modules.Workspace.Operations.IsBusy}, canExecute={openBookmarkButton.Command?.CanExecute(openBookmarkButton.CommandParameter)}, effectivelyEnabled={openBookmarkButton.IsEffectivelyEnabled}.",
+                        exception);
+                }
+            }
+
+            Assert.Equal(restored, modules.Bookmarks.SelectedBookmark);
             Assert.True(openBookmarkButton.Command!.CanExecute(openBookmarkButton.CommandParameter));
             Assert.True(openBookmarkButton.IsEffectivelyEnabled);
             await ((ReactiveCommand<Unit, Unit>)openBookmarkButton.Command).Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
