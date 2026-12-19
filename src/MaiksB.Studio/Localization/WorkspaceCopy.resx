@@ -62,6 +62,14 @@
   <data name="ThemeDark" xml:space="preserve"><value>Dunkel</value></data>
   <data name="RecentWorkspaces" xml:space="preserve"><value>Zuletzt in dieser Sitzung</value></data>
   <data name="OpenRecentWorkspace" xml:space="preserve"><value>Auswahl öffnen</value></data>
+  <data name="SetupEntry" xml:space="preserve"><value>Einrichtung…</value></data>
+  <data name="SetupTitle" xml:space="preserve"><value>Arbeitsbereich einrichten</value></data>
+  <data name="SetupWorkspaceStep" xml:space="preserve"><value>1. Arbeitsbereich auswählen</value></data>
+  <data name="SetupSourcesStep" xml:space="preserve"><value>2. Lokale Quellen (optional)</value></data>
+  <data name="SetupSourcesExplanation" xml:space="preserve"><value>Ein erfolgreich geöffneter Arbeitsbereich bleibt geöffnet, auch wenn Sie die Einrichtung abbrechen. Bereits hinzugefügte Quellen werden dadurch nicht zurückgenommen.</value></data>
+  <data name="SetupFinish" xml:space="preserve"><value>Fertig</value></data>
+  <data name="SetupCancel" xml:space="preserve"><value>Einrichtung schließen</value></data>
+  <data name="SetupCancelOperation" xml:space="preserve"><value>Aktiven Vorgang abbrechen</value></data>
   <data name="OpenDocument" xml:space="preserve"><value>Dokument öffnen</value></data>
   <data name="BrowseLoading" xml:space="preserve"><value>Dokumentliste wird gelesen …</value></data>
   <data name="BrowseEmpty" xml:space="preserve"><value>Diese Quelle enthält keine passenden Markdown-Dokumente.</value></data>
