@@ -171,8 +171,19 @@ public sealed class GenerateAnswerFromSelectedContextIntegrationTests
     {
         public TemporaryDirectory()
         {
-            Path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(Path);
+            var createdPath = System.IO.Path.Combine(System.IO.Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(createdPath);
+            var fullPath = System.IO.Path.GetFullPath(createdPath);
+            var current = System.IO.Path.GetPathRoot(fullPath)!;
+            foreach (var part in System.IO.Path.GetRelativePath(current, fullPath)
+                         .Split(System.IO.Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+            {
+                current = System.IO.Path.Combine(current, part);
+                var info = new DirectoryInfo(current);
+                if (info.Exists && info.ResolveLinkTarget(returnFinalTarget: true) is { } target)
+                    current = target.FullName;
+            }
+            Path = current;
         }
 
         public string Path { get; }
