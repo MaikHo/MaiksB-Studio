@@ -3,6 +3,7 @@ using MaiksB.Studio.Core.Bookmarks;
 using MaiksB.Studio.Core.Notes;
 using MaiksB.Studio.Core.Sources;
 using MaiksB.Studio.Core.Workspaces;
+using MaiksB.Studio.Core.LearningPaths;
 
 namespace MaiksB.Studio.Persistence;
 
@@ -110,6 +111,60 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
         }
         catch { transaction.Rollback(); throw; }
     }, cancellationToken);
+
+    internal Task CreateLearningPathAsync(WorkspaceLearningPath path, CancellationToken cancellationToken) => Task.Run(() =>
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        if (!WorkspaceLearningPath.TryCreateStored(path.Id, path.Name, path.CreatedAtUtc.UtcTicks, out _))
+            throw new ArgumentException("Ungültiger Lernpfad.", nameof(path));
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        try
+        {
+            using var command = connection.CreateCommand(); command.Transaction = transaction;
+            command.CommandText = "INSERT INTO learning_paths(path_id,name,created_utc_ticks) VALUES($id,$name,$created);";
+            command.Parameters.AddWithValue("$id", path.Id);
+            command.Parameters.AddWithValue("$name", path.Name);
+            command.Parameters.AddWithValue("$created", path.CreatedAtUtc.UtcTicks);
+            command.ExecuteNonQuery();
+            cancellationToken.ThrowIfCancellationRequested();
+            transaction.Commit();
+        }
+        catch { transaction.Rollback(); throw; }
+    }, cancellationToken);
+
+    internal WorkspaceLearningPath? GetLearningPath(string pathId, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        using var connection = database.Open(); using var command = connection.CreateCommand();
+        command.CommandText = "SELECT path_id,name,created_utc_ticks FROM learning_paths WHERE path_id=$id;";
+        command.Parameters.AddWithValue("$id", pathId);
+        using var reader = command.ExecuteReader();
+        return reader.Read() ? ReadLearningPath(reader) : null;
+    }
+
+    internal IReadOnlyList<WorkspaceLearningPath> ListLearningPaths(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        using var connection = database.Open(); using var command = connection.CreateCommand();
+        command.CommandText = "SELECT path_id,name,created_utc_ticks FROM learning_paths ORDER BY created_utc_ticks,path_id;";
+        using var reader = command.ExecuteReader();
+        var paths = new List<WorkspaceLearningPath>();
+        while (reader.Read())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            paths.Add(ReadLearningPath(reader));
+        }
+        return paths;
+    }
+
+    private static WorkspaceLearningPath ReadLearningPath(SqliteDataReader reader)
+    {
+        if (!WorkspaceLearningPath.TryCreateStored(reader.GetString(0), reader.GetString(1),
+                reader.GetInt64(2), out var path))
+            throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält einen ungültigen Lernpfad.");
+        return path!;
+    }
 
     internal WorkspaceNote? GetNote(string workspaceId, string noteId, CancellationToken cancellationToken, Action? afterRead = null)
     {
