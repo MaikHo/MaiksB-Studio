@@ -16,25 +16,23 @@
     <WrapPanel x:Name="ShellHeader" ItemSpacing="16" LineSpacing="8" IsEnabled="{Binding Setup.IsClosed}">
       <TextBlock x:Name="AppTitle" MaxWidth="300" TextWrapping="Wrap" FontSize="22" FontWeight="SemiBold"
                  Text="{Binding Workspace.Copy.AppTitle}" />
-      <Grid x:Name="ShellHeaderActions" ColumnDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="10">
-        <views:WorkspaceView x:Name="WorkspaceSelectionView" MaxWidth="230" />
-        <Button Grid.Column="1" x:Name="LocalProviderToggle"
+      <views:WorkspaceView x:Name="WorkspaceSelectionView" MaxWidth="230" />
+      <Button x:Name="LocalProviderToggle"
               Command="{Binding ToggleLocalProviderPanelCommand}"
               IsVisible="{Binding HasLocalProviders}"
               AutomationProperties.Name="{Binding LocalProviders.Copy.ChooseProvider}">
-          <TextBlock Text="{Binding LocalProviders.Copy.PanelTitle}" />
-        </Button>
-        <Button Grid.Column="2" x:Name="NotesToggle"
-                Command="{Binding ToggleNotesPanelCommand}"
-                IsVisible="{Binding HasNotes}"
-                AutomationProperties.Name="{Binding Notes.Copy.Heading}">
-          <TextBlock Text="{Binding Notes.Copy.Heading}" />
-        </Button>
-        <Button Grid.Column="3" x:Name="LanguageButton" Command="{Binding Workspace.ToggleLanguage}"
+        <TextBlock Text="{Binding LocalProviders.Copy.PanelTitle}" />
+      </Button>
+      <Button x:Name="NotesToggle"
+              Command="{Binding ToggleNotesPanelCommand}"
+              IsVisible="{Binding HasNotes}"
+              AutomationProperties.Name="{Binding Notes.Copy.Heading}">
+        <TextBlock Text="{Binding Notes.Copy.Heading}" />
+      </Button>
+      <Button x:Name="LanguageButton" Command="{Binding Workspace.ToggleLanguage}"
               AutomationProperties.Name="{Binding Workspace.Copy.LanguageButton}">
-          <TextBlock Text="{Binding Workspace.Copy.LanguageButton}" />
-        </Button>
-      </Grid>
+        <TextBlock Text="{Binding Workspace.Copy.LanguageButton}" />
+      </Button>
     </WrapPanel>
     <Grid Grid.Row="1" ColumnDefinitions="*,2*" ColumnSpacing="10" IsEnabled="{Binding Setup.IsClosed}">
       <views:SearchView x:Name="SearchInputView" />

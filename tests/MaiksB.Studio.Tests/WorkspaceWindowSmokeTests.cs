@@ -860,6 +860,18 @@ public sealed class WorkspaceWindowSmokeTests
             $"{control.Name} bottom={topLeft.Value.Y + control.Bounds.Height}, clipHeight={container.Bounds.Height}, bounds={control.Bounds}.");
     }
 
+    private static void AssertControlWithinContainerBounds(Control control, Control container)
+    {
+        var topLeft = control.TranslatePoint(new Point(0, 0), container);
+        Assert.True(topLeft.HasValue);
+        Assert.True(topLeft.Value.X >= 0);
+        Assert.True(topLeft.Value.Y >= 0);
+        Assert.True(topLeft.Value.X + control.Bounds.Width <= container.Bounds.Width,
+            $"{control.Name} right={topLeft.Value.X + control.Bounds.Width}, containerWidth={container.Bounds.Width}, bounds={control.Bounds}.");
+        Assert.True(topLeft.Value.Y + control.Bounds.Height <= container.Bounds.Height,
+            $"{control.Name} bottom={topLeft.Value.Y + control.Bounds.Height}, containerHeight={container.Bounds.Height}, bounds={control.Bounds}.");
+    }
+
     private static void BringIntoViewport(Control control, Window window, ScrollViewer scrollViewer)
     {
         control.BringIntoView();
@@ -1288,73 +1300,129 @@ public sealed class WorkspaceWindowSmokeTests
     /// <summary>The responsive shell header keeps its title and existing actions inside the client at minimum size.</summary>
     [AvaloniaFact]
     [Trait("Suite", "Headless")]
-    public void ShellHeaderKeepsTitleAndActionsReachableAtMinimumWindowSize()
+    public async Task ShellHeaderKeepsEveryProductionActionReachableAtMinimumWindowSize()
     {
         SetupHeadless();
-        var modules = WorkspaceViewModelFixture.Create();
-        var window = new MainWindow(modules.Workspace, modules.Search, modules.Document, modules.SourceManager)
+        using var services = DesktopServices.CreateProvider();
+        var window = services.GetRequiredService<MainWindow>();
+        window.Width = 560;
+        window.Height = 400;
+        var shell = window.ViewModel!;
+        var workspace = window.FindControl<WorkspaceView>("WorkspaceSelectionView")!;
+        var openWorkspace = workspace.FindControl<Button>("OpenWorkspaceButton")!;
+        var provider = window.FindControl<Button>("LocalProviderToggle")!;
+        var notes = window.FindControl<Button>("NotesToggle")!;
+        var language = window.FindControl<Button>("LanguageButton")!;
+        var setupEntry = window.FindControl<Button>("SetupEntryButton")!;
+        var search = window.FindControl<SearchView>("SearchInputView")!;
+        var sourceManager = window.FindControl<SourceManagerView>("SourceManagerView")!;
+        var document = window.FindControl<DocumentView>("DocumentView")!;
+        var header = window.FindControl<WrapPanel>("ShellHeader")!;
+        var title = window.FindControl<TextBlock>("AppTitle")!;
+
+        void AssertProductionShellLayout()
         {
-            Width = 560,
-            Height = 400
-        };
+            Assert.Equal(560, window.ClientSize.Width);
+            Assert.Equal(400, window.ClientSize.Height);
+            Assert.True(shell.HasLocalProviders);
+            Assert.True(shell.HasNotes);
+            Assert.True(header.IsVisible);
+            Assert.True(title.IsVisible);
+            Assert.True(workspace.IsVisible);
+            Assert.True(openWorkspace.IsVisible);
+            Assert.True(provider.IsVisible);
+            Assert.True(notes.IsVisible);
+            Assert.True(language.IsVisible);
+            Assert.True(search.IsVisible);
+            Assert.True(sourceManager.IsVisible);
+            Assert.True(document.IsVisible);
+            Assert.True(window.FindControl<ComboBox>("ThemeModeSelector")!.IsVisible);
+            Assert.True(setupEntry.IsVisible);
+            Assert.True(provider.IsEnabled);
+            Assert.True(notes.IsEnabled);
+            Assert.True(provider.IsTabStop);
+            Assert.True(notes.IsTabStop);
+            Assert.True(language.IsTabStop);
+            Assert.Equal(shell.Workspace.Copy.AppTitle, title.Text);
+            Assert.Equal(TextWrapping.Wrap, title.TextWrapping);
+            Assert.True(title.Bounds.Width > 0);
+            AssertControlWithinClient(header, window);
+            AssertControlWithinContainerBounds(title, header);
+            AssertControlWithinContainerBounds(workspace, header);
+            AssertControlWithinContainerBounds(openWorkspace, header);
+            AssertControlWithinContainerBounds(provider, header);
+            AssertControlWithinContainerBounds(notes, header);
+            AssertControlWithinContainerBounds(language, header);
+            AssertControlWithinClient(title, window);
+            AssertControlWithinClient(workspace, window);
+            AssertControlWithinClient(openWorkspace, window);
+            AssertControlWithinClient(provider, window);
+            AssertControlWithinClient(notes, window);
+            AssertControlWithinClient(language, window);
+            AssertControlWithinClient(search, window);
+            AssertControlWithinClient(sourceManager, window);
+            AssertControlWithinClient(document, window);
+            AssertControlWithinClient(window.FindControl<ComboBox>("ThemeModeSelector")!, window);
+            AssertControlWithinClient(setupEntry, window);
+            Assert.Equal(LocalModelProviderPresentationState.NotChecked, shell.LocalProviders!.State);
+            Assert.Null(shell.LocalProviders.SelectedProviderId);
+            Assert.Equal(shell.LocalProviders.Copy.ChooseProvider, AutomationProperties.GetName(provider));
+            Assert.Equal(shell.Notes!.Copy.Heading, AutomationProperties.GetName(notes));
+            Assert.Equal(shell.Workspace.Copy.LanguageButton, ((TextBlock)language.Content!).Text);
+            Assert.Equal(shell.Workspace.Copy.LanguageButton, AutomationProperties.GetName(language));
+        }
+
         try
         {
             window.Show();
             LayoutWindow(window);
-            var header = window.FindControl<WrapPanel>("ShellHeader")!;
-            var title = window.FindControl<TextBlock>("AppTitle")!;
-            var actions = window.FindControl<Grid>("ShellHeaderActions")!;
-            var workspace = window.FindControl<WorkspaceView>("WorkspaceSelectionView")!;
-            var language = window.FindControl<Button>("LanguageButton")!;
+            AssertProductionShellLayout();
 
-            Assert.Equal(560, window.ClientSize.Width);
-            Assert.Equal(400, window.ClientSize.Height);
-            Assert.Equal(modules.Workspace.Copy.AppTitle, title.Text);
-            Assert.Equal(TextWrapping.Wrap, title.TextWrapping);
-            Assert.True(title.Bounds.Width > 0);
-            AssertControlWithinContainer(title, header);
-            AssertControlWithinContainer(actions, header);
-            var actionsOrigin = actions.TranslatePoint(new Point(0, 0), header);
-            Assert.True(actionsOrigin.HasValue);
-            Assert.True(actionsOrigin.Value.X >= 0);
-            Assert.True(actionsOrigin.Value.X + actions.Bounds.Width <= header.Bounds.Width,
-                $"actions right={actionsOrigin.Value.X + actions.Bounds.Width}, headerWidth={header.Bounds.Width}.");
-            AssertControlWithinContainer(workspace, header);
-            AssertControlWithinContainer(language, header);
-            AssertControlWithinClient(title, window);
-            AssertControlWithinClient(actions, window);
-            AssertControlWithinClient(workspace, window);
-            AssertControlWithinClient(language, window);
-            Assert.True(actions.Bounds.Width > 0);
-            Assert.Equal("English", ((TextBlock)language.Content!).Text);
-            Assert.Equal("English", AutomationProperties.GetName(language));
+            Assert.True(openWorkspace.Focus(NavigationMethod.Tab, KeyModifiers.None));
+            AssertVisibleKeyboardFocus(openWorkspace);
+            window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "\t");
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+            AssertVisibleKeyboardFocus(provider);
+            window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "\t");
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+            AssertVisibleKeyboardFocus(notes);
+            window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "\t");
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+            AssertVisibleKeyboardFocus(language);
+            window.KeyPress(Key.Tab, RawInputModifiers.Shift, PhysicalKey.Tab, "\t");
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+            AssertVisibleKeyboardFocus(notes);
+            window.KeyPress(Key.Tab, RawInputModifiers.Shift, PhysicalKey.Tab, "\t");
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+            AssertVisibleKeyboardFocus(provider);
+            window.KeyPress(Key.Tab, RawInputModifiers.Shift, PhysicalKey.Tab, "\t");
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+            AssertVisibleKeyboardFocus(openWorkspace);
 
-            language.Command!.Execute(null);
+            await ExecuteBoundCommand(notes.Command!);
             LayoutWindow(window);
+            Assert.True(shell.IsNotesPanelOpen);
 
-            Assert.Equal(UiLanguage.English, modules.Workspace.Language);
+            await ExecuteBoundCommand(language.Command!);
+            LayoutWindow(window);
+            Assert.Equal(UiLanguage.English, shell.Workspace.Language);
+            Assert.Equal("Choose a local provider", AutomationProperties.GetName(provider));
+            Assert.Equal("Notes", AutomationProperties.GetName(notes));
             Assert.Equal("Deutsch", ((TextBlock)language.Content!).Text);
             Assert.Equal("Deutsch", AutomationProperties.GetName(language));
-            AssertControlWithinClient(title, window);
-            AssertControlWithinClient(actions, window);
-            AssertControlWithinClient(workspace, window);
-            AssertControlWithinClient(language, window);
+            AssertProductionShellLayout();
 
-            language.Command.Execute(null);
+            await ExecuteBoundCommand(language.Command!);
             LayoutWindow(window);
-            Assert.Equal(UiLanguage.Deutsch, modules.Workspace.Language);
+            Assert.Equal(UiLanguage.Deutsch, shell.Workspace.Language);
             Assert.Equal("English", ((TextBlock)language.Content!).Text);
-            AssertControlWithinClient(title, window);
-            AssertControlWithinClient(actions, window);
-            AssertControlWithinClient(workspace, window);
-            AssertControlWithinClient(language, window);
+            AssertProductionShellLayout();
         }
         finally
         {
+            window.ApproveClose();
             if (window.IsVisible) window.Close();
             Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-            DeactivateWindowOperations(modules.Workspace);
-            modules.SourceManager.DisposeWatchersAsync().GetAwaiter().GetResult();
         }
     }
 
