@@ -13,9 +13,10 @@
                      MinWidth="560"
                      MinHeight="400">
   <Grid RowDefinitions="Auto,Auto,*,Auto" Margin="16" RowSpacing="8">
-    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16" IsEnabled="{Binding Setup.IsClosed}">
-      <TextBlock FontSize="22" FontWeight="SemiBold" Text="{Binding Workspace.Copy.AppTitle}" />
-      <Grid Grid.Column="1" ColumnDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="10">
+    <WrapPanel x:Name="ShellHeader" ItemSpacing="16" LineSpacing="8" IsEnabled="{Binding Setup.IsClosed}">
+      <TextBlock x:Name="AppTitle" MaxWidth="300" TextWrapping="Wrap" FontSize="22" FontWeight="SemiBold"
+                 Text="{Binding Workspace.Copy.AppTitle}" />
+      <Grid x:Name="ShellHeaderActions" ColumnDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="10">
         <views:WorkspaceView x:Name="WorkspaceSelectionView" MaxWidth="230" />
         <Button Grid.Column="1" x:Name="LocalProviderToggle"
               Command="{Binding ToggleLocalProviderPanelCommand}"
@@ -34,7 +35,7 @@
           <TextBlock Text="{Binding Workspace.Copy.LanguageButton}" />
         </Button>
       </Grid>
-    </Grid>
+    </WrapPanel>
     <Grid Grid.Row="1" ColumnDefinitions="*,2*" ColumnSpacing="10" IsEnabled="{Binding Setup.IsClosed}">
       <views:SearchView x:Name="SearchInputView" />
       <Grid Grid.Column="1">

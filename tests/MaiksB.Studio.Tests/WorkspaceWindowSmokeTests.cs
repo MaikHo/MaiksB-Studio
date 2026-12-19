@@ -1285,6 +1285,79 @@ public sealed class WorkspaceWindowSmokeTests
         }
     }
 
+    /// <summary>The responsive shell header keeps its title and existing actions inside the client at minimum size.</summary>
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public void ShellHeaderKeepsTitleAndActionsReachableAtMinimumWindowSize()
+    {
+        SetupHeadless();
+        var modules = WorkspaceViewModelFixture.Create();
+        var window = new MainWindow(modules.Workspace, modules.Search, modules.Document, modules.SourceManager)
+        {
+            Width = 560,
+            Height = 400
+        };
+        try
+        {
+            window.Show();
+            LayoutWindow(window);
+            var header = window.FindControl<WrapPanel>("ShellHeader")!;
+            var title = window.FindControl<TextBlock>("AppTitle")!;
+            var actions = window.FindControl<Grid>("ShellHeaderActions")!;
+            var workspace = window.FindControl<WorkspaceView>("WorkspaceSelectionView")!;
+            var language = window.FindControl<Button>("LanguageButton")!;
+
+            Assert.Equal(560, window.ClientSize.Width);
+            Assert.Equal(400, window.ClientSize.Height);
+            Assert.Equal(modules.Workspace.Copy.AppTitle, title.Text);
+            Assert.Equal(TextWrapping.Wrap, title.TextWrapping);
+            Assert.True(title.Bounds.Width > 0);
+            AssertControlWithinContainer(title, header);
+            AssertControlWithinContainer(actions, header);
+            var actionsOrigin = actions.TranslatePoint(new Point(0, 0), header);
+            Assert.True(actionsOrigin.HasValue);
+            Assert.True(actionsOrigin.Value.X >= 0);
+            Assert.True(actionsOrigin.Value.X + actions.Bounds.Width <= header.Bounds.Width,
+                $"actions right={actionsOrigin.Value.X + actions.Bounds.Width}, headerWidth={header.Bounds.Width}.");
+            AssertControlWithinContainer(workspace, header);
+            AssertControlWithinContainer(language, header);
+            AssertControlWithinClient(title, window);
+            AssertControlWithinClient(actions, window);
+            AssertControlWithinClient(workspace, window);
+            AssertControlWithinClient(language, window);
+            Assert.True(actions.Bounds.Width > 0);
+            Assert.Equal("English", ((TextBlock)language.Content!).Text);
+            Assert.Equal("English", AutomationProperties.GetName(language));
+
+            language.Command!.Execute(null);
+            LayoutWindow(window);
+
+            Assert.Equal(UiLanguage.English, modules.Workspace.Language);
+            Assert.Equal("Deutsch", ((TextBlock)language.Content!).Text);
+            Assert.Equal("Deutsch", AutomationProperties.GetName(language));
+            AssertControlWithinClient(title, window);
+            AssertControlWithinClient(actions, window);
+            AssertControlWithinClient(workspace, window);
+            AssertControlWithinClient(language, window);
+
+            language.Command.Execute(null);
+            LayoutWindow(window);
+            Assert.Equal(UiLanguage.Deutsch, modules.Workspace.Language);
+            Assert.Equal("English", ((TextBlock)language.Content!).Text);
+            AssertControlWithinClient(title, window);
+            AssertControlWithinClient(actions, window);
+            AssertControlWithinClient(workspace, window);
+            AssertControlWithinClient(language, window);
+        }
+        finally
+        {
+            if (window.IsVisible) window.Close();
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            DeactivateWindowOperations(modules.Workspace);
+            modules.SourceManager.DisposeWatchersAsync().GetAwaiter().GetResult();
+        }
+    }
+
     /// <summary>Checks automatic activation, deactivation, and state refresh through real headless windows.</summary>
     [AvaloniaFact]
     [Trait("Suite", "Headless")]
