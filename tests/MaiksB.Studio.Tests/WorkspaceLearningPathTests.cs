@@ -11,6 +11,65 @@ public sealed class WorkspaceLearningPathTests
 {
     [Fact]
     [Trait("Suite", "Integration")]
+    public async Task RenameUsesCoreOperationPersistsAcrossReopenAndAppearsInSnapshot()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "maiksb-learning-path-rename-" + Guid.NewGuid().ToString("N"));
+        var snapshotRoot = Path.Combine(Path.GetTempPath(), "maiksb-learning-path-rename-snapshot-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        Directory.CreateDirectory(snapshotRoot);
+        try
+        {
+            var id = WorkspaceId.Create();
+            var otherId = WorkspaceId.Create();
+            var operations = new LearningPathOperations();
+            var initialSession = await WorkspaceStore.OpenAsync(root, id);
+            var initialStore = (IWorkspaceLearningPathStore)initialSession;
+            var original = Assert.IsType<WorkspaceLearningPath>(
+                (await operations.CreateAsync(id, initialStore, "Original synthetic path")).Path);
+
+            var renamedResult = await operations.RenameAsync(id, initialStore, original.Id, "  Renamed synthetic path  ");
+            Assert.Equal(LearningPathOperationStatus.Completed, renamedResult.Status);
+            var renamed = Assert.IsType<WorkspaceLearningPath>(renamedResult.Path);
+            Assert.Equal(original.Id, renamed.Id);
+            Assert.Equal(original.CreatedAtUtc, renamed.CreatedAtUtc);
+            Assert.Equal("Renamed synthetic path", renamed.Name);
+
+            var reopenedSession = await WorkspaceStore.OpenAsync(root, id);
+            var reopenedStore = (IWorkspaceLearningPathStore)reopenedSession;
+            Assert.Equal(renamed, (await operations.GetAsync(id, reopenedStore, original.Id)).Path);
+
+            Assert.Equal(LearningPathOperationStatus.WorkspaceMismatch,
+                (await operations.RenameAsync(otherId, reopenedStore, original.Id, "Wrong workspace")).Status);
+            Assert.Equal(LearningPathOperationStatus.NotFound,
+                (await operations.RenameAsync(id, reopenedStore, Guid.NewGuid().ToString("N"), "Missing")).Status);
+            Assert.Equal(LearningPathOperationStatus.InvalidName,
+                (await operations.RenameAsync(id, reopenedStore, original.Id, " ")).Status);
+            Assert.Equal(LearningPathOperationStatus.InvalidName,
+                (await operations.RenameAsync(id, reopenedStore, original.Id,
+                    new string('x', WorkspaceLearningPath.MaximumNameLength + 1))).Status);
+
+            using var cancellation = new CancellationTokenSource();
+            cancellation.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => operations.RenameAsync(
+                id, reopenedStore, original.Id, "Cancelled", cancellation.Token));
+            Assert.Equal(renamed, (await operations.GetAsync(id, reopenedStore, original.Id)).Path);
+
+            var snapshotPath = Path.Combine(snapshotRoot, "workspace.sqlite");
+            Assert.Equal(WorkspaceSnapshotStatus.Created, (await new CreateWorkspaceSnapshot().ExecuteAsync(
+                id, (IWorkspaceSnapshotStore)reopenedSession, snapshotPath)).Status);
+            Assert.Equal(original.Id, ReadString(snapshotPath, "SELECT path_id FROM learning_paths;"));
+            Assert.Equal("Renamed synthetic path", ReadString(snapshotPath, "SELECT name FROM learning_paths;"));
+            Assert.Equal(8L, ReadLong(snapshotPath, "PRAGMA user_version;"));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+            Directory.Delete(snapshotRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    [Trait("Suite", "Integration")]
     public async Task PathsAreIsolatedByWorkspaceAndReadableAfterReopen()
     {
         var root = Path.Combine(Path.GetTempPath(), "maiksb-learning-path-" + Guid.NewGuid().ToString("N"));

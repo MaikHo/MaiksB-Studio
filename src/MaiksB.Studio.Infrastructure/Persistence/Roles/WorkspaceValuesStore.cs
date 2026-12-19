@@ -133,6 +133,28 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
         catch { transaction.Rollback(); throw; }
     }, cancellationToken);
 
+    internal Task<bool> UpdateLearningPathAsync(WorkspaceLearningPath path, CancellationToken cancellationToken) => Task.Run(() =>
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        if (!WorkspaceLearningPath.TryCreateStored(path.Id, path.Name, path.CreatedAtUtc.UtcTicks, out _))
+            throw new ArgumentException("Ungültiger Lernpfad.", nameof(path));
+        cancellationToken.ThrowIfCancellationRequested();
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        try
+        {
+            using var command = connection.CreateCommand(); command.Transaction = transaction;
+            command.CommandText = "UPDATE learning_paths SET name=$name WHERE path_id=$id;";
+            command.Parameters.AddWithValue("$id", path.Id);
+            command.Parameters.AddWithValue("$name", path.Name);
+            var updated = command.ExecuteNonQuery() == 1;
+            cancellationToken.ThrowIfCancellationRequested();
+            transaction.Commit();
+            return updated;
+        }
+        catch { transaction.Rollback(); throw; }
+    }, cancellationToken);
+
     internal WorkspaceLearningPath? GetLearningPath(string pathId, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();

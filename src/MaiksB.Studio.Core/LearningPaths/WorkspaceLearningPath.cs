@@ -22,6 +22,14 @@ public sealed record WorkspaceLearningPath
     /// <summary>UTC instant when the path was created.</summary>
     public DateTimeOffset CreatedAtUtc { get; }
 
+    /// <summary>Returns this path with a validated display name while preserving its identity and creation time.</summary>
+    /// <param name="name">The requested display name; surrounding whitespace is trimmed like creation.</param>
+    public WorkspaceLearningPath Rename(string name)
+    {
+        ValidateName(name);
+        return new WorkspaceLearningPath(Id, name.Trim(), CreatedAtUtc);
+    }
+
     /// <summary>Creates a path with a fresh identifier after validating its name.</summary>
     public static WorkspaceLearningPath Create(string name)
     {
