@@ -15,11 +15,14 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
     private readonly WorkspaceId _workspaceId;
     private readonly IWorkspaceLearningPathStore _store;
     private readonly LearningPathOperations _operations;
+    private readonly SemaphoreSlim _operationGate = new(1, 1);
+    private IUiDispatcher? _uiDispatcher;
     private UiLanguage _language;
     private WorkspaceLearningPath? _selectedPath;
     private string _name = string.Empty;
     private LearningPathsPresentationState _status = LearningPathsPresentationState.Loading;
     private bool _isActive;
+    private bool _isBusy;
     private int _activation;
 
     /// <summary>Creates a panel bound to the supplied workspace identity and workspace-bound store.</summary>
@@ -31,7 +34,7 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _operations = operations ?? new LearningPathOperations();
         _language = language;
-        RefreshCommand = ReactiveCommand.CreateFromTask(RunRefreshAsync, this.WhenAnyValue(owner => owner.IsActive));
+        RefreshCommand = ReactiveCommand.CreateFromTask(RunRefreshAsync, this.WhenAnyValue(owner => owner.CanRefresh));
         CreateCommand = ReactiveCommand.CreateFromTask(RunCreateAsync, this.WhenAnyValue(owner => owner.CanCreate));
         RenameCommand = ReactiveCommand.CreateFromTask(RunRenameAsync, this.WhenAnyValue(owner => owner.CanRename));
 
@@ -42,6 +45,7 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
             this.RaisePropertyChanged(nameof(CanCreate));
             this.RaisePropertyChanged(nameof(CanRename));
             var activation = Interlocked.Increment(ref _activation);
+            SetStatus(LearningPathsPresentationState.Loading);
             var lifetime = new CancellationTokenSource();
             Disposable.Create(() =>
             {
@@ -54,9 +58,6 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
                 this.RaisePropertyChanged(nameof(CanRename));
             }).DisposeWith(disposables);
 
-            RefreshCommand.Subscribe(result => ApplyList(result, activation)).DisposeWith(disposables);
-            CreateCommand.Subscribe(result => ApplyWrite(result, activation, created: true)).DisposeWith(disposables);
-            RenameCommand.Subscribe(result => ApplyWrite(result, activation, created: false)).DisposeWith(disposables);
             void ShowUnexpectedFailure(Exception _)
             {
                 if (IsCurrent(activation)) SetStatus(LearningPathsPresentationState.UnexpectedFailure);
@@ -67,7 +68,18 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
             // Each invocation is linked to this activation; deactivation cancels work and the generation guard
             // prevents adapters that complete despite cancellation from publishing stale UI state.
             ActiveToken = lifetime.Token;
-            RefreshCommand.Execute(Unit.Default).Subscribe().DisposeWith(disposables);
+            if (IsBusy)
+            {
+                this.WhenAnyValue(owner => owner.IsBusy)
+                    .Where(isBusy => !isBusy)
+                    .Take(1)
+                    .Subscribe(_ => RefreshCommand.Execute(Unit.Default).Subscribe())
+                    .DisposeWith(disposables);
+            }
+            else
+            {
+                RefreshCommand.Execute(Unit.Default).Subscribe().DisposeWith(disposables);
+            }
         });
     }
 
@@ -86,12 +98,20 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
     public LearningPathsCopy Copy => LearningPathsCopy.For(_language);
     /// <summary>Whether the panel's activation is alive.</summary>
     public bool IsActive => _isActive;
+    /// <summary>Whether a workspace operation is in progress across all panel commands.</summary>
+    public bool IsBusy => _isBusy;
     /// <summary>Whether the bound store's workspace matches the explicit identity.</summary>
     public bool CanEdit => string.Equals(_workspaceId.Value, _store.WorkspaceId, StringComparison.Ordinal);
+    /// <summary>Whether the active panel can start a workspace operation.</summary>
+    public bool CanRefresh => IsActive && !IsBusy;
     /// <summary>Whether the current panel and name allow creating a path.</summary>
-    public bool CanCreate => IsActive && CanEdit && IsValidName(Name);
+    public bool CanCreate => CanRefresh && CanEdit && IsValidName(Name);
     /// <summary>Whether a selected path can be renamed to the current valid name.</summary>
     public bool CanRename => CanCreate && SelectedPath is not null;
+
+    /// <summary>Attaches the view-owned dispatcher before this panel is activated.</summary>
+    internal void AttachDispatcher(IUiDispatcher dispatcher) =>
+        _uiDispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
 
     /// <summary>Selected path; selecting it also loads its name into the editor.</summary>
     public WorkspaceLearningPath? SelectedPath
@@ -153,19 +173,33 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
     {
         var generation = Volatile.Read(ref _activation);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(commandToken, ActiveToken);
-        var result = await _operations.ListAsync(_workspaceId, _store, linked.Token).ConfigureAwait(false);
-        return IsCurrent(generation) ? result : new LearningPathListResult(LearningPathOperationStatus.NotFound, []);
+        return await RunExclusiveAsync(async cancellationToken =>
+        {
+            var result = await _operations.ListAsync(_workspaceId, _store, cancellationToken).ConfigureAwait(false);
+            await DispatchToUiAsync(() =>
+            {
+                if (IsCurrent(generation)) ApplyList(result, generation);
+            }).ConfigureAwait(false);
+            return result;
+        }, linked.Token).ConfigureAwait(false);
     }
 
     private async Task<LearningPathWriteResult> RunCreateAsync(CancellationToken commandToken)
     {
         var generation = Volatile.Read(ref _activation);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(commandToken, ActiveToken);
-        LearningPathWriteResult result;
-        try { result = await _operations.CreateAsync(_workspaceId, _store, Name, linked.Token).ConfigureAwait(false); }
-        catch (ArgumentException) { return new LearningPathWriteResult(LearningPathOperationStatus.InvalidName, null); }
-        if (!IsCurrent(generation)) return new LearningPathWriteResult(LearningPathOperationStatus.NotFound, null);
-        return result;
+        var name = Name;
+        return await RunExclusiveAsync(async cancellationToken =>
+        {
+            LearningPathWriteResult result;
+            try { result = await _operations.CreateAsync(_workspaceId, _store, name, cancellationToken).ConfigureAwait(false); }
+            catch (ArgumentException) { result = new LearningPathWriteResult(LearningPathOperationStatus.InvalidName, null); }
+            await DispatchToUiAsync(() =>
+            {
+                if (IsCurrent(generation)) ApplyWrite(result, generation, created: true);
+            }).ConfigureAwait(false);
+            return result;
+        }, linked.Token).ConfigureAwait(false);
     }
 
     private async Task<LearningPathWriteResult> RunRenameAsync(CancellationToken commandToken)
@@ -174,10 +208,36 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
         if (selected is null) return new LearningPathWriteResult(LearningPathOperationStatus.NotFound, null);
         var generation = Volatile.Read(ref _activation);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(commandToken, ActiveToken);
-        var result = await _operations.RenameAsync(_workspaceId, _store, selected.Id, Name, linked.Token).ConfigureAwait(false);
-        if (!IsCurrent(generation) || result.Status != LearningPathOperationStatus.Completed) return result;
-        return result;
+        var name = Name;
+        return await RunExclusiveAsync(async cancellationToken =>
+        {
+            var result = await _operations.RenameAsync(_workspaceId, _store, selected.Id, name, cancellationToken).ConfigureAwait(false);
+            await DispatchToUiAsync(() =>
+            {
+                if (IsCurrent(generation)) ApplyWrite(result, generation, created: false);
+            }).ConfigureAwait(false);
+            return result;
+        }, linked.Token).ConfigureAwait(false);
     }
+
+    private async Task<T> RunExclusiveAsync<T>(Func<CancellationToken, Task<T>> operation, CancellationToken cancellationToken)
+    {
+        await _operationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await DispatchToUiAsync(() => SetBusy(true)).ConfigureAwait(false);
+            return await operation(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            try { await DispatchToUiAsync(() => SetBusy(false)).ConfigureAwait(false); }
+            finally { _operationGate.Release(); }
+        }
+    }
+
+    private Task DispatchToUiAsync(Action action) => (_uiDispatcher ??
+        throw new InvalidOperationException("The learning-path view must attach its UI dispatcher before activation."))
+        .InvokeAsync(action);
 
     private void ApplyList(LearningPathListResult result, int generation)
     {
@@ -226,6 +286,17 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
         _status = state;
         this.RaisePropertyChanged(nameof(Status));
     }
+
+    private void SetBusy(bool isBusy)
+    {
+        if (_isBusy == isBusy) return;
+        _isBusy = isBusy;
+        this.RaisePropertyChanged(nameof(IsBusy));
+        this.RaisePropertyChanged(nameof(CanRefresh));
+        this.RaisePropertyChanged(nameof(CanCreate));
+        this.RaisePropertyChanged(nameof(CanRename));
+    }
+
     private static bool IsValidName(string? name) => !string.IsNullOrWhiteSpace(name) && name.Trim().Length <= WorkspaceLearningPath.MaximumNameLength;
 }
 

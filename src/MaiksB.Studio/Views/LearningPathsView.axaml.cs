@@ -3,6 +3,7 @@ using Avalonia.ReactiveUI;
 using MaiksB.Studio.ViewModels;
 using ReactiveUI;
 using System.Reactive.Disposables;
+using System.Reactive.Linq;
 
 namespace MaiksB.Studio.Views;
 
@@ -13,6 +14,13 @@ public sealed partial class LearningPathsView : ReactiveUserControl<LearningPath
     public LearningPathsView()
     {
         AvaloniaXamlLoader.Load(this);
-        this.WhenActivated(disposables => ViewModel?.Activator.Activate().DisposeWith(disposables));
+        this.WhenAnyValue(view => view.ViewModel)
+            .Where(viewModel => viewModel is not null)
+            .Subscribe(viewModel => viewModel!.AttachDispatcher(new AvaloniaUiDispatcher()));
+        this.WhenActivated(disposables =>
+        {
+            if (ViewModel is not { } viewModel) return;
+            viewModel.Activator.Activate().DisposeWith(disposables);
+        });
     }
 }
