@@ -51,7 +51,7 @@ internal static class WorkspaceViewModelFixture
             explorer.ApplyBrowsedDocument, () => explorer.SelectedDocument?.RelativePath,
             bookmarks.SetCurrentDocument);
         explorer.AttachBrowser(browser);
-        var workspace = new WorkspaceViewModel(openWorkspace, presentation, operations, dispatcher,
+        var workspace = new WorkspaceViewModel(openWorkspace, new CreateWorkspaceSnapshot(), presentation, operations, dispatcher,
             opened => DesktopServices.ApplyWorkspaceAdoption(opened, explorer, search, sourceManager, bookmarks));
         return (explorer, browser, search, sourceManager, workspace, bookmarks);
     }

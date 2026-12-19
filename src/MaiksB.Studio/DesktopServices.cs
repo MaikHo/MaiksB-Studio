@@ -40,6 +40,7 @@ public static class DesktopServices
         services.AddSingleton<IWorkspaceSessionFactory, WorkspaceStoreFactory>();
         services.AddSingleton<IWorkspaceResourcesFactory, WorkspaceResourcesFactory>();
         services.AddSingleton<OpenWorkspace>();
+        services.AddSingleton<CreateWorkspaceSnapshot>();
         services.AddSingleton<RevokeSource>();
         // These lazy singleton adapters have no startup request path. The local-provider
         // presentation module resolves them only when explicitly requested by a host view.
@@ -76,7 +77,8 @@ public static class DesktopServices
                 document.ApplyBrowsedDocument, () => document.SelectedDocument?.RelativePath,
                 bookmarks.SetCurrentDocument));
             var notes = new NotesViewModel(new NoteOperations(), presentation, operations, dispatcher, bookmarks);
-            var workspace = new WorkspaceViewModel(provider.GetRequiredService<OpenWorkspace>(), presentation,
+            var workspace = new WorkspaceViewModel(provider.GetRequiredService<OpenWorkspace>(),
+                provider.GetRequiredService<CreateWorkspaceSnapshot>(), presentation,
                 operations, dispatcher, opened => ApplyWorkspaceAdoption(opened, document, search, sourceManager, bookmarks, notes));
             workspace.SetWorkspaceSwitchGuard(notes.CanSwitchWorkspace);
             return new MainWindow(workspace, search, document, sourceManager,

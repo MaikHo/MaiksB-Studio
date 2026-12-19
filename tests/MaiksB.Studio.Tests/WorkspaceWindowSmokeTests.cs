@@ -19,6 +19,8 @@ using MaiksB.Studio.ViewModels;
 using MaiksB.Studio.Core.Workspaces;
 using MaiksB.Studio.Core.Sources;
 using MaiksB.Studio.Core.Bookmarks;
+using MaiksB.Studio.Core.LearningPaths;
+using MaiksB.Studio.Core.Notes;
 using MaiksB.Studio.Sources;
 using MaiksB.Studio.Views;
 using Microsoft.Extensions.DependencyInjection;
@@ -238,6 +240,97 @@ public sealed class WorkspaceWindowSmokeTests
         }
     }
 
+    /// <summary>The visible workspace action uses the native-picker boundary and publishes only to the selected target.</summary>
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task WorkspaceBackupButtonHandlesPickerCancellationSuccessAndExistingTarget()
+    {
+        SetupHeadless();
+        using var workspaceRoot = new TemporaryDirectory();
+        using var outputRoot = new TemporaryDirectory();
+        using var sourceRoot = new TemporaryDirectory();
+        var destination = Path.Combine(outputRoot.Path, "selected-backup.sqlite");
+        var modules = WorkspaceViewModelFixture.Create();
+        var window = new MainWindow(modules.Workspace, modules.Search, modules.Document, modules.SourceManager);
+        var view = window.FindControl<WorkspaceView>("WorkspaceSelectionView")!;
+        var nextSelection = (string?)null;
+        view.SnapshotPickerFactory = _ => new TestWorkspaceSnapshotPicker(() => nextSelection);
+        try
+        {
+            window.Show();
+            LayoutWindow(window);
+            ActivateWindowOperations(modules.Workspace);
+            await modules.Workspace.OpenWorkspaceAsync(workspaceRoot.Path);
+            var session = Assert.IsAssignableFrom<IWorkspaceSession>(modules.Workspace.Presentation.CaptureOwner().Session);
+            Assert.True(WorkspaceId.TryParse(session.Id, out var workspaceId));
+            var learningPath = Assert.IsType<WorkspaceLearningPath>((await new LearningPathOperations()
+                .CreateAsync(workspaceId, (IWorkspaceLearningPathStore)session, "Synthetic backup path")).Path);
+            var note = Assert.IsType<WorkspaceNote>((await new NoteOperations()
+                .CreateAsync(workspaceId, session.Notes, "Synthetic note for backup dialog")).Note);
+            var sourceFileText = "Synthetic source file must not enter the backup.";
+            var sourceFile = Path.Combine(sourceRoot.Path, "source.md");
+            await File.WriteAllTextAsync(sourceFile, sourceFileText);
+            var sourceId = Guid.NewGuid().ToString("N");
+            await session.GrantSourceAsync(workspaceId.Value, sourceId, sourceRoot.Path, CancellationToken.None);
+            await session.DisableSourceAsync(sourceId, CancellationToken.None);
+
+            var backupButton = view.FindControl<Button>("SaveWorkspaceSnapshotButton")!;
+            var status = view.FindControl<TextBlock>("WorkspaceSnapshotStatus")!;
+            Assert.True(backupButton.IsVisible);
+            Assert.True(backupButton.Command!.CanExecute(Unit.Default));
+
+            await ExecuteBoundCommand(backupButton.Command);
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(File.Exists(destination));
+            Assert.Equal("Backup abgebrochen.", status.Text);
+
+            nextSelection = destination;
+            await ExecuteBoundCommand(backupButton.Command);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(File.Exists(destination));
+            Assert.Equal("Backup wurde gespeichert.", status.Text);
+            using (var snapshot = SqliteTestConnectionFactory.Open(destination, SqliteOpenMode.ReadOnly))
+            {
+                Assert.Equal(8L, Convert.ToInt64(ExecuteSnapshotScalar(snapshot, "PRAGMA user_version;")));
+                Assert.Equal(learningPath.Id, ExecuteSnapshotScalar(snapshot, "SELECT path_id FROM learning_paths;"));
+                Assert.Equal(learningPath.Name, ExecuteSnapshotScalar(snapshot, "SELECT name FROM learning_paths;"));
+                Assert.Equal(note.Id, ExecuteSnapshotScalar(snapshot, "SELECT note_id FROM notes;"));
+                Assert.Equal(note.Content, ExecuteSnapshotScalar(snapshot, "SELECT content FROM notes;"));
+                Assert.Equal(0L, Convert.ToInt64(ExecuteSnapshotScalar(snapshot,
+                    $"SELECT enabled FROM source_grants WHERE source_id='{sourceId}';")));
+                Assert.Equal(0L, Convert.ToInt64(ExecuteSnapshotScalar(snapshot,
+                    "SELECT count(*) FROM sqlite_schema WHERE name='index_entries';")));
+                Assert.Equal(0L, Convert.ToInt64(ExecuteSnapshotScalar(snapshot,
+                    "SELECT count(*) FROM sqlite_schema WHERE name LIKE 'search_fts%';")));
+            }
+            Assert.DoesNotContain(sourceFileText,
+                System.Text.Encoding.UTF8.GetString(await File.ReadAllBytesAsync(destination)), StringComparison.Ordinal);
+            Assert.Equal(new[] { destination }, Directory.GetFiles(outputRoot.Path));
+
+            var existingBytes = await File.ReadAllBytesAsync(destination);
+            await ExecuteBoundCommand(backupButton.Command);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(existingBytes, await File.ReadAllBytesAsync(destination));
+            Assert.Equal("Die Zieldatei existiert bereits und blieb unverändert.", status.Text);
+
+            nextSelection = Path.Combine(outputRoot.Path, "missing-parent", "failed-backup.sqlite");
+            await ExecuteBoundCommand(backupButton.Command);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("Das Backup konnte nicht gespeichert werden.", status.Text);
+
+            modules.Workspace.Language = UiLanguage.English;
+            Assert.Equal("Save backup", backupButton.Content is TextBlock label ? label.Text : null);
+            Assert.Equal("The backup could not be saved.", status.Text);
+        }
+        finally
+        {
+            if (window.IsVisible) window.Close();
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            DeactivateWindowOperations(modules.Workspace);
+            await modules.SourceManager.DisposeWatchersAsync();
+        }
+    }
+
     /// <summary>Recent selection is inert until explicit open; the real shell applies accessible, localized theme choices.</summary>
     [AvaloniaFact]
     [Trait("Suite", "Headless")]
@@ -349,6 +442,9 @@ public sealed class WorkspaceWindowSmokeTests
             openWorkspaceButton.Focus(NavigationMethod.Tab, KeyModifiers.None);
             Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
             Assert.True(openWorkspaceButton.IsFocused);
+            window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "\t");
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+            Assert.True(workspaceView.FindControl<Button>("SaveWorkspaceSnapshotButton")!.IsFocused);
             window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "\t");
             Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
             Assert.True(recentSelector.IsFocused);
@@ -474,6 +570,12 @@ public sealed class WorkspaceWindowSmokeTests
     }
 
     private sealed record SyntheticSourceRow(string Root);
+
+    private sealed class TestWorkspaceSnapshotPicker(Func<string?> selection) : IWorkspaceSnapshotSaveFilePicker
+    {
+        public WorkspaceSnapshotPickerOperation PickFileAsync(string title, CancellationToken cancellationToken) =>
+            new(Task.FromResult(selection()));
+    }
 
     [AvaloniaFact]
     [Trait("Suite", "Headless")]
@@ -758,7 +860,7 @@ public sealed class WorkspaceWindowSmokeTests
 
         var viewModelConstructors = typeof(WorkspaceViewModel).GetConstructors(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
         var viewModelConstructor = Assert.Single(viewModelConstructors);
-        Assert.Equal(new[] { typeof(OpenWorkspace), typeof(WorkspacePresentationContext),
+        Assert.Equal(new[] { typeof(OpenWorkspace), typeof(CreateWorkspaceSnapshot), typeof(WorkspacePresentationContext),
             typeof(WorkspaceOperationLifecycle), typeof(IUiDispatcher), typeof(Action<WorkspaceOpenPresentation>) },
             viewModelConstructor.GetParameters().Select(parameter => parameter.ParameterType));
         var windowConstructor = Assert.Single(typeof(MainWindow).GetConstructors());
@@ -3356,6 +3458,13 @@ public sealed class WorkspaceWindowSmokeTests
         command.CommandText = "SELECT COUNT(*) FROM search_fts WHERE source_id=$id;";
         command.Parameters.AddWithValue("$id", sourceId);
         return (long)(await command.ExecuteScalarAsync())!;
+    }
+
+    private static object? ExecuteSnapshotScalar(SqliteConnection connection, string sql)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        return command.ExecuteScalar();
     }
 
     private sealed class DrainBarrierWorkspaceResources(IWorkspaceResources inner, TaskCompletionSource drainStarted,
