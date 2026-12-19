@@ -179,6 +179,14 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IWorkspaceNoteStore, I
         catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
     }
 
+    /// <summary>Updates a learning path name in this workspace; does not create missing paths.</summary>
+    public async Task<bool> UpdateLearningPathAsync(WorkspaceLearningPath path, CancellationToken cancellationToken = default)
+    {
+        try { return await _values.UpdateLearningPathAsync(path, cancellationToken).ConfigureAwait(false); }
+        catch (WorkspaceDatabaseException) { throw; }
+        catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
+    }
+
     /// <summary>Reads one learning path from this workspace's authoritative file.</summary>
     public Task<WorkspaceLearningPath?> GetLearningPathAsync(string pathId, CancellationToken cancellationToken = default) => Task.Run(() =>
     {

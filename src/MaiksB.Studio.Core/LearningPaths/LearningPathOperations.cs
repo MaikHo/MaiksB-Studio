@@ -37,6 +37,25 @@ public sealed class LearningPathOperations
         return new LearningPathReadResult(path is null ? LearningPathOperationStatus.NotFound : LearningPathOperationStatus.Completed, path);
     }
 
+    /// <summary>Renames an existing path only through the capability bound to the selected workspace.</summary>
+    public async Task<LearningPathWriteResult> RenameAsync(WorkspaceId selectedWorkspace,
+        IWorkspaceLearningPathStore store, string pathId, string name, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        if (!Matches(selectedWorkspace, store)) return new LearningPathWriteResult(LearningPathOperationStatus.WorkspaceMismatch, null);
+        cancellationToken.ThrowIfCancellationRequested();
+        var existing = await store.GetLearningPathAsync(pathId, cancellationToken).ConfigureAwait(false);
+        if (existing is null) return new LearningPathWriteResult(LearningPathOperationStatus.NotFound, null);
+
+        WorkspaceLearningPath renamed;
+        try { renamed = existing.Rename(name); }
+        catch (ArgumentException) { return new LearningPathWriteResult(LearningPathOperationStatus.InvalidName, null); }
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!await store.UpdateLearningPathAsync(renamed, cancellationToken).ConfigureAwait(false))
+            return new LearningPathWriteResult(LearningPathOperationStatus.NotFound, null);
+        return new LearningPathWriteResult(LearningPathOperationStatus.Completed, renamed);
+    }
+
     private static bool Matches(WorkspaceId selectedWorkspace, IWorkspaceLearningPathStore store) =>
         !string.IsNullOrEmpty(selectedWorkspace.Value) &&
         string.Equals(selectedWorkspace.Value, store.WorkspaceId, StringComparison.Ordinal);
@@ -59,5 +78,7 @@ public enum LearningPathOperationStatus
     /// <summary>The selected workspace did not match the bound persistence capability.</summary>
     WorkspaceMismatch,
     /// <summary>The requested path was not present in the selected workspace.</summary>
-    NotFound
+    NotFound,
+    /// <summary>The requested path name did not satisfy the existing model validation rules.</summary>
+    InvalidName
 }
