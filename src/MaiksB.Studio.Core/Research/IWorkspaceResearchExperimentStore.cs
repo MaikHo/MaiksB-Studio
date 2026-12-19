@@ -1,0 +1,20 @@
+namespace MaiksB.Studio.Core.Research;
+
+/// <summary>Workspace-bound capability for validated, manually recorded research experiments.</summary>
+public interface IWorkspaceResearchExperimentStore
+{
+    /// <summary>Opaque identity of the workspace represented by this capability.</summary>
+    string WorkspaceId { get; }
+
+    /// <summary>Adds one validated experiment to this workspace.</summary>
+    Task CreateResearchExperimentAsync(ResearchExperiment experiment,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Reads one experiment by its stable identifier.</summary>
+    Task<ResearchExperiment?> GetResearchExperimentAsync(string experimentId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Lists the experiments available in this workspace.</summary>
+    Task<IReadOnlyList<ResearchExperiment>> ListResearchExperimentsAsync(
+        CancellationToken cancellationToken = default);
+}

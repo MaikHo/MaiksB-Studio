@@ -1,0 +1,79 @@
+using MaiksB.Studio.Core.Workspaces;
+
+namespace MaiksB.Studio.Core.Research;
+
+/// <summary>Coordinates manual experiment creation and reading through an explicitly selected workspace capability.</summary>
+public sealed class ResearchExperimentOperations
+{
+    /// <summary>Creates a previously validated experiment only in the capability bound to the selected workspace.</summary>
+    public async Task<ResearchExperimentWriteResult> CreateAsync(WorkspaceId selectedWorkspace,
+        IWorkspaceResearchExperimentStore store, ResearchExperiment experiment,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(experiment);
+        if (!Matches(selectedWorkspace, store))
+            return new ResearchExperimentWriteResult(ResearchExperimentOperationStatus.WorkspaceMismatch, null);
+        cancellationToken.ThrowIfCancellationRequested();
+        await store.CreateResearchExperimentAsync(experiment, cancellationToken).ConfigureAwait(false);
+        return new ResearchExperimentWriteResult(ResearchExperimentOperationStatus.Completed, experiment);
+    }
+
+    /// <summary>Reads an experiment only from the capability bound to the selected workspace.</summary>
+    public async Task<ResearchExperimentReadResult> GetAsync(WorkspaceId selectedWorkspace,
+        IWorkspaceResearchExperimentStore store, string experimentId,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        ArgumentNullException.ThrowIfNull(store);
+        if (!Matches(selectedWorkspace, store))
+            return new ResearchExperimentReadResult(ResearchExperimentOperationStatus.WorkspaceMismatch, null);
+        cancellationToken.ThrowIfCancellationRequested();
+        var experiment = await store.GetResearchExperimentAsync(experimentId, cancellationToken).ConfigureAwait(false);
+        return new ResearchExperimentReadResult(experiment is null
+            ? ResearchExperimentOperationStatus.NotFound
+            : ResearchExperimentOperationStatus.Completed, experiment);
+    }
+
+    /// <summary>Lists experiments only from the capability bound to the selected workspace.</summary>
+    public async Task<ResearchExperimentListResult> ListAsync(WorkspaceId selectedWorkspace,
+        IWorkspaceResearchExperimentStore store, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        ArgumentNullException.ThrowIfNull(store);
+        if (!Matches(selectedWorkspace, store))
+            return new ResearchExperimentListResult(ResearchExperimentOperationStatus.WorkspaceMismatch,
+                Array.Empty<ResearchExperiment>());
+        cancellationToken.ThrowIfCancellationRequested();
+        var experiments = await store.ListResearchExperimentsAsync(cancellationToken).ConfigureAwait(false);
+        return new ResearchExperimentListResult(ResearchExperimentOperationStatus.Completed, experiments);
+    }
+
+    private static bool Matches(WorkspaceId selectedWorkspace, IWorkspaceResearchExperimentStore store) =>
+        !string.IsNullOrEmpty(selectedWorkspace.Value) &&
+        string.Equals(selectedWorkspace.Value, store.WorkspaceId, StringComparison.Ordinal);
+}
+
+/// <summary>Outcome of creating a manual research experiment.</summary>
+public sealed record ResearchExperimentWriteResult(ResearchExperimentOperationStatus Status,
+    ResearchExperiment? Experiment);
+
+/// <summary>Outcome of reading a manual research experiment.</summary>
+public sealed record ResearchExperimentReadResult(ResearchExperimentOperationStatus Status,
+    ResearchExperiment? Experiment);
+
+/// <summary>Outcome of listing manual research experiments.</summary>
+public sealed record ResearchExperimentListResult(ResearchExperimentOperationStatus Status,
+    IReadOnlyList<ResearchExperiment> Experiments);
+
+/// <summary>Result status for workspace-bound manual research operations.</summary>
+public enum ResearchExperimentOperationStatus
+{
+    /// <summary>The operation completed successfully.</summary>
+    Completed,
+    /// <summary>The selected workspace did not match the bound capability.</summary>
+    WorkspaceMismatch,
+    /// <summary>The requested experiment was not present in the selected workspace.</summary>
+    NotFound
+}

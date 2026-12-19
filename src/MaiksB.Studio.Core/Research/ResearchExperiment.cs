@@ -24,6 +24,7 @@ public sealed class ResearchExperiment
         string softwareVersion, string dataVersion, IReadOnlyList<string> reproductionSteps,
         IReadOnlyList<string> sourceReferences, IReadOnlyList<ResearchExperimentMeasure> measures)
     {
+        Id = Guid.NewGuid().ToString("N");
         Kind = kind;
         Question = question;
         Setup = setup;
@@ -33,6 +34,9 @@ public sealed class ResearchExperiment
         SourceReferences = sourceReferences;
         Measures = measures;
     }
+
+    /// <summary>Stable opaque identifier for this validated manual entry.</summary>
+    public string Id { get; }
 
     /// <summary>The explicitly selected example, simulation, or measurement kind.</summary>
     public ResearchExperimentKind Kind { get; }
