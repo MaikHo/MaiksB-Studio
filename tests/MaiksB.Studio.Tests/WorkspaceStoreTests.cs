@@ -67,25 +67,37 @@ public sealed class WorkspaceStoreTests
             Assert.Equal(ResearchExperimentOperationStatus.WorkspaceMismatch, wrongWorkspace.Status);
             Assert.Null(wrongWorkspace.Experiment);
 
-            using (var connection = SqliteTestConnectionFactory.Open(firstStore.WorkspaceFilePath, SqliteOpenMode.ReadWrite))
-            using (var command = connection.CreateCommand())
-            {
-                command.CommandText = "UPDATE workspace_values SET value=$value WHERE key=$key;";
-                command.Parameters.AddWithValue("$key", "research.experiment.v1:" + experiment.Id);
-                command.Parameters.AddWithValue("$value", "{\"Kind\":1}");
-                Assert.Equal(1, command.ExecuteNonQuery());
-            }
+            SetStoredResearchExperimentJson(firstStore.WorkspaceFilePath, experiment.Id,
+                SerializeStoredResearchExperiment(experiment, includeKind: false));
             await Assert.ThrowsAsync<WorkspaceDatabaseException>(async () =>
                 await firstCapability.GetResearchExperimentAsync(experiment.Id));
             await Assert.ThrowsAsync<WorkspaceDatabaseException>(async () =>
                 await firstCapability.ListResearchExperimentsAsync());
-            using (var connection = SqliteTestConnectionFactory.Open(firstStore.WorkspaceFilePath, SqliteOpenMode.ReadWrite))
-            using (var command = connection.CreateCommand())
-            {
-                command.CommandText = "UPDATE workspace_values SET value='{' WHERE key=$key;";
-                command.Parameters.AddWithValue("$key", "research.experiment.v1:" + experiment.Id);
-                Assert.Equal(1, command.ExecuteNonQuery());
-            }
+            SetStoredResearchExperimentJson(firstStore.WorkspaceFilePath, experiment.Id,
+                SerializeStoredResearchExperiment(experiment, includeKind: true, kindValue: null));
+            await Assert.ThrowsAsync<WorkspaceDatabaseException>(async () =>
+                await firstCapability.GetResearchExperimentAsync(experiment.Id));
+            SetStoredResearchExperimentJson(firstStore.WorkspaceFilePath, experiment.Id,
+                SerializeStoredResearchExperiment(experiment, includeKind: true, kindValue: 99));
+            await Assert.ThrowsAsync<WorkspaceDatabaseException>(async () =>
+                await firstCapability.GetResearchExperimentAsync(experiment.Id));
+
+            SetStoredResearchExperimentJson(firstStore.WorkspaceFilePath, experiment.Id,
+                SerializeStoredResearchExperiment(experiment, includeKind: true,
+                    kindValue: (int)ResearchExperimentKind.Example));
+            var example = Assert.IsType<ResearchExperiment>(
+                await firstCapability.GetResearchExperimentAsync(experiment.Id));
+            Assert.Equal(ResearchExperimentKind.Example, example.Kind);
+            Assert.Equal(experiment.Id, example.Id);
+            Assert.Equal(experiment.Question, example.Question);
+            Assert.Equal(experiment.Setup, example.Setup);
+            Assert.Equal(experiment.SoftwareVersion, example.SoftwareVersion);
+            Assert.Equal(experiment.DataVersion, example.DataVersion);
+            Assert.Equal(experiment.ReproductionSteps, example.ReproductionSteps);
+            Assert.Equal(experiment.SourceReferences, example.SourceReferences);
+            Assert.Equal(experiment.Measures, example.Measures);
+
+            SetStoredResearchExperimentJson(firstStore.WorkspaceFilePath, experiment.Id, "{");
             await Assert.ThrowsAsync<WorkspaceDatabaseException>(async () =>
                 await firstCapability.GetResearchExperimentAsync(experiment.Id));
         }
@@ -888,6 +900,34 @@ public sealed class WorkspaceStoreTests
             [new ResearchExperimentMeasure("latency", "12.5", "ms"),
                 new ResearchExperimentMeasure("count", "3")], out var experiment));
         return Assert.IsType<ResearchExperiment>(experiment);
+    }
+
+    private static string SerializeStoredResearchExperiment(ResearchExperiment experiment, bool includeKind,
+        object? kindValue = null)
+    {
+        var fields = new Dictionary<string, object?>
+        {
+            ["Id"] = experiment.Id,
+            ["Question"] = experiment.Question,
+            ["Setup"] = experiment.Setup,
+            ["SoftwareVersion"] = experiment.SoftwareVersion,
+            ["DataVersion"] = experiment.DataVersion,
+            ["ReproductionSteps"] = experiment.ReproductionSteps,
+            ["SourceReferences"] = experiment.SourceReferences,
+            ["Measures"] = experiment.Measures
+        };
+        if (includeKind) fields["Kind"] = kindValue;
+        return System.Text.Json.JsonSerializer.Serialize(fields);
+    }
+
+    private static void SetStoredResearchExperimentJson(string databasePath, string id, string json)
+    {
+        using var connection = SqliteTestConnectionFactory.Open(databasePath, SqliteOpenMode.ReadWrite);
+        using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE workspace_values SET value=$value WHERE key=$key;";
+        command.Parameters.AddWithValue("$key", "research.experiment.v1:" + id);
+        command.Parameters.AddWithValue("$value", json);
+        Assert.Equal(1, command.ExecuteNonQuery());
     }
 
     private static void AssertResearchExperimentEqual(ResearchExperiment expected, ResearchExperiment actual)

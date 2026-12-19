@@ -77,6 +77,13 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
     {
         try
         {
+            using var document = JsonDocument.Parse(json);
+            if (document.RootElement.ValueKind != JsonValueKind.Object ||
+                !document.RootElement.TryGetProperty(nameof(ResearchExperiment.Kind), out var kindElement) ||
+                kindElement.ValueKind != JsonValueKind.Number || !kindElement.TryGetInt32(out var kindValue) ||
+                !Enum.IsDefined((ResearchExperimentKind)kindValue))
+                throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält ein ungültiges Forschungsexperiment.");
+
             var stored = JsonSerializer.Deserialize<StoredResearchExperiment>(json, ResearchJsonOptions);
             if (stored is null || !string.Equals(stored.Id, expectedId, StringComparison.Ordinal) ||
                 !ResearchExperiment.TryRestore(stored.Id, stored.Kind, stored.Question, stored.Setup,
