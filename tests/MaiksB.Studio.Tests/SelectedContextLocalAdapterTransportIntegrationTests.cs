@@ -67,7 +67,11 @@ public sealed class SelectedContextLocalAdapterTransportIntegrationTests
                 Assert.Equal(2, metadata.Count(request => request.Path == "/api/tags" && request.Method == "GET"));
                 Assert.Equal(2, metadata.Count(request => request.Path == "/api/show" && request.Method == "POST"));
                 Assert.All(metadata.Where(request => request.Path == "/api/show"), request =>
-                    Assert.DoesNotContain("prompt", request.Body, StringComparison.OrdinalIgnoreCase));
+                {
+                    Assert.DoesNotContain("prompt", request.Body, StringComparison.OrdinalIgnoreCase);
+                    using var showRequest = JsonDocument.Parse(request.Body);
+                    Assert.Equal("synthetic-model", showRequest.RootElement.GetProperty("model").GetString());
+                });
             }
             else
             {
@@ -76,6 +80,8 @@ public sealed class SelectedContextLocalAdapterTransportIntegrationTests
 
             var inference = Assert.Single(requests, request => IsInferenceRoute(adapter, request.Path));
             AssertLoopbackTarget(inference);
+            using var inferenceRequest = JsonDocument.Parse(inference.Body);
+            Assert.Equal("synthetic-model", inferenceRequest.RootElement.GetProperty("model").GetString());
             var serializedPrompt = ReadSerializedPrompt(adapter, inference.Body);
             using var prompt = JsonDocument.Parse(serializedPrompt);
             var offered = Assert.Single(prompt.RootElement.GetProperty("sources").EnumerateArray());
@@ -267,7 +273,7 @@ public sealed class SelectedContextLocalAdapterTransportIntegrationTests
                 [grant.SourceId]);
             var hits = Assert.IsType<SearchSucceeded>(outcome).Hits;
             Assert.Equal(2, hits.Count);
-            return new IndexedWorkspace(root, store, sourceRoot, grant, hits);
+            return new IndexedWorkspace(root, store, grant, hits);
         }
         catch
         {
@@ -283,8 +289,8 @@ public sealed class SelectedContextLocalAdapterTransportIntegrationTests
 
     private sealed record ObservedRequest(string Method, string Path, Uri Target, string Body);
 
-    private sealed record IndexedWorkspace(TemporaryDirectory Root, WorkspaceStore Store, string SourceRoot,
-        SourceGrant Grant, IReadOnlyList<SearchHit> Hits) : IDisposable
+    private sealed record IndexedWorkspace(TemporaryDirectory Root, WorkspaceStore Store, SourceGrant Grant,
+        IReadOnlyList<SearchHit> Hits) : IDisposable
     {
         public void Dispose() => Root.Dispose();
     }
