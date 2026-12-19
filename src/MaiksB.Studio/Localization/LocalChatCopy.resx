@@ -19,4 +19,5 @@
   <data name="Rejected" xml:space="preserve"><value>Anbieter, Modell oder Eingabe ist ungültig.</value></data>
   <data name="Early" xml:space="preserve"><value>Der Stream endete ohne bestätigten Abschluss.</value></data>
   <data name="Failed" xml:space="preserve"><value>Der lokale Anbieter konnte die Anfrage nicht abschließen.</value></data>
+  <data name="ModelId" xml:space="preserve"><value>Modell-ID</value></data>
 </root>
