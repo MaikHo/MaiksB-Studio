@@ -228,6 +228,77 @@ public sealed class LocalMcpHostTests
 
     [Fact]
     [Trait("Suite", "Integration")]
+    public async Task StaleSyntheticWorkspaceSessionIsRejectedBeforeSearchWithoutOutput()
+    {
+        var hit = new SearchHit(SyntheticSearchIndex.WorkspaceId, SyntheticSearchIndex.AllowedSourceId,
+            "docs/overview.md", "revision-stale", "stale synthetic body");
+        var index = new FakeIndex([SyntheticSearchIndex.AllowedSourceId], [hit], respectScope: true,
+            isFixtureSessionCurrent: _ => false);
+
+        var result = await CreateTool(index, [SyntheticSearchIndex.AllowedSourceId])
+            .SearchDocumentsAsync("synthetic", 10);
+
+        Assert.True(result.IsError is true);
+        var error = Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text;
+        Assert.DoesNotContain("revision-stale", error, StringComparison.Ordinal);
+        Assert.DoesNotContain("stale synthetic body", error, StringComparison.Ordinal);
+        Assert.Equal(1, index.GrantReads);
+        Assert.Equal(0, index.SearchCalls);
+    }
+
+    [Fact]
+    [Trait("Suite", "Integration")]
+    public async Task CurrentSyntheticWorkspaceSessionCanReturnScopedSearchResults()
+    {
+        var hit = new SearchHit(SyntheticSearchIndex.WorkspaceId, SyntheticSearchIndex.AllowedSourceId,
+            "docs/overview.md", "revision-current", "current synthetic body");
+        var index = new FakeIndex([SyntheticSearchIndex.AllowedSourceId], [hit], respectScope: true,
+            isFixtureSessionCurrent: _ => true);
+
+        var result = await CreateTool(index, [SyntheticSearchIndex.AllowedSourceId])
+            .SearchDocumentsAsync("synthetic", 10);
+
+        Assert.False(result.IsError is true);
+        var payload = Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text;
+        Assert.Contains("revision-current", payload, StringComparison.Ordinal);
+        Assert.DoesNotContain("current synthetic body", payload, StringComparison.Ordinal);
+        Assert.Equal(2, index.GrantReads);
+        Assert.Equal(1, index.SearchCalls);
+    }
+
+    [Fact]
+    [Trait("Suite", "Integration")]
+    public async Task SyntheticWorkspaceSessionStaleAfterSearchReturnsNoOutput()
+    {
+        var hit = new SearchHit(SyntheticSearchIndex.WorkspaceId, SyntheticSearchIndex.AllowedSourceId,
+            "docs/overview.md", "revision-stale", "stale synthetic body");
+        var searchStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finishSearch = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var sessionCurrent = true;
+        var index = new FakeIndex([SyntheticSearchIndex.AllowedSourceId], [hit], respectScope: true,
+            isFixtureSessionCurrent: _ => sessionCurrent,
+            onSearch: async token =>
+            {
+                searchStarted.TrySetResult();
+                await finishSearch.Task.WaitAsync(token);
+                sessionCurrent = false;
+            });
+
+        var pending = CreateTool(index, [SyntheticSearchIndex.AllowedSourceId]).SearchDocumentsAsync("synthetic", 10);
+        await searchStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        finishSearch.TrySetResult();
+        var result = await pending;
+
+        Assert.True(result.IsError is true);
+        var error = Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text;
+        Assert.DoesNotContain("revision-stale", error, StringComparison.Ordinal);
+        Assert.DoesNotContain("stale synthetic body", error, StringComparison.Ordinal);
+        Assert.Equal(2, index.GrantReads);
+        Assert.Equal(1, index.SearchCalls);
+    }
+
+    [Fact]
+    [Trait("Suite", "Integration")]
     public async Task InProcessToolEnforcesInputOutputAndCancellationLimits()
     {
         var index = new FakeIndex([SyntheticSearchIndex.AllowedSourceId], [], respectScope: true);
@@ -285,6 +356,62 @@ public sealed class LocalMcpHostTests
         Assert.Equal(1, blockingIndex.SearchCalls);
         Assert.Equal(1, blockingIndex.GrantReads);
         Assert.True(blockingIndex.LastSearchToken.IsCancellationRequested);
+    }
+
+    [Fact]
+    [Trait("Suite", "Integration")]
+    public async Task ToolDeadlineDoesNotClaimAdapterStoppedAndRejectsLateFixtureHit()
+    {
+        var hit = new SearchHit(SyntheticSearchIndex.WorkspaceId, SyntheticSearchIndex.AllowedSourceId,
+            "docs/late-hit.md", "revision-late", "late synthetic body");
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancellationObserved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finishAdapter = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var adapterFinished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var index = new FakeIndex([SyntheticSearchIndex.AllowedSourceId], [hit], respectScope: true,
+            onSearch: async token =>
+            {
+                using var registration = token.Register(() => cancellationObserved.TrySetResult());
+                started.TrySetResult();
+                try
+                {
+                    // Deliberately ignore cancellation until the test releases this synthetic adapter.
+                    await finishAdapter.Task;
+                }
+                finally
+                {
+                    adapterFinished.TrySetResult();
+                }
+            });
+
+        var pending = CreateTool(index, [SyntheticSearchIndex.AllowedSourceId])
+            .SearchDocumentsAsync("synthetic", 10);
+        try
+        {
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await cancellationObserved.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+            Assert.True(index.LastSearchToken.IsCancellationRequested);
+            Assert.False(adapterFinished.Task.IsCompleted);
+            Assert.False(pending.IsCompleted);
+        }
+        finally
+        {
+            // Always release the deliberately non-cooperative fixture if an assertion or watchdog fails.
+            finishAdapter.TrySetResult();
+        }
+
+        await adapterFinished.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var result = await pending.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.True(result.IsError is true);
+        var error = Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text;
+        Assert.Contains("cooperative time limit", error, StringComparison.Ordinal);
+        Assert.DoesNotContain("late-hit", error, StringComparison.Ordinal);
+        Assert.DoesNotContain("revision-late", error, StringComparison.Ordinal);
+        Assert.DoesNotContain("docs/late-hit.md", error, StringComparison.Ordinal);
+        Assert.Equal(1, index.SearchCalls);
+        Assert.Equal(1, index.GrantReads);
     }
 
     [Fact]
@@ -439,7 +566,8 @@ public sealed class LocalMcpHostTests
         IReadOnlyList<SearchHit> hits,
         bool respectScope,
         Func<int, IReadOnlyCollection<string>>? sourcesForRead = null,
-        Func<CancellationToken, Task>? onSearch = null) : ISearchIndex
+        Func<CancellationToken, Task>? onSearch = null,
+        Func<int, bool>? isFixtureSessionCurrent = null) : ISearchIndex
     {
         public int GrantReads { get; private set; }
         public int SearchCalls { get; private set; }
@@ -451,6 +579,11 @@ public sealed class LocalMcpHostTests
         {
             cancellationToken.ThrowIfCancellationRequested();
             GrantReads++;
+            if (isFixtureSessionCurrent?.Invoke(GrantReads) is false)
+            {
+                throw new SearchWorkspaceMismatchException();
+            }
+
             return Task.FromResult(sourcesForRead?.Invoke(GrantReads) ?? active);
         }
 

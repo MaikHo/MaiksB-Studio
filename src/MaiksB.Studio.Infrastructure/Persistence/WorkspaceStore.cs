@@ -4,11 +4,12 @@ using MaiksB.Studio.Core.Sources;
 using MaiksB.Studio.Core.Search;
 using MaiksB.Studio.Core.Bookmarks;
 using MaiksB.Studio.Core.Notes;
+using MaiksB.Studio.Core.LearningPaths;
 
 namespace MaiksB.Studio.Persistence;
 
 /// <summary>Small local store with separate authoritative workspace and rebuildable index files.</summary>
-internal sealed class WorkspaceStore : IWorkspaceSession, IWorkspaceNoteStore, IWorkspaceNoteMarkdownExportStore, IWorkspaceSnapshotStore, IWorkspaceIndexWriteRetirement
+internal sealed class WorkspaceStore : IWorkspaceSession, IWorkspaceNoteStore, IWorkspaceNoteMarkdownExportStore, IWorkspaceSnapshotStore, IWorkspaceLearningPathStore, IWorkspaceIndexWriteRetirement
 {
     private const int MaxSourcesPerWorkspace = 512;
     private readonly WorkspaceDatabaseFiles _databases;
@@ -22,6 +23,7 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IWorkspaceNoteStore, I
     internal Action? NoteExportGrantReadCheckpointOverride { get; set; }
     internal Action? NoteExportStagedCheckpointOverride { get; set; }
     internal Action? NoteExportCleanupCheckpointOverride { get; set; }
+    internal Action? SnapshotValidatedCheckpointOverride { get; set; }
 
     private WorkspaceStore(WorkspaceDatabaseFiles databases, WorkspaceId workspaceId)
     {
@@ -55,7 +57,7 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IWorkspaceNoteStore, I
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var note = _values.GetNote(noteId, cancellationToken, NoteExportReadCheckpointOverride);
+            var note = _values.GetNote(Id, noteId, cancellationToken, NoteExportReadCheckpointOverride);
             cancellationToken.ThrowIfCancellationRequested();
             if (note is null) return new WorkspaceNoteMarkdownExportResult(WorkspaceNoteMarkdownExportStatus.NoteNotFound);
 
@@ -83,7 +85,8 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IWorkspaceNoteStore, I
             return new WorkspaceSnapshotResult(WorkspaceSnapshotStatus.WorkspaceMismatch);
         if (cancellationToken.IsCancellationRequested)
             return new WorkspaceSnapshotResult(WorkspaceSnapshotStatus.Cancelled);
-        return _databases.CreateWorkspaceSnapshot(destinationPath, cancellationToken);
+        return _databases.CreateWorkspaceSnapshot(destinationPath, cancellationToken,
+            SnapshotValidatedCheckpointOverride);
     }, CancellationToken.None);
 
     /// <summary>Opens or creates files under an explicit local data root and opaque ID.</summary>
@@ -137,7 +140,7 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IWorkspaceNoteStore, I
     /// <summary>Reads one note from this workspace's authoritative file.</summary>
     public Task<WorkspaceNote?> GetNoteAsync(string noteId, CancellationToken cancellationToken = default) => Task.Run(() =>
     {
-        try { return _values.GetNote(noteId, cancellationToken); }
+        try { return _values.GetNote(Id, noteId, cancellationToken); }
         catch (WorkspaceDatabaseException) { throw; }
         catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
     }, cancellationToken);
@@ -145,7 +148,7 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IWorkspaceNoteStore, I
     /// <summary>Lists notes stored for this workspace.</summary>
     public Task<IReadOnlyList<WorkspaceNote>> ListNotesAsync(CancellationToken cancellationToken = default) => Task.Run<IReadOnlyList<WorkspaceNote>>(() =>
     {
-        try { return _values.ListNotes(cancellationToken); }
+        try { return _values.ListNotes(Id, cancellationToken); }
         catch (WorkspaceDatabaseException) { throw; }
         catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
     }, cancellationToken);
@@ -154,7 +157,7 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IWorkspaceNoteStore, I
     public async Task<bool> UpdateNoteAsync(WorkspaceNote note, WorkspaceNote expectedSnapshot,
         CancellationToken cancellationToken = default)
     {
-        try { return await _values.UpdateNoteAsync(note, expectedSnapshot, cancellationToken).ConfigureAwait(false); }
+        try { return await _values.UpdateNoteAsync(Id, note, expectedSnapshot, cancellationToken).ConfigureAwait(false); }
         catch (WorkspaceDatabaseException) { throw; }
         catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
     }
@@ -167,6 +170,30 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IWorkspaceNoteStore, I
         catch (WorkspaceDatabaseException) { throw; }
         catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
     }
+
+    /// <summary>Creates one learning path in this workspace's authoritative file.</summary>
+    public async Task CreateLearningPathAsync(WorkspaceLearningPath path, CancellationToken cancellationToken = default)
+    {
+        try { await _values.CreateLearningPathAsync(path, cancellationToken).ConfigureAwait(false); }
+        catch (WorkspaceDatabaseException) { throw; }
+        catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
+    }
+
+    /// <summary>Reads one learning path from this workspace's authoritative file.</summary>
+    public Task<WorkspaceLearningPath?> GetLearningPathAsync(string pathId, CancellationToken cancellationToken = default) => Task.Run(() =>
+    {
+        try { return _values.GetLearningPath(pathId, cancellationToken); }
+        catch (WorkspaceDatabaseException) { throw; }
+        catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
+    }, cancellationToken);
+
+    /// <summary>Lists paths stored in this workspace's authoritative file.</summary>
+    public Task<IReadOnlyList<WorkspaceLearningPath>> ListLearningPathsAsync(CancellationToken cancellationToken = default) => Task.Run<IReadOnlyList<WorkspaceLearningPath>>(() =>
+    {
+        try { return _values.ListLearningPaths(cancellationToken); }
+        catch (WorkspaceDatabaseException) { throw; }
+        catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
+    }, cancellationToken);
 
     /// <summary>Executes caller writes atomically in the authoritative file; exceptions roll back.</summary>
     public Task WriteAsync(Action<MaiksB.Studio.Persistence.WorkspaceWriteSession> write, CancellationToken cancellationToken = default) =>

@@ -48,6 +48,19 @@
     <ScrollViewer Grid.Row="1" Grid.Column="1" VerticalScrollBarVisibility="Auto">
       <StackPanel Spacing="8">
         <TextBlock x:Name="DocumentStatus" Text="{Binding DocumentStatus}" TextWrapping="Wrap" />
+        <StackPanel Spacing="4" IsVisible="{Binding HasBacklinks}">
+          <TextBlock Text="{Binding BacklinksHeading}" FontWeight="SemiBold" />
+          <ItemsControl x:CompileBindings="False" ItemsSource="{Binding Backlinks}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <StackPanel Spacing="2" Margin="0,0,0,4">
+                  <TextBlock Text="{Binding RelativePath}" TextWrapping="Wrap" />
+                  <TextBlock Text="{Binding Revision}" FontSize="11" TextWrapping="Wrap" />
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
         <views:MarkdownDocumentPresenter x:Name="MarkdownPreview" Document="{Binding SelectedDocument}"
                                          UnsupportedContent="{Binding Copy.MarkdownUnsupported}"
                                          RenderLimitReached="{Binding Copy.MarkdownLimitReached}"

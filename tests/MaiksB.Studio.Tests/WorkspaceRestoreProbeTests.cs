@@ -1,5 +1,6 @@
 using MaiksB.Studio.Core.Sources;
 using MaiksB.Studio.Core.Notes;
+using MaiksB.Studio.Core.Bookmarks;
 using MaiksB.Studio.Core.Workspaces;
 using MaiksB.Studio.Infrastructure.Sources;
 using MaiksB.Studio.Persistence;
@@ -34,6 +35,10 @@ public sealed class WorkspaceRestoreProbeTests
             var snapshotNote = Assert.IsType<WorkspaceNote>(createdNote.Note);
             var inheritedSourceId = Guid.NewGuid().ToString("N");
             await live.GrantSourceAsync(inheritedSourceId, Path.Combine(root, "old-source-root"));
+            Assert.True(BookmarkReference.TryCreate(workspaceId, inheritedSourceId, "old.md", new string('c', 64), out var inheritedReference));
+            Assert.Equal(NoteOperationStatus.Completed,
+                (await new NoteOperations().SetSourceReferenceAsync(workspaceId, live.Notes, snapshotNote, inheritedReference)).Status);
+            snapshotNote = Assert.IsType<WorkspaceNote>(await live.Notes.GetNoteAsync(snapshotNote.Id));
             await live.SetIndexEntryAsync("old-index-only", "must-not-be-restored");
 
             var snapshot = await new CreateWorkspaceSnapshot().ExecuteAsync(workspaceId,
@@ -117,10 +122,12 @@ public sealed class WorkspaceRestoreProbeTests
             Assert.Equal(snapshotNote.Id, restoredNote.Id);
             Assert.Equal(snapshotNote.Content, restoredNote.Content);
             Assert.Equal(snapshotNote.Revision, restoredNote.Revision);
+            Assert.Equal(inheritedReference, restoredNote.SourceReference);
             Assert.Null(await target.GetIndexEntryAsync("old-index-only"));
             var inheritedGrants = await ((ISourceGrantStore)target).GetSourceGrantsAsync(workspaceId.Value,
                 CancellationToken.None);
             Assert.False(Assert.Single(inheritedGrants).IsEnabled);
+            Assert.Equal(inheritedSourceId, restoredNote.SourceReference!.SourceId);
             Assert.Empty(await target.GetEnabledSourceIdsAsync(workspaceId.Value, CancellationToken.None));
             Assert.Empty(await target.GetIndexedSourceIdsAsync(workspaceId.Value, CancellationToken.None));
 

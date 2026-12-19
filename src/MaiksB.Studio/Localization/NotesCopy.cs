@@ -7,7 +7,7 @@ public sealed record NotesCopy(string Heading, string Refresh, string NewNote, s
     string Unavailable, string UnexpectedFailure, string ListNotLoaded, string ListLoading, string ListCurrent,
     string ListUnavailable, string ListCancelled, string WorkspaceSwitchBlocked, string Export,
     string ExportPickerTitle, string Exported, string ExportDestinationExists, string ExportDestinationNotAllowed,
-    string ExportCancelled, string ExportFailed)
+    string ExportCancelled, string ExportFailed, string SetSourceReference, string OpenSourceReference)
 {
     /// <summary>Returns display text for the selected interface language.</summary>
     public static NotesCopy For(UiLanguage language) => language switch
@@ -25,7 +25,7 @@ public sealed record NotesCopy(string Heading, string Refresh, string NewNote, s
             "Markdown exportieren", "Markdown-Datei auswählen", "Notiz exportiert.",
             "Die Zieldatei existiert bereits und blieb unverändert.",
             "Das Ziel liegt in verwalteten Daten oder einer bekannten Quelle.", "Export abgebrochen.",
-            "Notiz konnte nicht exportiert werden."),
+            "Notiz konnte nicht exportiert werden.", "Fundstelle erfassen/entfernen", "Fundstelle öffnen"),
         UiLanguage.English => new("Notes", "Refresh", "New note", "Save", "Remove", "Discard changes", "Note text in Markdown",
             "No workspace is open.", "There are no notes yet.", "Notes are ready.", "Editing a new note.",
             "Note created.", "Note updated.", "Note removed.",
@@ -39,7 +39,7 @@ public sealed record NotesCopy(string Heading, string Refresh, string NewNote, s
             "Export Markdown", "Choose a Markdown file", "Note exported.",
             "The destination already exists and was left unchanged.",
             "The destination is in managed data or a known source.", "Export cancelled.",
-            "The note could not be exported."),
+            "The note could not be exported.", "Capture/remove source reference", "Open source reference"),
         _ => throw new ArgumentOutOfRangeException(nameof(language), language, "Unknown interface language.")
     };
 }
