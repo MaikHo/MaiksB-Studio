@@ -124,8 +124,23 @@ public sealed class PlainTextSourceTests
 
     private sealed class TestDirectory : IDisposable
     {
-        public string Path { get; } = System.IO.Path.Combine(System.IO.Path.GetTempPath(), Guid.NewGuid().ToString("N"));
-        public TestDirectory() => Directory.CreateDirectory(Path);
+        public string Path { get; }
+        public TestDirectory()
+        {
+            var createdPath = System.IO.Path.Combine(System.IO.Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(createdPath);
+            var fullPath = System.IO.Path.GetFullPath(createdPath);
+            var current = System.IO.Path.GetPathRoot(fullPath)!;
+            foreach (var part in System.IO.Path.GetRelativePath(current, fullPath)
+                         .Split(System.IO.Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+            {
+                current = System.IO.Path.Combine(current, part);
+                var info = new DirectoryInfo(current);
+                if (info.Exists && info.ResolveLinkTarget(returnFinalTarget: true) is { } target)
+                    current = target.FullName;
+            }
+            Path = current;
+        }
         public void Dispose() { try { Directory.Delete(Path, recursive: true); } catch (IOException) { } }
     }
 }
