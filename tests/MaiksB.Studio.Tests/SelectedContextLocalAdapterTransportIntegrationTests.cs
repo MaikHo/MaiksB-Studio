@@ -80,6 +80,7 @@ public sealed class SelectedContextLocalAdapterTransportIntegrationTests
 
             var inference = Assert.Single(requests, request => IsInferenceRoute(adapter, request.Path));
             AssertLoopbackTarget(inference);
+            Assert.Equal("POST", inference.Method);
             using var inferenceRequest = JsonDocument.Parse(inference.Body);
             Assert.Equal("synthetic-model", inferenceRequest.RootElement.GetProperty("model").GetString());
             var serializedPrompt = ReadSerializedPrompt(adapter, inference.Body);
