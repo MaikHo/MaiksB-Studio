@@ -3,21 +3,37 @@ using MaiksB.Studio.Core.Sources;
 
 namespace MaiksB.Studio.Infrastructure.Sources;
 
+/// <summary>Infrastructure-only format fixture; production construction remains Markdown-only.</summary>
+internal enum SourceDocumentFormatSupport
+{
+    /// <summary>Existing supported Markdown extensions.</summary>
+    MarkdownOnly,
+    /// <summary>Existing Markdown extensions plus literal UTF-8 text for synthetic scanner tests.</summary>
+    MarkdownAndPlainText
+}
+
 /// <summary>Scans an explicitly selected local directory without following links or modifying files.</summary>
 public sealed partial class MarkdownSourceScanner : IMarkdownSourceScanner, IMarkdownSourceBrowser
 {
-    private static readonly HashSet<string> AllowedExtensions = new(StringComparer.OrdinalIgnoreCase) { ".md", ".markdown", ".mdown", ".txt" };
+    private static readonly HashSet<string> AllowedExtensions = new(StringComparer.OrdinalIgnoreCase) { ".md", ".markdown", ".mdown" };
     private static readonly HashSet<string> ExcludedDirectories = new(StringComparer.OrdinalIgnoreCase)
         { ".git", ".ssh", ".aws", ".azure", ".gnupg", ".config", ".secrets" };
     private static readonly HashSet<string> ExcludedFiles = new(StringComparer.OrdinalIgnoreCase)
         { ".env", "id_rsa", "id_ed25519", "credentials", "secrets.md", "secret.md",
             "id_rsa.txt", "id_ed25519.txt", "credentials.txt", "secrets.txt", "secret.txt" };
     private readonly MarkdownScanLimits _limits;
+    private readonly SourceDocumentFormatSupport _formatSupport;
 
     /// <summary>Creates a scanner with conservative defaults or caller supplied test limits.</summary>
     public MarkdownSourceScanner(MarkdownScanLimits? limits = null)
+        : this(limits, SourceDocumentFormatSupport.MarkdownOnly) { }
+
+    /// <summary>Creates an internal format fixture; the opt-in is not used by desktop composition or persisted grants.</summary>
+    internal MarkdownSourceScanner(MarkdownScanLimits? limits, SourceDocumentFormatSupport formatSupport)
     {
+        if (!Enum.IsDefined(formatSupport)) throw new ArgumentOutOfRangeException(nameof(formatSupport));
         _limits = limits ?? new MarkdownScanLimits();
+        _formatSupport = formatSupport;
         if (_limits.MaxDepth < 0 || _limits.MaxDirectories < 1 || _limits.MaxFiles < 1 ||
             _limits.MaxFileBytes < 1 || _limits.MaxTotalBytes < 1 || _limits.MaxInspectedEntries < 1)
             throw new ArgumentOutOfRangeException(nameof(limits), "Scan limits must be positive (depth may be zero).");
@@ -88,7 +104,7 @@ public sealed partial class MarkdownSourceScanner : IMarkdownSourceScanner, IMar
                 }
                 // On supported runtimes, Device represents non-regular Unix objects such as FIFOs/sockets.
                 if ((attributes & FileAttributes.Device) != 0 || !IsRegularFile(entry, attributes)) continue;
-                if (!AllowedExtensions.Contains(Path.GetExtension(entry)) || ExcludedFiles.Contains(name) || name.StartsWith(".env.", StringComparison.OrdinalIgnoreCase)) continue;
+                if (!SupportsExtension(Path.GetExtension(entry)) || ExcludedFiles.Contains(name) || name.StartsWith(".env.", StringComparison.OrdinalIgnoreCase)) continue;
                 if (++files > _limits.MaxFiles) throw new LimitException("file-count-limit");
                 var (content, byteCount) = await ReadBounded(entry, _limits.MaxFileBytes, _limits.MaxTotalBytes - totalBytes, cancellationToken);
                 totalBytes += byteCount;
@@ -96,6 +112,10 @@ public sealed partial class MarkdownSourceScanner : IMarkdownSourceScanner, IMar
             }
         }
     }
+
+    private bool SupportsExtension(string extension) => AllowedExtensions.Contains(extension) ||
+        _formatSupport == SourceDocumentFormatSupport.MarkdownAndPlainText &&
+        string.Equals(extension, ".txt", StringComparison.OrdinalIgnoreCase);
 
     private async Task<(string Content, long Bytes)> ReadBounded(string path, long perFileLimit, long totalRemaining, CancellationToken cancellationToken)
     {
