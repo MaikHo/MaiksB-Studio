@@ -84,6 +84,26 @@ public sealed class GenerateAnswerFromSelectedContextIntegrationTests
         Assert.Null(provider.LastPrompt);
     }
 
+    [Fact, Trait("Suite", "Integration")]
+    public async Task CancellationAtTransferDecisionAfterSqliteSearchNeverCallsModel()
+    {
+        using var fixture = await CreateIndexedWorkspaceAsync();
+        var selected = Assert.Single(fixture.Hits, hit => hit.RelativePath == "selected.md");
+        using var cancellation = new CancellationTokenSource();
+        var provider = new RecordingProvider();
+        var approval = new CancelAtTransferDecision(cancellation);
+
+        var result = await CreateGenerator(provider, approval).ExecuteAsync(fixture.Store, fixture.Store.Id,
+            [selected], [fixture.Grant], provider.ProviderId, "synthetic-model", "What supports the claim?",
+            cancellation.Token);
+
+        Assert.Equal(SelectedAnswerStatus.Cancelled, result.Status);
+        Assert.Null(result.AnswerText);
+        Assert.Equal(1, approval.Calls);
+        Assert.Equal(0, provider.Calls);
+        Assert.Null(provider.LastPrompt);
+    }
+
     private static async Task<IndexedWorkspace> CreateIndexedWorkspaceAsync()
     {
         var root = new TemporaryDirectory();
@@ -117,7 +137,7 @@ public sealed class GenerateAnswerFromSelectedContextIntegrationTests
     }
 
     private static GenerateAnswerFromSelectedContext CreateGenerator(RecordingProvider provider,
-        AllowTransfer approval) => new(
+        ISelectedContextTransferApproval approval) => new(
         new BuildSelectedRetrievalContext(new OpenSearchHit(new MarkdownSourceScanner())),
         new StreamTextModelRequest(new TextModelProviderCatalog([provider])), approval);
 
@@ -163,6 +183,20 @@ public sealed class GenerateAnswerFromSelectedContextIntegrationTests
         {
             cancellationToken.ThrowIfCancellationRequested();
             Calls++;
+            return ValueTask.FromResult(SelectedContextTransferApprovalDecision.Allow);
+        }
+    }
+
+    private sealed class CancelAtTransferDecision(CancellationTokenSource cancellation)
+        : ISelectedContextTransferApproval
+    {
+        public int Calls { get; private set; }
+
+        public ValueTask<SelectedContextTransferApprovalDecision> DecideAsync(
+            SelectedContextTransferApprovalContext context, CancellationToken cancellationToken)
+        {
+            Calls++;
+            cancellation.Cancel();
             return ValueTask.FromResult(SelectedContextTransferApprovalDecision.Allow);
         }
     }
