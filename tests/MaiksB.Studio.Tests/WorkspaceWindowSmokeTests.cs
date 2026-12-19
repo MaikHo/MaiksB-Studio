@@ -19,6 +19,8 @@ using MaiksB.Studio.ViewModels;
 using MaiksB.Studio.Core.Workspaces;
 using MaiksB.Studio.Core.Sources;
 using MaiksB.Studio.Core.Bookmarks;
+using MaiksB.Studio.Core.LearningPaths;
+using MaiksB.Studio.Core.Notes;
 using MaiksB.Studio.Sources;
 using MaiksB.Studio.Views;
 using Microsoft.Extensions.DependencyInjection;
@@ -246,6 +248,7 @@ public sealed class WorkspaceWindowSmokeTests
         SetupHeadless();
         using var workspaceRoot = new TemporaryDirectory();
         using var outputRoot = new TemporaryDirectory();
+        using var sourceRoot = new TemporaryDirectory();
         var destination = Path.Combine(outputRoot.Path, "selected-backup.sqlite");
         var modules = WorkspaceViewModelFixture.Create();
         var window = new MainWindow(modules.Workspace, modules.Search, modules.Document, modules.SourceManager);
@@ -258,6 +261,18 @@ public sealed class WorkspaceWindowSmokeTests
             LayoutWindow(window);
             ActivateWindowOperations(modules.Workspace);
             await modules.Workspace.OpenWorkspaceAsync(workspaceRoot.Path);
+            var session = Assert.IsAssignableFrom<IWorkspaceSession>(modules.Workspace.Presentation.CaptureOwner().Session);
+            Assert.True(WorkspaceId.TryParse(session.Id, out var workspaceId));
+            var learningPath = Assert.IsType<WorkspaceLearningPath>((await new LearningPathOperations()
+                .CreateAsync(workspaceId, (IWorkspaceLearningPathStore)session, "Synthetic backup path")).Path);
+            var note = Assert.IsType<WorkspaceNote>((await new NoteOperations()
+                .CreateAsync(workspaceId, session.Notes, "Synthetic note for backup dialog")).Note);
+            var sourceFileText = "Synthetic source file must not enter the backup.";
+            var sourceFile = Path.Combine(sourceRoot.Path, "source.md");
+            await File.WriteAllTextAsync(sourceFile, sourceFileText);
+            var sourceId = Guid.NewGuid().ToString("N");
+            await session.GrantSourceAsync(workspaceId.Value, sourceId, sourceRoot.Path, CancellationToken.None);
+            await session.DisableSourceAsync(sourceId, CancellationToken.None);
 
             var backupButton = view.FindControl<Button>("SaveWorkspaceSnapshotButton")!;
             var status = view.FindControl<TextBlock>("WorkspaceSnapshotStatus")!;
@@ -274,6 +289,23 @@ public sealed class WorkspaceWindowSmokeTests
             Dispatcher.UIThread.RunJobs();
             Assert.True(File.Exists(destination));
             Assert.Equal("Backup wurde gespeichert.", status.Text);
+            using (var snapshot = SqliteTestConnectionFactory.Open(destination, SqliteOpenMode.ReadOnly))
+            {
+                Assert.Equal(8L, Convert.ToInt64(ExecuteSnapshotScalar(snapshot, "PRAGMA user_version;")));
+                Assert.Equal(learningPath.Id, ExecuteSnapshotScalar(snapshot, "SELECT path_id FROM learning_paths;"));
+                Assert.Equal(learningPath.Name, ExecuteSnapshotScalar(snapshot, "SELECT name FROM learning_paths;"));
+                Assert.Equal(note.Id, ExecuteSnapshotScalar(snapshot, "SELECT note_id FROM notes;"));
+                Assert.Equal(note.Content, ExecuteSnapshotScalar(snapshot, "SELECT content FROM notes;"));
+                Assert.Equal(0L, Convert.ToInt64(ExecuteSnapshotScalar(snapshot,
+                    $"SELECT enabled FROM source_grants WHERE source_id='{sourceId}';")));
+                Assert.Equal(0L, Convert.ToInt64(ExecuteSnapshotScalar(snapshot,
+                    "SELECT count(*) FROM sqlite_schema WHERE name='index_entries';")));
+                Assert.Equal(0L, Convert.ToInt64(ExecuteSnapshotScalar(snapshot,
+                    "SELECT count(*) FROM sqlite_schema WHERE name LIKE 'search_fts%';")));
+            }
+            Assert.DoesNotContain(sourceFileText,
+                System.Text.Encoding.UTF8.GetString(await File.ReadAllBytesAsync(destination)), StringComparison.Ordinal);
+            Assert.Equal(new[] { destination }, Directory.GetFiles(outputRoot.Path));
 
             var existingBytes = await File.ReadAllBytesAsync(destination);
             await ExecuteBoundCommand(backupButton.Command);
@@ -3426,6 +3458,13 @@ public sealed class WorkspaceWindowSmokeTests
         command.CommandText = "SELECT COUNT(*) FROM search_fts WHERE source_id=$id;";
         command.Parameters.AddWithValue("$id", sourceId);
         return (long)(await command.ExecuteScalarAsync())!;
+    }
+
+    private static object? ExecuteSnapshotScalar(SqliteConnection connection, string sql)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        return command.ExecuteScalar();
     }
 
     private sealed class DrainBarrierWorkspaceResources(IWorkspaceResources inner, TaskCompletionSource drainStarted,
