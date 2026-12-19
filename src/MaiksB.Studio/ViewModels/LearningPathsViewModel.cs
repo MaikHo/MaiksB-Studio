@@ -58,15 +58,9 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
                 this.RaisePropertyChanged(nameof(CanRename));
             }).DisposeWith(disposables);
 
-            void ShowUnexpectedFailure(Exception _)
-            {
-                if (IsCurrent(activation)) SetStatus(LearningPathsPresentationState.UnexpectedFailure);
-            }
-            RefreshCommand.ThrownExceptions.Subscribe(ShowUnexpectedFailure).DisposeWith(disposables);
-            CreateCommand.ThrownExceptions.Subscribe(ShowUnexpectedFailure).DisposeWith(disposables);
-            RenameCommand.ThrownExceptions.Subscribe(ShowUnexpectedFailure).DisposeWith(disposables);
             // Each invocation is linked to this activation; deactivation cancels work and the generation guard
             // prevents adapters that complete despite cancellation from publishing stale UI state.
+            // Command exceptions are handled at their call sites so a later activation cannot misattribute them.
             ActiveToken = lifetime.Token;
             if (IsBusy)
             {
@@ -173,15 +167,27 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
     {
         var generation = Volatile.Read(ref _activation);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(commandToken, ActiveToken);
-        return await RunExclusiveAsync(async cancellationToken =>
+        try
         {
-            var result = await _operations.ListAsync(_workspaceId, _store, cancellationToken).ConfigureAwait(false);
-            await DispatchToUiAsync(() =>
+            return await RunExclusiveAsync(async cancellationToken =>
             {
-                if (IsCurrent(generation)) ApplyList(result, generation);
-            }).ConfigureAwait(false);
-            return result;
-        }, linked.Token).ConfigureAwait(false);
+                var result = await _operations.ListAsync(_workspaceId, _store, cancellationToken).ConfigureAwait(false);
+                await DispatchToUiAsync(() =>
+                {
+                    if (IsCurrent(generation)) ApplyList(result, generation);
+                }).ConfigureAwait(false);
+                return result;
+            }, linked.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (linked.IsCancellationRequested)
+        {
+            return new LearningPathListResult(LearningPathOperationStatus.NotFound, []);
+        }
+        catch (Exception)
+        {
+            await ReportUnexpectedFailureAsync(generation).ConfigureAwait(false);
+            return new LearningPathListResult(LearningPathOperationStatus.NotFound, []);
+        }
     }
 
     private async Task<LearningPathWriteResult> RunCreateAsync(CancellationToken commandToken)
@@ -189,17 +195,29 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
         var generation = Volatile.Read(ref _activation);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(commandToken, ActiveToken);
         var name = Name;
-        return await RunExclusiveAsync(async cancellationToken =>
+        try
         {
-            LearningPathWriteResult result;
-            try { result = await _operations.CreateAsync(_workspaceId, _store, name, cancellationToken).ConfigureAwait(false); }
-            catch (ArgumentException) { result = new LearningPathWriteResult(LearningPathOperationStatus.InvalidName, null); }
-            await DispatchToUiAsync(() =>
+            return await RunExclusiveAsync(async cancellationToken =>
             {
-                if (IsCurrent(generation)) ApplyWrite(result, generation, created: true);
-            }).ConfigureAwait(false);
-            return result;
-        }, linked.Token).ConfigureAwait(false);
+                LearningPathWriteResult result;
+                try { result = await _operations.CreateAsync(_workspaceId, _store, name, cancellationToken).ConfigureAwait(false); }
+                catch (ArgumentException) { result = new LearningPathWriteResult(LearningPathOperationStatus.InvalidName, null); }
+                await DispatchToUiAsync(() =>
+                {
+                    if (IsCurrent(generation)) ApplyWrite(result, generation, created: true);
+                }).ConfigureAwait(false);
+                return result;
+            }, linked.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (linked.IsCancellationRequested)
+        {
+            return new LearningPathWriteResult(LearningPathOperationStatus.NotFound, null);
+        }
+        catch (Exception)
+        {
+            await ReportUnexpectedFailureAsync(generation).ConfigureAwait(false);
+            return new LearningPathWriteResult(LearningPathOperationStatus.NotFound, null);
+        }
     }
 
     private async Task<LearningPathWriteResult> RunRenameAsync(CancellationToken commandToken)
@@ -209,15 +227,42 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
         var generation = Volatile.Read(ref _activation);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(commandToken, ActiveToken);
         var name = Name;
-        return await RunExclusiveAsync(async cancellationToken =>
+        try
         {
-            var result = await _operations.RenameAsync(_workspaceId, _store, selected.Id, name, cancellationToken).ConfigureAwait(false);
+            return await RunExclusiveAsync(async cancellationToken =>
+            {
+                var result = await _operations.RenameAsync(_workspaceId, _store, selected.Id, name, cancellationToken).ConfigureAwait(false);
+                await DispatchToUiAsync(() =>
+                {
+                    if (IsCurrent(generation)) ApplyWrite(result, generation, created: false);
+                }).ConfigureAwait(false);
+                return result;
+            }, linked.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (linked.IsCancellationRequested)
+        {
+            return new LearningPathWriteResult(LearningPathOperationStatus.NotFound, null);
+        }
+        catch (Exception)
+        {
+            await ReportUnexpectedFailureAsync(generation).ConfigureAwait(false);
+            return new LearningPathWriteResult(LearningPathOperationStatus.NotFound, null);
+        }
+    }
+
+    private async Task ReportUnexpectedFailureAsync(int generation)
+    {
+        try
+        {
             await DispatchToUiAsync(() =>
             {
-                if (IsCurrent(generation)) ApplyWrite(result, generation, created: false);
+                if (IsCurrent(generation)) SetStatus(LearningPathsPresentationState.UnexpectedFailure);
             }).ConfigureAwait(false);
-            return result;
-        }, linked.Token).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // Do not re-emit a UI-dispatch failure through ReactiveCommand's untagged exception stream.
+        }
     }
 
     private async Task<T> RunExclusiveAsync<T>(Func<CancellationToken, Task<T>> operation, CancellationToken cancellationToken)

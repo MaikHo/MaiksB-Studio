@@ -160,6 +160,140 @@ public sealed class LearningPathsPanelConcurrencyHeadlessTests
         }
     }
 
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task FailureFromPreviousActivationDoesNotPolluteTheNewStatusSequence()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var root = Path.Combine(Path.GetTempPath(), "maiksb-learning-path-old-failure-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var observedStatuses = new List<string>();
+        try
+        {
+            var id = WorkspaceId.Create();
+            var session = await WorkspaceStore.OpenAsync(root, id);
+            var inner = (IWorkspaceLearningPathStore)session;
+            var original = WorkspaceLearningPath.Create("Original path");
+            await inner.CreateLearningPathAsync(original);
+            var store = new FailingDelayedUpdateStore(inner);
+            var vm = new LearningPathsViewModel(id, store);
+            vm.AttachDispatcher(new AvaloniaUiDispatcher());
+            using var statusSubscription = vm.WhenAnyValue(owner => owner.Status).Subscribe(observedStatuses.Add);
+            var initialReady = vm.WhenAnyValue(owner => owner.Status)
+                .FirstAsync(status => status == vm.Copy.Ready).ToTask();
+            var firstView = new LearningPathsView { DataContext = vm };
+            var firstActivation = vm.Activator.Activate();
+            try
+            {
+                await initialReady.WaitAsync(TimeSpan.FromSeconds(5));
+                Dispatcher.UIThread.RunJobs();
+
+                vm.SelectedPath = vm.Paths.Single();
+                vm.Name = "Renamed path";
+                var rename = (ReactiveCommand<Unit, LearningPathWriteResult>)firstView
+                    .FindControl<Button>("LearningPathsRenameButton")!.Command!;
+                var renameExecution = rename.Execute().ToTask();
+                await store.UpdateStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+                firstActivation.Dispose();
+                var beforeNewActivation = observedStatuses.Count;
+                using (vm.Activator.Activate())
+                {
+                    var readyAfterReactivate = vm.WhenAnyValue(owner => owner.Status)
+                        .SkipWhile(status => status != vm.Copy.Loading)
+                        .FirstAsync(status => status == vm.Copy.Ready).ToTask();
+                    await vm.WhenAnyValue(owner => owner.IsActive).FirstAsync(active => active).ToTask()
+                        .WaitAsync(TimeSpan.FromSeconds(5));
+                    store.ReleaseUpdate.TrySetResult();
+                    var staleFailureResult = await renameExecution.WaitAsync(TimeSpan.FromSeconds(5));
+                    await readyAfterReactivate.WaitAsync(TimeSpan.FromSeconds(5));
+                    await vm.WhenAnyValue(owner => owner.IsBusy).FirstAsync(isBusy => !isBusy).ToTask()
+                        .WaitAsync(TimeSpan.FromSeconds(5));
+
+                    Assert.Equal(new[] { vm.Copy.Loading, vm.Copy.Ready },
+                        observedStatuses.Skip(beforeNewActivation).ToArray());
+                    Assert.Equal(LearningPathOperationStatus.NotFound, staleFailureResult.Status);
+                }
+            }
+            finally
+            {
+                firstActivation.Dispose();
+                store.ReleaseUpdate.TrySetResult();
+            }
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task CurrentActivationFailureRemainsVisibleAndReleasesTheOperationBoundary()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var root = Path.Combine(Path.GetTempPath(), "maiksb-learning-path-current-failure-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var id = WorkspaceId.Create();
+            var session = await WorkspaceStore.OpenAsync(root, id);
+            var inner = (IWorkspaceLearningPathStore)session;
+            var original = WorkspaceLearningPath.Create("Original path");
+            await inner.CreateLearningPathAsync(original);
+            var store = new FailingDelayedUpdateStore(inner);
+            var vm = new LearningPathsViewModel(id, store);
+            vm.AttachDispatcher(new AvaloniaUiDispatcher());
+            var initialReady = vm.WhenAnyValue(owner => owner.Status)
+                .FirstAsync(status => status == vm.Copy.Ready).ToTask();
+            var view = new LearningPathsView { DataContext = vm };
+            using (vm.Activator.Activate())
+            {
+                await initialReady.WaitAsync(TimeSpan.FromSeconds(5));
+                vm.SelectedPath = vm.Paths.Single();
+                vm.Name = "Renamed path";
+                var rename = (ReactiveCommand<Unit, LearningPathWriteResult>)view
+                    .FindControl<Button>("LearningPathsRenameButton")!.Command!;
+                var renameExecution = rename.Execute().ToTask();
+                await store.UpdateStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                store.ReleaseUpdate.TrySetResult();
+                var result = await renameExecution.WaitAsync(TimeSpan.FromSeconds(5));
+                Dispatcher.UIThread.RunJobs();
+
+                Assert.Equal(LearningPathOperationStatus.NotFound, result.Status);
+                Assert.Equal(vm.Copy.UnexpectedFailure, vm.Status);
+                Assert.False(vm.IsBusy);
+                Assert.True(await vm.RefreshCommand.CanExecute.FirstAsync(canExecute => canExecute).ToTask()
+                    .WaitAsync(TimeSpan.FromSeconds(5)));
+                Assert.True(await vm.RenameCommand.CanExecute.FirstAsync(canExecute => canExecute).ToTask()
+                    .WaitAsync(TimeSpan.FromSeconds(5)));
+            }
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    private sealed class FailingDelayedUpdateStore(IWorkspaceLearningPathStore inner) : IWorkspaceLearningPathStore
+    {
+        public string WorkspaceId => inner.WorkspaceId;
+        public TaskCompletionSource UpdateStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource ReleaseUpdate { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Task CreateLearningPathAsync(WorkspaceLearningPath path, CancellationToken cancellationToken = default) =>
+            inner.CreateLearningPathAsync(path, cancellationToken);
+        public Task<WorkspaceLearningPath?> GetLearningPathAsync(string pathId, CancellationToken cancellationToken = default) =>
+            inner.GetLearningPathAsync(pathId, cancellationToken);
+        public Task<IReadOnlyList<WorkspaceLearningPath>> ListLearningPathsAsync(CancellationToken cancellationToken = default) =>
+            inner.ListLearningPathsAsync(cancellationToken);
+        public async Task<bool> UpdateLearningPathAsync(WorkspaceLearningPath path, CancellationToken cancellationToken = default)
+        {
+            UpdateStarted.TrySetResult();
+            await ReleaseUpdate.Task;
+            throw new InvalidOperationException("Synthetic update failure after the originating activation ended.");
+        }
+    }
+
     private sealed class DelayedListStore(IWorkspaceLearningPathStore inner) : IWorkspaceLearningPathStore
     {
         private DelayedList? _nextList;
