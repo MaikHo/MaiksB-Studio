@@ -389,17 +389,17 @@ public sealed class LocalTextModelProviderTests
         Assert.Throws<ArgumentException>(() => duplicateProvider.GetRequiredService<TextModelProviderCatalog>());
     }
 
-    private static HttpResponseMessage Json(string json) => new(HttpStatusCode.OK)
+    internal static HttpResponseMessage Json(string json) => new(HttpStatusCode.OK)
     {
         Content = new StringContent(json, Encoding.UTF8, "application/json")
     };
 
-    private static HttpResponseMessage StreamResponse(string body) => new(HttpStatusCode.OK)
+    internal static HttpResponseMessage StreamResponse(string body) => new(HttpStatusCode.OK)
     {
         Content = new StringContent(body, Encoding.UTF8, "application/x-ndjson")
     };
 
-    private static HttpResponseMessage SseResponse(string body) => new(HttpStatusCode.OK)
+    internal static HttpResponseMessage SseResponse(string body) => new(HttpStatusCode.OK)
     {
         Content = new StringContent(body, Encoding.UTF8, "text/event-stream")
     };
@@ -411,7 +411,7 @@ public sealed class LocalTextModelProviderTests
         return result;
     }
 
-    private sealed class DelegateHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> callback) : HttpMessageHandler
+    internal sealed class DelegateHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> callback) : HttpMessageHandler
     {
         internal DelegateHandler(Func<HttpRequestMessage, Task<HttpResponseMessage>> callback)
             : this((request, _) => callback(request)) { }
