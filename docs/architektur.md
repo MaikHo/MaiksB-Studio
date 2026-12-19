@@ -4,6 +4,69 @@ Entschiedene Ausgangsarchitektur. Umsetzung und noch offene Plattformnachweise s
 
 Der lokale SQLite-Persistenzadapter ist in [Lokale Workspace-Persistenz](persistenz.md) beschrieben. Core `BookmarkOperations` bearbeitet minimale Referenzen über `IWorkspaceSession`; Infrastructure schreibt sie transaktional in die autoritative Workspace-Rolle, der Suchindex bleibt abgeleitet. `OpenBookmark` bleibt UI-unabhängig und delegiert die aktuelle Grant- und Dokumentprüfung an den vorhandenen `BrowseSourceDocuments`-Pfad; die FTS-Datei ist keine Wiederöffnungsautorität.
 
+### Ein gespeichertes Lesezeichen erneut öffnen
+
+Die Referenz enthält Workspace, Quelle, relativen Pfad und die beim Speichern gelesene Revision, aber keine fortdauernde Leseberechtigung. `BrowseSourceDocuments` (im Diagramm `Browse`) prüft Grants erneut, listet die Quelle ein zweites Mal, liest nur den eindeutigen Kandidaten und bildet nach erneutem Grantcheck aus dem Inhalt die geöffnete Identität. `OpenBookmark` (im Diagramm `OB`) vergleicht Workspace, Quelle, relativen Pfad und Revision mit dieser Identität. Ein eindeutiger Treffer aus einer unvollständigen ersten Liste darf weiterlaufen; fehlt der Pfad in einer vollständigen Liste, lautet das Ergebnis `Missing`, in einer unvollständigen `Unavailable`. FTS ist keine Wiederöffnungsautorität. Vor der Dokumentübergabe prüft das ViewModel aktuelle Auswahl, Workspace-Epoche, Ressourcenbesitz und aktive Operation.
+
+```mermaid
+%%{init: {"sequence": {"actorMargin": 20, "messageMargin": 18, "noteMargin": 5}}}%%
+sequenceDiagram
+    participant VM
+    participant OB
+    participant B as Browse
+    VM->>OB: Bookmark + Scope
+    OB->>B: Workspace, Quelle, Pfad
+    B-->>OB: Liste + Vollständigkeit
+    alt kein Treffer, komplett
+        OB-->>VM: Missing
+    else kein Treffer, unvollständig
+        OB-->>VM: Unavailable
+    else mehrere Treffer
+        OB-->>VM: Ambiguous
+    else ein Treffer
+        Note over OB: Auch unvollständig: weiter
+    end
+```
+
+```mermaid
+%%{init: {"sequence": {"actorMargin": 20, "messageMargin": 18, "noteMargin": 5}}}%%
+sequenceDiagram
+    participant B as Browse
+    participant G as Grant
+    participant FS as Files
+    B->>G: Grant prüfen
+    B->>FS: Quelle erneut listen
+    FS-->>B: Kandidat, kein Text
+    B->>G: Grant prüfen
+    B->>FS: Kandidat lesen
+    FS-->>B: Text
+    B->>G: Grant prüfen
+    Note over B: Text wird zur Identität
+```
+
+```mermaid
+%%{init: {"sequence": {"actorMargin": 20, "messageMargin": 18, "noteMargin": 5}}}%%
+sequenceDiagram
+    participant OB
+    participant VM
+    participant Doc as DocumentVM
+    Note over OB: Identität vergleichen
+    alt Identität ungültig
+        OB-->>VM: Unavailable
+    else Revision geändert
+        OB-->>VM: Changed
+    else identisch
+        OB-->>VM: Opened + Text
+        Note over VM: Auswahl, Epoche,<br/>Ressourcen, Operation prüfen
+        VM->>Doc: Text übernehmen
+    end
+    Note over OB,Doc: FTS bleibt außen vor
+```
+
+**Textalternative:** `BrowseSourceDocuments` prüft den Grant vor der ersten Liste und danach erneut. Ein eindeutiger Treffer darf auch bei unvollständiger Liste weitergehen; ein fehlender Pfad bedeutet `Missing` bei vollständiger und `Unavailable` bei unvollständiger Liste. Mehrere Treffer sind `Ambiguous`. Für den Treffer prüft der Use Case den Grant vor der zweiten Liste, unmittelbar vor dem Lesen und nach dem Lesen erneut. Er liefert den Inhalt und die daraus gebildete geöffnete Identität. `OpenBookmark` vergleicht Workspace, Quelle, Pfad und Revision mit der gespeicherten Referenz; FTS ist keine Autorität. Das ViewModel übergibt das Dokument nur, wenn Auswahl, Workspace-Epoche, Ressourcenbesitz und aktive Operation noch aktuell sind. Widerruf, geänderte Revision, Abbruch und unsichere Ergebnisse liefern keinen neuen Inhalt.
+
+Das Diagramm beschreibt die bestehende Wiederöffnungsstrecke aus [BookmarkViewModel](../src/MaiksB.Studio/ViewModels/BookmarkViewModel.cs), [OpenBookmark](../src/MaiksB.Studio.Core/Bookmarks/OpenBookmark.cs), [BrowseSourceDocuments](../src/MaiksB.Studio.Core/Sources/BrowseSourceDocuments.cs) und dem [MarkdownSourceBrowser](../src/MaiksB.Studio.Infrastructure/Sources/MarkdownSourceBrowser.cs). Es ist Dokumentation für Markdown-Renderer mit Mermaid-Unterstützung, kein ausführbarer Inhalt in B-Studio; der sichere lokale Renderer behandelt Mermaid als wörtlichen Code.
+
 Der UI-unabhängige Notizvertrag führt eine persistierte monoton steigende Zeilenrevision als Compare-and-Swap-Vorbedingung. Core übergibt den erwarteten Snapshot an `IWorkspaceNoteStore`; Infrastructure prüft und schreibt atomar in der gebundenen Workspace-Datei. UTC-Zeitstempel beschreiben Erstellungs-/Änderungszeit und werden nicht als eindeutige Revision missbraucht. Das Modell führt keine Historie und kennt weder SQLite noch UI.
 
 Issue #7 ergänzt derzeit ausschließlich eine isolierte synthetische Restoreprobe. Sie verwendet den internen read-only Schema-/Identitätsprüfer aus #6, kopiert in einen getrennten unmarkierten Testroot und nutzt weder `OpenWorkspace` noch `WorkspaceResourcesFactory`; kopierte Grants werden vor Indexarbeit deaktiviert. Ein neuer synthetischer Grant durchläuft den vorhandenen `ReconcileSource`-Use-Case. Es entsteht kein produktiver Restorepfad; Marker-/Workspace-ID-Politik und Live-Aktivierung bleiben offen.
