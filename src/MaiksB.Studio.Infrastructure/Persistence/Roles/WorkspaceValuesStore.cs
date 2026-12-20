@@ -43,7 +43,7 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
             }
             using var command = connection.CreateCommand(); command.Transaction = transaction;
             command.CommandText = "INSERT INTO workspace_values(key,value) VALUES($key,$value);";
-            command.Parameters.AddWithValue("$key", LearningLessonKey(lesson.PathId, lesson.Id));
+            command.Parameters.AddWithValue("$key", LearningLessonKey(lesson.Id));
             command.Parameters.AddWithValue("$value", JsonSerializer.Serialize(StoredLearningLesson.From(lesson)));
             command.ExecuteNonQuery();
             cancellationToken.ThrowIfCancellationRequested();
@@ -59,16 +59,11 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
             throw new ArgumentException("Ungültige Lektion-ID.", nameof(lessonId));
         cancellationToken.ThrowIfCancellationRequested();
         using var connection = database.Open(); using var command = connection.CreateCommand();
-        command.CommandText = "SELECT key,value FROM workspace_values WHERE substr(key,1,length($prefix))=$prefix ORDER BY key;";
-        command.Parameters.AddWithValue("$prefix", LearningLessonKeyPrefix);
-        using var reader = command.ExecuteReader();
-        while (reader.Read())
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var lesson = RestoreLesson(reader.GetString(0), reader.GetString(1));
-            if (string.Equals(lesson.Id, lessonId, StringComparison.Ordinal)) return lesson;
-        }
-        return null;
+        var key = LearningLessonKey(lessonId);
+        command.CommandText = "SELECT value FROM workspace_values WHERE key=$key;";
+        command.Parameters.AddWithValue("$key", key);
+        var json = command.ExecuteScalar() as string;
+        return json is null ? null : RestoreLesson(key, json);
     }
 
     internal IReadOnlyList<WorkspaceLearningLesson> ListLessons(string pathId, CancellationToken cancellationToken)
@@ -84,7 +79,7 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
             parent.Parameters.AddWithValue("$path", pathId);
             if (parent.ExecuteScalar() is null) throw new LearningPathNotFoundException();
         }
-        var prefix = LearningLessonKeyPrefix + pathId + ":";
+        var prefix = LearningLessonKeyPrefix;
         command.CommandText = "SELECT key,value FROM workspace_values WHERE substr(key,1,length($prefix))=$prefix ORDER BY key;";
         command.Parameters.AddWithValue("$prefix", prefix);
         using var reader = command.ExecuteReader();
@@ -92,24 +87,36 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
         while (reader.Read())
         {
             cancellationToken.ThrowIfCancellationRequested();
-            lessons.Add(RestoreLesson(reader.GetString(0), reader.GetString(1)));
+            // Validate all namespaced values before filtering so a corrupt lesson cannot masquerade as an empty list.
+            var lesson = RestoreLesson(reader.GetString(0), reader.GetString(1));
+            if (string.Equals(lesson.PathId, pathId, StringComparison.Ordinal)) lessons.Add(lesson);
         }
         return lessons.OrderBy(lesson => lesson.CreatedAtUtc.UtcTicks)
             .ThenBy(lesson => lesson.Id, StringComparer.Ordinal).ToArray();
     }
 
-    private static string LearningLessonKey(string pathId, string lessonId) =>
-        LearningLessonKeyPrefix + pathId + ":" + lessonId;
+    private static string LearningLessonKey(string lessonId) => LearningLessonKeyPrefix + lessonId;
 
     private static WorkspaceLearningLesson RestoreLesson(string key, string json)
     {
         try
         {
             using var document = JsonDocument.Parse(json);
-            if (document.RootElement.ValueKind != JsonValueKind.Object)
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object ||
+                !root.TryGetProperty(nameof(StoredLearningLesson.Id), out var idElement) ||
+                idElement.ValueKind != JsonValueKind.String ||
+                !root.TryGetProperty(nameof(StoredLearningLesson.PathId), out var pathIdElement) ||
+                pathIdElement.ValueKind != JsonValueKind.String ||
+                !root.TryGetProperty(nameof(StoredLearningLesson.Title), out var titleElement) ||
+                titleElement.ValueKind != JsonValueKind.String ||
+                !root.TryGetProperty(nameof(StoredLearningLesson.CreatedAtUtcTicks), out var ticksElement) ||
+                ticksElement.ValueKind != JsonValueKind.Number || !ticksElement.TryGetInt64(out _) ||
+                root.TryGetProperty(nameof(StoredLearningLesson.Text), out var textElement) &&
+                textElement.ValueKind is not (JsonValueKind.String or JsonValueKind.Null))
                 throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält eine ungültige Lektion.");
             var stored = JsonSerializer.Deserialize<StoredLearningLesson>(json);
-            if (stored is null || !string.Equals(key, LearningLessonKey(stored.PathId ?? "", stored.Id ?? ""), StringComparison.Ordinal) ||
+            if (stored is null || !string.Equals(key, LearningLessonKey(stored.Id ?? ""), StringComparison.Ordinal) ||
                 !WorkspaceLearningLesson.TryCreateStored(stored.Id ?? "", stored.PathId ?? "", stored.Title ?? "",
                     stored.Text, stored.CreatedAtUtcTicks, out var lesson))
                 throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält eine ungültige Lektion.");
