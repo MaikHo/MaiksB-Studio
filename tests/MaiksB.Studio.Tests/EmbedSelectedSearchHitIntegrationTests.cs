@@ -12,7 +12,8 @@ public sealed class EmbedSelectedSearchHitIntegrationTests
     [Trait("Suite", "Integration")]
     public async Task RealSyntheticWorkspaceSessionResolvesSelectedFileAndReturnsTransientProvenance()
     {
-        var dataRoot = Path.Combine(Path.GetTempPath(), "maiksb-embedding-tests", Guid.NewGuid().ToString("N"));
+        using var testRoot = new TemporaryDirectory();
+        var dataRoot = Path.Combine(testRoot.Path, "embedding-workspace-" + Guid.NewGuid().ToString("N"));
         var sourceRoot = Path.Combine(dataRoot, "synthetic-source");
         Directory.CreateDirectory(sourceRoot);
         const string relativePath = "selected.md";
@@ -62,7 +63,8 @@ public sealed class EmbedSelectedSearchHitIntegrationTests
     [Trait("Suite", "Integration")]
     public async Task RealWorkspaceOwnerRetirementWhileProviderIsPendingDiscardsLateVectors()
     {
-        var dataRoot = Path.Combine(Path.GetTempPath(), "maiksb-embedding-retirement-tests", Guid.NewGuid().ToString("N"));
+        using var testRoot = new TemporaryDirectory();
+        var dataRoot = Path.Combine(testRoot.Path, "embedding-retirement-workspace-" + Guid.NewGuid().ToString("N"));
         var sourceRoot = Path.Combine(dataRoot, "synthetic-source");
         Directory.CreateDirectory(sourceRoot);
         const string relativePath = "selected.md";
@@ -131,6 +133,35 @@ public sealed class EmbedSelectedSearchHitIntegrationTests
             IReadOnlyList<IReadOnlyList<float>> vectors = request.Inputs
                 .Select(_ => (IReadOnlyList<float>)new[] { 0f, 1f, 2f }).ToArray();
             return new EmbeddingModelResponse(request.ModelId, vectors);
+        }
+    }
+
+    private sealed class TemporaryDirectory : IDisposable
+    {
+        public string Path { get; }
+
+        public TemporaryDirectory()
+        {
+            var raw = System.IO.Path.Combine(System.IO.Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(raw);
+            Path = ResolveAliases(raw);
+        }
+
+        public void Dispose() => Directory.Delete(Path, recursive: true);
+
+        private static string ResolveAliases(string path)
+        {
+            var full = System.IO.Path.GetFullPath(path);
+            var current = System.IO.Path.GetPathRoot(full)!;
+            foreach (var part in System.IO.Path.GetRelativePath(current, full)
+                         .Split(System.IO.Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+            {
+                current = System.IO.Path.Combine(current, part);
+                var info = new DirectoryInfo(current);
+                if (info.Exists && info.ResolveLinkTarget(returnFinalTarget: true) is { } target)
+                    current = target.FullName;
+            }
+            return current;
         }
     }
 }
