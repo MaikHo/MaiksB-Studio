@@ -109,6 +109,7 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
     private string _measureNameDraft = string.Empty, _measureValueDraft = string.Empty, _measureUnitDraft = string.Empty;
     private string _measureStatus = string.Empty;
     private int _measureRevision;
+    private int _measureSelectionGeneration;
     private ResearchExperimentMeasure[]? _measureBaseline;
     private string? _measureBaselineExperimentId;
     private readonly ObservableCollection<ResearchExperimentMeasureChoice> _measureChoices = [];
@@ -211,6 +212,7 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
         {
             if (value < 0) value = null;
             if (_selectedMeasureIndex == value) return;
+            _measureSelectionGeneration++;
             this.RaiseAndSetIfChanged(ref _selectedMeasureIndex, value);
             var measure = SelectedExperiment is { } experiment && value is { } index && index >= 0 && index < experiment.Measures.Count
                 ? experiment.Measures[index] : null;
@@ -248,6 +250,7 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
 
     private void ResetMeasureEditor(bool clearStatus)
     {
+        _measureSelectionGeneration++;
         _measureRevision++;
         _selectedMeasureIndex = null;
         _measureBaseline = null;
@@ -769,12 +772,14 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
         var measure = new ResearchExperimentMeasure(MeasureNameDraft, MeasureValueDraft,
             string.IsNullOrEmpty(MeasureUnitDraft) ? null : MeasureUnitDraft);
         var revision = _measureRevision;
+        var selectionGeneration = _measureSelectionGeneration;
         return RunSaveAsync(token,
             (id, ct) => _operations.UpdateMeasureAsync(_workspaceId, _store, id, index, expected, measure, ct),
             updated => updated.Measures.Count == expected.Length && updated.Measures[index] == measure &&
                 updated.Measures.Where((_, position) => position != index).SequenceEqual(expected.Where((_, position) => position != index)),
             success =>
             {
+                if (selectionGeneration != _measureSelectionGeneration || !ReferenceEquals(SelectedItem, row)) return;
                 if (revision != _measureRevision)
                 {
                     if (success == false || SelectedExperiment is { } current && !expected.SequenceEqual(current.Measures))
@@ -791,12 +796,14 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
                 }
                 else if (success == false) MarkMeasureConflict();
                 else MeasureStatus = string.Empty;
-            }, allowMeasureSnapshotChange: true);
+            }, preserveMeasureSelection: () => selectionGeneration == _measureSelectionGeneration &&
+                ReferenceEquals(SelectedItem, row) && SelectedMeasureIndex == index);
     }
 
     private async Task RunSaveAsync(CancellationToken commandToken,
         Func<string, CancellationToken, Task<ResearchExperimentWriteResult>> save,
-        Func<ResearchExperiment, bool> confirmsDraft, Action<bool?> feedback, bool allowMeasureSnapshotChange = false)
+        Func<ResearchExperiment, bool> confirmsDraft, Action<bool?> feedback,
+        Func<bool>? preserveMeasureSelection = null)
     {
         var generation = Volatile.Read(ref _activation);
         if (SelectedItem is not { } row) return;
@@ -820,7 +827,7 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
 
                 row.Apply(updated);
                 if (!ReferenceEquals(SelectedItem, row)) return;
-                if (!allowMeasureSnapshotChange && _measureBaseline is not null && _measureBaselineExperimentId == updated.Id &&
+                if (!(preserveMeasureSelection?.Invoke() ?? false) && _measureBaseline is not null && _measureBaselineExperimentId == updated.Id &&
                     !_measureBaseline.SequenceEqual(updated.Measures))
                     MarkMeasureConflict();
                 this.RaisePropertyChanged(nameof(SelectedExperiment));

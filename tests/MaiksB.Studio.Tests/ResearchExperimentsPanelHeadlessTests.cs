@@ -153,6 +153,7 @@ public sealed class ResearchExperimentsPanelHeadlessTests
             Dispatcher.UIThread.RunJobs();
             var release = new TaskCompletionSource<ResearchExperiment?>(TaskCreationOptions.RunContinuationsAsynchronously);
             store.MeasureUpdate = (_, _, _, _) => release.Task;
+            await WaitForAsync(() => view.FindControl<Button>("ResearchExperimentSaveMeasureButton")!.IsEnabled);
             var save = WaitForCommandFinish(vm.SaveMeasureCommand);
             Click(window, view.FindControl<Button>("ResearchExperimentSaveMeasureButton")!);
             await WaitForAsync(() => vm.IsBusy);
@@ -170,6 +171,86 @@ public sealed class ResearchExperimentsPanelHeadlessTests
             Assert.Same(vm.Experiments[1], vm.SelectedItem);
             Assert.Empty(vm.MeasureNameDraft);
             Assert.Empty(vm.MeasureStatus);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task LateMeasureRejectionForADoesNotAffectB()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var id = WorkspaceId.Create();
+        var store = new WritableResearchStore(id.Value);
+        var first = Create(ResearchExperimentKind.Measurement, "A");
+        var second = Create(ResearchExperimentKind.Measurement, "B");
+        await store.CreateResearchExperimentAsync(first); await store.CreateResearchExperimentAsync(second);
+        var vm = new ResearchExperimentsViewModel(id, store, UiLanguage.English);
+        var view = new ResearchExperimentsView { DataContext = vm };
+        var window = new Window { Content = view, Width = 900, Height = 900 };
+        var loaded = WaitForCommandFinish(vm.RefreshCommand); window.Show(); await loaded;
+        try
+        {
+            var list = view.FindControl<ListBox>("ResearchExperimentsList")!;
+            Click(window, await FindListItemAsync(window, list, 0));
+            view.FindControl<ComboBox>("ResearchExperimentMeasureSelector")!.SelectedIndex = 0;
+            view.FindControl<TextBox>("ResearchExperimentMeasureValueDraft")!.Text = "pending A";
+            Dispatcher.UIThread.RunJobs();
+            var release = new TaskCompletionSource<ResearchExperiment?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            store.MeasureUpdate = (_, _, _, _) => release.Task;
+            await WaitForAsync(() => view.FindControl<Button>("ResearchExperimentSaveMeasureButton")!.IsEnabled);
+            var save = WaitForCommandFinish(vm.SaveMeasureCommand);
+            Click(window, view.FindControl<Button>("ResearchExperimentSaveMeasureButton")!);
+            await WaitForAsync(() => vm.IsBusy);
+
+            vm.SelectedItem = vm.Experiments[1];
+            view.FindControl<ComboBox>("ResearchExperimentMeasureSelector")!.SelectedIndex = 0;
+            view.FindControl<TextBox>("ResearchExperimentMeasureValueDraft")!.Text = "pending B";
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("pending B", vm.MeasureValueDraft);
+
+            release.SetResult(null);
+            await save;
+            await WaitForAsync(() => !vm.IsBusy);
+            Assert.Same(vm.Experiments[1], vm.SelectedItem);
+            Assert.Equal(0, vm.SelectedMeasureIndex);
+            Assert.Equal("pending B", vm.MeasureValueDraft);
+            Assert.Empty(vm.MeasureStatus);
+            Assert.True(vm.CanSaveMeasure);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task DelayedMeasureRejectionStillReportsConflictForTheSameSelection()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var id = WorkspaceId.Create();
+        var store = new WritableResearchStore(id.Value);
+        var experiment = Create(ResearchExperimentKind.Measurement, "A");
+        await store.CreateResearchExperimentAsync(experiment);
+        var vm = new ResearchExperimentsViewModel(id, store, UiLanguage.English);
+        var view = new ResearchExperimentsView { DataContext = vm };
+        var window = new Window { Content = view, Width = 900, Height = 900 };
+        var loaded = WaitForCommandFinish(vm.RefreshCommand); window.Show(); await loaded;
+        try
+        {
+            Click(window, await FindListItemAsync(window, view.FindControl<ListBox>("ResearchExperimentsList")!, 0));
+            view.FindControl<ComboBox>("ResearchExperimentMeasureSelector")!.SelectedIndex = 0;
+            view.FindControl<TextBox>("ResearchExperimentMeasureValueDraft")!.Text = "draft A";
+            Dispatcher.UIThread.RunJobs();
+            var release = new TaskCompletionSource<ResearchExperiment?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            store.MeasureUpdate = (_, _, _, _) => release.Task;
+            var save = WaitForCommandFinish(vm.SaveMeasureCommand);
+            Click(window, view.FindControl<Button>("ResearchExperimentSaveMeasureButton")!);
+            await WaitForAsync(() => vm.IsBusy);
+            release.SetResult(null);
+            await save;
+            Assert.Same(vm.Experiments[0], vm.SelectedItem);
+            Assert.Equal(vm.Copy.MeasureConflict, vm.MeasureStatus);
+            Assert.Null(vm.SelectedMeasureIndex);
+            Assert.Equal("draft A", vm.MeasureValueDraft);
         }
         finally { window.Close(); }
     }
