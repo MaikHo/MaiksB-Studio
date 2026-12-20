@@ -19,7 +19,122 @@ internal sealed class WorkspaceWriteSession(Action<string, string> set)
 internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
 {
     private const string ResearchExperimentKeyPrefix = "research.experiment.v1:";
+    private const string LearningLessonKeyPrefix = "learning.lesson.v1:";
     private static readonly JsonSerializerOptions ResearchJsonOptions = new(JsonSerializerDefaults.General);
+
+    internal Task CreateLessonAsync(WorkspaceLearningLesson lesson, CancellationToken cancellationToken) => Task.Run(() =>
+    {
+        ArgumentNullException.ThrowIfNull(lesson);
+        if (!WorkspaceLearningLesson.TryCreateStored(lesson.Id, lesson.PathId, lesson.Title, lesson.Text,
+                lesson.CreatedAtUtc.UtcTicks, out _))
+            throw new ArgumentException("Ungültige Lektion.", nameof(lesson));
+        cancellationToken.ThrowIfCancellationRequested();
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        try
+        {
+            using (var parent = connection.CreateCommand())
+            {
+                parent.Transaction = transaction;
+                parent.CommandText = "SELECT 1 FROM learning_paths WHERE path_id=$path LIMIT 1;";
+                parent.Parameters.AddWithValue("$path", lesson.PathId);
+                if (parent.ExecuteScalar() is null)
+                    throw new LearningPathNotFoundException();
+            }
+            using var command = connection.CreateCommand(); command.Transaction = transaction;
+            command.CommandText = "INSERT INTO workspace_values(key,value) VALUES($key,$value);";
+            command.Parameters.AddWithValue("$key", LearningLessonKey(lesson.PathId, lesson.Id));
+            command.Parameters.AddWithValue("$value", JsonSerializer.Serialize(StoredLearningLesson.From(lesson)));
+            command.ExecuteNonQuery();
+            cancellationToken.ThrowIfCancellationRequested();
+            transaction.Commit();
+        }
+        catch { transaction.Rollback(); throw; }
+    }, cancellationToken);
+
+    internal WorkspaceLearningLesson? GetLesson(string lessonId, CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParseExact(lessonId, "N", out var parsed) ||
+            !string.Equals(parsed.ToString("N"), lessonId, StringComparison.Ordinal))
+            throw new ArgumentException("Ungültige Lektion-ID.", nameof(lessonId));
+        cancellationToken.ThrowIfCancellationRequested();
+        using var connection = database.Open(); using var command = connection.CreateCommand();
+        command.CommandText = "SELECT key,value FROM workspace_values WHERE substr(key,1,length($prefix))=$prefix ORDER BY key;";
+        command.Parameters.AddWithValue("$prefix", LearningLessonKeyPrefix);
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var lesson = RestoreLesson(reader.GetString(0), reader.GetString(1));
+            if (string.Equals(lesson.Id, lessonId, StringComparison.Ordinal)) return lesson;
+        }
+        return null;
+    }
+
+    internal IReadOnlyList<WorkspaceLearningLesson> ListLessons(string pathId, CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParseExact(pathId, "N", out var parsed) ||
+            !string.Equals(parsed.ToString("N"), pathId, StringComparison.Ordinal))
+            throw new ArgumentException("Ungültige Lernpfad-ID.", nameof(pathId));
+        cancellationToken.ThrowIfCancellationRequested();
+        using var connection = database.Open(); using var command = connection.CreateCommand();
+        using (var parent = connection.CreateCommand())
+        {
+            parent.CommandText = "SELECT 1 FROM learning_paths WHERE path_id=$path LIMIT 1;";
+            parent.Parameters.AddWithValue("$path", pathId);
+            if (parent.ExecuteScalar() is null) throw new LearningPathNotFoundException();
+        }
+        var prefix = LearningLessonKeyPrefix + pathId + ":";
+        command.CommandText = "SELECT key,value FROM workspace_values WHERE substr(key,1,length($prefix))=$prefix ORDER BY key;";
+        command.Parameters.AddWithValue("$prefix", prefix);
+        using var reader = command.ExecuteReader();
+        var lessons = new List<WorkspaceLearningLesson>();
+        while (reader.Read())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            lessons.Add(RestoreLesson(reader.GetString(0), reader.GetString(1)));
+        }
+        return lessons.OrderBy(lesson => lesson.CreatedAtUtc.UtcTicks)
+            .ThenBy(lesson => lesson.Id, StringComparer.Ordinal).ToArray();
+    }
+
+    private static string LearningLessonKey(string pathId, string lessonId) =>
+        LearningLessonKeyPrefix + pathId + ":" + lessonId;
+
+    private static WorkspaceLearningLesson RestoreLesson(string key, string json)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            if (document.RootElement.ValueKind != JsonValueKind.Object)
+                throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält eine ungültige Lektion.");
+            var stored = JsonSerializer.Deserialize<StoredLearningLesson>(json);
+            if (stored is null || !string.Equals(key, LearningLessonKey(stored.PathId ?? "", stored.Id ?? ""), StringComparison.Ordinal) ||
+                !WorkspaceLearningLesson.TryCreateStored(stored.Id ?? "", stored.PathId ?? "", stored.Title ?? "",
+                    stored.Text, stored.CreatedAtUtcTicks, out var lesson))
+                throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält eine ungültige Lektion.");
+            return lesson!;
+        }
+        catch (JsonException exception)
+        {
+            throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält eine ungültige Lektion.", exception);
+        }
+    }
+
+    private sealed class StoredLearningLesson
+    {
+        public string? Id { get; set; }
+        public string? PathId { get; set; }
+        public string? Title { get; set; }
+        public string? Text { get; set; }
+        public long CreatedAtUtcTicks { get; set; }
+
+        internal static StoredLearningLesson From(WorkspaceLearningLesson lesson) => new()
+        {
+            Id = lesson.Id, PathId = lesson.PathId, Title = lesson.Title, Text = lesson.Text,
+            CreatedAtUtcTicks = lesson.CreatedAtUtc.UtcTicks
+        };
+    }
 
     internal Task CreateResearchExperimentAsync(ResearchExperiment experiment, CancellationToken cancellationToken) => Task.Run(() =>
     {
