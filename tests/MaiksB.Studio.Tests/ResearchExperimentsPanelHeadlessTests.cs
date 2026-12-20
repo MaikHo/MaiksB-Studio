@@ -279,10 +279,12 @@ public sealed class ResearchExperimentsPanelHeadlessTests
         var original = Create(ResearchExperimentKind.Example, "A");
         await store.CreateResearchExperimentAsync(original);
         var vm = new ResearchExperimentsViewModel(id, store);
-        var view = new ResearchExperimentsView { DataContext = vm };
+        var view = new ResearchExperimentsView();
         var window = new Window { Content = view, Width = 900, Height = 900 };
-        var loaded = WaitForCommandFinish(vm.RefreshCommand);
         window.Show();
+        Dispatcher.UIThread.RunJobs();
+        var loaded = WaitForCommandFinish(vm.RefreshCommand);
+        view.DataContext = vm;
         try
         {
             await loaded;
@@ -299,7 +301,7 @@ public sealed class ResearchExperimentsPanelHeadlessTests
                 {
                     Click(window, save);
                     await WaitForAsync(() => vm.IsBusy);
-                    view.DataContext = null;
+                    window.Content = null;
                     await WaitForAsync(() => !vm.IsActive);
                     var otherId = WorkspaceId.Create();
                     var other = new WritableResearchStore(otherId.Value);
@@ -307,6 +309,7 @@ public sealed class ResearchExperimentsPanelHeadlessTests
                     var active = replaceWorkspace ? new ResearchExperimentsViewModel(otherId, other) : vm;
                     refresh = WaitForCommandFinish(active.RefreshCommand);
                     view.DataContext = active;
+                    window.Content = view;
                     await WaitForAsync(() => active.IsActive);
                     Assert.True(ResearchExperiment.TryRestore(original.Id, original.Kind, original.Question, original.Setup,
                         original.SoftwareVersion, "submitted data", original.ReproductionSteps,
