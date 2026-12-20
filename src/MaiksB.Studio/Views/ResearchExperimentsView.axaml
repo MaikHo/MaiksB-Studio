@@ -107,6 +107,13 @@
                 Command="{Binding SaveSetupCommand}" IsEnabled="{Binding CanSaveSetup}"
                 AutomationProperties.Name="{Binding Copy.SaveSetup}" />
         <TextBlock x:Name="ResearchExperimentSetupStatus" Text="{Binding SetupStatus}" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding Copy.EditReproductionSteps}" FontWeight="Bold" />
+        <TextBox x:Name="ResearchExperimentReproductionStepsDraft" Text="{Binding ReproductionStepsDraft, Mode=TwoWay}"
+                 AcceptsReturn="True" TextWrapping="Wrap" AutomationProperties.Name="{Binding Copy.EditReproductionSteps}" />
+        <Button x:Name="ResearchExperimentSaveReproductionStepsButton" Content="{Binding Copy.SaveReproductionSteps}"
+                Command="{Binding SaveReproductionStepsCommand}" IsEnabled="{Binding CanSaveReproductionSteps}"
+                AutomationProperties.Name="{Binding Copy.SaveReproductionSteps}" />
+        <TextBlock x:Name="ResearchExperimentReproductionStepsStatus" Text="{Binding ReproductionStepsStatus}" TextWrapping="Wrap" />
         <TextBlock Text="{Binding Copy.SoftwareVersion}" FontWeight="Bold" />
         <TextBlock x:Name="ResearchExperimentSoftwareVersion" Text="{Binding SelectedExperiment.SoftwareVersion}" TextWrapping="Wrap" />
         <TextBlock Text="{Binding Copy.DataVersion}" FontWeight="Bold" />

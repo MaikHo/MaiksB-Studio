@@ -106,6 +106,31 @@ public sealed class ResearchExperimentQuestionPersistenceTests
             Assert.True(JsonNode.DeepEquals(expected, JsonNode.Parse(ReadStoredJson(afterVersions.WorkspaceFilePath, target.Id))));
             Assert.Equal(otherJson, ReadStoredJson(afterVersions.WorkspaceFilePath, other.Id));
 
+            var beforeSteps = ReadStoredJson(afterVersions.WorkspaceFilePath, target.Id);
+            Assert.Equal(ResearchExperimentOperationStatus.WorkspaceMismatch,
+                (await operations.UpdateReproductionStepsAsync(otherWorkspaceId, capability, target.Id, ["wrong workspace"])).Status);
+            Assert.Equal(ResearchExperimentOperationStatus.NotFound,
+                (await operations.UpdateReproductionStepsAsync(workspaceId, capability, "missing", ["missing"])).Status);
+            Assert.Equal(ResearchExperimentOperationStatus.InvalidReproductionSteps,
+                (await operations.UpdateReproductionStepsAsync(workspaceId, capability, target.Id, [])).Status);
+            Assert.Equal(ResearchExperimentOperationStatus.InvalidReproductionSteps,
+                (await operations.UpdateReproductionStepsAsync(workspaceId, capability, target.Id, ["one", " "])).Status);
+            Assert.Equal(beforeSteps, ReadStoredJson(afterVersions.WorkspaceFilePath, target.Id));
+            await Assert.ThrowsAsync<ArgumentException>(() =>
+                capability.UpdateResearchExperimentReproductionStepsAsync(target.Id, ["one", " "]));
+            Assert.Equal(beforeSteps, ReadStoredJson(afterVersions.WorkspaceFilePath, target.Id));
+
+            var stepChange = await operations.UpdateReproductionStepsAsync(workspaceId, capability, target.Id,
+                ["repeat", "second", "repeat"]);
+            Assert.Equal(ResearchExperimentOperationStatus.Completed, stepChange.Status);
+            Assert.Equal(["repeat", "second", "repeat"], stepChange.Experiment!.ReproductionSteps);
+            expected["ReproductionSteps"] = System.Text.Json.JsonSerializer.SerializeToNode(new[] { "repeat", "second", "repeat" });
+            var afterStepsStore = await WorkspaceStore.OpenAsync(root, workspaceId);
+            var reopenedSteps = Assert.IsType<ResearchExperiment>(await afterStepsStore.GetResearchExperimentAsync(target.Id));
+            Assert.Equal(["repeat", "second", "repeat"], reopenedSteps.ReproductionSteps);
+            Assert.True(JsonNode.DeepEquals(expected, JsonNode.Parse(ReadStoredJson(afterStepsStore.WorkspaceFilePath, target.Id))));
+            Assert.Equal(otherJson, ReadStoredJson(afterStepsStore.WorkspaceFilePath, other.Id));
+
             SetStoredJson(store.WorkspaceFilePath, target.Id, "{");
             await Assert.ThrowsAsync<WorkspaceDatabaseException>(() =>
                 capability.UpdateResearchExperimentQuestionAsync(target.Id, "should not be written"));

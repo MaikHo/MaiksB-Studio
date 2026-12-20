@@ -80,6 +80,10 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
     private string _setupStatus = string.Empty;
     private int _setupVersion;
     private bool _setupEditedSinceSelection;
+    private string _reproductionStepsDraft = string.Empty;
+    private string _reproductionStepsStatus = string.Empty;
+    private int _reproductionStepsVersion;
+    private bool _reproductionStepsEditedSinceSelection;
     private string _softwareVersionDraft = string.Empty;
     private string _dataVersionDraft = string.Empty;
     private string _versionsStatus = string.Empty;
@@ -102,6 +106,7 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
         RefreshCommand = ReactiveCommand.CreateFromTask(RunRefreshAsync, this.WhenAnyValue(owner => owner.CanRefresh));
         SaveQuestionCommand = ReactiveCommand.CreateFromTask(RunSaveQuestionAsync, this.WhenAnyValue(owner => owner.CanSaveQuestion));
         SaveSetupCommand = ReactiveCommand.CreateFromTask(RunSaveSetupAsync, this.WhenAnyValue(owner => owner.CanSaveSetup));
+        SaveReproductionStepsCommand = ReactiveCommand.CreateFromTask(RunSaveReproductionStepsAsync, this.WhenAnyValue(owner => owner.CanSaveReproductionSteps));
         SaveVersionsCommand = ReactiveCommand.CreateFromTask(RunSaveVersionsAsync, this.WhenAnyValue(owner => owner.CanSaveVersions));
         CreateCommand = ReactiveCommand.CreateFromTask(RunCreateAsync, this.WhenAnyValue(owner => owner.CanCreate));
         UseCurrentDraftCommand = ReactiveCommand.Create(UseCurrentDraft, this.WhenAnyValue(owner => owner.CanUseCurrentDraft));
@@ -116,6 +121,7 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
             this.RaisePropertyChanged(nameof(IsActive));
             this.RaisePropertyChanged(nameof(CanSaveQuestion));
             this.RaisePropertyChanged(nameof(CanSaveSetup));
+            this.RaisePropertyChanged(nameof(CanSaveReproductionSteps));
             this.RaisePropertyChanged(nameof(CanSaveVersions));
             this.RaisePropertyChanged(nameof(CanRefresh));
             this.RaisePropertyChanged(nameof(CanCreate));
@@ -135,6 +141,7 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
                 this.RaisePropertyChanged(nameof(IsActive));
                 this.RaisePropertyChanged(nameof(CanSaveQuestion));
                 this.RaisePropertyChanged(nameof(CanSaveSetup));
+                this.RaisePropertyChanged(nameof(CanSaveReproductionSteps));
                 this.RaisePropertyChanged(nameof(CanSaveVersions));
                 this.RaisePropertyChanged(nameof(CanRefresh));
                 this.RaisePropertyChanged(nameof(CanCreate));
@@ -275,6 +282,38 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
         this.RaisePropertyChanged(nameof(CanSaveSetup));
     }
 
+    /// <summary>One reproduction step per line for the current selection.</summary>
+    public string ReproductionStepsDraft
+    {
+        get => _reproductionStepsDraft;
+        set
+        {
+            if (_reproductionStepsDraft == value) return;
+            _reproductionStepsEditedSinceSelection = true;
+            this.RaiseAndSetIfChanged(ref _reproductionStepsDraft, value);
+            _reproductionStepsVersion++;
+            ReproductionStepsStatus = string.Empty;
+            this.RaisePropertyChanged(nameof(CanSaveReproductionSteps));
+        }
+    }
+    /// <summary>Localized save feedback for reproduction steps.</summary>
+    public string ReproductionStepsStatus
+    {
+        get => _reproductionStepsStatus;
+        private set => this.RaiseAndSetIfChanged(ref _reproductionStepsStatus, value);
+    }
+    /// <summary>Only a nonempty changed list in the active workspace can be saved.</summary>
+    public bool CanSaveReproductionSteps => IsActive && !IsBusy && HasMatchingWorkspace && SelectedExperiment is { } selected &&
+        TryParseReproductionSteps(ReproductionStepsDraft, out var steps) && !steps.SequenceEqual(selected.ReproductionSteps);
+    /// <summary>Explicitly saves the ordered reproduction steps for the selected experiment.</summary>
+    public ReactiveCommand<Unit, Unit> SaveReproductionStepsCommand { get; }
+
+    private static bool TryParseReproductionSteps(string text, out string[] steps)
+    {
+        steps = text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').Split('\n', StringSplitOptions.None);
+        return steps.Length > 0 && steps.All(step => !string.IsNullOrWhiteSpace(step));
+    }
+
     /// <summary>Unsaved software version for the selected experiment.</summary>
     public string SoftwareVersionDraft
     {
@@ -385,6 +424,12 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
             _setupDraft = value?.Experiment.Setup ?? string.Empty;
             this.RaisePropertyChanged(nameof(SetupDraft));
             ResetSetupFeedback();
+            _reproductionStepsEditedSinceSelection = false;
+            _reproductionStepsDraft = value is null ? string.Empty : string.Join("\n", value.Experiment.ReproductionSteps);
+            this.RaisePropertyChanged(nameof(ReproductionStepsDraft));
+            _reproductionStepsVersion++;
+            ReproductionStepsStatus = string.Empty;
+            this.RaisePropertyChanged(nameof(CanSaveReproductionSteps));
             _softwareEditedSinceSelection = _dataEditedSinceSelection = false;
             _softwareVersionDraft = value?.Experiment.SoftwareVersion ?? string.Empty;
             _dataVersionDraft = value?.Experiment.DataVersion ?? string.Empty;
@@ -502,6 +547,20 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
             });
     }
 
+    private Task RunSaveReproductionStepsAsync(CancellationToken token)
+    {
+        if (!CanSaveReproductionSteps || !TryParseReproductionSteps(ReproductionStepsDraft, out var steps)) return Task.CompletedTask;
+        var revision = _reproductionStepsVersion;
+        return RunSaveAsync(token,
+            (id, ct) => _operations.UpdateReproductionStepsAsync(_workspaceId, _store, id, steps, ct),
+            updated => updated.ReproductionSteps.SequenceEqual(steps),
+            success =>
+            {
+                if (revision == _reproductionStepsVersion)
+                    ReproductionStepsStatus = success switch { true => Copy.ReproductionStepsSaved, false => Copy.ReproductionStepsFailure, null => string.Empty };
+            });
+    }
+
     private Task RunSaveVersionsAsync(CancellationToken token)
     {
         if (!CanSaveVersions) return Task.CompletedTask;
@@ -548,6 +607,8 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
                 // Returning to this row reloads its old snapshot. Only follow the save if no new input followed.
                 if (!_setupEditedSinceSelection)
                     this.RaiseAndSetIfChanged(ref _setupDraft, updated.Setup, nameof(SetupDraft));
+                if (!_reproductionStepsEditedSinceSelection)
+                    this.RaiseAndSetIfChanged(ref _reproductionStepsDraft, string.Join("\n", updated.ReproductionSteps), nameof(ReproductionStepsDraft));
                 if (!_questionEditedSinceSelection)
                     this.RaiseAndSetIfChanged(ref _questionDraft, updated.Question, nameof(QuestionDraft));
                 if (!_softwareEditedSinceSelection)
@@ -846,6 +907,7 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
         this.RaisePropertyChanged(nameof(IsBusy));
         this.RaisePropertyChanged(nameof(CanSaveQuestion));
         this.RaisePropertyChanged(nameof(CanSaveSetup));
+        this.RaisePropertyChanged(nameof(CanSaveReproductionSteps));
         this.RaisePropertyChanged(nameof(CanSaveVersions));
         this.RaisePropertyChanged(nameof(CanRefresh));
         this.RaisePropertyChanged(nameof(CanCreate));

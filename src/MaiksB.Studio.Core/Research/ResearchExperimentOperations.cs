@@ -107,6 +107,25 @@ public sealed class ResearchExperimentOperations
             : ResearchExperimentOperationStatus.Completed, experiment);
     }
 
+    /// <summary>Changes ordered reproduction steps through the selected workspace capability.</summary>
+    public async Task<ResearchExperimentWriteResult> UpdateReproductionStepsAsync(WorkspaceId selectedWorkspace,
+        IWorkspaceResearchExperimentStore store, string experimentId, IReadOnlyList<string> reproductionSteps,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        ArgumentNullException.ThrowIfNull(store);
+        if (!Matches(selectedWorkspace, store))
+            return new ResearchExperimentWriteResult(ResearchExperimentOperationStatus.WorkspaceMismatch, null);
+        if (reproductionSteps is null || reproductionSteps.Count == 0 || reproductionSteps.Any(string.IsNullOrWhiteSpace))
+            return new ResearchExperimentWriteResult(ResearchExperimentOperationStatus.InvalidReproductionSteps, null);
+        cancellationToken.ThrowIfCancellationRequested();
+        var experiment = await store.UpdateResearchExperimentReproductionStepsAsync(experimentId, reproductionSteps, cancellationToken)
+            .ConfigureAwait(false);
+        return new ResearchExperimentWriteResult(experiment is null
+            ? ResearchExperimentOperationStatus.NotFound
+            : ResearchExperimentOperationStatus.Completed, experiment);
+    }
+
     private static bool Matches(WorkspaceId selectedWorkspace, IWorkspaceResearchExperimentStore store) =>
         !string.IsNullOrEmpty(selectedWorkspace.Value) &&
         string.Equals(selectedWorkspace.Value, store.WorkspaceId, StringComparison.Ordinal);
@@ -138,5 +157,7 @@ public enum ResearchExperimentOperationStatus
     /// <summary>The setup is empty or whitespace.</summary>
     InvalidSetup,
     /// <summary>At least one version is empty or whitespace.</summary>
-    InvalidVersions
+    InvalidVersions,
+    /// <summary>The ordered reproduction steps are empty or contain an empty entry.</summary>
+    InvalidReproductionSteps
 }

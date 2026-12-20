@@ -338,6 +338,17 @@ public sealed class ResearchExperimentTests
             Entries[experimentId] = updated!;
             return Task.FromResult(updated);
         }
+        public Task<ResearchExperiment?> UpdateResearchExperimentReproductionStepsAsync(string experimentId,
+            IReadOnlyList<string> reproductionSteps, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!Entries.TryGetValue(experimentId, out var current)) return Task.FromResult<ResearchExperiment?>(null);
+            if (!ResearchExperiment.TryRestore(current.Id, current.Kind, current.Question, current.Setup,
+                    current.SoftwareVersion, current.DataVersion, reproductionSteps, current.SourceReferences,
+                    current.Measures, out var updated)) throw new ArgumentException("Invalid reproduction steps", nameof(reproductionSteps));
+            Entries[experimentId] = updated!;
+            return Task.FromResult(updated);
+        }
 
         public Task<ResearchExperiment?> GetResearchExperimentAsync(string experimentId,
             CancellationToken cancellationToken = default)
