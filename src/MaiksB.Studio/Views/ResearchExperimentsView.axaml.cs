@@ -1,6 +1,8 @@
 using Avalonia.Markup.Xaml;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.VisualTree;
 using Avalonia.ReactiveUI;
 using MaiksB.Studio.ViewModels;
 using ReactiveUI;
@@ -19,10 +21,14 @@ public sealed partial class ResearchExperimentsView : ReactiveUserControl<Resear
         AvaloniaXamlLoader.Load(this);
         ClipboardWriter = SetClipboardTextAsync;
         var list = this.FindControl<ListBox>("ResearchExperimentsList")!;
-        list.PointerPressed += (_, _) => ViewModel?.MarkSelectionExplicitly();
+        list.PointerPressed += (_, args) =>
+        {
+            if (IsInsideListItem(args.Source as Visual, list)) ViewModel?.MarkSelectionExplicitly();
+        };
         list.KeyDown += (_, args) =>
         {
-            if (args.Key is Key.Up or Key.Down or Key.Home or Key.End or Key.Enter or Key.Space)
+            if ((args.Key is Key.Up or Key.Down or Key.Home or Key.End or Key.Enter or Key.Space) &&
+                IsInsideListItem(args.Source as Visual, list))
                 ViewModel?.MarkSelectionExplicitly();
         };
         this.WhenAnyValue(view => view.ViewModel).Where(viewModel => viewModel is not null)
@@ -40,6 +46,16 @@ public sealed partial class ResearchExperimentsView : ReactiveUserControl<Resear
                     catch (Exception) { context.SetOutput(false); }
                 }).DisposeWith(disposables);
         });
+    }
+
+    private static bool IsInsideListItem(Visual? visual, ListBox list)
+    {
+        while (visual is not null && !ReferenceEquals(visual, list))
+        {
+            if (visual is ListBoxItem) return true;
+            visual = visual.GetVisualParent();
+        }
+        return false;
     }
 
     private async Task<bool> SetClipboardTextAsync(string text)

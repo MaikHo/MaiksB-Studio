@@ -326,8 +326,7 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
             var result = await _operations.GetAsync(_workspaceId, _store, row.Experiment.Id, linked.Token).ConfigureAwait(false);
             await DispatchAsync(() =>
             {
-                if (!IsCurrent(generation) || exportGeneration != Volatile.Read(ref _exportGeneration) ||
-                    !ReferenceEquals(SelectedItem, row) || ExportFormat != format) return;
+                if (!IsCurrentExport(generation, exportGeneration, row, format)) return;
                 if (result.Status != ResearchExperimentOperationStatus.Completed || result.Experiment is null ||
                     !string.Equals(result.Experiment.Id, row.Experiment.Id, StringComparison.Ordinal) || !HasMatchingWorkspace)
                 { SetExportStatus(Copy.ExportUnavailable); return; }
@@ -346,7 +345,15 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
         catch (OperationCanceledException) when (linked.IsCancellationRequested) { }
         catch (Exception)
         {
-            try { await DispatchAsync(() => { if (IsCurrent(generation)) { InvalidateExport(); SetExportStatus(Copy.ExportUnavailable); } }).ConfigureAwait(false); }
+            try
+            {
+                await DispatchAsync(() =>
+                {
+                    if (!IsCurrentExport(generation, exportGeneration, row, format)) return;
+                    InvalidateExport();
+                    SetExportStatus(Copy.ExportUnavailable);
+                }).ConfigureAwait(false);
+            }
             catch (Exception) { }
         }
         finally { await FinishOperationAsync(false); }
@@ -388,6 +395,11 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
         _exportStatus = value;
         this.RaisePropertyChanged(nameof(ExportStatus));
     }
+
+    private bool IsCurrentExport(int activation, int exportGeneration, ResearchExperimentListItem row,
+        ResearchExperimentExportFormat format) => IsCurrent(activation) &&
+        exportGeneration == Volatile.Read(ref _exportGeneration) && ReferenceEquals(SelectedItem, row) &&
+        ExportFormat == format && HasMatchingWorkspace;
 
     private async Task<ResearchExperimentWriteResult?> RunCreateAsync(CancellationToken commandToken)
     {
