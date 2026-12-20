@@ -86,6 +86,26 @@ public sealed class ResearchExperimentQuestionPersistenceTests
             expected["Setup"] = setup;
             Assert.True(JsonNode.DeepEquals(expected, JsonNode.Parse(ReadStoredJson(afterSetup.WorkspaceFilePath, target.Id))));
 
+            var beforeVersions = ReadStoredJson(store.WorkspaceFilePath, target.Id);
+            Assert.Equal(ResearchExperimentOperationStatus.WorkspaceMismatch,
+                (await operations.UpdateVersionsAsync(otherWorkspaceId, capability, target.Id, "new", "new")).Status);
+            foreach (var (software, data) in new[] { ("new", " "), ("", "new") })
+            {
+                await Assert.ThrowsAsync<ArgumentException>(() =>
+                    capability.UpdateResearchExperimentVersionsAsync(target.Id, software, data));
+                Assert.Equal(beforeVersions, ReadStoredJson(store.WorkspaceFilePath, target.Id));
+            }
+
+            var pair = await operations.UpdateVersionsAsync(workspaceId, capability, target.Id, "nightly build", "March snapshot");
+            Assert.Equal(ResearchExperimentOperationStatus.Completed, pair.Status);
+            Assert.Equal("nightly build", pair.Experiment?.SoftwareVersion);
+            Assert.Equal("March snapshot", pair.Experiment?.DataVersion);
+            expected["SoftwareVersion"] = "nightly build";
+            expected["DataVersion"] = "March snapshot";
+            var afterVersions = await WorkspaceStore.OpenAsync(root, workspaceId);
+            Assert.True(JsonNode.DeepEquals(expected, JsonNode.Parse(ReadStoredJson(afterVersions.WorkspaceFilePath, target.Id))));
+            Assert.Equal(otherJson, ReadStoredJson(afterVersions.WorkspaceFilePath, other.Id));
+
             SetStoredJson(store.WorkspaceFilePath, target.Id, "{");
             await Assert.ThrowsAsync<WorkspaceDatabaseException>(() =>
                 capability.UpdateResearchExperimentQuestionAsync(target.Id, "should not be written"));

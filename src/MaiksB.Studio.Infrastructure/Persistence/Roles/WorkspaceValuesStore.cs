@@ -274,13 +274,21 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
 
     internal Task<ResearchExperiment?> UpdateResearchExperimentQuestionAsync(string experimentId, string question,
         CancellationToken cancellationToken) =>
-        UpdateExperimentAsync(experimentId, nameof(ResearchExperiment.Question), question, cancellationToken);
+        UpdateExperimentAsync(experimentId, record => record[nameof(ResearchExperiment.Question)] = question, cancellationToken);
 
     internal Task<ResearchExperiment?> UpdateResearchExperimentSetupAsync(string experimentId, string setup,
         CancellationToken cancellationToken) =>
-        UpdateExperimentAsync(experimentId, nameof(ResearchExperiment.Setup), setup, cancellationToken);
+        UpdateExperimentAsync(experimentId, record => record[nameof(ResearchExperiment.Setup)] = setup, cancellationToken);
 
-    private Task<ResearchExperiment?> UpdateExperimentAsync(string experimentId, string field, string value,
+    internal Task<ResearchExperiment?> UpdateResearchExperimentVersionsAsync(string experimentId,
+        string softwareVersion, string dataVersion, CancellationToken cancellationToken) =>
+        UpdateExperimentAsync(experimentId, record =>
+        {
+            record[nameof(ResearchExperiment.SoftwareVersion)] = softwareVersion;
+            record[nameof(ResearchExperiment.DataVersion)] = dataVersion;
+        }, cancellationToken);
+
+    private Task<ResearchExperiment?> UpdateExperimentAsync(string experimentId, Action<JsonObject> edit,
         CancellationToken cancellationToken) => Task.Run(() =>
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -303,17 +311,18 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
                 return null;
             }
 
-            var current = RestoreResearchExperiment(experimentId, json);
-            if (!ResearchExperiment.TryRestore(current.Id, current.Kind,
-                    field == nameof(ResearchExperiment.Question) ? value : current.Question,
-                    field == nameof(ResearchExperiment.Setup) ? value : current.Setup,
-                    current.SoftwareVersion, current.DataVersion, current.ReproductionSteps,
-                    current.SourceReferences, current.Measures, out var updated))
-                throw new ArgumentException("Ungültiger Versuchstext.", field);
-
+            // Validate the original too, so editing cannot silently repair a corrupt record.
+            _ = RestoreResearchExperiment(experimentId, json);
             var record = JsonNode.Parse(json) as JsonObject ??
                 throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält ein ungültiges Forschungsexperiment.");
-            record[field] = value;
+            edit(record);
+            var updatedJson = record.ToJsonString(ResearchJsonOptions);
+            ResearchExperiment updated;
+            try { updated = RestoreResearchExperiment(experimentId, updatedJson); }
+            catch (WorkspaceDatabaseException exception)
+            {
+                throw new ArgumentException("Ungültige Experimentänderung.", nameof(edit), exception);
+            }
 
             cancellationToken.ThrowIfCancellationRequested();
             using (var write = connection.CreateCommand())
@@ -321,7 +330,7 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
                 write.Transaction = transaction;
                 write.CommandText = "UPDATE workspace_values SET value=$value WHERE key=$key;";
                 write.Parameters.AddWithValue("$key", key);
-                write.Parameters.AddWithValue("$value", record.ToJsonString(ResearchJsonOptions));
+                write.Parameters.AddWithValue("$value", updatedJson);
                 if (write.ExecuteNonQuery() != 1)
                     throw new WorkspaceDatabaseException("Das Forschungsexperiment wurde während der Aktualisierung entfernt.");
             }

@@ -63,6 +63,29 @@ public sealed class ResearchExperimentQuestionOperationsTests
         Assert.Equal(original.Question, store.Entry.Question);
     }
 
+    [Fact]
+    public async Task VersionsRequireBoundWorkspaceAndBothFieldsBeforeCallingStore()
+    {
+        var workspace = WorkspaceId.Create();
+        var original = CreateExperiment();
+        var store = new MemoryStore(workspace.Value, original);
+        var operations = new ResearchExperimentOperations();
+        foreach (var foreign in new[] { default(WorkspaceId), WorkspaceId.Create() })
+            Assert.Equal(ResearchExperimentOperationStatus.WorkspaceMismatch,
+                (await operations.UpdateVersionsAsync(foreign, store, original.Id, "tool", "data")).Status);
+        foreach (var (software, data) in new[] { (" ", "data"), ("tool", "\t") })
+            Assert.Equal(ResearchExperimentOperationStatus.InvalidVersions,
+                (await operations.UpdateVersionsAsync(workspace, store, original.Id, software, data)).Status);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            operations.UpdateVersionsAsync(workspace, store, original.Id, "tool", "data", new CancellationToken(true)));
+        Assert.Equal(0, store.VersionCalls);
+        Assert.Equal(ResearchExperimentOperationStatus.NotFound,
+            (await operations.UpdateVersionsAsync(workspace, store, "missing", "tool", "data")).Status);
+        var result = await operations.UpdateVersionsAsync(workspace, store, original.Id, "tool", "data");
+        Assert.Equal(ResearchExperimentOperationStatus.Completed, result.Status);
+        Assert.Same(original, result.Experiment);
+    }
+
     private static ResearchExperiment CreateExperiment()
     {
         Assert.True(ResearchExperiment.TryCreate(ResearchExperimentKind.Measurement, "original question", "setup",
@@ -87,6 +110,13 @@ public sealed class ResearchExperimentQuestionOperationsTests
                 throw new ArgumentException("Invalid question", nameof(question));
             Entry = updated!;
             return Task.FromResult(updated);
+        }
+        public int VersionCalls { get; private set; }
+        public Task<ResearchExperiment?> UpdateResearchExperimentVersionsAsync(string experimentId,
+            string softwareVersion, string dataVersion, CancellationToken cancellationToken = default)
+        {
+            VersionCalls++;
+            return Task.FromResult<ResearchExperiment?>(experimentId == Entry.Id ? Entry : null);
         }
         public Task<ResearchExperiment?> UpdateResearchExperimentSetupAsync(string experimentId, string setup, CancellationToken cancellationToken = default)
         {

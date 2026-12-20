@@ -88,6 +88,25 @@ public sealed class ResearchExperimentOperations
             : ResearchExperimentOperationStatus.Completed, experiment);
     }
 
+    /// <summary>Changes the software and data versions of one existing experiment through the selected workspace capability.</summary>
+    public async Task<ResearchExperimentWriteResult> UpdateVersionsAsync(WorkspaceId selectedWorkspace,
+        IWorkspaceResearchExperimentStore store, string experimentId, string softwareVersion, string dataVersion,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        ArgumentNullException.ThrowIfNull(store);
+        if (!Matches(selectedWorkspace, store))
+            return new ResearchExperimentWriteResult(ResearchExperimentOperationStatus.WorkspaceMismatch, null);
+        if (string.IsNullOrWhiteSpace(softwareVersion) || string.IsNullOrWhiteSpace(dataVersion))
+            return new ResearchExperimentWriteResult(ResearchExperimentOperationStatus.InvalidVersions, null);
+        cancellationToken.ThrowIfCancellationRequested();
+        var experiment = await store.UpdateResearchExperimentVersionsAsync(experimentId, softwareVersion, dataVersion, cancellationToken)
+            .ConfigureAwait(false);
+        return new ResearchExperimentWriteResult(experiment is null
+            ? ResearchExperimentOperationStatus.NotFound
+            : ResearchExperimentOperationStatus.Completed, experiment);
+    }
+
     private static bool Matches(WorkspaceId selectedWorkspace, IWorkspaceResearchExperimentStore store) =>
         !string.IsNullOrEmpty(selectedWorkspace.Value) &&
         string.Equals(selectedWorkspace.Value, store.WorkspaceId, StringComparison.Ordinal);
@@ -117,5 +136,7 @@ public enum ResearchExperimentOperationStatus
     /// <summary>The requested question is empty or whitespace.</summary>
     InvalidQuestion,
     /// <summary>The setup is empty or whitespace.</summary>
-    InvalidSetup
+    InvalidSetup,
+    /// <summary>At least one version is empty or whitespace.</summary>
+    InvalidVersions
 }
