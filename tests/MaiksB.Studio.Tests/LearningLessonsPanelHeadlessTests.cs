@@ -206,17 +206,20 @@ public sealed class LearningLessonsPanelHeadlessTests
             var pathStore = (IWorkspaceLearningPathStore)session;
             var first = WorkspaceLearningPath.Create("Delayed path");
             var second = WorkspaceLearningPath.Create("Current path");
+            var third = WorkspaceLearningPath.Create("Latest path");
             await pathStore.CreateLearningPathAsync(first);
             await pathStore.CreateLearningPathAsync(second);
+            await pathStore.CreateLearningPathAsync(third);
             var lessons = new RecordingLessonStore((IWorkspaceLearningLessonStore)session) { DelayFirstList = true };
             await lessons.Inner.CreateLessonAsync(WorkspaceLearningLesson.Create(first.Id, "Old lesson", "must not reappear"));
             await lessons.Inner.CreateLessonAsync(WorkspaceLearningLesson.Create(second.Id, "Current lesson", "current content"));
+            await lessons.Inner.CreateLessonAsync(WorkspaceLearningLesson.Create(third.Id, "Latest lesson", "latest content"));
             var vm = new LearningPathsViewModel(id, pathStore, UiLanguage.English, lessonStore: lessons);
             var view = new LearningPathsView { DataContext = vm };
             var window = new Window { Content = view };
             window.Show();
             Dispatcher.UIThread.RunJobs();
-            await WaitForAsync(() => vm.Paths.Count == 2);
+            await WaitForAsync(() => vm.Paths.Count == 3);
             var list = view.FindControl<ListBox>("LearningPathsList")!;
             list.SelectedItem = vm.Paths.Single(path => path.Id == first.Id);
             Dispatcher.UIThread.RunJobs();
@@ -224,15 +227,19 @@ public sealed class LearningLessonsPanelHeadlessTests
 
             list.SelectedItem = vm.Paths.Single(path => path.Id == second.Id);
             Dispatcher.UIThread.RunJobs();
+            list.SelectedItem = vm.Paths.Single(path => path.Id == third.Id);
+            Dispatcher.UIThread.RunJobs();
             Assert.Empty(vm.Lessons);
             Assert.Null(vm.SelectedLesson);
             Assert.Equal(string.Empty, vm.LessonTitle);
             Assert.Equal(string.Empty, vm.LessonText);
             lessons.ReleaseFirstList.TrySetResult();
-            await WaitForAsync(() => vm.Lessons.Count == 1 && vm.Lessons.Single().PathId == second.Id);
-            Assert.Equal("Current lesson", vm.Lessons.Single().Title);
+            await WaitForAsync(() => vm.Lessons.Count == 1 && vm.Lessons.Single().PathId == third.Id);
+            Assert.Equal("Latest lesson", vm.Lessons.Single().Title);
             Assert.DoesNotContain(vm.Lessons, item => item.Title == "Old lesson");
-            Assert.Equal(second.Id, lessons.LastListedPathId);
+            Assert.DoesNotContain(vm.Lessons, item => item.Title == "Current lesson");
+            Assert.Equal(third.Id, lessons.LastListedPathId);
+            Assert.Equal(2, lessons.ListCalls);
             window.Close();
         }
         finally { Directory.Delete(root, recursive: true); }
@@ -273,6 +280,55 @@ public sealed class LearningLessonsPanelHeadlessTests
             try { await WaitForAsync(() => vm.Lessons.Count == 1); }
             catch (TimeoutException) { throw new InvalidOperationException($"busy={vm.IsBusy}; count={vm.Lessons.Count}; writes={lessons.CreateCalls}; status={vm.LessonStatus}; selected={vm.SelectedPath?.Id}"); }
             Assert.Equal(1, lessons.CreateCalls);
+            window.Close();
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task RejectedCreateDoesNotStrandAdmissionGuardForNextValidCommand()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var root = Path.Combine(Path.GetTempPath(), "maiksb-learning-lesson-admission-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var id = WorkspaceId.Create();
+            var session = await WorkspaceStore.OpenAsync(root, id);
+            var pathStore = (IWorkspaceLearningPathStore)session;
+            var path = WorkspaceLearningPath.Create("Admission path");
+            await pathStore.CreateLearningPathAsync(path);
+            var lessons = new RecordingLessonStore((IWorkspaceLearningLessonStore)session);
+            var vm = new LearningPathsViewModel(id, pathStore, UiLanguage.English, lessonStore: lessons);
+            var view = new LearningPathsView { DataContext = vm };
+            var window = new Window { Content = view };
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            await WaitForAsync(() => vm.Paths.Count == 1);
+            view.FindControl<ListBox>("LearningPathsList")!.SelectedItem = vm.Paths.Single();
+            Dispatcher.UIThread.RunJobs();
+            await WaitForAsync(() => vm.LessonStatus == vm.Copy.LessonsEmpty);
+            vm.LessonTitle = "Retry after rejection";
+            var command = vm.CreateLessonCommand;
+            Assert.True(await command.CanExecute.FirstAsync().ToTask());
+
+            using (command.IsExecuting.Where(isExecuting => isExecuting).Take(1).Subscribe(_ =>
+                   lessons.WorkspaceIdOverride = WorkspaceId.Create().Value))
+            {
+                var rejected = await ExecuteAsync(command);
+                Assert.Equal(LearningLessonOperationStatus.WorkspaceMismatch, rejected.Status);
+            }
+            Assert.Equal(0, lessons.CreateCalls);
+
+            lessons.WorkspaceIdOverride = null;
+            vm.LessonTitle = "Retry after rejection";
+            Assert.True(await command.CanExecute.FirstAsync().ToTask());
+            var accepted = await ExecuteAsync(command);
+            Assert.Equal(LearningLessonOperationStatus.Completed, accepted.Status);
+            Assert.Equal(1, lessons.CreateCalls);
+            Assert.Single(vm.Lessons);
+            Assert.Equal(path.Id, lessons.LastCreatedPathId);
             window.Close();
         }
         finally { Directory.Delete(root, recursive: true); }
