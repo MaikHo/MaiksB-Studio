@@ -212,6 +212,9 @@ public sealed class LearningLessonsPanelHeadlessTests
             Assert.Equal("keep this body", (await lessons.Inner.GetLessonAsync(originalA.Id))!.Text);
             Assert.Equal("Second", (await lessons.Inner.GetLessonAsync(originalB.Id))!.Title);
             Assert.Equal(vm.Copy.LessonRenamed, view.FindControl<TextBlock>("LearningLessonRenameStatus")!.Text);
+            Assert.Equal("Revised title", vm.Lessons.Single(lesson => lesson.Id == originalA.Id).Title);
+            Assert.Same(vm.Lessons.Single(lesson => lesson.Id == originalA.Id), vm.SelectedLesson);
+            Assert.Equal(string.Empty, vm.LessonTextSaveStatus);
 
             title.Text = "   ";
             Dispatcher.UIThread.RunJobs();
@@ -265,6 +268,8 @@ public sealed class LearningLessonsPanelHeadlessTests
             Assert.Equal(0, lessons.TextUpdateCalls);
 
             editor.Text = "updated first line\nupdated second line";
+            var titleEditor = view.FindControl<TextBox>("LearningSelectedLessonTitleInput")!;
+            titleEditor.Text = "Unsaved title draft";
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(0, lessons.TextUpdateCalls);
             Assert.Equal(original.Text, (await lessons.Inner.GetLessonAsync(original.Id))!.Text);
@@ -276,6 +281,9 @@ public sealed class LearningLessonsPanelHeadlessTests
             Assert.Equal("updated first line\nupdated second line", saved.Text);
             Assert.Equal("Keep title", saved.Title);
             Assert.Equal(vm.Copy.LessonTextSaved, status.Text);
+            Assert.Equal("Unsaved title draft", titleEditor.Text);
+            Assert.Equal(string.Empty, vm.LessonRenameStatus);
+            Assert.Same(vm.Lessons.Single(lesson => lesson.Id == original.Id), vm.SelectedLesson);
             await WaitForAsync(() => !vm.IsBusy);
 
             list.SelectedItem = null;
