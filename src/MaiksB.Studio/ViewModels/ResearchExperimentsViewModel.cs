@@ -43,6 +43,8 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
             Interlocked.Increment(ref _activation);
             this.RaisePropertyChanged(nameof(IsActive));
             this.RaisePropertyChanged(nameof(CanRefresh));
+            Experiments.Clear();
+            SelectedItem = null;
             SetState(ResearchExperimentsState.Loading);
             var lifetime = new CancellationTokenSource();
             ActiveToken = lifetime.Token;

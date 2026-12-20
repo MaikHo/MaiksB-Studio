@@ -169,6 +169,140 @@ public sealed class ResearchExperimentsPanelHeadlessTests
         newWindow.Close();
     }
 
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task ReplacingDataContextInTheSameVisibleViewActivatesNewWorkspaceAndDiscardsOldResult()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var oldId = WorkspaceId.Create();
+        var oldStore = new DelayedResearchStore(oldId.Value);
+        var oldVm = new ResearchExperimentsViewModel(oldId, oldStore);
+        var view = new ResearchExperimentsView { DataContext = oldVm };
+        var window = new Window { Content = view, Width = 600, Height = 400 };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        try
+        {
+            await oldStore.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            var newId = WorkspaceId.Create();
+            var newStore = new FakeResearchStore(newId.Value, [Create(ResearchExperimentKind.Simulation, "Current visible workspace")]);
+            var newVm = new ResearchExperimentsViewModel(newId, newStore, UiLanguage.English);
+            await Dispatcher.UIThread.InvokeAsync(() => view.DataContext = newVm);
+
+            await WaitForAsync(() => newVm.Experiments.Count == 1);
+            Assert.Equal(1, newStore.ListCalls);
+            Assert.Equal("Current visible workspace", view.FindControl<TextBlock>("ResearchExperimentQuestion")!.Text);
+
+            oldStore.Release.TrySetResult([Create(ResearchExperimentKind.Measurement, "Late old visible result")]);
+            await oldStore.Finished.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await oldVm.RefreshCommand.IsExecuting.FirstAsync(running => !running).ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("Current visible workspace", view.FindControl<TextBlock>("ResearchExperimentQuestion")!.Text);
+            Assert.DoesNotContain("Late old visible result", view.FindControl<TextBlock>("ResearchExperimentQuestion")!.Text);
+            Assert.Equal("Experiments are ready.", view.FindControl<TextBlock>("ResearchExperimentsStatus")!.Text);
+        }
+        finally
+        {
+            oldStore.Release.TrySetResult([]);
+            oldStore.ReleaseWithError.TrySetCanceled();
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task ReplacingDataContextInTheSameVisibleViewDoesNotShowOldAdapterFailure()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var oldId = WorkspaceId.Create();
+        var oldStore = new DelayedResearchStore(oldId.Value);
+        var oldVm = new ResearchExperimentsViewModel(oldId, oldStore);
+        var view = new ResearchExperimentsView { DataContext = oldVm };
+        var window = new Window { Content = view, Width = 600, Height = 400 };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        try
+        {
+            await oldStore.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            var newId = WorkspaceId.Create();
+            var newVm = new ResearchExperimentsViewModel(newId,
+                new FakeResearchStore(newId.Value, [Create(ResearchExperimentKind.Example, "Healthy replacement")]), UiLanguage.English);
+            await Dispatcher.UIThread.InvokeAsync(() => view.DataContext = newVm);
+            await WaitForAsync(() => newVm.Status == newVm.Copy.Ready);
+
+            oldStore.ReleaseWithError.TrySetResult(new InvalidOperationException("old adapter secret"));
+            await oldStore.Finished.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await oldVm.RefreshCommand.IsExecuting.FirstAsync(running => !running).ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("Healthy replacement", view.FindControl<TextBlock>("ResearchExperimentQuestion")!.Text);
+            Assert.Equal("Experiments are ready.", view.FindControl<TextBlock>("ResearchExperimentsStatus")!.Text);
+            Assert.DoesNotContain("old adapter secret", view.FindControl<TextBlock>("ResearchExperimentsStatus")!.Text);
+        }
+        finally
+        {
+            oldStore.Release.TrySetResult([]);
+            oldStore.ReleaseWithError.TrySetCanceled();
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task ViewOpenedWithoutDataContextActivatesViewModelBoundLater()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var view = new ResearchExperimentsView();
+        var window = new Window { Content = view, Width = 600, Height = 400 };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        var id = WorkspaceId.Create();
+        var store = new FakeResearchStore(id.Value, [Create(ResearchExperimentKind.Measurement, "Bound after open")]);
+        var vm = new ResearchExperimentsViewModel(id, store, UiLanguage.English);
+        await Dispatcher.UIThread.InvokeAsync(() => view.DataContext = vm);
+        try
+        {
+            await WaitForAsync(() => vm.Experiments.Count == 1);
+            Assert.Equal(1, store.ListCalls);
+            Assert.Equal("Bound after open", view.FindControl<TextBlock>("ResearchExperimentQuestion")!.Text);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task ReactivationClearsPreviouslyPresentedDetailsBeforeBlockingRefreshCompletes()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var id = WorkspaceId.Create();
+        var store = new ReopeningResearchStore(id.Value,
+            [Create(ResearchExperimentKind.Example, "Previously visible details")]);
+        var vm = new ResearchExperimentsViewModel(id, store, UiLanguage.English);
+        var view = new ResearchExperimentsView { DataContext = vm };
+        var window = new Window { Content = view, Width = 600, Height = 400 };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        await WaitForAsync(() => vm.Experiments.Count == 1);
+        Assert.Equal("Previously visible details", view.FindControl<TextBlock>("ResearchExperimentQuestion")!.Text);
+
+        window.Content = null;
+        Dispatcher.UIThread.RunJobs();
+        window.Content = view;
+        Dispatcher.UIThread.RunJobs();
+        try
+        {
+            await store.SecondReadStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Empty(vm.Experiments);
+            Assert.Null(vm.SelectedExperiment);
+            Assert.Equal("Loading experiments.", view.FindControl<TextBlock>("ResearchExperimentsStatus")!.Text);
+            Assert.DoesNotContain("Previously visible details", view.FindControl<TextBlock>("ResearchExperimentQuestion")!.Text);
+        }
+        finally
+        {
+            store.ReleaseSecondRead.TrySetResult([Create(ResearchExperimentKind.Simulation, "Updated details")]);
+            window.Close();
+        }
+    }
+
     private static ResearchExperiment Create(ResearchExperimentKind kind, string question, string? setup = null)
     {
         Assert.True(ResearchExperiment.TryCreate(kind, question, setup ?? "synthetic setup", "tool 1", "data 1",
@@ -230,5 +364,21 @@ public sealed class ResearchExperimentsPanelHeadlessTests
         public Task<ResearchExperiment?> GetResearchExperimentAsync(string experimentId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<ResearchExperiment>> ListResearchExperimentsAsync(CancellationToken cancellationToken = default) =>
             Task.FromException<IReadOnlyList<ResearchExperiment>>(new InvalidOperationException("adapter secret"));
+    }
+
+    private sealed class ReopeningResearchStore(string workspaceId, IReadOnlyList<ResearchExperiment> firstRead) : IWorkspaceResearchExperimentStore
+    {
+        private int _listCalls;
+        public string WorkspaceId { get; } = workspaceId;
+        public TaskCompletionSource SecondReadStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource<IReadOnlyList<ResearchExperiment>> ReleaseSecondRead { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Task CreateResearchExperimentAsync(ResearchExperiment experiment, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<ResearchExperiment?> GetResearchExperimentAsync(string experimentId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public async Task<IReadOnlyList<ResearchExperiment>> ListResearchExperimentsAsync(CancellationToken cancellationToken = default)
+        {
+            if (Interlocked.Increment(ref _listCalls) == 1) return firstRead;
+            SecondReadStarted.TrySetResult();
+            return await ReleaseSecondRead.Task;
+        }
     }
 }
