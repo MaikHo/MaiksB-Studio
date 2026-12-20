@@ -1,0 +1,13 @@
+# #122 – Kandidaten für identischen gelesenen Text
+
+Dieser kleine Core-Schnitt prüft nur eine explizite Auswahl von höchstens 128 Dokumenten. Für jeden Eintrag verwendet `FindIdenticalSourceTextCandidates` den bestehenden `BrowseSourceDocuments.OpenAsync`-Pfad. Damit werden die Workspace-ID der gebundenen Sitzung, der aktuell aktive Grant, der Hostscope und die erneut gelistete Kandidatenidentität vor und nach jedem gezielten Lesevorgang geprüft. Es gibt keinen Vollscan, keinen Index und keinen neuen Leser.
+
+Die Revision ist der bestehende SHA-256-Wert des tatsächlich gelesenen UTF-8-Texts. Gleiche Revisionen gruppieren mindestens zwei verschiedene Source-ID-/relativen Pfad-Identitäten. Wiederholte Angaben desselben Dokuments zählen nur einmal. Unterschiedliche Texte gleicher Byte-Länge sind keine Kandidaten. Alle eindeutigen Auswahlen werden vor der Ausgabe erneut über denselben autoritativen Pfad geöffnet; Widerruf, Abbruch oder eine abweichende Revision verwirft das gesamte Ergebnis.
+
+Die Ausgabe enthält nur Workspace-indirekte Quelldatei-Identität (Source-ID und relativen Pfad) sowie die Revision. Sie enthält keinen Text und keinen absoluten Pfad. Text, Identitäten und Kandidaten werden nicht gespeichert; sie leben nur während des Aufrufs beziehungsweise im Ergebnis des Aufrufers. Ein Ergebnis ist ein Befund zur Textgleichheit und keine Freigabe zum Zusammenführen, Ersetzen oder Öffnen. Vor späterer Darstellung oder Öffnung muss der Aufrufer die aktuelle Sitzung berücksichtigen und die bestehende Browse-Autorisierung erneut ausführen. Der Aufrufer muss laufende Arbeit beim Austausch seiner Workspace-Sitzung abbrechen; ein verspätetes Ergebnis nach Abbruch wird verworfen.
+
+## Architekturgrenze
+
+`MaiksB.Studio.Core` erhält den UI-unabhängigen Use Case und ruft den vorhandenen `BrowseSourceDocuments`-Vertrag auf. `IMarkdownSourceBrowser` bleibt der bestehende Infrastructure-Port; Grantautorität bleibt in der Workspace-Sitzung. Es gibt keine View, kein ViewModel, keine Shell-/DI-Änderung, keinen Scanner-/Provider-Eingriff, keine Persistenz und keine neue Abhängigkeit. Das vermeidet die alte `OpenedSourceDocumentIdentity` als Eingabe oder Autorisierungsnachweis.
+
+Die Unit-Tests rufen den echten neuen Use-Case-Einstieg mit synthetischen Grant- und Browser-Fakes auf. Sie decken gleiche Texte auf zwei Pfaden, wiederholte Identität, unterschiedliche gleich lange Texte, Revisionstausch, Grantwiderruf, Workspaceabweichung, Abbruch bei verzögerter Antwort und die deterministische Auswahlgrenze ab. Ein späterer UI-/Hostanschluss ist nicht Bestandteil dieses Teilumfangs.
