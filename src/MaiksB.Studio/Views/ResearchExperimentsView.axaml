@@ -1,0 +1,62 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:MaiksB.Studio.ViewModels"
+             xmlns:research="using:MaiksB.Studio.Core.Research"
+             xmlns:converters="using:Avalonia.Data.Converters"
+             x:Class="MaiksB.Studio.Views.ResearchExperimentsView"
+             x:Name="ResearchExperimentsRoot"
+             x:DataType="vm:ResearchExperimentsViewModel">
+  <Grid ColumnDefinitions="280,*" RowDefinitions="Auto,*" ColumnSpacing="12" RowSpacing="8" Margin="12">
+    <TextBlock Grid.ColumnSpan="2" Text="{Binding Copy.Heading}" FontSize="20" FontWeight="SemiBold" />
+    <StackPanel Grid.Row="1" Spacing="8">
+      <Button x:Name="ResearchExperimentsRefreshButton" Content="{Binding Copy.Refresh}"
+              Command="{Binding RefreshCommand}" IsEnabled="{Binding CanRefresh}" HorizontalAlignment="Left" />
+      <ListBox x:CompileBindings="False" x:Name="ResearchExperimentsList" ItemsSource="{Binding Experiments}"
+               SelectedItem="{Binding SelectedItem, Mode=TwoWay}" MinHeight="100">
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="vm:ResearchExperimentListItem">
+            <StackPanel Spacing="2" Margin="4">
+              <TextBlock Text="{Binding Question}" TextWrapping="Wrap" />
+              <TextBlock Text="{Binding KindText}" FontSize="12" Opacity="0.75" />
+            </StackPanel>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+      <TextBlock x:Name="ResearchExperimentsStatus" Text="{Binding Status}" TextWrapping="Wrap" />
+    </StackPanel>
+    <ScrollViewer Grid.Column="1" Grid.Row="1" VerticalScrollBarVisibility="Auto">
+      <StackPanel Spacing="8" IsVisible="{Binding SelectedExperiment, Converter={x:Static converters:ObjectConverters.IsNotNull}}">
+        <TextBlock Text="{Binding Copy.Kind}" FontWeight="Bold" />
+        <TextBlock x:Name="ResearchExperimentKind" Text="{Binding SelectedKindText}" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding Copy.Question}" FontWeight="Bold" />
+        <TextBlock x:Name="ResearchExperimentQuestion" Text="{Binding SelectedExperiment.Question}" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding Copy.Setup}" FontWeight="Bold" />
+        <TextBlock x:Name="ResearchExperimentSetup" Text="{Binding SelectedExperiment.Setup}" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding Copy.SoftwareVersion}" FontWeight="Bold" />
+        <TextBlock Text="{Binding SelectedExperiment.SoftwareVersion}" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding Copy.DataVersion}" FontWeight="Bold" />
+        <TextBlock Text="{Binding SelectedExperiment.DataVersion}" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding Copy.Measures}" FontWeight="Bold" />
+        <ItemsControl ItemsSource="{Binding SelectedExperiment.Measures}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="research:ResearchExperimentMeasure">
+              <StackPanel Orientation="Horizontal" Spacing="4">
+                <TextBlock Text="{Binding Name}" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding Value}" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding Unit}" TextWrapping="Wrap" />
+              </StackPanel>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <TextBlock Text="{Binding Copy.Sources}" FontWeight="Bold" />
+        <ItemsControl ItemsSource="{Binding SelectedExperiment.SourceReferences}">
+          <ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding .}" TextWrapping="Wrap" /></DataTemplate></ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <TextBlock Text="{Binding Copy.ReproductionSteps}" FontWeight="Bold" />
+        <ItemsControl ItemsSource="{Binding SelectedExperiment.ReproductionSteps}">
+          <ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding .}" TextWrapping="Wrap" /></DataTemplate></ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+    </ScrollViewer>
+  </Grid>
+</UserControl>
