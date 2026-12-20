@@ -1047,10 +1047,16 @@ public sealed class ResearchExperimentsPanelHeadlessTests
             Assert.Equal(string.Empty, vm.NewQuestion);
             Assert.Equal("Loading experiments.", view.FindControl<TextBlock>("ResearchExperimentsStatus")!.Text);
             Assert.DoesNotContain("Previously visible details", view.FindControl<TextBlock>("ResearchExperimentQuestion")!.Text);
+
+            // Finish the pending UI dispatch while this test still owns its headless dispatcher.
+            var refreshed = WaitForCommandFinish(vm.RefreshCommand);
+            store.ReleaseSecondRead.TrySetResult([Create(ResearchExperimentKind.Simulation, "Updated details")]);
+            await refreshed;
+            Assert.Equal("Updated details", view.FindControl<TextBlock>("ResearchExperimentQuestion")!.Text);
         }
         finally
         {
-            store.ReleaseSecondRead.TrySetResult([Create(ResearchExperimentKind.Simulation, "Updated details")]);
+            store.ReleaseSecondRead.TrySetResult([]);
             window.Close();
         }
     }
