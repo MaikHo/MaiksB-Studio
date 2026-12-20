@@ -75,6 +75,7 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
     private string _questionDraft = string.Empty;
     private string _questionStatus = string.Empty;
     private int _editVersion;
+    private bool _questionEditedSinceSelection;
     private bool _hasExplicitSelection;
     private bool _settingSelectionFromRefresh;
 
@@ -203,6 +204,7 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
         set
         {
             if (_questionDraft == value) return;
+            _questionEditedSinceSelection = true;
             this.RaiseAndSetIfChanged(ref _questionDraft, value);
             ResetQuestionFeedback();
         }
@@ -279,6 +281,7 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
             if (ReferenceEquals(_selectedItem, value)) return;
             if (!_settingSelectionFromRefresh) _hasExplicitSelection = value is not null;
             this.RaiseAndSetIfChanged(ref _selectedItem, value);
+            _questionEditedSinceSelection = false;
             _questionDraft = value?.Question ?? string.Empty;
             this.RaisePropertyChanged(nameof(QuestionDraft));
             ResetQuestionFeedback();
@@ -386,9 +389,13 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
                     return;
                 }
 
-                // Keep the list selection and any newer draft intact, even after A → B → A.
                 row.Apply(updated);
-                if (ReferenceEquals(SelectedItem, row)) this.RaisePropertyChanged(nameof(SelectedExperiment));
+                if (!ReferenceEquals(SelectedItem, row)) return;
+                this.RaisePropertyChanged(nameof(SelectedExperiment));
+
+                // Returning to this row reloads its old snapshot. Only follow the save if no new input followed.
+                if (!_questionEditedSinceSelection)
+                    this.RaiseAndSetIfChanged(ref _questionDraft, updated.Question, nameof(QuestionDraft));
                 if (version == _editVersion) QuestionStatus = Copy.QuestionSaved;
             }).ConfigureAwait(false);
         }

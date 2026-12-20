@@ -136,6 +136,63 @@ public sealed class ResearchExperimentsPanelHeadlessTests
 
     [AvaloniaFact]
     [Trait("Suite", "Headless")]
+    public Task ReturningToQuestionBeforeSaveCompletesRefreshesUntouchedDraft() =>
+        CheckQuestionRoundTripAsync(editAfterReturn: false);
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public Task ReturningToQuestionBeforeSaveCompletesKeepsNewDraft() =>
+        CheckQuestionRoundTripAsync(editAfterReturn: true);
+
+    private static async Task CheckQuestionRoundTripAsync(bool editAfterReturn)
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var id = WorkspaceId.Create();
+        var release = new TaskCompletionSource<ResearchExperiment?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var store = new WritableResearchStore(id.Value) { Update = (_, _) => release.Task };
+        var first = Create(ResearchExperimentKind.Example, "A");
+        await store.CreateResearchExperimentAsync(first);
+        await store.CreateResearchExperimentAsync(Create(ResearchExperimentKind.Simulation, "B"));
+        var vm = new ResearchExperimentsViewModel(id, store);
+        var view = new ResearchExperimentsView { DataContext = vm };
+        var window = new Window { Content = view, Width = 900, Height = 900 };
+        window.Show();
+        try
+        {
+            await WaitForAsync(() => vm.Experiments.Count == 2 && !vm.IsBusy);
+            var list = view.FindControl<ListBox>("ResearchExperimentsList")!;
+            var editor = view.FindControl<TextBox>("ResearchExperimentQuestionDraft")!;
+            var save = view.FindControl<Button>("ResearchExperimentSaveQuestionButton")!;
+            const string submitted = "submitted roundtrip";
+            editor.Text = submitted;
+            await WaitForAsync(() => save.IsEnabled);
+            Click(window, save);
+            await WaitForAsync(() => vm.IsBusy);
+            list.SelectedIndex = 1;
+            Assert.Equal("B", editor.Text);
+            list.SelectedIndex = 0;
+            Assert.Equal("A", editor.Text);
+            if (editAfterReturn) editor.Text = "new draft A";
+
+            Assert.True(ResearchExperiment.TryRestore(first.Id, first.Kind, submitted, first.Setup,
+                first.SoftwareVersion, first.DataVersion, first.ReproductionSteps, first.SourceReferences, first.Measures, out var updated));
+            release.SetResult(updated);
+            await WaitForAsync(() => !vm.IsBusy);
+            Assert.Equal(0, list.SelectedIndex);
+            Assert.Equal(submitted, view.FindControl<TextBlock>("ResearchExperimentQuestion")!.Text);
+            Assert.Equal(editAfterReturn ? "new draft A" : submitted, editor.Text);
+            Assert.Equal(editAfterReturn, save.IsEnabled);
+            Assert.Empty(vm.QuestionStatus);
+        }
+        finally
+        {
+            release.TrySetResult(null);
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
     public async Task DelayedQuestionSavePreservesAnotherSelectionOrNoSelectionAndIgnoresOldActivation()
     {
         WorkspaceWindowSmokeTests.SetupHeadless();
