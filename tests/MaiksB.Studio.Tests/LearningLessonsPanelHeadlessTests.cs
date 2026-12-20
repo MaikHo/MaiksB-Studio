@@ -405,6 +405,58 @@ public sealed class LearningLessonsPanelHeadlessTests
 
     [AvaloniaFact]
     [Trait("Suite", "Headless")]
+    public async Task DelayedTextSaveKeepsExplicitlyEmptySelectionAndOtherDrafts()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var root = Path.Combine(Path.GetTempPath(), "maiksb-learning-lesson-text-empty-selection-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var id = WorkspaceId.Create();
+            var session = await WorkspaceStore.OpenAsync(root, id);
+            var paths = (IWorkspaceLearningPathStore)session;
+            var path = WorkspaceLearningPath.Create("Selection path");
+            await paths.CreateLearningPathAsync(path);
+            var lessons = new RecordingLessonStore((IWorkspaceLearningLessonStore)session) { DelayTextUpdate = true };
+            var first = WorkspaceLearningLesson.Create(path.Id, "Lesson A", "body A");
+            await lessons.Inner.CreateLessonAsync(first);
+            var vm = new LearningPathsViewModel(id, paths, UiLanguage.English, lessonStore: lessons);
+            var view = new LearningPathsView { DataContext = vm };
+            var window = new Window { Content = view };
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            await WaitForAsync(() => vm.Paths.Count == 1);
+            view.FindControl<ListBox>("LearningPathsList")!.SelectedItem = vm.Paths.Single();
+            Dispatcher.UIThread.RunJobs();
+            await WaitForAsync(() => vm.Lessons.Count == 1);
+            var lessonList = view.FindControl<ListBox>("LearningLessonsList")!;
+            lessonList.SelectedItem = vm.Lessons.Single();
+            var editor = view.FindControl<TextBox>("LearningSelectedLessonTextInput")!;
+            editor.Text = "saved body";
+            Dispatcher.UIThread.RunJobs();
+            var execution = vm.SaveLessonTextCommand.Execute().ToTask();
+            await lessons.TextUpdateStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            lessonList.SelectedItem = null;
+            Dispatcher.UIThread.RunJobs();
+            vm.SelectedLessonTitle = "Untouched title draft";
+            vm.SelectedLessonText = "Untouched text draft";
+            lessons.ReleaseTextUpdate.TrySetResult();
+            Assert.Equal(LearningLessonOperationStatus.Completed, (await execution.WaitAsync(TimeSpan.FromSeconds(5))).Status);
+            Assert.Null(vm.SelectedLesson);
+            Assert.Null(lessonList.SelectedItem);
+            Assert.Equal("Untouched title draft", vm.SelectedLessonTitle);
+            Assert.Equal("Untouched text draft", vm.SelectedLessonText);
+            Assert.Equal(string.Empty, vm.LessonRenameStatus);
+            Assert.Equal(string.Empty, vm.LessonTextSaveStatus);
+            Assert.Equal("saved body", vm.Lessons.Single().Text);
+            Assert.Equal("saved body", (await lessons.Inner.GetLessonAsync(first.Id))!.Text);
+            window.Close();
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
     public async Task DelayedTextSaveCannotPublishAfterPanelReactivation()
     {
         WorkspaceWindowSmokeTests.SetupHeadless();
