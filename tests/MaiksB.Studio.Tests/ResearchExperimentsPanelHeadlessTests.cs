@@ -32,14 +32,17 @@ public sealed class ResearchExperimentsPanelHeadlessTests
         var window = new Window { Width = 900, Height = 900 };
         try
         {
+            // Attach the view to the headless dispatcher before yielding to SQLite work.
+            var view = new ResearchExperimentsView();
+            window.Content = view;
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
             var id = WorkspaceId.Create();
             var store = (IWorkspaceResearchExperimentStore)await WorkspaceStore.OpenAsync(root.FullName, id);
             var original = Create(ResearchExperimentKind.Measurement, "previous synthetic question");
             await store.CreateResearchExperimentAsync(original);
             var vm = new ResearchExperimentsViewModel(id, store, UiLanguage.English);
-            var view = new ResearchExperimentsView { DataContext = vm };
-            window.Content = view;
-            window.Show();
+            view.DataContext = vm;
             await WaitForAsync(() => vm.SelectedItem != null && !vm.IsBusy);
             var list = view.FindControl<ListBox>("ResearchExperimentsList")!;
             Click(window, await FindListItemAsync(window, list, 0));
