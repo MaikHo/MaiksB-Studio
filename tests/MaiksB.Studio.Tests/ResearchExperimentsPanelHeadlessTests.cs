@@ -1,8 +1,11 @@
 using System.Reactive;
 using System.Reactive.Linq;
 using System.Reactive.Threading.Tasks;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.Threading;
 using MaiksB.Studio.Core.Research;
 using MaiksB.Studio.Core.Workspaces;
@@ -32,7 +35,11 @@ public sealed class ResearchExperimentsPanelHeadlessTests
 
         var save = view.FindControl<Button>("ResearchExperimentCreateButton")!;
         Assert.Null(vm.NewKind);
-        save.Command!.Execute(null);
+        Assert.Equal("Question", Avalonia.Automation.AutomationProperties.GetName(
+            view.FindControl<TextBox>("ResearchExperimentQuestionInput")!));
+        Assert.Equal("Create", Avalonia.Automation.AutomationProperties.GetName(save));
+        Assert.True(save.IsTabStop);
+        Click(window, save);
         await WaitForAsync(() => vm.Status == vm.Copy.InvalidInput);
         Assert.Equal(0, store.CreateCalls);
         Assert.Equal("Complete every required field; enter one step or source per line.", vm.Status);
@@ -48,7 +55,7 @@ public sealed class ResearchExperimentsPanelHeadlessTests
         view.FindControl<TextBox>("ResearchExperimentMeasureNameInput")!.Text = "latency";
         view.FindControl<TextBox>("ResearchExperimentMeasureValueInput")!.Text = "42";
         Assert.True(save.IsEnabled);
-        save.Command.Execute(null);
+        Click(window, save);
         await WaitForAsync(() => store.CreateCalls == 1 && !vm.IsBusy);
         Dispatcher.UIThread.RunJobs();
 
@@ -60,6 +67,9 @@ public sealed class ResearchExperimentsPanelHeadlessTests
         Assert.Equal(["step one", "step two"], vm.SelectedExperiment!.ReproductionSteps);
         Assert.Equal("42", vm.SelectedExperiment.Measures.Single().Value);
         Assert.Equal("Experiment saved.", view.FindControl<TextBlock>("ResearchExperimentsStatus")!.Text);
+        Click(window, save);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(1, store.CreateCalls);
         window.Close();
     }
 
@@ -88,7 +98,7 @@ public sealed class ResearchExperimentsPanelHeadlessTests
         var createFinished = vm.CreateCommand.IsExecuting.Where(running => running)
             .SelectMany(_ => vm.CreateCommand.IsExecuting.Where(running => !running).Take(1))
             .FirstAsync().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
-        view.FindControl<Button>("ResearchExperimentCreateButton")!.Command!.Execute(null);
+        Click(window, view.FindControl<Button>("ResearchExperimentCreateButton")!);
         await store.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
         var oldStatus = vm.Status;
         window.Content = null;
@@ -119,6 +129,116 @@ public sealed class ResearchExperimentsPanelHeadlessTests
         var save = view.FindControl<Button>("ResearchExperimentCreateButton")!;
         Assert.False(save.IsEnabled);
         Assert.Equal(0, store.CreateCalls);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task SecondSaveWhileFirstIsBlockedIsNotQueued()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var id = WorkspaceId.Create();
+        var store = new DelayedCreateResearchStore(id.Value);
+        var vm = new ResearchExperimentsViewModel(id, store, UiLanguage.English);
+        var view = new ResearchExperimentsView { DataContext = vm };
+        var window = new Window { Content = view, Width = 900, Height = 1400 };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        await WaitForAsync(() => vm.Status == vm.Copy.Empty);
+        EnterValidDraft(vm);
+        var save = view.FindControl<Button>("ResearchExperimentCreateButton")!;
+        var refresh = view.FindControl<Button>("ResearchExperimentsRefreshButton")!;
+        var finished = WaitForCommandFinish(vm.CreateCommand);
+        Click(window, save);
+        await store.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.False(save.IsEnabled);
+        Click(window, save);
+        Click(window, refresh);
+        Assert.Equal(1, store.CreateCalls);
+        Assert.Equal(1, store.ListCalls);
+        store.Release.TrySetResult();
+        await finished;
+        Assert.Single(vm.Experiments);
+        Assert.Equal(1, store.CreateCalls);
+        Assert.Equal(1, store.ListCalls);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task SaveDuringBlockedRefreshIsRejectedWithoutLaterWrite()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var id = WorkspaceId.Create();
+        var store = new DelayedResearchStore(id.Value);
+        var vm = new ResearchExperimentsViewModel(id, store, UiLanguage.English);
+        var view = new ResearchExperimentsView { DataContext = vm };
+        var window = new Window { Content = view, Width = 900, Height = 1400 };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        await store.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        EnterValidDraft(vm);
+        var save = view.FindControl<Button>("ResearchExperimentCreateButton")!;
+        Assert.False(save.IsEnabled);
+        Click(window, save);
+        Assert.Equal(0, store.CreateCalls);
+        store.Release.TrySetResult([]);
+        await WaitForAsync(() => vm.Status == vm.Copy.Empty);
+        Assert.Equal(0, store.CreateCalls);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task DeactivationBeforeStoreCallCancelsAdmittedCreate()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var id = WorkspaceId.Create();
+        var store = new WritableResearchStore(id.Value);
+        var vm = new ResearchExperimentsViewModel(id, store, UiLanguage.English);
+        var dispatcher = new TestAvaloniaUiDispatcher();
+        vm.AttachDispatcher(dispatcher);
+        var activation = vm.Activator.Activate();
+        await WaitForAsync(() => vm.Status == vm.Copy.Empty);
+        EnterValidDraft(vm);
+        var barrier = dispatcher.PauseNextInvokeCompletion();
+        vm.CreateCommand.Execute(Unit.Default).Subscribe();
+        await barrier.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        activation.Dispose();
+        barrier.Release.TrySetResult();
+        await WaitForAsync(() => !vm.IsBusy);
+        Assert.Equal(0, store.CreateCalls);
+        Assert.Empty(vm.Experiments);
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task LateCreateFailureAfterDataContextChangeCannotPublishIntoNewPanel()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var oldId = WorkspaceId.Create();
+        var oldStore = new DelayedCreateResearchStore(oldId.Value);
+        var oldVm = new ResearchExperimentsViewModel(oldId, oldStore, UiLanguage.English);
+        var view = new ResearchExperimentsView { DataContext = oldVm };
+        var window = new Window { Content = view, Width = 900, Height = 1400 };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        await WaitForAsync(() => oldVm.Status == oldVm.Copy.Empty);
+        EnterValidDraft(oldVm);
+        var finished = WaitForCommandFinish(oldVm.CreateCommand);
+        Click(window, view.FindControl<Button>("ResearchExperimentCreateButton")!);
+        await oldStore.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        var newId = WorkspaceId.Create();
+        var newVm = new ResearchExperimentsViewModel(newId,
+            new WritableResearchStore(newId.Value), UiLanguage.English);
+        await Dispatcher.UIThread.InvokeAsync(() => view.DataContext = newVm);
+        await WaitForAsync(() => newVm.Status == newVm.Copy.Empty);
+        oldStore.ReleaseWithError.TrySetResult(new InvalidOperationException("synthetic late failure"));
+        await finished;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal("No experiments are saved in this workspace yet.", view.FindControl<TextBlock>("ResearchExperimentsStatus")!.Text);
+        Assert.Empty(newVm.Experiments);
         window.Close();
     }
 
@@ -389,6 +509,8 @@ public sealed class ResearchExperimentsPanelHeadlessTests
         Dispatcher.UIThread.RunJobs();
         await WaitForAsync(() => vm.Experiments.Count == 1);
         Assert.Equal("Previously visible details", view.FindControl<TextBlock>("ResearchExperimentQuestion")!.Text);
+        vm.NewKind = ResearchExperimentKind.Measurement;
+        vm.NewQuestion = "old unsaved draft";
 
         window.Content = null;
         Dispatcher.UIThread.RunJobs();
@@ -399,6 +521,8 @@ public sealed class ResearchExperimentsPanelHeadlessTests
             await store.SecondReadStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
             Assert.Empty(vm.Experiments);
             Assert.Null(vm.SelectedExperiment);
+            Assert.Null(vm.NewKind);
+            Assert.Equal(string.Empty, vm.NewQuestion);
             Assert.Equal("Loading experiments.", view.FindControl<TextBlock>("ResearchExperimentsStatus")!.Text);
             Assert.DoesNotContain("Previously visible details", view.FindControl<TextBlock>("ResearchExperimentQuestion")!.Text);
         }
@@ -424,6 +548,45 @@ public sealed class ResearchExperimentsPanelHeadlessTests
             if (DateTime.UtcNow >= timeout) throw new TimeoutException("The research experiment panel did not reach the expected state.");
             Dispatcher.UIThread.RunJobs();
             await Task.Delay(10);
+        }
+        Dispatcher.UIThread.RunJobs();
+    }
+
+    private static void EnterValidDraft(ResearchExperimentsViewModel vm)
+    {
+        vm.NewKind = ResearchExperimentKind.Measurement;
+        vm.NewQuestion = "Q";
+        vm.NewSetup = "setup";
+        vm.NewSoftwareVersion = "tool";
+        vm.NewDataVersion = "data";
+        vm.NewReproductionSteps = "step";
+        vm.NewSourceReferences = "reference";
+        vm.NewMeasureName = "measure";
+        vm.NewMeasureValue = "1";
+    }
+
+    private static Task WaitForCommandFinish<T>(ReactiveCommand<Unit, T> command) => command.IsExecuting
+        .Where(running => running).SelectMany(_ => command.IsExecuting.Where(running => !running).Take(1))
+        .FirstAsync().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+
+    private static void Click(Window window, Control target)
+    {
+        window.Measure(new Size(900, 1400));
+        window.Arrange(new Rect(0, 0, 900, 1400));
+        Dispatcher.UIThread.RunJobs();
+        target.Focus(NavigationMethod.Tab, KeyModifiers.None);
+        if (ReferenceEquals(window.FocusManager?.GetFocusedElement(), target))
+        {
+            window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "\r");
+            window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "\r");
+        }
+        else
+        {
+            var point = target.TranslatePoint(new Point(target.Bounds.Width / 2, target.Bounds.Height / 2), window);
+            Assert.True(point.HasValue);
+            window.MouseMove(point!.Value, RawInputModifiers.None);
+            window.MouseDown(point.Value, MouseButton.Left, RawInputModifiers.None);
+            window.MouseUp(point.Value, MouseButton.Left, RawInputModifiers.None);
         }
         Dispatcher.UIThread.RunJobs();
     }
@@ -458,20 +621,27 @@ public sealed class ResearchExperimentsPanelHeadlessTests
     {
         public string WorkspaceId { get; } = workspaceId;
         public int CreateCalls { get; private set; }
+        public int ListCalls { get; private set; }
         public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource<Exception> ReleaseWithError { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource Finished { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public async Task CreateResearchExperimentAsync(ResearchExperiment experiment, CancellationToken cancellationToken = default)
         {
             CreateCalls++;
             Started.TrySetResult();
-            try { await Release.Task; }
+            try
+            {
+                var winner = await Task.WhenAny(Release.Task, ReleaseWithError.Task);
+                if (winner == ReleaseWithError.Task) throw await ReleaseWithError.Task;
+                await Release.Task;
+            }
             finally { Finished.TrySetResult(); }
         }
         public Task<ResearchExperiment?> GetResearchExperimentAsync(string experimentId, CancellationToken cancellationToken = default) =>
             Task.FromResult<ResearchExperiment?>(null);
-        public Task<IReadOnlyList<ResearchExperiment>> ListResearchExperimentsAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<ResearchExperiment>>([]);
+        public Task<IReadOnlyList<ResearchExperiment>> ListResearchExperimentsAsync(CancellationToken cancellationToken = default)
+        { ListCalls++; return Task.FromResult<IReadOnlyList<ResearchExperiment>>([]); }
     }
 
     private sealed class DelayedResearchStore(string workspaceId) : IWorkspaceResearchExperimentStore
@@ -481,7 +651,9 @@ public sealed class ResearchExperimentsPanelHeadlessTests
         public TaskCompletionSource<IReadOnlyList<ResearchExperiment>> Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource<Exception> ReleaseWithError { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource Finished { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public Task CreateResearchExperimentAsync(ResearchExperiment experiment, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public int CreateCalls { get; private set; }
+        public Task CreateResearchExperimentAsync(ResearchExperiment experiment, CancellationToken cancellationToken = default)
+        { CreateCalls++; throw new NotSupportedException(); }
         public Task<ResearchExperiment?> GetResearchExperimentAsync(string experimentId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public async Task<IReadOnlyList<ResearchExperiment>> ListResearchExperimentsAsync(CancellationToken cancellationToken = default)
         {
