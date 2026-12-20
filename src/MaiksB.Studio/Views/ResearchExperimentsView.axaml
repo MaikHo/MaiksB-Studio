@@ -108,9 +108,20 @@
                 AutomationProperties.Name="{Binding Copy.SaveSetup}" />
         <TextBlock x:Name="ResearchExperimentSetupStatus" Text="{Binding SetupStatus}" TextWrapping="Wrap" />
         <TextBlock Text="{Binding Copy.SoftwareVersion}" FontWeight="Bold" />
-        <TextBlock Text="{Binding SelectedExperiment.SoftwareVersion}" TextWrapping="Wrap" />
+        <TextBlock x:Name="ResearchExperimentSoftwareVersion" Text="{Binding SelectedExperiment.SoftwareVersion}" TextWrapping="Wrap" />
         <TextBlock Text="{Binding Copy.DataVersion}" FontWeight="Bold" />
-        <TextBlock Text="{Binding SelectedExperiment.DataVersion}" TextWrapping="Wrap" />
+        <TextBlock x:Name="ResearchExperimentDataVersion" Text="{Binding SelectedExperiment.DataVersion}" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding Copy.EditVersions}" FontWeight="Bold" />
+        <TextBlock Text="{Binding Copy.SoftwareVersion}" />
+        <TextBox x:Name="ResearchExperimentSoftwareVersionDraft" Text="{Binding SoftwareVersionDraft, Mode=TwoWay}"
+                 AutomationProperties.Name="{Binding Copy.SoftwareVersion}" />
+        <TextBlock Text="{Binding Copy.DataVersion}" />
+        <TextBox x:Name="ResearchExperimentDataVersionDraft" Text="{Binding DataVersionDraft, Mode=TwoWay}"
+                 AutomationProperties.Name="{Binding Copy.DataVersion}" />
+        <Button x:Name="ResearchExperimentSaveVersionsButton" Content="{Binding Copy.SaveVersions}"
+                Command="{Binding SaveVersionsCommand}" IsEnabled="{Binding CanSaveVersions}"
+                AutomationProperties.Name="{Binding Copy.SaveVersions}" />
+        <TextBlock x:Name="ResearchExperimentVersionsStatus" Text="{Binding VersionsStatus}" TextWrapping="Wrap" />
         <TextBlock Text="{Binding Copy.Measures}" FontWeight="Bold" />
         <ItemsControl ItemsSource="{Binding SelectedExperiment.Measures}">
           <ItemsControl.ItemTemplate>

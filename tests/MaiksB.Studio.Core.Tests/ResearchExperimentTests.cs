@@ -324,6 +324,8 @@ public sealed class ResearchExperimentTests
             Entries[experimentId] = updated!;
             return Task.FromResult(updated);
         }
+        public Task<ResearchExperiment?> UpdateResearchExperimentVersionsAsync(string experimentId,
+            string softwareVersion, string dataVersion, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<ResearchExperiment?> UpdateResearchExperimentSetupAsync(string experimentId, string setup,
             CancellationToken cancellationToken = default)
         {

@@ -11,7 +11,8 @@ public sealed record ResearchExperimentsCopy(string Heading, string Refresh, str
     string ExportFormat, string Markdown, string Json, string Csv, string PrepareExport, string CopyExport,
     string ExportReady, string ExportUnavailable, string ClipboardUnavailable, string ClipboardCopied,
     string ClipboardFailed, string EditQuestion, string SaveQuestion, string QuestionSaved, string QuestionFailure,
-    string EditSetup, string SaveSetup, string SetupSaved, string SetupFailure)
+    string EditSetup, string SaveSetup, string SetupSaved, string SetupFailure,
+    string EditVersions, string SaveVersions, string VersionsSaved, string VersionsFailure)
 {
     /// <summary>Returns panel labels in the selected language.</summary>
     public static ResearchExperimentsCopy For(UiLanguage language) => language switch
@@ -32,7 +33,9 @@ public sealed record ResearchExperimentsCopy(string Heading, string Refresh, str
             "Fragestellung bearbeiten", "Fragestellung speichern", "Fragestellung gespeichert.",
             "Speichern nicht bestätigt. Bitte aktualisieren und die Fragestellung prüfen.",
             "Versuchsaufbau bearbeiten", "Versuchsaufbau speichern", "Versuchsaufbau gespeichert.",
-            "Speichern nicht bestätigt. Bitte aktualisieren und den Versuchsaufbau prüfen."),
+            "Speichern nicht bestätigt. Bitte aktualisieren und den Versuchsaufbau prüfen.",
+            "Software- und Datenversion bearbeiten", "Versionen speichern", "Beide Versionen gespeichert.",
+            "Speichern nicht bestätigt. Bitte aktualisieren und beide Versionen prüfen."),
         UiLanguage.English => new("Research experiments", "Refresh", "Loading experiments.",
             "No experiments are saved in this workspace yet.", "Experiments are ready.",
             "Experiments are currently unavailable.", "Unexpected error while loading experiments.",
@@ -48,7 +51,9 @@ public sealed record ResearchExperimentsCopy(string Heading, string Refresh, str
             "Edit question", "Save question", "Question saved.",
             "Save not confirmed. Refresh to check the question.",
             "Edit setup", "Save setup", "Setup saved.",
-            "Save not confirmed. Refresh to check the setup."),
+            "Save not confirmed. Refresh to check the setup.",
+            "Edit software and data versions", "Save versions", "Both versions saved.",
+            "Save not confirmed. Refresh to check both versions."),
         _ => throw new ArgumentOutOfRangeException(nameof(language), language, "Unknown interface language.")
     };
 }

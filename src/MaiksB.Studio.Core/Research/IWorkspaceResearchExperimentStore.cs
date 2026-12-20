@@ -18,6 +18,10 @@ public interface IWorkspaceResearchExperimentStore
     Task<ResearchExperiment?> UpdateResearchExperimentSetupAsync(string experimentId, string setup,
         CancellationToken cancellationToken = default);
 
+    /// <summary>Changes only the software and data versions of one existing validated experiment and returns its stored value.</summary>
+    Task<ResearchExperiment?> UpdateResearchExperimentVersionsAsync(string experimentId, string softwareVersion, string dataVersion,
+        CancellationToken cancellationToken = default);
+
     /// <summary>Reads one experiment by its stable identifier.</summary>
     Task<ResearchExperiment?> GetResearchExperimentAsync(string experimentId,
         CancellationToken cancellationToken = default);
