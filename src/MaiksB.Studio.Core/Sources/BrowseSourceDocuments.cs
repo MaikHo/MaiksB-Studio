@@ -27,6 +27,10 @@ public sealed record BrowseSourceListResult(BrowseSourceDisposition Disposition,
 public sealed record BrowseSourceDocumentResult(BrowseSourceDisposition Disposition, MarkdownDocument? Document,
     string? ErrorCode = null, OpenedSourceDocumentIdentity? OpenedDocumentIdentity = null);
 
+/// <summary>Outcome of opening explicit candidates from one source against one bounded inventory.</summary>
+public sealed record BrowseSourceBatchResult(BrowseSourceDisposition Disposition,
+    IReadOnlyList<OpenedSourceDocumentIdentity> OpenedDocuments);
+
 /// <summary>Lists and opens a document only while its workspace-bound source grant remains current.</summary>
 public sealed class BrowseSourceDocuments(IMarkdownSourceBrowser browser)
 {
@@ -149,6 +153,88 @@ public sealed class BrowseSourceDocuments(IMarkdownSourceBrowser browser)
         { return new(BrowseSourceDisposition.Unavailable, null, SafeCode(error)); }
     }
 
+    /// <summary>
+    /// Opens only the supplied candidates from one bounded inventory of the current source. The active grant and
+    /// workspace scope are checked before and after each content read. The inventory is metadata only and is not
+    /// reused by a later batch call or phase.
+    /// </summary>
+    public async Task<BrowseSourceBatchResult> OpenBatchAsync(IWorkspaceSourceGrantReader session, string workspaceId,
+        SourceGrant selected, IReadOnlyList<SourceGrant> currentScope,
+        IReadOnlyList<MarkdownDocumentCandidate> candidates, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentException.ThrowIfNullOrWhiteSpace(workspaceId);
+        ArgumentNullException.ThrowIfNull(selected);
+        ArgumentNullException.ThrowIfNull(currentScope);
+        ArgumentNullException.ThrowIfNull(candidates);
+        if (candidates.Any(candidate => candidate is null) ||
+            candidates.Select(candidate => candidate.RelativePath).Distinct(StringComparer.Ordinal).Count() != candidates.Count)
+            return Batch(BrowseSourceDisposition.Unavailable);
+        if (!IsCurrentScope(session, workspaceId, selected, currentScope))
+            return Batch(BrowseSourceDisposition.NotAuthorized);
+        try
+        {
+            var before = await ReadEnabledGrantAsync(session, workspaceId, selected.SourceId, cancellationToken)
+                .ConfigureAwait(false);
+            if (before is null || !SameGrant(before, selected)) return Batch(BrowseSourceDisposition.NotAuthorized);
+            var listing = await browser.ListAsync(before.Root, cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!IsCurrentScope(session, workspaceId, selected, currentScope))
+                return Batch(BrowseSourceDisposition.NotAuthorized);
+            var afterListing = await ReadEnabledGrantAsync(session, workspaceId, selected.SourceId, cancellationToken)
+                .ConfigureAwait(false);
+            if (afterListing is null || !SameGrant(afterListing, before) || listing.SourcePath is null ||
+                !SourcePathRules.SamePath(listing.SourcePath, before.Root))
+                return Batch(BrowseSourceDisposition.NotAuthorized);
+            if (listing.Status is not (ScanStatus.Complete or ScanStatus.Incomplete))
+                return Batch(MapStatus(listing.Status));
+
+            var approved = new MarkdownDocumentCandidate[candidates.Count];
+            for (var index = 0; index < candidates.Count; index++)
+            {
+                var candidate = candidates[index];
+                if (!SourceDocumentPathRules.IsCanonicalIdentityPath(candidate.RelativePath))
+                    return Batch(BrowseSourceDisposition.Unavailable);
+                var matches = listing.Candidates.Where(item =>
+                    string.Equals(item.RelativePath, candidate.RelativePath, StringComparison.Ordinal)).ToArray();
+                if (matches.Length != 1 || matches[0].Length != candidate.Length)
+                    return Batch(BrowseSourceDisposition.Unavailable);
+                approved[index] = matches[0];
+            }
+
+            var openedDocuments = new List<OpenedSourceDocumentIdentity>(approved.Length);
+            for (var index = 0; index < approved.Length; index++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!IsCurrentScope(session, workspaceId, selected, currentScope))
+                    return Batch(BrowseSourceDisposition.NotAuthorized);
+                var immediatelyBeforeRead = await ReadEnabledGrantAsync(session, workspaceId, selected.SourceId,
+                    cancellationToken).ConfigureAwait(false);
+                if (immediatelyBeforeRead is null || !SameGrant(immediatelyBeforeRead, before))
+                    return Batch(BrowseSourceDisposition.NotAuthorized);
+                var document = await browser.OpenAsync(before.Root, approved[index], cancellationToken).ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!IsCurrentScope(session, workspaceId, selected, currentScope))
+                    return Batch(BrowseSourceDisposition.NotAuthorized);
+                var afterRead = await ReadEnabledGrantAsync(session, workspaceId, selected.SourceId, cancellationToken)
+                    .ConfigureAwait(false);
+                if (afterRead is null || !SameGrant(afterRead, before))
+                    return Batch(BrowseSourceDisposition.NotAuthorized);
+                if (document is null || !string.Equals(document.RelativePath, approved[index].RelativePath,
+                        StringComparison.Ordinal) ||
+                    !OpenedSourceDocumentIdentity.TryCreateFromContent(workspaceId, selected.SourceId,
+                        document.RelativePath, document.Content, out var identity) || identity is null)
+                    return Batch(BrowseSourceDisposition.Unavailable);
+                openedDocuments.Add(identity);
+            }
+            return new(BrowseSourceDisposition.Complete, openedDocuments);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        { return Batch(BrowseSourceDisposition.Cancelled); }
+        catch (Exception error) when (IsExpected(error))
+        { return Batch(BrowseSourceDisposition.Unavailable); }
+    }
+
     private static bool IsCurrentScope(IWorkspaceSourceGrantReader session, string workspaceId, SourceGrant selected,
         IReadOnlyList<SourceGrant> scope)
     {
@@ -174,6 +260,9 @@ public sealed class BrowseSourceDocuments(IMarkdownSourceBrowser browser)
 
     private static bool SameGrant(SourceGrant left, SourceGrant right) => left.IsEnabled && right.IsEnabled &&
         left.SourceId == right.SourceId && SourcePathRules.SamePath(left.Root, right.Root);
+
+    private static BrowseSourceBatchResult Batch(BrowseSourceDisposition disposition) =>
+        new(disposition, Array.Empty<OpenedSourceDocumentIdentity>());
 
     private static BrowseSourceListResult Map(MarkdownDocumentListResult result) =>
         new(MapStatus(result.Status), result.Candidates, result.ErrorCode);
