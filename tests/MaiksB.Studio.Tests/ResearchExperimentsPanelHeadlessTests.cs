@@ -25,6 +25,172 @@ public sealed class ResearchExperimentsPanelHeadlessTests
 {
     [AvaloniaFact]
     [Trait("Suite", "Headless")]
+    public async Task AppendMeasureUsesItsOwnFieldsAndExplicitActionInGermanAndEnglish()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var root = new DirectoryInfo(Path.Combine(Path.GetTempPath(), "MaiksB-Studio-" + Guid.NewGuid().ToString("N")));
+        root.Create();
+        var id = WorkspaceId.Create();
+        try
+        {
+            var store = (IWorkspaceResearchExperimentStore)await WorkspaceStore.OpenAsync(root.FullName, id);
+            var original = Create(ResearchExperimentKind.Measurement, "append a measure");
+            await store.CreateResearchExperimentAsync(original);
+            var vm = new ResearchExperimentsViewModel(id, store, UiLanguage.English);
+            var view = new ResearchExperimentsView { DataContext = vm };
+            var window = new Window { Content = view, Width = 900, Height = 900 };
+            var loaded = WaitForCommandFinish(vm.RefreshCommand); window.Show(); await loaded;
+            try
+            {
+                Click(window, await FindListItemAsync(window, view.FindControl<ListBox>("ResearchExperimentsList")!, 0));
+                var existingEditor = view.FindControl<ComboBox>("ResearchExperimentMeasureSelector")!;
+                existingEditor.SelectedIndex = 0;
+                Dispatcher.UIThread.RunJobs();
+                var existingDraft = view.FindControl<TextBox>("ResearchExperimentMeasureValueDraft")!;
+                existingDraft.Text = "unrelated measure edit draft";
+                var name = view.FindControl<TextBox>("ResearchExperimentAppendMeasureNameDraft")!;
+                var value = view.FindControl<TextBox>("ResearchExperimentAppendMeasureValueDraft")!;
+                var unit = view.FindControl<TextBox>("ResearchExperimentAppendMeasureUnitDraft")!;
+                var save = view.FindControl<Button>("ResearchExperimentAppendMeasureButton")!;
+                name.Text = "duration";
+                value.Text = " 12.50 ";
+                unit.Text = "";
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(original.Measures.Count, (await store.GetResearchExperimentAsync(original.Id))!.Measures.Count);
+                Assert.True(save.IsEnabled);
+                Assert.Equal("Add measure", save.Content);
+                var completion = WaitForCommandFinish(vm.AppendMeasureCommand);
+                Click(window, save); await completion;
+                Assert.Equal(vm.Copy.AppendMeasureSaved, view.FindControl<TextBlock>("ResearchExperimentAppendMeasureStatus")!.Text);
+                Assert.Equal("unrelated measure edit draft", existingDraft.Text);
+                Assert.Equal(vm.Copy.MeasureConflict, vm.MeasureStatus);
+                var reopened = (IWorkspaceResearchExperimentStore)await WorkspaceStore.OpenAsync(root.FullName, id);
+                var persisted = (await reopened.GetResearchExperimentAsync(original.Id))!;
+                Assert.Equal(original.Measures.Append(new ResearchExperimentMeasure("duration", " 12.50 ")).ToArray(), persisted.Measures);
+                Assert.Empty(name.Text!);
+                vm.Language = UiLanguage.Deutsch;
+                Assert.Equal("Messgröße hinzufügen", view.FindControl<Button>("ResearchExperimentAppendMeasureButton")!.Content);
+                Assert.Equal("Messgröße wurde angehängt.", view.FindControl<TextBlock>("ResearchExperimentAppendMeasureStatus")!.Text);
+            }
+            finally { window.Close(); }
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task DelayedAppendSuccessForPriorExperimentDoesNotReplaceNewSelectionDraftOrStatus()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var id = WorkspaceId.Create();
+        var store = new WritableResearchStore(id.Value);
+        var first = Create(ResearchExperimentKind.Measurement, "append A");
+        var second = Create(ResearchExperimentKind.Measurement, "append B");
+        await store.CreateResearchExperimentAsync(first); await store.CreateResearchExperimentAsync(second);
+        var vm = new ResearchExperimentsViewModel(id, store, UiLanguage.English);
+        var view = new ResearchExperimentsView { DataContext = vm };
+        var window = new Window { Content = view, Width = 900, Height = 900 };
+        var loaded = WaitForCommandFinish(vm.RefreshCommand); window.Show(); await loaded;
+        try
+        {
+            var list = view.FindControl<ListBox>("ResearchExperimentsList")!;
+            Click(window, await FindListItemAsync(window, list, 0));
+            view.FindControl<TextBox>("ResearchExperimentAppendMeasureNameDraft")!.Text = "added A";
+            view.FindControl<TextBox>("ResearchExperimentAppendMeasureValueDraft")!.Text = "1";
+            var release = new TaskCompletionSource<ResearchExperiment?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            store.MeasureAppend = (_, _, _) => release.Task;
+            var save = WaitForCommandFinish(vm.AppendMeasureCommand);
+            Click(window, view.FindControl<Button>("ResearchExperimentAppendMeasureButton")!);
+            await WaitForAsync(() => vm.IsBusy);
+            Click(window, await FindListItemAsync(window, list, 1));
+            view.FindControl<TextBox>("ResearchExperimentAppendMeasureNameDraft")!.Text = "pending B";
+            view.FindControl<TextBox>("ResearchExperimentAppendMeasureValueDraft")!.Text = "2";
+            Dispatcher.UIThread.RunJobs();
+            release.SetResult(ResearchExperiment.TryRestore(first.Id, first.Kind, first.Question, first.Setup,
+                first.SoftwareVersion, first.DataVersion, first.ReproductionSteps, first.SourceReferences,
+                first.Measures.Append(new ResearchExperimentMeasure("added A", "1")), out var updated) ? updated : null);
+            await save;
+            Assert.Same(vm.Experiments[1], vm.SelectedItem);
+            Assert.Equal("pending B", vm.AppendMeasureNameDraft);
+            Assert.Equal("2", vm.AppendMeasureValueDraft);
+            Assert.Empty(vm.AppendMeasureStatus);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task DelayedAppendRejectionForPriorExperimentDoesNotReplaceNewSelectionDraftOrStatus()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var id = WorkspaceId.Create();
+        var store = new WritableResearchStore(id.Value);
+        var first = Create(ResearchExperimentKind.Measurement, "reject A");
+        var second = Create(ResearchExperimentKind.Measurement, "reject B");
+        await store.CreateResearchExperimentAsync(first); await store.CreateResearchExperimentAsync(second);
+        var vm = new ResearchExperimentsViewModel(id, store, UiLanguage.English);
+        var view = new ResearchExperimentsView { DataContext = vm };
+        var window = new Window { Content = view, Width = 900, Height = 900 };
+        var loaded = WaitForCommandFinish(vm.RefreshCommand); window.Show(); await loaded;
+        try
+        {
+            var list = view.FindControl<ListBox>("ResearchExperimentsList")!;
+            Click(window, await FindListItemAsync(window, list, 0));
+            view.FindControl<TextBox>("ResearchExperimentAppendMeasureNameDraft")!.Text = "added A";
+            view.FindControl<TextBox>("ResearchExperimentAppendMeasureValueDraft")!.Text = "1";
+            var release = new TaskCompletionSource<ResearchExperiment?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            store.MeasureAppend = (_, _, _) => release.Task;
+            var save = WaitForCommandFinish(vm.AppendMeasureCommand);
+            Click(window, view.FindControl<Button>("ResearchExperimentAppendMeasureButton")!);
+            await WaitForAsync(() => vm.IsBusy);
+            Click(window, await FindListItemAsync(window, list, 1));
+            view.FindControl<TextBox>("ResearchExperimentAppendMeasureNameDraft")!.Text = "pending B";
+            view.FindControl<TextBox>("ResearchExperimentAppendMeasureValueDraft")!.Text = "2";
+            Dispatcher.UIThread.RunJobs();
+            release.SetResult(null);
+            await save;
+            Assert.Same(vm.Experiments[1], vm.SelectedItem);
+            Assert.Equal("pending B", vm.AppendMeasureNameDraft);
+            Assert.Equal("2", vm.AppendMeasureValueDraft);
+            Assert.Empty(vm.AppendMeasureStatus);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task AppendRejectionKeepsTheDraftAndShowsLocalizedStatus()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var id = WorkspaceId.Create();
+        var store = new WritableResearchStore(id.Value);
+        var experiment = Create(ResearchExperimentKind.Measurement, "stale append");
+        await store.CreateResearchExperimentAsync(experiment);
+        var vm = new ResearchExperimentsViewModel(id, store, UiLanguage.English);
+        var view = new ResearchExperimentsView { DataContext = vm };
+        var window = new Window { Content = view, Width = 900, Height = 900 };
+        var loaded = WaitForCommandFinish(vm.RefreshCommand); window.Show(); await loaded;
+        try
+        {
+            Click(window, await FindListItemAsync(window, view.FindControl<ListBox>("ResearchExperimentsList")!, 0));
+            vm.AppendMeasureNameDraft = "new row";
+            vm.AppendMeasureValueDraft = "exact value";
+            store.MeasureAppend = (_, _, _) => Task.FromResult<ResearchExperiment?>(null);
+            var save = WaitForCommandFinish(vm.AppendMeasureCommand);
+            Click(window, view.FindControl<Button>("ResearchExperimentAppendMeasureButton")!);
+            await save;
+            Assert.Equal("new row", vm.AppendMeasureNameDraft);
+            Assert.Equal("exact value", vm.AppendMeasureValueDraft);
+            Assert.Equal("Save not confirmed. Refresh and check the measures.", vm.AppendMeasureStatus);
+            vm.Language = UiLanguage.Deutsch;
+            Assert.Equal("Speichern nicht bestätigt. Bitte aktualisieren und die Messgrößen prüfen.", vm.AppendMeasureStatus);
+            Assert.Equal(experiment.Measures, (await store.GetResearchExperimentAsync(experiment.Id))!.Measures);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
     public async Task SelectedMeasureIsEditedAndSavedThroughThePanel()
     {
         WorkspaceWindowSmokeTests.SetupHeadless();
@@ -1849,9 +2015,13 @@ public sealed class ResearchExperimentsPanelHeadlessTests
         { cancellationToken.ThrowIfCancellationRequested(); CreateCalls++; _experiments.Add(experiment); return Task.CompletedTask; }
         public Func<string, string, Task<ResearchExperiment?>> Update { get; set; } = (_, _) => throw new NotSupportedException();
         public Func<string, int, IReadOnlyList<ResearchExperimentMeasure>, ResearchExperimentMeasure, Task<ResearchExperiment?>> MeasureUpdate { get; set; } = (_, _, _, _) => throw new NotSupportedException();
+        public Func<string, IReadOnlyList<ResearchExperimentMeasure>, ResearchExperimentMeasure, Task<ResearchExperiment?>> MeasureAppend { get; set; } = (_, _, _) => throw new NotSupportedException();
         public Task<ResearchExperiment?> UpdateResearchExperimentMeasureAsync(string experimentId, int measureIndex,
             IReadOnlyList<ResearchExperimentMeasure> expectedMeasures, ResearchExperimentMeasure measure,
             CancellationToken cancellationToken = default) => MeasureUpdate(experimentId, measureIndex, expectedMeasures, measure);
+        public Task<ResearchExperiment?> AppendResearchExperimentMeasureAsync(string experimentId,
+            IReadOnlyList<ResearchExperimentMeasure> expectedMeasures, ResearchExperimentMeasure measure,
+            CancellationToken cancellationToken = default) => MeasureAppend(experimentId, expectedMeasures, measure);
         public Task<ResearchExperiment?> UpdateResearchExperimentQuestionAsync(string experimentId, string question,
             CancellationToken cancellationToken = default) => Update(experimentId, question);
         public Task<ResearchExperiment?> UpdateResearchExperimentVersionsAsync(string experimentId,
