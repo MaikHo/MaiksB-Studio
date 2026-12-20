@@ -298,7 +298,7 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
             var current = RestoreResearchExperiment(experimentId, json);
             if (!ResearchExperiment.TryRestore(current.Id, current.Kind, question, current.Setup,
                     current.SoftwareVersion, current.DataVersion, current.ReproductionSteps,
-                    current.SourceReferences, current.Measures, out _))
+                    current.SourceReferences, current.Measures, out var updated))
                 throw new ArgumentException("Ungültige Fragestellung.", nameof(question));
 
             var record = JsonNode.Parse(json) as JsonObject ??
