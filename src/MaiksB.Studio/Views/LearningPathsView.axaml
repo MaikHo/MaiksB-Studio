@@ -45,7 +45,7 @@
         <TextBlock x:Name="LearningLessonText" Text="{Binding SelectedLessonContent}" TextWrapping="Wrap" />
         <TextBox x:Name="LearningSelectedLessonTitleInput" Text="{Binding SelectedLessonTitle, Mode=TwoWay}"
                  Watermark="{Binding Copy.SelectedLessonTitlePlaceholder}" MaxLength="120"
-                 IsEnabled="{Binding CanRenameLesson}" />
+                 IsEnabled="{Binding CanEditSelectedLessonTitle}" />
         <Button x:Name="LearningLessonRenameButton" Content="{Binding Copy.RenameLesson}"
                 Command="{Binding RenameLessonCommand}" IsEnabled="{Binding CanRenameLesson}" />
         <TextBlock x:Name="LearningLessonRenameStatus" Text="{Binding LessonRenameStatus}" TextWrapping="Wrap" />

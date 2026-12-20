@@ -188,8 +188,20 @@ public sealed class LearningLessonsPanelHeadlessTests
             Assert.Equal(originalA.Title, title.Text);
             Assert.Equal(0, lessons.RenameCalls);
 
+            title.Text = string.Empty;
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(title.IsEnabled);
+            Assert.False(rename.IsEnabled);
+            Assert.Equal(0, lessons.RenameCalls);
+            title.Text = "   ";
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(title.IsEnabled);
+            Assert.False(rename.IsEnabled);
+            Assert.Equal(0, lessons.RenameCalls);
+
             title.Text = "  Revised title  ";
             Dispatcher.UIThread.RunJobs();
+            Assert.True(title.IsEnabled);
             Assert.True(rename.IsEnabled);
             Assert.Equal(0, lessons.RenameCalls);
             await ExecuteAsync((ReactiveCommand<Unit, LearningLessonWriteResult>)rename.Command!);
@@ -270,6 +282,70 @@ public sealed class LearningLessonsPanelHeadlessTests
             Assert.Equal("Second lesson", title.Text);
             Assert.Equal(string.Empty, view.FindControl<TextBlock>("LearningLessonRenameStatus")!.Text);
             Assert.Equal("Late first title", (await lessons.Inner.GetLessonAsync(firstLesson.Id))!.Title);
+            window.Close();
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task DelayedRenameKeepsSamePathLessonListCurrentWithoutReplacingOtherDraft()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var root = Path.Combine(Path.GetTempPath(), "maiksb-learning-lesson-same-path-rename-race-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var id = WorkspaceId.Create();
+            var session = await WorkspaceStore.OpenAsync(root, id);
+            var paths = (IWorkspaceLearningPathStore)session;
+            var path = WorkspaceLearningPath.Create("Shared path");
+            await paths.CreateLearningPathAsync(path);
+            var lessons = new RecordingLessonStore((IWorkspaceLearningLessonStore)session) { DelayRename = true };
+            var first = WorkspaceLearningLesson.Create(path.Id, "Lesson A", "body A");
+            var second = WorkspaceLearningLesson.Create(path.Id, "Lesson B", "body B");
+            await lessons.Inner.CreateLessonAsync(first);
+            await lessons.Inner.CreateLessonAsync(second);
+
+            var vm = new LearningPathsViewModel(id, paths, UiLanguage.English, lessonStore: lessons);
+            var view = new LearningPathsView { DataContext = vm };
+            var window = new Window { Content = view };
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            await WaitForAsync(() => vm.Paths.Count == 1);
+            view.FindControl<ListBox>("LearningPathsList")!.SelectedItem = vm.Paths.Single();
+            Dispatcher.UIThread.RunJobs();
+            await WaitForAsync(() => vm.Lessons.Count == 2);
+            var listCalls = lessons.ListCalls;
+            var lessonList = view.FindControl<ListBox>("LearningLessonsList")!;
+            var title = view.FindControl<TextBox>("LearningSelectedLessonTitleInput")!;
+            lessonList.SelectedItem = vm.Lessons.Single(lesson => lesson.Id == first.Id);
+            title.Text = "Renamed A";
+            Dispatcher.UIThread.RunJobs();
+
+            var rename = (ReactiveCommand<Unit, LearningLessonWriteResult>)view.FindControl<Button>("LearningLessonRenameButton")!.Command!;
+            var execution = rename.Execute().ToTask();
+            await lessons.RenameStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            lessonList.SelectedItem = vm.Lessons.Single(lesson => lesson.Id == second.Id);
+            vm.SelectedLessonTitle = "Unsaved B draft";
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(second.Id, vm.SelectedLesson!.Id);
+
+            lessons.ReleaseRename.TrySetResult();
+            var result = await execution.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(LearningLessonOperationStatus.Completed, result.Status);
+            Assert.Equal("Renamed A", vm.Lessons.Single(lesson => lesson.Id == first.Id).Title);
+            Assert.Equal("Lesson B", vm.Lessons.Single(lesson => lesson.Id == second.Id).Title);
+            Assert.Equal(second.Id, vm.SelectedLesson!.Id);
+            Assert.Equal("Unsaved B draft", vm.SelectedLessonTitle);
+            Assert.Equal(string.Empty, vm.LessonRenameStatus);
+            Assert.Equal(listCalls, lessons.ListCalls);
+
+            lessonList.SelectedItem = vm.Lessons.Single(lesson => lesson.Id == first.Id);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("Renamed A", title.Text);
+            Assert.Equal("body A", vm.SelectedLessonContent);
+            Assert.Equal(listCalls, lessons.ListCalls);
             window.Close();
         }
         finally { Directory.Delete(root, recursive: true); }
