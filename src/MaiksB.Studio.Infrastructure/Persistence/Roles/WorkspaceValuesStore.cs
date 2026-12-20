@@ -323,14 +323,13 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
                 json = read.ExecuteScalar() as string;
             }
             if (json is null) { transaction.Commit(); return null; }
-            _ = RestoreResearchExperiment(experimentId, json);
+            var original = RestoreResearchExperiment(experimentId, json);
             var record = JsonNode.Parse(json) as JsonObject ??
                 throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält ein ungültiges Forschungsexperiment.");
             if (record[nameof(ResearchExperiment.Measures)] is not JsonArray measures || measureIndex < 0 ||
                 measureIndex >= measures.Count || measures.Count != expectedMeasures.Count)
             { transaction.Commit(); return null; }
-            var current = RestoreResearchExperiment(experimentId, json).Measures;
-            if (!current.SequenceEqual(expectedMeasures)) { transaction.Commit(); return null; }
+            if (!original.Measures.SequenceEqual(expectedMeasures)) { transaction.Commit(); return null; }
             if (measures[measureIndex] is not JsonObject measureObject)
                 throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält eine ungültige Messgröße.");
             measureObject[nameof(ResearchExperimentMeasure.Name)] = measure.Name;

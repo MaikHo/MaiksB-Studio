@@ -61,15 +61,152 @@ public sealed class ResearchExperimentsPanelHeadlessTests
                 var completed = WaitForCommandFinish(vm.SaveMeasureCommand);
                 Click(window, save); await completed;
                 Assert.Equal(vm.Copy.MeasureSaved, view.FindControl<TextBlock>("ResearchExperimentMeasureStatus")!.Text);
+                view.FindControl<TextBox>("ResearchExperimentMeasureValueDraft")!.Text = "second saved edit";
+                Dispatcher.UIThread.RunJobs();
+                await WaitForAsync(() => save.IsEnabled);
+                var savedAgain = WaitForCommandFinish(vm.SaveMeasureCommand);
+                Click(window, save); await savedAgain;
+                Assert.Equal(vm.Copy.MeasureSaved, view.FindControl<TextBlock>("ResearchExperimentMeasureStatus")!.Text);
                 var reopened = (IWorkspaceResearchExperimentStore)await WorkspaceStore.OpenAsync(root.FullName, id);
                 var persisted = (await reopened.GetResearchExperimentAsync(original!.Id))!;
-                Assert.Equal(new ResearchExperimentMeasure("changed,\nname", "line 1\nline 2"), persisted.Measures[1]);
+                Assert.Equal(new ResearchExperimentMeasure("changed,\nname", "second saved edit"), persisted.Measures[1]);
                 Assert.Equal(original.Measures[0], persisted.Measures[0]);
-                Assert.Contains("line 1\\nline 2", ResearchExperimentJson.Export([persisted]));
-                Assert.Contains("line 1\nline 2", ResearchExperimentMarkdown.Render(persisted));
-                Assert.Contains("line 1\nline 2", ResearchExperimentCsv.Export([persisted]));
+                Assert.Contains("second saved edit", ResearchExperimentJson.Export([persisted]));
+                Assert.Contains("second saved edit", ResearchExperimentMarkdown.Render(persisted));
+                Assert.Contains("second saved edit", ResearchExperimentCsv.Export([persisted]));
                 vm.Language = UiLanguage.Deutsch;
                 Assert.Equal("Messgröße speichern", view.FindControl<Button>("ResearchExperimentSaveMeasureButton")!.Content);
+            }
+            finally { window.Close(); }
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task OtherFieldSaveCannotRebaseAnOldMeasureDraftOntoExternalMeasures()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var root = new DirectoryInfo(Path.Combine(Path.GetTempPath(), "MaiksB-Studio-" + Guid.NewGuid().ToString("N")));
+        root.Create();
+        var id = WorkspaceId.Create();
+        try
+        {
+            var store = (IWorkspaceResearchExperimentStore)await WorkspaceStore.OpenAsync(root.FullName, id);
+            var original = Create(ResearchExperimentKind.Measurement, "question A");
+            await store.CreateResearchExperimentAsync(original);
+            var vm = new ResearchExperimentsViewModel(id, store, UiLanguage.English);
+            var view = new ResearchExperimentsView { DataContext = vm };
+            var window = new Window { Content = view, Width = 900, Height = 900 };
+            var loaded = WaitForCommandFinish(vm.RefreshCommand); window.Show(); await loaded;
+            try
+            {
+                Click(window, await FindListItemAsync(window, view.FindControl<ListBox>("ResearchExperimentsList")!, 0));
+                var selector = view.FindControl<ComboBox>("ResearchExperimentMeasureSelector")!;
+                selector.SelectedIndex = 0;
+                Dispatcher.UIThread.RunJobs();
+                view.FindControl<TextBox>("ResearchExperimentMeasureValueDraft")!.Text = "unpersisted old draft";
+                Dispatcher.UIThread.RunJobs();
+                var other = new ResearchExperimentMeasure("duration", "externally updated", "ms");
+                Assert.NotNull(await store.UpdateResearchExperimentMeasureAsync(original.Id, 0, original.Measures, other));
+
+                view.FindControl<TextBox>("ResearchExperimentQuestionDraft")!.Text = "question saved through panel";
+                Dispatcher.UIThread.RunJobs();
+                var questionSave = view.FindControl<Button>("ResearchExperimentSaveQuestionButton")!;
+                await WaitForAsync(() => questionSave.IsEnabled);
+                var completed = WaitForCommandFinish(vm.SaveQuestionCommand);
+                Click(window, questionSave); await completed;
+                await WaitForAsync(() => vm.MeasureStatus == vm.Copy.MeasureConflict);
+                Assert.Null(vm.SelectedMeasureIndex);
+                Assert.False(view.FindControl<Button>("ResearchExperimentSaveMeasureButton")!.IsEnabled);
+                selector.SelectedIndex = 0;
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal("externally updated", vm.MeasureValueDraft);
+                Assert.Equal("externally updated", (await store.GetResearchExperimentAsync(original.Id))!.Measures[0].Value);
+            }
+            finally { window.Close(); }
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task ChangingExperimentClearsMeasureDraftAndLateSaveFeedback()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var id = WorkspaceId.Create();
+        var store = new WritableResearchStore(id.Value);
+        var first = Create(ResearchExperimentKind.Example, "A");
+        var second = Create(ResearchExperimentKind.Measurement, "B");
+        await store.CreateResearchExperimentAsync(first); await store.CreateResearchExperimentAsync(second);
+        var vm = new ResearchExperimentsViewModel(id, store, UiLanguage.English);
+        var view = new ResearchExperimentsView { DataContext = vm };
+        var window = new Window { Content = view, Width = 900, Height = 900 };
+        var loaded = WaitForCommandFinish(vm.RefreshCommand); window.Show(); await loaded;
+        try
+        {
+            var list = view.FindControl<ListBox>("ResearchExperimentsList")!;
+            Click(window, await FindListItemAsync(window, list, 0));
+            var selector = view.FindControl<ComboBox>("ResearchExperimentMeasureSelector")!;
+            selector.SelectedIndex = 0;
+            view.FindControl<TextBox>("ResearchExperimentMeasureValueDraft")!.Text = "pending A";
+            Dispatcher.UIThread.RunJobs();
+            var release = new TaskCompletionSource<ResearchExperiment?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            store.MeasureUpdate = (_, _, _, _) => release.Task;
+            var save = WaitForCommandFinish(vm.SaveMeasureCommand);
+            Click(window, view.FindControl<Button>("ResearchExperimentSaveMeasureButton")!);
+            await WaitForAsync(() => vm.IsBusy);
+            Click(window, await FindListItemAsync(window, list, 1));
+            Assert.Null(vm.SelectedMeasureIndex);
+            Assert.Empty(vm.MeasureNameDraft);
+            Assert.Empty(vm.MeasureValueDraft);
+            Assert.Empty(vm.MeasureUnitDraft);
+            Assert.Empty(vm.MeasureStatus);
+            Assert.True(ResearchExperiment.TryRestore(first.Id, first.Kind, first.Question, first.Setup,
+                first.SoftwareVersion, first.DataVersion, first.ReproductionSteps, first.SourceReferences,
+                [new("duration", "pending A", "ms")], out var updated));
+            release.SetResult(updated);
+            await save;
+            Assert.Same(vm.Experiments[1], vm.SelectedItem);
+            Assert.Empty(vm.MeasureNameDraft);
+            Assert.Empty(vm.MeasureStatus);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task CRLFMeasureTextRemainsExactWhenOnlyAnotherFieldIsSaved()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var root = new DirectoryInfo(Path.Combine(Path.GetTempPath(), "MaiksB-Studio-" + Guid.NewGuid().ToString("N")));
+        root.Create();
+        var id = WorkspaceId.Create();
+        try
+        {
+            var store = (IWorkspaceResearchExperimentStore)await WorkspaceStore.OpenAsync(root.FullName, id);
+            Assert.True(ResearchExperiment.TryCreate(ResearchExperimentKind.Measurement, "question", "setup", "tool", "data",
+                ["step"], ["source"], [new("duration\r\nlegacy", "12\r\nms", "unit\r\nold")], out var original));
+            await store.CreateResearchExperimentAsync(original!);
+            var vm = new ResearchExperimentsViewModel(id, store, UiLanguage.English);
+            var view = new ResearchExperimentsView { DataContext = vm };
+            var window = new Window { Content = view, Width = 900, Height = 900 };
+            var loaded = WaitForCommandFinish(vm.RefreshCommand); window.Show(); await loaded;
+            try
+            {
+                Click(window, await FindListItemAsync(window, view.FindControl<ListBox>("ResearchExperimentsList")!, 0));
+                view.FindControl<ComboBox>("ResearchExperimentMeasureSelector")!.SelectedIndex = 0;
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal("duration\r\nlegacy", view.FindControl<TextBox>("ResearchExperimentMeasureNameDraft")!.Text);
+                Assert.Equal("12\r\nms", view.FindControl<TextBox>("ResearchExperimentMeasureValueDraft")!.Text);
+                Assert.Equal("unit\r\nold", view.FindControl<TextBox>("ResearchExperimentMeasureUnitDraft")!.Text);
+                view.FindControl<TextBox>("ResearchExperimentQuestionDraft")!.Text = "updated question";
+                Dispatcher.UIThread.RunJobs();
+                var button = view.FindControl<Button>("ResearchExperimentSaveQuestionButton")!;
+                await WaitForAsync(() => button.IsEnabled);
+                var completed = WaitForCommandFinish(vm.SaveQuestionCommand); Click(window, button); await completed;
+                var reopened = (IWorkspaceResearchExperimentStore)await WorkspaceStore.OpenAsync(root.FullName, id);
+                Assert.Equal(original!.Measures[0], (await reopened.GetResearchExperimentAsync(original.Id))!.Measures[0]);
             }
             finally { window.Close(); }
         }
@@ -1630,6 +1767,10 @@ public sealed class ResearchExperimentsPanelHeadlessTests
         public Task CreateResearchExperimentAsync(ResearchExperiment experiment, CancellationToken cancellationToken = default)
         { cancellationToken.ThrowIfCancellationRequested(); CreateCalls++; _experiments.Add(experiment); return Task.CompletedTask; }
         public Func<string, string, Task<ResearchExperiment?>> Update { get; set; } = (_, _) => throw new NotSupportedException();
+        public Func<string, int, IReadOnlyList<ResearchExperimentMeasure>, ResearchExperimentMeasure, Task<ResearchExperiment?>> MeasureUpdate { get; set; } = (_, _, _, _) => throw new NotSupportedException();
+        public Task<ResearchExperiment?> UpdateResearchExperimentMeasureAsync(string experimentId, int measureIndex,
+            IReadOnlyList<ResearchExperimentMeasure> expectedMeasures, ResearchExperimentMeasure measure,
+            CancellationToken cancellationToken = default) => MeasureUpdate(experimentId, measureIndex, expectedMeasures, measure);
         public Task<ResearchExperiment?> UpdateResearchExperimentQuestionAsync(string experimentId, string question,
             CancellationToken cancellationToken = default) => Update(experimentId, question);
         public Task<ResearchExperiment?> UpdateResearchExperimentVersionsAsync(string experimentId,

@@ -35,6 +35,15 @@ public sealed class ResearchExperimentListItem(ResearchExperiment experiment, st
 
 /// <summary>Localized choice for an explicitly selected experiment kind.</summary>
 public sealed record ResearchExperimentKindOption(ResearchExperimentKind Kind, string Text);
+/// <summary>A one-based visible choice uniquely identified by an existing measure's position.</summary>
+public sealed class ResearchExperimentMeasureChoice(int index, string label) : ReactiveObject
+{
+    private string _label = label;
+    /// <summary>Zero-based identity used only for binding the selected persisted row.</summary>
+    public int Index { get; } = index;
+    /// <summary>Localized one-based position and saved measure text.</summary>
+    public string Label { get => _label; internal set => this.RaiseAndSetIfChanged(ref _label, value); }
+}
 /// <summary>One explicitly selected single-experiment text format.</summary>
 public enum ResearchExperimentExportFormat
 {
@@ -100,6 +109,9 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
     private string _measureNameDraft = string.Empty, _measureValueDraft = string.Empty, _measureUnitDraft = string.Empty;
     private string _measureStatus = string.Empty;
     private int _measureRevision;
+    private ResearchExperimentMeasure[]? _measureBaseline;
+    private string? _measureBaselineExperimentId;
+    private readonly ObservableCollection<ResearchExperimentMeasureChoice> _measureChoices = [];
 
     /// <summary>Creates a panel bound to one workspace and its matching research capability.</summary>
     public ResearchExperimentsViewModel(WorkspaceId workspaceId, IWorkspaceResearchExperimentStore store,
@@ -134,6 +146,8 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
             this.RaisePropertyChanged(nameof(CanSaveReproductionSteps));
             this.RaisePropertyChanged(nameof(CanSaveSourceReferences));
             this.RaisePropertyChanged(nameof(CanSaveVersions));
+            ResetMeasureEditor(clearStatus: true);
+            this.RaisePropertyChanged(nameof(CanSaveMeasure));
             this.RaisePropertyChanged(nameof(CanRefresh));
             this.RaisePropertyChanged(nameof(CanCreate));
             this.RaisePropertyChanged(nameof(CanUseCurrentDraft));
@@ -155,6 +169,8 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
                 this.RaisePropertyChanged(nameof(CanSaveReproductionSteps));
                 this.RaisePropertyChanged(nameof(CanSaveSourceReferences));
                 this.RaisePropertyChanged(nameof(CanSaveVersions));
+                ResetMeasureEditor(clearStatus: true);
+                this.RaisePropertyChanged(nameof(CanSaveMeasure));
                 this.RaisePropertyChanged(nameof(CanRefresh));
                 this.RaisePropertyChanged(nameof(CanCreate));
                 this.RaisePropertyChanged(nameof(CanUseCurrentDraft));
@@ -185,19 +201,21 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
     public ReactiveCommand<Unit, Unit> CopyExportCommand { get; }
     /// <summary>Saves exactly one explicitly selected existing measure.</summary>
     public ReactiveCommand<Unit, Unit> SaveMeasureCommand { get; }
-    /// <summary>Indices identify measures even when names and values are identical.</summary>
-    public IReadOnlyList<int> MeasureIndices => SelectedExperiment is { } experiment
-        ? Enumerable.Range(0, experiment.Measures.Count).ToArray() : Array.Empty<int>();
+    /// <summary>Localized one-based labels that distinguish even identical saved measure rows.</summary>
+    public IReadOnlyList<ResearchExperimentMeasureChoice> MeasureChoices => _measureChoices;
     /// <summary>Index of the selected existing measure.</summary>
     public int? SelectedMeasureIndex
     {
         get => _selectedMeasureIndex;
         set
         {
+            if (value < 0) value = null;
             if (_selectedMeasureIndex == value) return;
             this.RaiseAndSetIfChanged(ref _selectedMeasureIndex, value);
             var measure = SelectedExperiment is { } experiment && value is { } index && index >= 0 && index < experiment.Measures.Count
                 ? experiment.Measures[index] : null;
+            _measureBaseline = measure is null ? null : SelectedExperiment!.Measures.ToArray();
+            _measureBaselineExperimentId = measure is null ? null : SelectedExperiment!.Id;
             _measureNameDraft = measure?.Name ?? string.Empty;
             _measureValueDraft = measure?.Value ?? string.Empty;
             _measureUnitDraft = measure?.Unit ?? string.Empty;
@@ -216,6 +234,7 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
     /// <summary>Whether the selected measure draft can be explicitly saved.</summary>
     public bool CanSaveMeasure => IsActive && !IsBusy && HasMatchingWorkspace && SelectedExperiment is { } experiment &&
         SelectedMeasureIndex is { } index && index >= 0 && index < experiment.Measures.Count &&
+        _measureBaseline is not null && _measureBaselineExperimentId == experiment.Id && _measureBaseline.SequenceEqual(experiment.Measures) &&
         !string.IsNullOrWhiteSpace(MeasureNameDraft) && !string.IsNullOrWhiteSpace(MeasureValueDraft) &&
         (string.IsNullOrEmpty(MeasureUnitDraft) || !string.IsNullOrWhiteSpace(MeasureUnitDraft)) &&
         new ResearchExperimentMeasure(MeasureNameDraft, MeasureValueDraft, string.IsNullOrEmpty(MeasureUnitDraft) ? null : MeasureUnitDraft) != experiment.Measures[index];
@@ -226,6 +245,49 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
         MeasureStatus = string.Empty;
         this.RaisePropertyChanged(nameof(CanSaveMeasure));
     }
+
+    private void ResetMeasureEditor(bool clearStatus)
+    {
+        _measureRevision++;
+        _selectedMeasureIndex = null;
+        _measureBaseline = null;
+        _measureBaselineExperimentId = null;
+        _measureNameDraft = _measureValueDraft = _measureUnitDraft = string.Empty;
+        this.RaisePropertyChanged(nameof(SelectedMeasureIndex));
+        this.RaisePropertyChanged(nameof(MeasureNameDraft));
+        this.RaisePropertyChanged(nameof(MeasureValueDraft));
+        this.RaisePropertyChanged(nameof(MeasureUnitDraft));
+        if (clearStatus) MeasureStatus = string.Empty;
+        this.RaisePropertyChanged(nameof(CanSaveMeasure));
+    }
+
+    private void MarkMeasureConflict()
+    {
+        _measureBaseline = null;
+        _measureBaselineExperimentId = null;
+        _selectedMeasureIndex = null;
+        this.RaisePropertyChanged(nameof(SelectedMeasureIndex));
+        this.RaisePropertyChanged(nameof(CanSaveMeasure));
+        MeasureStatus = Copy.MeasureConflict;
+    }
+
+    private void RefreshMeasureChoices()
+    {
+        var measures = SelectedExperiment?.Measures ?? Array.Empty<ResearchExperimentMeasure>();
+        if (_measureChoices.Count != measures.Count)
+        {
+            _measureChoices.Clear();
+            for (var index = 0; index < measures.Count; index++)
+                _measureChoices.Add(new ResearchExperimentMeasureChoice(index, MeasureChoiceLabel(index, measures[index])));
+            return;
+        }
+        for (var index = 0; index < measures.Count; index++)
+            _measureChoices[index].Label = MeasureChoiceLabel(index, measures[index]);
+    }
+
+    private string MeasureChoiceLabel(int index, ResearchExperimentMeasure measure) => Language == UiLanguage.Deutsch
+        ? $"Messgröße {index + 1}: {measure.Name} — {measure.Value}"
+        : $"Measure {index + 1}: {measure.Name} — {measure.Value}";
     /// <summary>Clipboard boundary handled by the Avalonia view.</summary>
     public Interaction<string, bool> WriteClipboard { get; } = new();
     /// <summary>Localized export formats.</summary>
@@ -539,10 +601,8 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
             this.RaisePropertyChanged(nameof(DataVersionDraft));
             ResetVersionsFeedback();
             this.RaisePropertyChanged(nameof(SelectedExperiment));
-            _selectedMeasureIndex = null;
-            this.RaisePropertyChanged(nameof(SelectedMeasureIndex));
-            this.RaisePropertyChanged(nameof(MeasureIndices));
-            this.RaisePropertyChanged(nameof(CanSaveMeasure));
+            ResetMeasureEditor(clearStatus: true);
+            RefreshMeasureChoices();
             this.RaisePropertyChanged(nameof(ReproductionStepsEditNotice));
             this.RaisePropertyChanged(nameof(SourceReferencesEditNotice));
             this.RaisePropertyChanged(nameof(SelectedKindText));
@@ -563,6 +623,7 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
             this.RaisePropertyChanged(nameof(Copy));
             this.RaisePropertyChanged(nameof(AvailableExportFormats));
             this.RaisePropertyChanged(nameof(SelectedExportFormat));
+            RefreshMeasureChoices();
             AvailableKinds = BuildKindOptions();
             this.RaisePropertyChanged(nameof(AvailableKinds));
             this.RaisePropertyChanged(nameof(SelectedKindOption));
@@ -703,7 +764,8 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
     private Task RunSaveMeasureAsync(CancellationToken token)
     {
         if (!CanSaveMeasure || SelectedItem is not { } row || SelectedMeasureIndex is not { } index) return Task.CompletedTask;
-        var expected = row.Experiment.Measures.ToArray();
+        var expected = _measureBaseline?.ToArray();
+        if (expected is null || _measureBaselineExperimentId != row.Experiment.Id) return Task.CompletedTask;
         var measure = new ResearchExperimentMeasure(MeasureNameDraft, MeasureValueDraft,
             string.IsNullOrEmpty(MeasureUnitDraft) ? null : MeasureUnitDraft);
         var revision = _measureRevision;
@@ -711,15 +773,29 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
             (id, ct) => _operations.UpdateMeasureAsync(_workspaceId, _store, id, index, expected, measure, ct),
             updated => updated.Measures.Count == expected.Length && updated.Measures[index] == measure &&
                 updated.Measures.Where((_, position) => position != index).SequenceEqual(expected.Where((_, position) => position != index)),
-            success => { if (revision == _measureRevision) MeasureStatus = success switch
-                { true => Copy.MeasureSaved,
-                  false => Copy.MeasureFailure,
-                  null => string.Empty }; });
+            success =>
+            {
+                if (revision != _measureRevision)
+                {
+                    if (SelectedExperiment is { } current && !expected.SequenceEqual(current.Measures)) MarkMeasureConflict();
+                    return;
+                }
+                if (success == true)
+                {
+                    _measureBaseline = null;
+                    _measureBaselineExperimentId = null;
+                    SelectedMeasureIndex = null;
+                    SelectedMeasureIndex = index;
+                    MeasureStatus = Copy.MeasureSaved;
+                }
+                else if (success == false) MarkMeasureConflict();
+                else MeasureStatus = string.Empty;
+            }, allowMeasureSnapshotChange: true);
     }
 
     private async Task RunSaveAsync(CancellationToken commandToken,
         Func<string, CancellationToken, Task<ResearchExperimentWriteResult>> save,
-        Func<ResearchExperiment, bool> confirmsDraft, Action<bool?> feedback)
+        Func<ResearchExperiment, bool> confirmsDraft, Action<bool?> feedback, bool allowMeasureSnapshotChange = false)
     {
         var generation = Volatile.Read(ref _activation);
         if (SelectedItem is not { } row) return;
@@ -743,7 +819,11 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
 
                 row.Apply(updated);
                 if (!ReferenceEquals(SelectedItem, row)) return;
+                if (!allowMeasureSnapshotChange && _measureBaseline is not null && _measureBaselineExperimentId == updated.Id &&
+                    !_measureBaseline.SequenceEqual(updated.Measures))
+                    MarkMeasureConflict();
                 this.RaisePropertyChanged(nameof(SelectedExperiment));
+                RefreshMeasureChoices();
                 this.RaisePropertyChanged(nameof(CanSaveMeasure));
                 this.RaisePropertyChanged(nameof(ReproductionStepsEditNotice));
                 this.RaisePropertyChanged(nameof(SourceReferencesEditNotice));

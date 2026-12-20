@@ -144,8 +144,15 @@
           </ItemsControl.ItemTemplate>
         </ItemsControl>
         <TextBlock Text="{Binding Copy.EditMeasure}" FontWeight="Bold" />
-        <ComboBox x:Name="ResearchExperimentMeasureSelector" ItemsSource="{Binding MeasureIndices}"
-                  SelectedItem="{Binding SelectedMeasureIndex, Mode=TwoWay}" />
+        <ComboBox x:Name="ResearchExperimentMeasureSelector" ItemsSource="{Binding MeasureChoices}"
+                  SelectedIndex="{Binding SelectedMeasureIndex, Mode=TwoWay}"
+                  AutomationProperties.Name="{Binding Copy.EditMeasure}">
+          <ComboBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:ResearchExperimentMeasureChoice">
+              <TextBlock Text="{Binding Label}" />
+            </DataTemplate>
+          </ComboBox.ItemTemplate>
+        </ComboBox>
         <TextBlock Text="{Binding Copy.MeasureName}" />
         <TextBox x:Name="ResearchExperimentMeasureNameDraft" Text="{Binding MeasureNameDraft, Mode=TwoWay}"
                  AcceptsReturn="True" TextWrapping="Wrap" AutomationProperties.Name="{Binding Copy.MeasureName}" />

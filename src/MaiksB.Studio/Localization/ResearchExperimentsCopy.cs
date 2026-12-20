@@ -16,7 +16,7 @@ public sealed record ResearchExperimentsCopy(string Heading, string Refresh, str
     string EditReproductionSteps, string SaveReproductionSteps, string ReproductionStepsSaved, string ReproductionStepsFailure,
     string ReproductionStepsEditUnavailable, string EditSourceReferences, string SaveSourceReferences,
     string SourceReferencesSaved, string SourceReferencesFailure, string SourceReferencesEditUnavailable,
-    string EditMeasure, string SaveMeasure, string MeasureSaved, string MeasureFailure)
+    string EditMeasure, string SaveMeasure, string MeasureSaved, string MeasureFailure, string MeasureConflict)
 {
     /// <summary>Returns panel labels in the selected language.</summary>
     public static ResearchExperimentsCopy For(UiLanguage language) => language switch
@@ -46,7 +46,8 @@ public sealed record ResearchExperimentsCopy(string Heading, string Refresh, str
             "Quellenhinweise bearbeiten (ein Eintrag pro Zeile)", "Quellenhinweise speichern", "Quellenhinweise gespeichert.",
             "Speichern nicht bestätigt. Bitte aktualisieren und die Quellenhinweise prüfen.",
             "Mindestens ein gespeicherter Quellenhinweis enthält einen Zeilenumbruch und lässt sich in der Ein-Quelle-pro-Zeile-Eingabe nicht eindeutig bearbeiten. Gespeicherte Daten und Exporte bleiben unverändert.",
-            "Eine gespeicherte Messgröße bearbeiten", "Messgröße speichern", "Messgröße gespeichert.", "Speichern nicht bestätigt. Bitte aktualisieren und die Messgröße prüfen."),
+            "Eine gespeicherte Messgröße bearbeiten", "Messgröße speichern", "Messgröße gespeichert.", "Speichern nicht bestätigt. Bitte aktualisieren und die Messgröße prüfen.",
+            "Die Messgrößen haben sich geändert. Wählen Sie eine Position erneut aus, bevor Sie den Entwurf speichern."),
         UiLanguage.English => new("Research experiments", "Refresh", "Loading experiments.",
             "No experiments are saved in this workspace yet.", "Experiments are ready.",
             "Experiments are currently unavailable.", "Unexpected error while loading experiments.",
@@ -71,7 +72,8 @@ public sealed record ResearchExperimentsCopy(string Heading, string Refresh, str
             "Edit source references (one item per line)", "Save source references", "Source references saved.",
             "Save not confirmed. Refresh to check the source references.",
             "At least one stored source reference contains a line break and cannot be edited unambiguously in the one-reference-per-line editor. Stored data and exports are unchanged.",
-            "Edit one saved measure", "Save measure", "Measure saved.", "Save not confirmed. Refresh to check the measure."),
+            "Edit one saved measure", "Save measure", "Measure saved.", "Save not confirmed. Refresh to check the measure.",
+            "The measures changed. Select a position again before saving this draft."),
         _ => throw new ArgumentOutOfRangeException(nameof(language), language, "Unknown interface language.")
     };
 }
