@@ -4,6 +4,9 @@ using MaiksB.Studio.Core.Workspaces;
 using MaiksB.Studio.Core.Search;
 using MaiksB.Studio.Core.Sources;
 using MaiksB.Studio.Core.Bookmarks;
+using MaiksB.Studio.Core.Research;
+using MaiksB.Studio.Core.Notes;
+using MaiksB.Studio.Core.LearningPaths;
 using MaiksB.Studio.Sources;
 using Microsoft.Data.Sqlite;
 using System.Diagnostics;
@@ -15,6 +18,95 @@ namespace MaiksB.Studio.Tests;
 /// <summary>Exercises the two-file workspace persistence boundary with synthetic data.</summary>
 public sealed class WorkspaceStoreTests
 {
+    [Fact]
+    [Trait("Suite", "Integration")]
+    public async Task ResearchExperimentsPersistInTheirWorkspaceAndRehydrateWithTheStoredId()
+    {
+        var dataRoot = NewRoot();
+        try
+        {
+            var firstId = WorkspaceId.Create();
+            var secondId = WorkspaceId.Create();
+            var firstStore = await WorkspaceStore.OpenAsync(dataRoot, firstId);
+            var secondStore = await WorkspaceStore.OpenAsync(dataRoot, secondId);
+            var firstCapability = (IWorkspaceResearchExperimentStore)firstStore;
+            var secondCapability = (IWorkspaceResearchExperimentStore)secondStore;
+            var operations = new ResearchExperimentOperations();
+
+            await firstStore.SetAsync("profile", "schema-eight-value");
+            var note = WorkspaceNote.Create("schema-eight-note");
+            var learningPath = WorkspaceLearningPath.Create("schema-eight-learning-path");
+            await firstStore.CreateNoteAsync(note);
+            await firstStore.CreateLearningPathAsync(learningPath);
+            var sourceId = Guid.NewGuid().ToString("N");
+            await firstStore.GrantSourceAsync(sourceId, Path.Combine(dataRoot, "synthetic-source"));
+            var experiment = CreateResearchExperiment();
+
+            var created = await operations.CreateAsync(firstId, firstCapability, experiment);
+            Assert.Equal(ResearchExperimentOperationStatus.Completed, created.Status);
+            Assert.Equal(experiment.Id, created.Experiment?.Id);
+            Assert.Equal(8, ReadSchemaVersion(firstStore.WorkspaceFilePath));
+
+            firstStore = await WorkspaceStore.OpenAsync(dataRoot, firstId);
+            firstCapability = (IWorkspaceResearchExperimentStore)firstStore;
+            var read = await operations.GetAsync(firstId, firstCapability, experiment.Id);
+            var reopened = Assert.IsType<ResearchExperiment>(read.Experiment);
+            Assert.Equal(ResearchExperimentOperationStatus.Completed, read.Status);
+            AssertResearchExperimentEqual(experiment, reopened);
+            AssertResearchExperimentEqual(experiment, Assert.Single(await firstCapability.ListResearchExperimentsAsync()));
+            Assert.Equal("schema-eight-value", await firstStore.GetAsync("profile"));
+            Assert.Equal(note, await firstStore.GetNoteAsync(note.Id));
+            Assert.Equal(learningPath, await firstStore.GetLearningPathAsync(learningPath.Id));
+            Assert.Contains(await firstStore.ReadEnabledGrantsForTestAsync(), grant => grant.SourceId == sourceId && grant.IsEnabled);
+            Assert.Equal(8, ReadSchemaVersion(firstStore.WorkspaceFilePath));
+
+            Assert.Empty(await secondCapability.ListResearchExperimentsAsync());
+            Assert.Equal(ResearchExperimentOperationStatus.NotFound,
+                (await operations.GetAsync(firstId, firstCapability, Guid.NewGuid().ToString("N"))).Status);
+            var wrongWorkspace = await operations.GetAsync(secondId, firstCapability, experiment.Id);
+            Assert.Equal(ResearchExperimentOperationStatus.WorkspaceMismatch, wrongWorkspace.Status);
+            Assert.Null(wrongWorkspace.Experiment);
+
+            SetStoredResearchExperimentJson(firstStore.WorkspaceFilePath, experiment.Id,
+                SerializeStoredResearchExperiment(experiment, includeKind: false));
+            await Assert.ThrowsAsync<WorkspaceDatabaseException>(async () =>
+                await firstCapability.GetResearchExperimentAsync(experiment.Id));
+            await Assert.ThrowsAsync<WorkspaceDatabaseException>(async () =>
+                await firstCapability.ListResearchExperimentsAsync());
+            SetStoredResearchExperimentJson(firstStore.WorkspaceFilePath, experiment.Id,
+                SerializeStoredResearchExperiment(experiment, includeKind: true, kindValue: null));
+            await Assert.ThrowsAsync<WorkspaceDatabaseException>(async () =>
+                await firstCapability.GetResearchExperimentAsync(experiment.Id));
+            SetStoredResearchExperimentJson(firstStore.WorkspaceFilePath, experiment.Id,
+                SerializeStoredResearchExperiment(experiment, includeKind: true, kindValue: 99));
+            await Assert.ThrowsAsync<WorkspaceDatabaseException>(async () =>
+                await firstCapability.GetResearchExperimentAsync(experiment.Id));
+
+            SetStoredResearchExperimentJson(firstStore.WorkspaceFilePath, experiment.Id,
+                SerializeStoredResearchExperiment(experiment, includeKind: true,
+                    kindValue: (int)ResearchExperimentKind.Example));
+            var example = Assert.IsType<ResearchExperiment>(
+                await firstCapability.GetResearchExperimentAsync(experiment.Id));
+            Assert.Equal(ResearchExperimentKind.Example, example.Kind);
+            Assert.Equal(experiment.Id, example.Id);
+            Assert.Equal(experiment.Question, example.Question);
+            Assert.Equal(experiment.Setup, example.Setup);
+            Assert.Equal(experiment.SoftwareVersion, example.SoftwareVersion);
+            Assert.Equal(experiment.DataVersion, example.DataVersion);
+            Assert.Equal(experiment.ReproductionSteps, example.ReproductionSteps);
+            Assert.Equal(experiment.SourceReferences, example.SourceReferences);
+            Assert.Equal(experiment.Measures, example.Measures);
+
+            SetStoredResearchExperimentJson(firstStore.WorkspaceFilePath, experiment.Id, "{");
+            await Assert.ThrowsAsync<WorkspaceDatabaseException>(async () =>
+                await firstCapability.GetResearchExperimentAsync(experiment.Id));
+        }
+        finally
+        {
+            Directory.Delete(dataRoot, recursive: true);
+        }
+    }
+
     [Fact]
     [Trait("Suite", "Integration")]
     public async Task SearchHitOpenProducesBacklinksOnlyFromItsCurrentCompleteRevisionAndWorkspace()
@@ -798,6 +890,65 @@ public sealed class WorkspaceStoreTests
             OpenCalls++;
             return Task.FromResult<MarkdownDocument?>(new MarkdownDocument(candidate.RelativePath, "synthetic bookmark target"));
         }
+    }
+
+    private static ResearchExperiment CreateResearchExperiment()
+    {
+        Assert.True(ResearchExperiment.TryCreate(ResearchExperimentKind.Measurement,
+            "synthetic persisted question", "synthetic persisted setup", "software-v1", "dataset-v2",
+            ["prepare synthetic state", "record the outcome"], ["synthetic://source/a", "synthetic://source/b"],
+            [new ResearchExperimentMeasure("latency", "12.5", "ms"),
+                new ResearchExperimentMeasure("count", "3")], out var experiment));
+        return Assert.IsType<ResearchExperiment>(experiment);
+    }
+
+    private static string SerializeStoredResearchExperiment(ResearchExperiment experiment, bool includeKind,
+        object? kindValue = null)
+    {
+        var fields = new Dictionary<string, object?>
+        {
+            ["Id"] = experiment.Id,
+            ["Question"] = experiment.Question,
+            ["Setup"] = experiment.Setup,
+            ["SoftwareVersion"] = experiment.SoftwareVersion,
+            ["DataVersion"] = experiment.DataVersion,
+            ["ReproductionSteps"] = experiment.ReproductionSteps,
+            ["SourceReferences"] = experiment.SourceReferences,
+            ["Measures"] = experiment.Measures
+        };
+        if (includeKind) fields["Kind"] = kindValue;
+        return System.Text.Json.JsonSerializer.Serialize(fields);
+    }
+
+    private static void SetStoredResearchExperimentJson(string databasePath, string id, string json)
+    {
+        using var connection = SqliteTestConnectionFactory.Open(databasePath, SqliteOpenMode.ReadWrite);
+        using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE workspace_values SET value=$value WHERE key=$key;";
+        command.Parameters.AddWithValue("$key", "research.experiment.v1:" + id);
+        command.Parameters.AddWithValue("$value", json);
+        Assert.Equal(1, command.ExecuteNonQuery());
+    }
+
+    private static void AssertResearchExperimentEqual(ResearchExperiment expected, ResearchExperiment actual)
+    {
+        Assert.Equal(expected.Id, actual.Id);
+        Assert.Equal(expected.Kind, actual.Kind);
+        Assert.Equal(expected.Question, actual.Question);
+        Assert.Equal(expected.Setup, actual.Setup);
+        Assert.Equal(expected.SoftwareVersion, actual.SoftwareVersion);
+        Assert.Equal(expected.DataVersion, actual.DataVersion);
+        Assert.Equal(expected.ReproductionSteps, actual.ReproductionSteps);
+        Assert.Equal(expected.SourceReferences, actual.SourceReferences);
+        Assert.Equal(expected.Measures, actual.Measures);
+    }
+
+    private static int ReadSchemaVersion(string path)
+    {
+        using var connection = SqliteTestConnectionFactory.Open(path, SqliteOpenMode.ReadOnly);
+        using var command = connection.CreateCommand();
+        command.CommandText = "PRAGMA user_version;";
+        return Convert.ToInt32(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture);
     }
 
     private static string NewRoot()

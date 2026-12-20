@@ -20,11 +20,11 @@ public sealed record ResearchExperimentMeasure(string Name, string Value, string
 /// <summary>Manual, descriptive experiment data with no execution or persistence behavior.</summary>
 public sealed class ResearchExperiment
 {
-    private ResearchExperiment(ResearchExperimentKind kind, string question, string setup,
+    private ResearchExperiment(string id, ResearchExperimentKind kind, string question, string setup,
         string softwareVersion, string dataVersion, IReadOnlyList<string> reproductionSteps,
         IReadOnlyList<string> sourceReferences, IReadOnlyList<ResearchExperimentMeasure> measures)
     {
-        Id = Guid.NewGuid().ToString("N");
+        Id = id;
         Kind = kind;
         Question = question;
         Setup = setup;
@@ -79,7 +79,28 @@ public sealed class ResearchExperiment
             !TryCopyMeasures(measures, out var copiedMeasures))
             return false;
 
-        experiment = new ResearchExperiment(kind, question!, setup!, softwareVersion!, dataVersion!,
+        experiment = new ResearchExperiment(Guid.NewGuid().ToString("N"), kind, question!, setup!, softwareVersion!, dataVersion!,
+            Array.AsReadOnly(steps), Array.AsReadOnly(sources), Array.AsReadOnly(copiedMeasures));
+        return true;
+    }
+
+    /// <summary>Rehydrates a validated stored record while preserving its original stable identifier.</summary>
+    /// <remarks>This never creates a replacement identifier. Invalid or missing stored identifiers fail.</remarks>
+    public static bool TryRestore(string? id, ResearchExperimentKind kind, string? question, string? setup,
+        string? softwareVersion, string? dataVersion, IEnumerable<string>? reproductionSteps,
+        IEnumerable<string>? sourceReferences, IEnumerable<ResearchExperimentMeasure>? measures,
+        out ResearchExperiment? experiment)
+    {
+        experiment = null;
+        if (!Guid.TryParseExact(id, "N", out var parsedId) ||
+            !string.Equals(parsedId.ToString("N"), id, StringComparison.Ordinal) || !Enum.IsDefined(kind) ||
+            !HasText(question) || !HasText(setup) || !HasText(softwareVersion) || !HasText(dataVersion) ||
+            !TryCopyText(reproductionSteps, out var steps) ||
+            !TryCopyText(sourceReferences, out var sources) ||
+            !TryCopyMeasures(measures, out var copiedMeasures))
+            return false;
+
+        experiment = new ResearchExperiment(id!, kind, question!, setup!, softwareVersion!, dataVersion!,
             Array.AsReadOnly(steps), Array.AsReadOnly(sources), Array.AsReadOnly(copiedMeasures));
         return true;
     }

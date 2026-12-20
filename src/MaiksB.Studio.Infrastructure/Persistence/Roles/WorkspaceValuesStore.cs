@@ -4,6 +4,8 @@ using MaiksB.Studio.Core.Notes;
 using MaiksB.Studio.Core.Sources;
 using MaiksB.Studio.Core.Workspaces;
 using MaiksB.Studio.Core.LearningPaths;
+using MaiksB.Studio.Core.Research;
+using System.Text.Json;
 
 namespace MaiksB.Studio.Persistence;
 
@@ -16,6 +18,109 @@ internal sealed class WorkspaceWriteSession(Action<string, string> set)
 /// <summary>SQL access restricted to authoritative workspace values.</summary>
 internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
 {
+    private const string ResearchExperimentKeyPrefix = "research.experiment.v1:";
+    private static readonly JsonSerializerOptions ResearchJsonOptions = new(JsonSerializerDefaults.General);
+
+    internal Task CreateResearchExperimentAsync(ResearchExperiment experiment, CancellationToken cancellationToken) => Task.Run(() =>
+    {
+        ArgumentNullException.ThrowIfNull(experiment);
+        if (!ResearchExperiment.TryRestore(experiment.Id, experiment.Kind, experiment.Question, experiment.Setup,
+                experiment.SoftwareVersion, experiment.DataVersion, experiment.ReproductionSteps,
+                experiment.SourceReferences, experiment.Measures, out _))
+            throw new ArgumentException("Ungültiges Forschungsexperiment.", nameof(experiment));
+
+        cancellationToken.ThrowIfCancellationRequested();
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        try
+        {
+            using var command = connection.CreateCommand(); command.Transaction = transaction;
+            command.CommandText = "INSERT INTO workspace_values(key,value) VALUES($key,$value);";
+            command.Parameters.AddWithValue("$key", ResearchExperimentKeyPrefix + experiment.Id);
+            command.Parameters.AddWithValue("$value", JsonSerializer.Serialize(StoredResearchExperiment.From(experiment), ResearchJsonOptions));
+            command.ExecuteNonQuery();
+            cancellationToken.ThrowIfCancellationRequested();
+            transaction.Commit();
+        }
+        catch { transaction.Rollback(); throw; }
+    }, cancellationToken);
+
+    internal ResearchExperiment? GetResearchExperiment(string experimentId, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        using var connection = database.Open(); using var command = connection.CreateCommand();
+        command.CommandText = "SELECT value FROM workspace_values WHERE key=$key;";
+        command.Parameters.AddWithValue("$key", ResearchExperimentKeyPrefix + experimentId);
+        var json = command.ExecuteScalar() as string;
+        return json is null ? null : RestoreResearchExperiment(experimentId, json);
+    }
+
+    internal IReadOnlyList<ResearchExperiment> ListResearchExperiments(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        using var connection = database.Open(); using var command = connection.CreateCommand();
+        command.CommandText = "SELECT key,value FROM workspace_values WHERE substr(key,1,length($prefix))=$prefix ORDER BY key;";
+        command.Parameters.AddWithValue("$prefix", ResearchExperimentKeyPrefix);
+        using var reader = command.ExecuteReader();
+        var experiments = new List<ResearchExperiment>();
+        while (reader.Read())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var key = reader.GetString(0);
+            var id = key[ResearchExperimentKeyPrefix.Length..];
+            experiments.Add(RestoreResearchExperiment(id, reader.GetString(1)));
+        }
+        return experiments;
+    }
+
+    private static ResearchExperiment RestoreResearchExperiment(string expectedId, string json)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            if (document.RootElement.ValueKind != JsonValueKind.Object ||
+                !document.RootElement.TryGetProperty(nameof(ResearchExperiment.Kind), out var kindElement) ||
+                kindElement.ValueKind != JsonValueKind.Number || !kindElement.TryGetInt32(out var kindValue) ||
+                !Enum.IsDefined((ResearchExperimentKind)kindValue))
+                throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält ein ungültiges Forschungsexperiment.");
+
+            var stored = JsonSerializer.Deserialize<StoredResearchExperiment>(json, ResearchJsonOptions);
+            if (stored is null || !string.Equals(stored.Id, expectedId, StringComparison.Ordinal) ||
+                !ResearchExperiment.TryRestore(stored.Id, stored.Kind, stored.Question, stored.Setup,
+                    stored.SoftwareVersion, stored.DataVersion, stored.ReproductionSteps,
+                    stored.SourceReferences, stored.Measures, out var experiment))
+                throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält ein ungültiges Forschungsexperiment.");
+            return experiment!;
+        }
+        catch (JsonException exception)
+        {
+            throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält ein ungültiges Forschungsexperiment.", exception);
+        }
+    }
+
+    private sealed class StoredResearchExperiment
+    {
+        public StoredResearchExperiment() { }
+
+        public string? Id { get; set; }
+        public ResearchExperimentKind Kind { get; set; }
+        public string? Question { get; set; }
+        public string? Setup { get; set; }
+        public string? SoftwareVersion { get; set; }
+        public string? DataVersion { get; set; }
+        public string[]? ReproductionSteps { get; set; }
+        public string[]? SourceReferences { get; set; }
+        public ResearchExperimentMeasure[]? Measures { get; set; }
+
+        internal static StoredResearchExperiment From(ResearchExperiment experiment) => new()
+        {
+            Id = experiment.Id, Kind = experiment.Kind, Question = experiment.Question, Setup = experiment.Setup,
+            SoftwareVersion = experiment.SoftwareVersion, DataVersion = experiment.DataVersion,
+            ReproductionSteps = experiment.ReproductionSteps.ToArray(),
+            SourceReferences = experiment.SourceReferences.ToArray(), Measures = experiment.Measures.ToArray()
+        };
+    }
+
     internal Task<BookmarkSaveStatus> SaveBookmarkAsync(BookmarkReference reference, WorkspaceId workspaceId,
         CancellationToken cancellationToken) => Task.Run(() =>
     {
