@@ -491,6 +491,8 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
             this.RaisePropertyChanged(nameof(DataVersionDraft));
             ResetVersionsFeedback();
             this.RaisePropertyChanged(nameof(SelectedExperiment));
+            this.RaisePropertyChanged(nameof(ReproductionStepsEditNotice));
+            this.RaisePropertyChanged(nameof(SourceReferencesEditNotice));
             this.RaisePropertyChanged(nameof(SelectedKindText));
             this.RaisePropertyChanged(nameof(CanCreate));
             InvalidateExport();
@@ -514,6 +516,7 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
             this.RaisePropertyChanged(nameof(SelectedKindOption));
             this.RaisePropertyChanged(nameof(Status));
             this.RaisePropertyChanged(nameof(ReproductionStepsEditNotice));
+            this.RaisePropertyChanged(nameof(SourceReferencesEditNotice));
             QuestionStatus = string.Empty;
             SetupStatus = string.Empty;
             VersionsStatus = string.Empty;
@@ -672,6 +675,8 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
                 row.Apply(updated);
                 if (!ReferenceEquals(SelectedItem, row)) return;
                 this.RaisePropertyChanged(nameof(SelectedExperiment));
+                this.RaisePropertyChanged(nameof(ReproductionStepsEditNotice));
+                this.RaisePropertyChanged(nameof(SourceReferencesEditNotice));
 
                 // Returning to this row reloads its old snapshot. Only follow the save if no new input followed.
                 if (!_setupEditedSinceSelection)

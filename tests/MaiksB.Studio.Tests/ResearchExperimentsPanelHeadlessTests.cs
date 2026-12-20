@@ -200,7 +200,7 @@ public sealed class ResearchExperimentsPanelHeadlessTests
             var id = WorkspaceId.Create();
             var store = (IWorkspaceResearchExperimentStore)await WorkspaceStore.OpenAsync(root.FullName, id);
             Assert.True(ResearchExperiment.TryCreate(ResearchExperimentKind.Example, "legacy source", "setup", "tool", "data",
-                ["step"], ["one stored source\nwith second line"], [new ResearchExperimentMeasure("m", "1")], out var original));
+                ["one stored step\nwith second line"], ["one stored source\nwith second line"], [new ResearchExperimentMeasure("m", "1")], out var original));
             await store.CreateResearchExperimentAsync(original!);
             var vm = new ResearchExperimentsViewModel(id, store, language);
             var loaded = WaitForCommandFinish(vm.RefreshCommand);
@@ -212,6 +212,17 @@ public sealed class ResearchExperimentsPanelHeadlessTests
             Assert.Contains(notice, vm.SourceReferencesEditNotice, StringComparison.Ordinal);
             Assert.Equal(vm.Copy.SourceReferencesEditUnavailable,
                 view.FindControl<TextBlock>("ResearchExperimentSourceReferencesEditNotice")!.Text);
+            Assert.False(view.FindControl<Button>("ResearchExperimentSaveReproductionStepsButton")!.IsEnabled);
+            Assert.Equal(vm.Copy.ReproductionStepsEditUnavailable,
+                view.FindControl<TextBlock>("ResearchExperimentReproductionStepsEditNotice")!.Text);
+            vm.Language = language == UiLanguage.English ? UiLanguage.Deutsch : UiLanguage.English;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(vm.Copy.SourceReferencesEditUnavailable,
+                view.FindControl<TextBlock>("ResearchExperimentSourceReferencesEditNotice")!.Text);
+            Assert.Equal(vm.Copy.ReproductionStepsEditUnavailable,
+                view.FindControl<TextBlock>("ResearchExperimentReproductionStepsEditNotice")!.Text);
+            vm.Language = language;
+            Dispatcher.UIThread.RunJobs();
             var editor = view.FindControl<TextBox>("ResearchExperimentSourceReferencesDraft")!;
             Assert.Equal("one stored source\nwith second line", editor.Text);
             var replacement = editor.Text!.Replace("source", "reference", StringComparison.Ordinal);
@@ -223,6 +234,48 @@ public sealed class ResearchExperimentsPanelHeadlessTests
             Assert.Equal(ResearchExperimentJson.Export([original!]), ResearchExperimentJson.Export([persisted]));
         }
         finally { window.Close(); root.Delete(recursive: true); }
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task ApplyingUpdatedExperimentRefreshesBothOrderedTextEditNotices()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var id = WorkspaceId.Create();
+        var store = new WritableResearchStore(id.Value);
+        var original = Create(ResearchExperimentKind.Example, "notice update");
+        await store.CreateResearchExperimentAsync(original);
+        var vm = new ResearchExperimentsViewModel(id, store, UiLanguage.English);
+        var view = new ResearchExperimentsView { DataContext = vm };
+        var window = new Window { Content = view, Width = 900, Height = 900 };
+        var loaded = WaitForCommandFinish(vm.RefreshCommand);
+        window.Show();
+        await loaded;
+        try
+        {
+            await WaitForAsync(() => vm.SelectedItem is not null && !vm.IsBusy);
+            Click(window, await FindListItemAsync(window, view.FindControl<ListBox>("ResearchExperimentsList")!, 0));
+            Assert.Empty(vm.ReproductionStepsEditNotice);
+            Assert.Empty(vm.SourceReferencesEditNotice);
+            store.Update = (_, setup) =>
+            {
+                Assert.True(ResearchExperiment.TryRestore(original.Id, original.Kind, original.Question, setup,
+                    original.SoftwareVersion, original.DataVersion, ["stored step\ncontinuation"],
+                    ["stored source\ncontinuation"], original.Measures, out var updated));
+                return Task.FromResult<ResearchExperiment?>(updated);
+            };
+            vm.SetupDraft = "updated setup";
+            var completed = WaitForCommandFinish(vm.SaveSetupCommand);
+            Click(window, view.FindControl<Button>("ResearchExperimentSaveSetupButton")!);
+            await completed;
+            Assert.Contains("cannot be edited unambiguously", vm.ReproductionStepsEditNotice, StringComparison.Ordinal);
+            Assert.Contains("cannot be edited unambiguously", vm.SourceReferencesEditNotice, StringComparison.Ordinal);
+            Assert.Equal(vm.Copy.ReproductionStepsEditUnavailable,
+                view.FindControl<TextBlock>("ResearchExperimentReproductionStepsEditNotice")!.Text);
+            Assert.Equal(vm.Copy.SourceReferencesEditUnavailable,
+                view.FindControl<TextBlock>("ResearchExperimentSourceReferencesEditNotice")!.Text);
+        }
+        finally { window.Close(); }
     }
 
     private static async Task CheckStoredEditAsync(string field)
