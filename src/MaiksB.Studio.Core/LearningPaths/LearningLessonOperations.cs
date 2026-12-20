@@ -60,6 +60,34 @@ public sealed class LearningLessonOperations
         }
     }
 
+    /// <summary>Changes only the text of a lesson explicitly selected within its parent path.</summary>
+    public async Task<LearningLessonWriteResult> UpdateTextAsync(WorkspaceId selectedWorkspace,
+        IWorkspaceLearningLessonStore store, string pathId, string lessonId, string? text,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        if (!Matches(selectedWorkspace, store)) return new LearningLessonWriteResult(LearningLessonOperationStatus.WorkspaceMismatch, null);
+        cancellationToken.ThrowIfCancellationRequested();
+        var existing = await store.GetLessonAsync(lessonId, cancellationToken).ConfigureAwait(false);
+        if (existing is null) return new LearningLessonWriteResult(LearningLessonOperationStatus.NotFound, null);
+        if (!string.Equals(existing.PathId, pathId, StringComparison.Ordinal))
+            return new LearningLessonWriteResult(LearningLessonOperationStatus.ParentMismatch, null);
+        try { _ = existing.WithText(text); }
+        catch (ArgumentException) { return new LearningLessonWriteResult(LearningLessonOperationStatus.InvalidLesson, null); }
+        cancellationToken.ThrowIfCancellationRequested();
+        try
+        {
+            var updated = await store.UpdateLessonTextAsync(pathId, lessonId, text, cancellationToken).ConfigureAwait(false);
+            return updated is not null
+                ? new LearningLessonWriteResult(LearningLessonOperationStatus.Completed, updated)
+                : new LearningLessonWriteResult(LearningLessonOperationStatus.NotFound, null);
+        }
+        catch (LearningPathNotFoundException)
+        {
+            return new LearningLessonWriteResult(LearningLessonOperationStatus.PathNotFound, null);
+        }
+    }
+
     /// <summary>Lists lessons for one path only through the matching workspace capability.</summary>
     public async Task<LearningLessonListResult> ListAsync(WorkspaceId selectedWorkspace,
         IWorkspaceLearningLessonStore store, string pathId, CancellationToken cancellationToken = default)

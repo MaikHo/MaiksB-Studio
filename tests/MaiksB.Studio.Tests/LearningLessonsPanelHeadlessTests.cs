@@ -650,6 +650,8 @@ public sealed class LearningLessonsPanelHeadlessTests
             if (!DelayRename) return _inner.UpdateLessonTitleAsync(pathId, lessonId, title, cancellationToken);
             return DelayedRenameAsync(pathId, lessonId, title);
         }
+        public Task<WorkspaceLearningLesson?> UpdateLessonTextAsync(string pathId, string lessonId, string? text,
+            CancellationToken cancellationToken = default) => _inner.UpdateLessonTextAsync(pathId, lessonId, text, cancellationToken);
         private async Task<WorkspaceLearningLesson?> DelayedRenameAsync(string pathId, string lessonId, string title)
         {
             RenameStarted.TrySetResult();

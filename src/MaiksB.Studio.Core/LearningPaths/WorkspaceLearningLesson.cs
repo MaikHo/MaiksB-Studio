@@ -41,6 +41,13 @@ public sealed record WorkspaceLearningLesson
         return new WorkspaceLearningLesson(Id, PathId, title.Trim(), Text, CreatedAtUtc);
     }
 
+    /// <summary>Creates the same lesson identity with validated replacement text.</summary>
+    public WorkspaceLearningLesson WithText(string? text)
+    {
+        ValidateContent(Title, text);
+        return new WorkspaceLearningLesson(Id, PathId, Title, NormalizeText(text), CreatedAtUtc);
+    }
+
     /// <summary>Creates a lesson with a fresh identifier after validating its values.</summary>
     public static WorkspaceLearningLesson Create(string pathId, string title, string? text = null)
     {
