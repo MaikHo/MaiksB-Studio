@@ -35,6 +35,13 @@ public interface IWorkspaceResources : IDisposable, IAsyncDisposable
     void Activate();
 }
 
+/// <summary>Explicit evidence that a workspace owner has not crossed its synchronous retirement boundary.</summary>
+public interface IWorkspaceRetirementState
+{
+    /// <summary>Whether this owner has closed its synchronous derived-index admission boundary.</summary>
+    bool IsRetired { get; }
+}
+
 /// <summary>Creates a host-owned runtime after its workspace and source scope have been prepared.</summary>
 public interface IWorkspaceResourcesFactory
 {

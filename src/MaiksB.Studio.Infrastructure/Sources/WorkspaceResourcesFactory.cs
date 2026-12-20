@@ -56,7 +56,8 @@ public sealed class WorkspaceResourcesFactory : IWorkspaceResourcesFactory
 
 /// <summary>Owns all watcher/reconciliation objects prepared for one explicitly opened workspace.</summary>
 internal sealed class WorkspaceResources(IWorkspaceSession session, IWorkspaceIndexWriteRetirement retirement,
-    Func<IWorkspaceReconciliationSession, SourceGrant, ISourceReconciler> createReconciler) : IWorkspaceResources
+    Func<IWorkspaceReconciliationSession, SourceGrant, ISourceReconciler> createReconciler) :
+    IWorkspaceResources, IWorkspaceRetirementState
 {
     private readonly object _gate = new();
     private readonly Dictionary<string, ISourceReconciler> _reconcilers = new(StringComparer.Ordinal);
@@ -72,6 +73,7 @@ internal sealed class WorkspaceResources(IWorkspaceSession session, IWorkspaceIn
     public IWorkspaceSession Session { get; } = session;
     private IWorkspaceIndexWriteRetirement Retirement { get; } = retirement;
     public bool IsDisposed { get { lock (_gate) return _disposed; } }
+    public bool IsRetired => Volatile.Read(ref _retired) != 0;
     public IReadOnlyCollection<string> UnavailableSourceIds { get { lock (_gate) return _unavailable.ToArray(); } }
 
     public ISourceReconciler? GetReconciler(string sourceId)
