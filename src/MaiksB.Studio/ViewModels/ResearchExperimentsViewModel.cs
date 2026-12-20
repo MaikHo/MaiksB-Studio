@@ -777,7 +777,8 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
             {
                 if (revision != _measureRevision)
                 {
-                    if (SelectedExperiment is { } current && !expected.SequenceEqual(current.Measures)) MarkMeasureConflict();
+                    if (success == false || SelectedExperiment is { } current && !expected.SequenceEqual(current.Measures))
+                        MarkMeasureConflict();
                     return;
                 }
                 if (success == true)
