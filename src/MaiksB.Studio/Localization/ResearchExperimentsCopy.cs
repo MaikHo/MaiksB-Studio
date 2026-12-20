@@ -1,6 +1,6 @@
 namespace MaiksB.Studio.Localization;
 
-/// <summary>Localized text for the read-only research experiment panel.</summary>
+/// <summary>Localized text for the research experiment panel.</summary>
 public sealed record ResearchExperimentsCopy(string Heading, string Refresh, string Loading, string Empty,
     string Ready, string Unavailable, string UnexpectedFailure, string SelectPrompt, string Kind,
     string Question, string Setup, string SoftwareVersion, string DataVersion, string Measures,
@@ -10,7 +10,7 @@ public sealed record ResearchExperimentsCopy(string Heading, string Refresh, str
     string CreateFailure, string OutcomeUnknown, string OutcomeUnknownRefreshed,
     string ExportFormat, string Markdown, string Json, string Csv, string PrepareExport, string CopyExport,
     string ExportReady, string ExportUnavailable, string ClipboardUnavailable, string ClipboardCopied,
-    string ClipboardFailed)
+    string ClipboardFailed, string EditQuestion, string SaveQuestion, string QuestionSaved, string QuestionFailure)
 {
     /// <summary>Returns panel labels in the selected language.</summary>
     public static ResearchExperimentsCopy For(UiLanguage language) => language switch
@@ -27,7 +27,9 @@ public sealed record ResearchExperimentsCopy(string Heading, string Refresh, str
             "Aktualisiert. Prüfen Sie die Liste und bestätigen Sie die erneute Verwendung des Entwurfs ausdrücklich.",
             "Exportformat", "Markdown", "JSON", "CSV", "Vorschau vorbereiten", "Text in Zwischenablage kopieren",
             "Textvorschau ist bereit.", "Exportvorschau ist nicht verfügbar.", "Die Zwischenablage ist nicht verfügbar.",
-            "Text wurde in die Zwischenablage kopiert.", "Text konnte nicht in die Zwischenablage kopiert werden."),
+            "Text wurde in die Zwischenablage kopiert.", "Text konnte nicht in die Zwischenablage kopiert werden.",
+            "Fragestellung bearbeiten", "Fragestellung speichern", "Fragestellung gespeichert.",
+            "Speichern nicht bestätigt. Bitte aktualisieren und die Fragestellung prüfen."),
         UiLanguage.English => new("Research experiments", "Refresh", "Loading experiments.",
             "No experiments are saved in this workspace yet.", "Experiments are ready.",
             "Experiments are currently unavailable.", "Unexpected error while loading experiments.",
@@ -39,7 +41,9 @@ public sealed record ResearchExperimentsCopy(string Heading, string Refresh, str
             "Refreshed. Review the list and explicitly confirm reuse of the draft.",
             "Export format", "Markdown", "JSON", "CSV", "Prepare preview", "Copy text to clipboard",
             "Text preview is ready.", "Export preview is unavailable.", "Clipboard is unavailable.",
-            "Text was copied to the clipboard.", "Text could not be copied to the clipboard."),
+            "Text was copied to the clipboard.", "Text could not be copied to the clipboard.",
+            "Edit question", "Save question", "Question saved.",
+            "Save not confirmed. Refresh to check the question."),
         _ => throw new ArgumentOutOfRangeException(nameof(language), language, "Unknown interface language.")
     };
 }

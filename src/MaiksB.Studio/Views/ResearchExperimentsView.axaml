@@ -91,6 +91,13 @@
         <TextBlock x:Name="ResearchExperimentKind" Text="{Binding SelectedKindText}" TextWrapping="Wrap" />
         <TextBlock Text="{Binding Copy.Question}" FontWeight="Bold" />
         <TextBlock x:Name="ResearchExperimentQuestion" Text="{Binding SelectedExperiment.Question}" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding Copy.EditQuestion}" FontWeight="Bold" />
+        <TextBox x:Name="ResearchExperimentQuestionDraft" Text="{Binding QuestionDraft, Mode=TwoWay}"
+                 AcceptsReturn="True" TextWrapping="Wrap" AutomationProperties.Name="{Binding Copy.EditQuestion}" />
+        <Button x:Name="ResearchExperimentSaveQuestionButton" Content="{Binding Copy.SaveQuestion}"
+                Command="{Binding SaveQuestionCommand}" IsEnabled="{Binding CanSaveQuestion}"
+                AutomationProperties.Name="{Binding Copy.SaveQuestion}" />
+        <TextBlock x:Name="ResearchExperimentQuestionStatus" Text="{Binding QuestionStatus}" TextWrapping="Wrap" />
         <TextBlock Text="{Binding Copy.Setup}" FontWeight="Bold" />
         <TextBlock x:Name="ResearchExperimentSetup" Text="{Binding SelectedExperiment.Setup}" TextWrapping="Wrap" />
         <TextBlock Text="{Binding Copy.SoftwareVersion}" FontWeight="Bold" />

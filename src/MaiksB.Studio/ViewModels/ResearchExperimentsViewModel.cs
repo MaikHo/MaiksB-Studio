@@ -10,7 +10,29 @@ using ReactiveUI;
 namespace MaiksB.Studio.ViewModels;
 
 /// <summary>Localized list row for one immutable research experiment.</summary>
-public sealed record ResearchExperimentListItem(ResearchExperiment Experiment, string Question, string KindText);
+public sealed class ResearchExperimentListItem(ResearchExperiment experiment, string kindText) : ReactiveObject
+{
+    /// <summary>The last stored snapshot for this row.</summary>
+    public ResearchExperiment Experiment { get; private set; } = experiment;
+    /// <summary>Stored question shown in the list.</summary>
+    public string Question => Experiment.Question;
+    /// <summary>Localized experiment kind.</summary>
+    public string KindText { get; private set; } = kindText;
+
+    internal void Apply(ResearchExperiment updated)
+    {
+        Experiment = updated;
+        this.RaisePropertyChanged(nameof(Experiment));
+        this.RaisePropertyChanged(nameof(Question));
+    }
+
+    internal void Localize(string text)
+    {
+        KindText = text;
+        this.RaisePropertyChanged(nameof(KindText));
+    }
+}
+
 /// <summary>Localized choice for an explicitly selected experiment kind.</summary>
 public sealed record ResearchExperimentKindOption(ResearchExperimentKind Kind, string Text);
 /// <summary>One explicitly selected single-experiment text format.</summary>
@@ -26,7 +48,7 @@ public enum ResearchExperimentExportFormat
 /// <summary>Localized selectable export format.</summary>
 public sealed record ResearchExperimentExportOption(ResearchExperimentExportFormat Format, string Text);
 
-/// <summary>Manually creates and reads experiments through the captured workspace capability.</summary>
+/// <summary>Manually creates, edits and reads experiments through the captured workspace capability.</summary>
 public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableViewModel
 {
     private readonly WorkspaceId _workspaceId;
@@ -50,6 +72,10 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
     private string _exportText = string.Empty;
     private string _exportStatus = string.Empty;
     private int _exportGeneration;
+    private string _questionDraft = string.Empty;
+    private string _questionStatus = string.Empty;
+    private int _editVersion;
+    private bool _questionEditedSinceSelection;
     private bool _hasExplicitSelection;
     private bool _settingSelectionFromRefresh;
 
@@ -64,6 +90,7 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
         AvailableKinds = BuildKindOptions();
         _operations = operations ?? new ResearchExperimentOperations();
         RefreshCommand = ReactiveCommand.CreateFromTask(RunRefreshAsync, this.WhenAnyValue(owner => owner.CanRefresh));
+        SaveQuestionCommand = ReactiveCommand.CreateFromTask(RunSaveQuestionAsync, this.WhenAnyValue(owner => owner.CanSaveQuestion));
         CreateCommand = ReactiveCommand.CreateFromTask(RunCreateAsync, this.WhenAnyValue(owner => owner.CanCreate));
         UseCurrentDraftCommand = ReactiveCommand.Create(UseCurrentDraft, this.WhenAnyValue(owner => owner.CanUseCurrentDraft));
         PrepareExportCommand = ReactiveCommand.CreateFromTask(RunPrepareExportAsync, this.WhenAnyValue(owner => owner.CanPrepareExport));
@@ -75,6 +102,7 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
             _isActive = true;
             Interlocked.Increment(ref _activation);
             this.RaisePropertyChanged(nameof(IsActive));
+            this.RaisePropertyChanged(nameof(CanSaveQuestion));
             this.RaisePropertyChanged(nameof(CanRefresh));
             this.RaisePropertyChanged(nameof(CanCreate));
             this.RaisePropertyChanged(nameof(CanUseCurrentDraft));
@@ -91,6 +119,7 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
                 lifetime.Cancel();
                 lifetime.Dispose();
                 this.RaisePropertyChanged(nameof(IsActive));
+                this.RaisePropertyChanged(nameof(CanSaveQuestion));
                 this.RaisePropertyChanged(nameof(CanRefresh));
                 this.RaisePropertyChanged(nameof(CanCreate));
                 this.RaisePropertyChanged(nameof(CanUseCurrentDraft));
@@ -168,6 +197,37 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
         get => NewKind is { } kind ? AvailableKinds.FirstOrDefault(option => option.Kind == kind) : null;
         set => NewKind = value?.Kind;
     }
+    /// <summary>Unsaved question belonging only to the current selection.</summary>
+    public string QuestionDraft
+    {
+        get => _questionDraft;
+        set
+        {
+            if (_questionDraft == value) return;
+            _questionEditedSinceSelection = true;
+            this.RaiseAndSetIfChanged(ref _questionDraft, value);
+            ResetQuestionFeedback();
+        }
+    }
+    /// <summary>Localized feedback for the current edit.</summary>
+    public string QuestionStatus
+    {
+        get => _questionStatus;
+        private set => this.RaiseAndSetIfChanged(ref _questionStatus, value);
+    }
+    /// <summary>Only a valid change in the active workspace can be submitted.</summary>
+    public bool CanSaveQuestion => IsActive && !IsBusy && HasMatchingWorkspace && SelectedExperiment is { } selected &&
+        !string.IsNullOrWhiteSpace(QuestionDraft) && QuestionDraft != selected.Question;
+    /// <summary>Submits the selected question explicitly within the current activation.</summary>
+    public ReactiveCommand<Unit, Unit> SaveQuestionCommand { get; }
+
+    private void ResetQuestionFeedback()
+    {
+        _editVersion++;
+        QuestionStatus = string.Empty;
+        this.RaisePropertyChanged(nameof(CanSaveQuestion));
+    }
+
     /// <summary>Manually entered research question.</summary>
     public string NewQuestion { get => _newQuestion; set => this.RaiseAndSetIfChanged(ref _newQuestion, value); }
     /// <summary>Manually entered experiment setup.</summary>
@@ -221,6 +281,10 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
             if (ReferenceEquals(_selectedItem, value)) return;
             if (!_settingSelectionFromRefresh) _hasExplicitSelection = value is not null;
             this.RaiseAndSetIfChanged(ref _selectedItem, value);
+            _questionEditedSinceSelection = false;
+            _questionDraft = value?.Question ?? string.Empty;
+            this.RaisePropertyChanged(nameof(QuestionDraft));
+            ResetQuestionFeedback();
             this.RaisePropertyChanged(nameof(SelectedExperiment));
             this.RaisePropertyChanged(nameof(SelectedKindText));
             this.RaisePropertyChanged(nameof(CanCreate));
@@ -228,13 +292,7 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
         }
     }
     /// <summary>Localized kind of the selected experiment.</summary>
-    public string SelectedKindText => SelectedExperiment?.Kind switch
-    {
-        ResearchExperimentKind.Example => Copy.Example,
-        ResearchExperimentKind.Simulation => Copy.Simulation,
-        ResearchExperimentKind.Measurement => Copy.Measurement,
-        _ => string.Empty
-    };
+    public string SelectedKindText => SelectedItem?.KindText ?? string.Empty;
     /// <summary>Selected language for panel labels.</summary>
     public UiLanguage Language
     {
@@ -250,11 +308,8 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
             this.RaisePropertyChanged(nameof(AvailableKinds));
             this.RaisePropertyChanged(nameof(SelectedKindOption));
             this.RaisePropertyChanged(nameof(Status));
-            var selectedId = SelectedExperiment?.Id;
-            var rows = Experiments.Select(item => ToListItem(item.Experiment)).ToArray();
-            Experiments.Clear();
-            foreach (var row in rows) Experiments.Add(row);
-            SelectedItem = selectedId is null ? null : Experiments.FirstOrDefault(item => item.Experiment.Id == selectedId);
+            QuestionStatus = string.Empty;
+            foreach (var row in Experiments) row.Localize(KindLabel(row.Experiment.Kind));
             this.RaisePropertyChanged(nameof(SelectedKindText));
         }
     }
@@ -307,6 +362,56 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
         {
             await FinishOperationAsync(false);
         }
+    }
+
+    private async Task RunSaveQuestionAsync(CancellationToken commandToken)
+    {
+        var generation = Volatile.Read(ref _activation);
+        if (!CanSaveQuestion || SelectedItem is not { } row) return;
+        var question = QuestionDraft;
+        var version = _editVersion;
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(commandToken, ActiveToken);
+        if (!TryAdmit(generation, linked.Token)) return;
+        try
+        {
+            SetBusy(true);
+            QuestionStatus = string.Empty;
+            InvalidateExport();
+            var result = await _operations.UpdateQuestionAsync(_workspaceId, _store, row.Experiment.Id, question, linked.Token)
+                .ConfigureAwait(false);
+            await DispatchAsync(() =>
+            {
+                if (!IsCurrent(generation) || linked.IsCancellationRequested) return;
+                if (!HasMatchingWorkspace || result.Status != ResearchExperimentOperationStatus.Completed ||
+                    result.Experiment is not { } updated || updated.Id != row.Experiment.Id || updated.Question != question)
+                {
+                    if (version == _editVersion) QuestionStatus = Copy.QuestionFailure;
+                    return;
+                }
+
+                row.Apply(updated);
+                if (!ReferenceEquals(SelectedItem, row)) return;
+                this.RaisePropertyChanged(nameof(SelectedExperiment));
+
+                // Returning to this row reloads its old snapshot. Only follow the save if no new input followed.
+                if (!_questionEditedSinceSelection)
+                    this.RaiseAndSetIfChanged(ref _questionDraft, updated.Question, nameof(QuestionDraft));
+                if (version == _editVersion) QuestionStatus = Copy.QuestionSaved;
+            }).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (linked.IsCancellationRequested) { }
+        catch (Exception)
+        {
+            try
+            {
+                await DispatchAsync(() =>
+                {
+                    if (IsCurrent(generation) && version == _editVersion) QuestionStatus = Copy.QuestionFailure;
+                }).ConfigureAwait(false);
+            }
+            catch (Exception) { /* Dispatcher unavailable during teardown. */ }
+        }
+        finally { await FinishOperationAsync(false); }
     }
 
     private async Task RunPrepareExportAsync(CancellationToken commandToken)
@@ -559,14 +664,15 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
         SetState(Experiments.Count == 0 ? ResearchExperimentsState.Empty : ResearchExperimentsState.Ready);
     }
 
-    private ResearchExperimentListItem ToListItem(ResearchExperiment experiment) => new(experiment, experiment.Question,
-        experiment.Kind switch
-        {
-            ResearchExperimentKind.Example => Copy.Example,
-            ResearchExperimentKind.Simulation => Copy.Simulation,
-            ResearchExperimentKind.Measurement => Copy.Measurement,
-            _ => string.Empty
-        });
+    private ResearchExperimentListItem ToListItem(ResearchExperiment experiment) => new(experiment, KindLabel(experiment.Kind));
+
+    private string KindLabel(ResearchExperimentKind kind) => kind switch
+    {
+        ResearchExperimentKind.Example => Copy.Example,
+        ResearchExperimentKind.Simulation => Copy.Simulation,
+        ResearchExperimentKind.Measurement => Copy.Measurement,
+        _ => string.Empty
+    };
 
     private bool IsCurrent(int generation) => IsActive && generation == Volatile.Read(ref _activation);
     private void SetState(ResearchExperimentsState state)
@@ -580,6 +686,7 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
         if (_isBusy == value) return;
         _isBusy = value;
         this.RaisePropertyChanged(nameof(IsBusy));
+        this.RaisePropertyChanged(nameof(CanSaveQuestion));
         this.RaisePropertyChanged(nameof(CanRefresh));
         this.RaisePropertyChanged(nameof(CanCreate));
         this.RaisePropertyChanged(nameof(CanUseCurrentDraft));

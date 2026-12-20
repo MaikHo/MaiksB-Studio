@@ -13,6 +13,7 @@ using Avalonia.VisualTree;
 using MaiksB.Studio.Core.Research;
 using MaiksB.Studio.Core.Workspaces;
 using MaiksB.Studio.Localization;
+using MaiksB.Studio.Persistence;
 using MaiksB.Studio.ViewModels;
 using MaiksB.Studio.Views;
 using ReactiveUI;
@@ -22,6 +23,241 @@ namespace MaiksB.Studio.Tests;
 [Collection("Avalonia headless")]
 public sealed class ResearchExperimentsPanelHeadlessTests
 {
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task ExplicitQuestionSaveUpdatesDetailsAndAllExportsAndSurvivesWorkspaceReopen()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var root = Directory.CreateTempSubdirectory("MaiksB-Research-");
+        var window = new Window { Width = 900, Height = 900 };
+        try
+        {
+            // Attach the view to the headless dispatcher before yielding to SQLite work.
+            var view = new ResearchExperimentsView();
+            window.Content = view;
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            var id = WorkspaceId.Create();
+            var store = (IWorkspaceResearchExperimentStore)await WorkspaceStore.OpenAsync(root.FullName, id);
+            var original = Create(ResearchExperimentKind.Measurement, "previous synthetic question");
+            await store.CreateResearchExperimentAsync(original);
+            var vm = new ResearchExperimentsViewModel(id, store, UiLanguage.English);
+            view.DataContext = vm;
+            await WaitForAsync(() => vm.SelectedItem != null && !vm.IsBusy);
+            var list = view.FindControl<ListBox>("ResearchExperimentsList")!;
+            Click(window, await FindListItemAsync(window, list, 0));
+            var prepare = view.FindControl<Button>("ResearchExperimentPrepareExportButton")!;
+            var copy = view.FindControl<Button>("ResearchExperimentCopyExportButton")!;
+            Click(window, prepare);
+            await WaitForAsync(() => copy.IsEnabled);
+            var editor = view.FindControl<TextBox>("ResearchExperimentQuestionDraft")!;
+            var save = view.FindControl<Button>("ResearchExperimentSaveQuestionButton")!;
+            var create = view.FindControl<TextBox>("ResearchExperimentQuestionInput")!;
+            create.Text = "separate creation draft";
+            Assert.Equal(original.Question, editor.Text);
+            Assert.Equal("Save question", save.Content);
+            Assert.False(save.IsEnabled);
+            editor.Text = "   ";
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(save.IsEnabled);
+            const string changed = "Updated synthetic question?";
+            editor.Text = changed;
+            await WaitForAsync(() => save.IsEnabled);
+            Assert.Equal(original.Question, (await store.GetResearchExperimentAsync(original.Id))!.Question);
+            Click(window, save);
+            await WaitForAsync(() => vm.QuestionStatus == vm.Copy.QuestionSaved && !vm.IsBusy);
+            Assert.Equal(changed, view.FindControl<TextBlock>("ResearchExperimentQuestion")!.Text);
+            var item = await FindListItemAsync(window, list, 0);
+            Assert.Contains(item.GetVisualDescendants().OfType<TextBlock>(), block => block.Text == changed);
+            Assert.Equal("separate creation draft", create.Text);
+            Assert.False(save.IsEnabled);
+            Assert.Empty(vm.ExportText);
+            Assert.Empty(vm.ExportStatus);
+            Assert.False(copy.IsEnabled);
+
+            var reopened = (IWorkspaceResearchExperimentStore)await WorkspaceStore.OpenAsync(root.FullName, id);
+            var updated = Assert.IsType<ResearchExperiment>(await reopened.GetResearchExperimentAsync(original.Id));
+            Assert.Equal(changed, updated.Question);
+            var selector = view.FindControl<ComboBox>("ResearchExperimentExportFormatInput")!;
+            string[] expected = [ResearchExperimentMarkdown.Render(updated), ResearchExperimentJson.Export([updated]),
+                ResearchExperimentCsv.Export([updated])];
+            for (var i = 0; i < expected.Length; i++)
+            {
+                selector.SelectedIndex = i;
+                await WaitForAsync(() => prepare.IsEnabled);
+                Click(window, prepare);
+                await WaitForAsync(() => copy.IsEnabled);
+                Assert.Equal(expected[i], view.FindControl<TextBox>("ResearchExperimentExportPreview")!.Text);
+            }
+
+            var fresh = new ResearchExperimentsViewModel(id, reopened);
+            view.DataContext = fresh;
+            await WaitForAsync(() => fresh.SelectedItem != null && !fresh.IsBusy);
+            Assert.Equal(changed, editor.Text);
+            Assert.Equal("Fragestellung speichern", save.Content);
+            Assert.False(save.IsEnabled);
+        }
+        finally
+        {
+            window.Close();
+            root.Delete(recursive: true);
+        }
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task MissingQuestionTargetAndStoreFailureKeepDraftWithoutSuccess()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var id = WorkspaceId.Create();
+        var store = new WritableResearchStore(id.Value);
+        await store.CreateResearchExperimentAsync(Create(ResearchExperimentKind.Example, "original"));
+        var vm = new ResearchExperimentsViewModel(id, store);
+        var view = new ResearchExperimentsView { DataContext = vm };
+        var window = new Window { Content = view, Width = 900, Height = 900 };
+        window.Show();
+        await WaitForAsync(() => vm.SelectedItem != null && !vm.IsBusy);
+        var editor = view.FindControl<TextBox>("ResearchExperimentQuestionDraft")!;
+        var save = view.FindControl<Button>("ResearchExperimentSaveQuestionButton")!;
+        foreach (var missing in new[] { true, false })
+        {
+            store.Update = (_, _) => missing ? Task.FromResult<ResearchExperiment?>(null)
+                : throw new InvalidOperationException("synthetic private detail");
+            editor.Text = missing ? "missing" : "error";
+            await WaitForAsync(() => save.IsEnabled);
+            Click(window, save);
+            await WaitForAsync(() => !vm.IsBusy && vm.QuestionStatus == vm.Copy.QuestionFailure);
+            Assert.Equal("original", vm.SelectedExperiment!.Question);
+            Assert.Equal(missing ? "missing" : "error", editor.Text);
+            Assert.Equal(vm.Copy.QuestionFailure, view.FindControl<TextBlock>("ResearchExperimentQuestionStatus")!.Text);
+        }
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public Task ReturningToQuestionBeforeSaveCompletesRefreshesUntouchedDraft() =>
+        CheckQuestionRoundTripAsync(editAfterReturn: false);
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public Task ReturningToQuestionBeforeSaveCompletesKeepsNewDraft() =>
+        CheckQuestionRoundTripAsync(editAfterReturn: true);
+
+    private static async Task CheckQuestionRoundTripAsync(bool editAfterReturn)
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var id = WorkspaceId.Create();
+        var release = new TaskCompletionSource<ResearchExperiment?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var store = new WritableResearchStore(id.Value) { Update = (_, _) => release.Task };
+        var first = Create(ResearchExperimentKind.Example, "A");
+        await store.CreateResearchExperimentAsync(first);
+        await store.CreateResearchExperimentAsync(Create(ResearchExperimentKind.Simulation, "B"));
+        var vm = new ResearchExperimentsViewModel(id, store);
+        var view = new ResearchExperimentsView { DataContext = vm };
+        var window = new Window { Content = view, Width = 900, Height = 900 };
+        window.Show();
+        try
+        {
+            await WaitForAsync(() => vm.Experiments.Count == 2 && !vm.IsBusy);
+            var list = view.FindControl<ListBox>("ResearchExperimentsList")!;
+            var editor = view.FindControl<TextBox>("ResearchExperimentQuestionDraft")!;
+            var save = view.FindControl<Button>("ResearchExperimentSaveQuestionButton")!;
+            const string submitted = "submitted roundtrip";
+            editor.Text = submitted;
+            await WaitForAsync(() => save.IsEnabled);
+            Click(window, save);
+            await WaitForAsync(() => vm.IsBusy);
+            list.SelectedIndex = 1;
+            Assert.Equal("B", editor.Text);
+            list.SelectedIndex = 0;
+            Assert.Equal("A", editor.Text);
+            if (editAfterReturn) editor.Text = "new draft A";
+
+            Assert.True(ResearchExperiment.TryRestore(first.Id, first.Kind, submitted, first.Setup,
+                first.SoftwareVersion, first.DataVersion, first.ReproductionSteps, first.SourceReferences, first.Measures, out var updated));
+            release.SetResult(updated);
+            await WaitForAsync(() => !vm.IsBusy);
+            Assert.Equal(0, list.SelectedIndex);
+            Assert.Equal(submitted, view.FindControl<TextBlock>("ResearchExperimentQuestion")!.Text);
+            Assert.Equal(editAfterReturn ? "new draft A" : submitted, editor.Text);
+            Assert.Equal(editAfterReturn, save.IsEnabled);
+            Assert.Empty(vm.QuestionStatus);
+        }
+        finally
+        {
+            release.TrySetResult(null);
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task DelayedQuestionSavePreservesAnotherSelectionOrNoSelectionAndIgnoresOldActivation()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var id = WorkspaceId.Create();
+        var store = new WritableResearchStore(id.Value);
+        var first = Create(ResearchExperimentKind.Example, "A");
+        await store.CreateResearchExperimentAsync(first);
+        await store.CreateResearchExperimentAsync(Create(ResearchExperimentKind.Simulation, "B"));
+        var vm = new ResearchExperimentsViewModel(id, store);
+        var view = new ResearchExperimentsView { DataContext = vm };
+        var window = new Window { Content = view, Width = 900, Height = 900 };
+        window.Show();
+        await WaitForAsync(() => vm.Experiments.Count == 2 && !vm.IsBusy);
+        var list = view.FindControl<ListBox>("ResearchExperimentsList")!;
+        var editor = view.FindControl<TextBox>("ResearchExperimentQuestionDraft")!;
+        var save = view.FindControl<Button>("ResearchExperimentSaveQuestionButton")!;
+        foreach (var target in new[] { "B", "none", "same", "reactivate" })
+        {
+            list.SelectedIndex = 0;
+            var release = new TaskCompletionSource<ResearchExperiment?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            string? submittedId = null, submittedQuestion = null;
+            store.Update = (key, question) =>
+            {
+                submittedId = key;
+                submittedQuestion = question;
+                return release.Task;
+            };
+            editor.Text = "submitted " + target;
+            await WaitForAsync(() => save.IsEnabled);
+            Click(window, save);
+            await WaitForAsync(() => vm.IsBusy);
+            Assert.False(save.IsEnabled);
+            Assert.Equal(first.Id, submittedId);
+            Assert.Equal("submitted " + target, submittedQuestion);
+            if (target == "same")
+                editor.Text = "new draft A";
+            else if (target == "reactivate")
+            {
+                window.Content = null;
+                await WaitForAsync(() => !vm.IsActive);
+                window.Content = view;
+                await WaitForAsync(() => vm.IsActive && vm.SelectedItem == null);
+            }
+            else
+            {
+                list.SelectedIndex = target == "B" ? 1 : -1;
+                if (target == "B")
+                {
+                    Assert.Equal("B", editor.Text);
+                    editor.Text = "new draft B";
+                }
+            }
+            Assert.True(ResearchExperiment.TryRestore(first.Id, first.Kind, "submitted " + target, first.Setup,
+                first.SoftwareVersion, first.DataVersion, first.ReproductionSteps, first.SourceReferences, first.Measures, out var updated));
+            release.SetResult(updated);
+            await WaitForAsync(() => !vm.IsBusy && vm.Experiments.Count == 2);
+            Assert.Empty(vm.QuestionStatus);
+            Assert.Equal(target == "reactivate" ? "A" : "submitted " + target, vm.Experiments[0].Question);
+            Assert.Equal(target switch { "B" => "B", "none" => null, "same" => "submitted same", _ => "A" },
+                vm.SelectedExperiment?.Question);
+            Assert.Equal(target switch { "B" => "new draft B", "none" => "", "same" => "new draft A", _ => "A" }, editor.Text);
+        }
+        window.Close();
+    }
+
     [AvaloniaFact]
     [Trait("Suite", "Headless")]
     public async Task ClickingEmptyListBackgroundDoesNotConfirmTheDefaultSelectedExperiment()
@@ -926,7 +1162,9 @@ public sealed class ResearchExperimentsPanelHeadlessTests
         public int CreateCalls { get; private set; }
         public Task CreateResearchExperimentAsync(ResearchExperiment experiment, CancellationToken cancellationToken = default)
         { cancellationToken.ThrowIfCancellationRequested(); CreateCalls++; _experiments.Add(experiment); return Task.CompletedTask; }
-        public Task<ResearchExperiment?> UpdateResearchExperimentQuestionAsync(string experimentId, string question, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Func<string, string, Task<ResearchExperiment?>> Update { get; set; } = (_, _) => throw new NotSupportedException();
+        public Task<ResearchExperiment?> UpdateResearchExperimentQuestionAsync(string experimentId, string question,
+            CancellationToken cancellationToken = default) => Update(experimentId, question);
         public Task<ResearchExperiment?> GetResearchExperimentAsync(string experimentId, CancellationToken cancellationToken = default) =>
             Task.FromResult(_experiments.FirstOrDefault(item => item.Id == experimentId));
         public Task<IReadOnlyList<ResearchExperiment>> ListResearchExperimentsAsync(CancellationToken cancellationToken = default)
