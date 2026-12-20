@@ -27,6 +27,38 @@ public sealed class ResearchExperimentQuestionOperationsTests
     }
 
     [Fact]
+    public async Task MeasureAppendRequiresBoundWorkspaceValidInputAndPreservesDuplicateExactRows()
+    {
+        var workspace = WorkspaceId.Create();
+        var experiment = CreateExperiment();
+        var store = new MemoryStore(workspace.Value, experiment);
+        var operations = new ResearchExperimentOperations();
+        var expected = experiment.Measures.ToArray();
+        var addition = new ResearchExperimentMeasure(" latency ", " 12.50 ", " ");
+        Assert.Equal(ResearchExperimentOperationStatus.WorkspaceMismatch,
+            (await operations.AppendMeasureAsync(WorkspaceId.Create(), store, experiment.Id, expected, addition)).Status);
+        Assert.Equal(0, store.MeasureAppendCalls);
+        Assert.Equal(ResearchExperimentOperationStatus.InvalidExperimentId,
+            (await operations.AppendMeasureAsync(workspace, store, " ", expected, addition)).Status);
+        Assert.Equal(ResearchExperimentOperationStatus.InvalidMeasure,
+            (await operations.AppendMeasureAsync(workspace, store, experiment.Id, expected, new(" ", "2"))).Status);
+        Assert.Equal(ResearchExperimentOperationStatus.InvalidMeasure,
+            (await operations.AppendMeasureAsync(workspace, store, experiment.Id, expected, new("valid", "\t"))).Status);
+        Assert.Equal(ResearchExperimentOperationStatus.InvalidMeasure,
+            (await operations.AppendMeasureAsync(workspace, store, experiment.Id, expected, new("valid", "2", "  "))).Status);
+        Assert.Equal(ResearchExperimentOperationStatus.InvalidMeasure,
+            (await operations.AppendMeasureAsync(workspace, store, experiment.Id,
+                expected.Append(new ResearchExperimentMeasure(" ", "3")).ToArray(), new("valid", "2"))).Status);
+        Assert.Equal(0, store.MeasureAppendCalls);
+
+        var result = await operations.AppendMeasureAsync(workspace, store, experiment.Id, expected,
+            new("latency", "12.5", "ms"));
+        Assert.Equal(ResearchExperimentOperationStatus.Completed, result.Status);
+        Assert.Equal(expected, result.Experiment!.Measures.Take(expected.Length));
+        Assert.Equal(expected[0], result.Experiment.Measures[^1]);
+    }
+
+    [Fact]
     public async Task UpdatesOnlyTheQuestionAndRejectsWrongWorkspaceMissingInvalidAndCancelledRequests()
     {
         var workspace = WorkspaceId.Create();
@@ -167,6 +199,7 @@ public sealed class ResearchExperimentQuestionOperationsTests
 
     private sealed class MemoryStore(string workspaceId, ResearchExperiment entry) : IWorkspaceResearchExperimentStore
     {
+        public int MeasureAppendCalls { get; private set; }
         public string WorkspaceId { get; } = workspaceId;
         public ResearchExperiment Entry { get; private set; } = entry;
         public Task CreateResearchExperimentAsync(ResearchExperiment experiment, CancellationToken cancellationToken = default) => throw new NotSupportedException();
@@ -203,6 +236,19 @@ public sealed class ResearchExperimentQuestionOperationsTests
                     Entry.DataVersion, Entry.ReproductionSteps, Entry.SourceReferences, measures, out var updated))
                 throw new ArgumentException("Invalid measure", nameof(measure));
             Entry = updated!; return Task.FromResult(updated);
+        }
+        public Task<ResearchExperiment?> AppendResearchExperimentMeasureAsync(string experimentId,
+            IReadOnlyList<ResearchExperimentMeasure> expectedMeasures, ResearchExperimentMeasure measure,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            MeasureAppendCalls++;
+            if (Entry.Id != experimentId || !Entry.Measures.SequenceEqual(expectedMeasures)) return Task.FromResult<ResearchExperiment?>(null);
+            if (!ResearchExperiment.TryRestore(Entry.Id, Entry.Kind, Entry.Question, Entry.Setup, Entry.SoftwareVersion,
+                    Entry.DataVersion, Entry.ReproductionSteps, Entry.SourceReferences, Entry.Measures.Append(measure), out var updated))
+                throw new ArgumentException("Invalid measure", nameof(measure));
+            Entry = updated!;
+            return Task.FromResult(updated);
         }
         public Task<ResearchExperiment?> GetResearchExperimentAsync(string experimentId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<ResearchExperiment>> ListResearchExperimentsAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();

@@ -165,6 +165,20 @@
         <Button x:Name="ResearchExperimentSaveMeasureButton" Content="{Binding Copy.SaveMeasure}"
                 Command="{Binding SaveMeasureCommand}" IsEnabled="{Binding CanSaveMeasure}" />
         <TextBlock x:Name="ResearchExperimentMeasureStatus" Text="{Binding MeasureStatus}" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding Copy.AppendMeasure}" FontWeight="Bold" />
+        <TextBlock Text="{Binding Copy.MeasureName}" />
+        <TextBox x:Name="ResearchExperimentAppendMeasureNameDraft" Text="{Binding AppendMeasureNameDraft, Mode=TwoWay}"
+                 AutomationProperties.Name="{Binding Copy.MeasureName}" />
+        <TextBlock Text="{Binding Copy.MeasureValue}" />
+        <TextBox x:Name="ResearchExperimentAppendMeasureValueDraft" Text="{Binding AppendMeasureValueDraft, Mode=TwoWay}"
+                 AutomationProperties.Name="{Binding Copy.MeasureValue}" />
+        <TextBlock Text="{Binding Copy.MeasureUnit}" />
+        <TextBox x:Name="ResearchExperimentAppendMeasureUnitDraft" Text="{Binding AppendMeasureUnitDraft, Mode=TwoWay}"
+                 AutomationProperties.Name="{Binding Copy.MeasureUnit}" />
+        <Button x:Name="ResearchExperimentAppendMeasureButton" Content="{Binding Copy.AppendMeasureAction}"
+                Command="{Binding AppendMeasureCommand}" IsEnabled="{Binding CanAppendMeasure}"
+                AutomationProperties.Name="{Binding Copy.AppendMeasureAction}" />
+        <TextBlock x:Name="ResearchExperimentAppendMeasureStatus" Text="{Binding AppendMeasureStatus}" TextWrapping="Wrap" />
         <TextBlock Text="{Binding Copy.Sources}" FontWeight="Bold" />
         <TextBlock Text="{Binding Copy.EditSourceReferences}" FontWeight="Bold" />
         <TextBlock x:Name="ResearchExperimentSourceReferencesEditNotice" Text="{Binding SourceReferencesEditNotice}" TextWrapping="Wrap" />

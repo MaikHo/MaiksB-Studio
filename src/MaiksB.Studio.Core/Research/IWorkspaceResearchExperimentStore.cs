@@ -35,6 +35,11 @@ public interface IWorkspaceResearchExperimentStore
         IReadOnlyList<ResearchExperimentMeasure> expectedMeasures, ResearchExperimentMeasure measure,
         CancellationToken cancellationToken = default) => throw new NotSupportedException("This research store does not support measure editing.");
 
+    /// <summary>Appends exactly one measure only when the ordered measure snapshot still matches.</summary>
+    Task<ResearchExperiment?> AppendResearchExperimentMeasureAsync(string experimentId,
+        IReadOnlyList<ResearchExperimentMeasure> expectedMeasures, ResearchExperimentMeasure measure,
+        CancellationToken cancellationToken = default) => throw new NotSupportedException("This research store does not support measure appending.");
+
     /// <summary>Reads one experiment by its stable identifier.</summary>
     Task<ResearchExperiment?> GetResearchExperimentAsync(string experimentId,
         CancellationToken cancellationToken = default);

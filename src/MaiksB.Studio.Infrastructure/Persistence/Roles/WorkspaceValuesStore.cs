@@ -353,6 +353,61 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
         catch { transaction.Rollback(); throw; }
     }, cancellationToken);
 
+    internal Task<ResearchExperiment?> AppendResearchExperimentMeasureAsync(string experimentId,
+        IReadOnlyList<ResearchExperimentMeasure> expectedMeasures, ResearchExperimentMeasure measure,
+        CancellationToken cancellationToken)
+    {
+        var expectedSnapshot = expectedMeasures?.ToArray();
+        var measureSnapshot = measure is null ? null : new ResearchExperimentMeasure(measure.Name, measure.Value, measure.Unit);
+        return Task.Run(() =>
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (string.IsNullOrWhiteSpace(experimentId) || expectedSnapshot is null || measureSnapshot is null ||
+                expectedSnapshot.Any(item => item is null || string.IsNullOrWhiteSpace(item.Name) || string.IsNullOrWhiteSpace(item.Value) ||
+                    item.Unit is not null && string.IsNullOrWhiteSpace(item.Unit)) ||
+                string.IsNullOrWhiteSpace(measureSnapshot.Name) || string.IsNullOrWhiteSpace(measureSnapshot.Value) ||
+                measureSnapshot.Unit is not null && string.IsNullOrWhiteSpace(measureSnapshot.Unit))
+                throw new ArgumentException("Ungültige Messgrößen.");
+            using var connection = database.Open();
+            using var transaction = connection.BeginTransaction(deferred: false);
+            try
+            {
+                var key = ResearchExperimentKeyPrefix + experimentId;
+                string? json;
+                using (var read = connection.CreateCommand())
+                {
+                    read.Transaction = transaction;
+                    read.CommandText = "SELECT value FROM workspace_values WHERE key=$key;";
+                    read.Parameters.AddWithValue("$key", key);
+                    json = read.ExecuteScalar() as string;
+                }
+                if (json is null) { transaction.Commit(); return null; }
+                var original = RestoreResearchExperiment(experimentId, json);
+                var record = JsonNode.Parse(json) as JsonObject ??
+                    throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält ein ungültiges Forschungsexperiment.");
+                if (record[nameof(ResearchExperiment.Measures)] is not JsonArray measures ||
+                    !original.Measures.SequenceEqual(expectedSnapshot))
+                { transaction.Commit(); return null; }
+                measures.Add(JsonSerializer.SerializeToNode(measureSnapshot, ResearchJsonOptions));
+                var updatedJson = record.ToJsonString(ResearchJsonOptions);
+                var updated = RestoreResearchExperiment(experimentId, updatedJson);
+                cancellationToken.ThrowIfCancellationRequested();
+                using (var write = connection.CreateCommand())
+                {
+                    write.Transaction = transaction;
+                    write.CommandText = "UPDATE workspace_values SET value=$value WHERE key=$key;";
+                    write.Parameters.AddWithValue("$key", key);
+                    write.Parameters.AddWithValue("$value", updatedJson);
+                    if (write.ExecuteNonQuery() != 1) { transaction.Commit(); return null; }
+                }
+                cancellationToken.ThrowIfCancellationRequested();
+                transaction.Commit();
+                return updated;
+            }
+            catch { transaction.Rollback(); throw; }
+        }, cancellationToken);
+    }
+
     private Task<ResearchExperiment?> UpdateExperimentAsync(string experimentId, Action<JsonObject> edit,
         CancellationToken cancellationToken) => Task.Run(() =>
     {

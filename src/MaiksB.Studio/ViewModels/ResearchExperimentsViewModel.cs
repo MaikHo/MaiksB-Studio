@@ -108,6 +108,11 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
     private int? _selectedMeasureIndex;
     private string _measureNameDraft = string.Empty, _measureValueDraft = string.Empty, _measureUnitDraft = string.Empty;
     private string _measureStatus = string.Empty;
+    private string _appendMeasureNameDraft = string.Empty, _appendMeasureValueDraft = string.Empty, _appendMeasureUnitDraft = string.Empty;
+    private string _appendMeasureStatus = string.Empty;
+    private bool? _appendMeasureSucceeded;
+    private int _appendMeasureRevision;
+    private int _appendMeasureSelectionGeneration;
     private int _measureRevision;
     private int _measureSelectionGeneration;
     private ResearchExperimentMeasure[]? _measureBaseline;
@@ -131,6 +136,7 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
         SaveSourceReferencesCommand = ReactiveCommand.CreateFromTask(RunSaveSourceReferencesAsync, this.WhenAnyValue(owner => owner.CanSaveSourceReferences));
         SaveVersionsCommand = ReactiveCommand.CreateFromTask(RunSaveVersionsAsync, this.WhenAnyValue(owner => owner.CanSaveVersions));
         SaveMeasureCommand = ReactiveCommand.CreateFromTask(RunSaveMeasureAsync, this.WhenAnyValue(owner => owner.CanSaveMeasure));
+        AppendMeasureCommand = ReactiveCommand.CreateFromTask(RunAppendMeasureAsync, this.WhenAnyValue(owner => owner.CanAppendMeasure));
         CreateCommand = ReactiveCommand.CreateFromTask(RunCreateAsync, this.WhenAnyValue(owner => owner.CanCreate));
         UseCurrentDraftCommand = ReactiveCommand.Create(UseCurrentDraft, this.WhenAnyValue(owner => owner.CanUseCurrentDraft));
         PrepareExportCommand = ReactiveCommand.CreateFromTask(RunPrepareExportAsync, this.WhenAnyValue(owner => owner.CanPrepareExport));
@@ -148,6 +154,7 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
             this.RaisePropertyChanged(nameof(CanSaveSourceReferences));
             this.RaisePropertyChanged(nameof(CanSaveVersions));
             ResetMeasureEditor(clearStatus: true);
+            ResetAppendMeasureEditor(clearStatus: true);
             this.RaisePropertyChanged(nameof(CanSaveMeasure));
             this.RaisePropertyChanged(nameof(CanRefresh));
             this.RaisePropertyChanged(nameof(CanCreate));
@@ -171,6 +178,7 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
                 this.RaisePropertyChanged(nameof(CanSaveSourceReferences));
                 this.RaisePropertyChanged(nameof(CanSaveVersions));
                 ResetMeasureEditor(clearStatus: true);
+                ResetAppendMeasureEditor(clearStatus: true);
                 this.RaisePropertyChanged(nameof(CanSaveMeasure));
                 this.RaisePropertyChanged(nameof(CanRefresh));
                 this.RaisePropertyChanged(nameof(CanCreate));
@@ -202,6 +210,8 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
     public ReactiveCommand<Unit, Unit> CopyExportCommand { get; }
     /// <summary>Saves exactly one explicitly selected existing measure.</summary>
     public ReactiveCommand<Unit, Unit> SaveMeasureCommand { get; }
+    /// <summary>Appends exactly one new measure to the explicitly selected saved experiment.</summary>
+    public ReactiveCommand<Unit, Unit> AppendMeasureCommand { get; }
     /// <summary>Localized one-based labels that distinguish even identical saved measure rows.</summary>
     public IReadOnlyList<ResearchExperimentMeasureChoice> MeasureChoices => _measureChoices;
     /// <summary>Index of the selected existing measure.</summary>
@@ -240,6 +250,39 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
         !string.IsNullOrWhiteSpace(MeasureNameDraft) && !string.IsNullOrWhiteSpace(MeasureValueDraft) &&
         (string.IsNullOrEmpty(MeasureUnitDraft) || !string.IsNullOrWhiteSpace(MeasureUnitDraft)) &&
         new ResearchExperimentMeasure(MeasureNameDraft, MeasureValueDraft, string.IsNullOrEmpty(MeasureUnitDraft) ? null : MeasureUnitDraft) != experiment.Measures[index];
+
+    /// <summary>Independent exact text fields for one new measure row.</summary>
+    public string AppendMeasureNameDraft { get => _appendMeasureNameDraft; set { if (_appendMeasureNameDraft == value) return; this.RaiseAndSetIfChanged(ref _appendMeasureNameDraft, value); ResetAppendMeasureFeedback(); } }
+    /// <summary>Independent exact value text for one new measure row.</summary>
+    public string AppendMeasureValueDraft { get => _appendMeasureValueDraft; set { if (_appendMeasureValueDraft == value) return; this.RaiseAndSetIfChanged(ref _appendMeasureValueDraft, value); ResetAppendMeasureFeedback(); } }
+    /// <summary>Optional exact unit text; an empty input is stored as null.</summary>
+    public string AppendMeasureUnitDraft { get => _appendMeasureUnitDraft; set { if (_appendMeasureUnitDraft == value) return; this.RaiseAndSetIfChanged(ref _appendMeasureUnitDraft, value); ResetAppendMeasureFeedback(); } }
+    /// <summary>Localized outcome of the explicit append action.</summary>
+    public string AppendMeasureStatus { get => _appendMeasureStatus; private set => this.RaiseAndSetIfChanged(ref _appendMeasureStatus, value); }
+    /// <summary>Whether the independent one-row append form is currently valid and actionable.</summary>
+    public bool CanAppendMeasure => IsActive && !IsBusy && HasMatchingWorkspace && SelectedExperiment is not null &&
+        !string.IsNullOrWhiteSpace(AppendMeasureNameDraft) && !string.IsNullOrWhiteSpace(AppendMeasureValueDraft) &&
+        (string.IsNullOrEmpty(AppendMeasureUnitDraft) || !string.IsNullOrWhiteSpace(AppendMeasureUnitDraft));
+
+    private void ResetAppendMeasureFeedback()
+    {
+        _appendMeasureRevision++;
+        _appendMeasureSucceeded = null;
+        AppendMeasureStatus = string.Empty;
+        this.RaisePropertyChanged(nameof(CanAppendMeasure));
+    }
+
+    private void ResetAppendMeasureEditor(bool clearStatus)
+    {
+        _appendMeasureSelectionGeneration++;
+        _appendMeasureRevision++;
+        _appendMeasureNameDraft = _appendMeasureValueDraft = _appendMeasureUnitDraft = string.Empty;
+        this.RaisePropertyChanged(nameof(AppendMeasureNameDraft));
+        this.RaisePropertyChanged(nameof(AppendMeasureValueDraft));
+        this.RaisePropertyChanged(nameof(AppendMeasureUnitDraft));
+        if (clearStatus) { _appendMeasureSucceeded = null; AppendMeasureStatus = string.Empty; }
+        this.RaisePropertyChanged(nameof(CanAppendMeasure));
+    }
 
     private void ResetMeasureFeedback()
     {
@@ -605,11 +648,13 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
             ResetVersionsFeedback();
             this.RaisePropertyChanged(nameof(SelectedExperiment));
             ResetMeasureEditor(clearStatus: true);
+            ResetAppendMeasureEditor(clearStatus: true);
             RefreshMeasureChoices();
             this.RaisePropertyChanged(nameof(ReproductionStepsEditNotice));
             this.RaisePropertyChanged(nameof(SourceReferencesEditNotice));
             this.RaisePropertyChanged(nameof(SelectedKindText));
             this.RaisePropertyChanged(nameof(CanCreate));
+            this.RaisePropertyChanged(nameof(CanAppendMeasure));
             InvalidateExport();
         }
     }
@@ -636,6 +681,8 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
             QuestionStatus = string.Empty;
             SetupStatus = string.Empty;
             VersionsStatus = string.Empty;
+            if (_appendMeasureSucceeded is { } appendSucceeded)
+                AppendMeasureStatus = appendSucceeded ? Copy.AppendMeasureSaved : Copy.AppendMeasureFailure;
             foreach (var row in Experiments) row.Localize(KindLabel(row.Experiment.Kind));
             this.RaisePropertyChanged(nameof(SelectedKindText));
         }
@@ -800,6 +847,38 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
                 ReferenceEquals(SelectedItem, row) && SelectedMeasureIndex == index);
     }
 
+    private Task RunAppendMeasureAsync(CancellationToken token)
+    {
+        if (!CanAppendMeasure || SelectedItem is not { } row) return Task.CompletedTask;
+        var expected = row.Experiment.Measures.ToArray();
+        var measure = new ResearchExperimentMeasure(AppendMeasureNameDraft, AppendMeasureValueDraft,
+            string.IsNullOrEmpty(AppendMeasureUnitDraft) ? null : AppendMeasureUnitDraft);
+        var revision = _appendMeasureRevision;
+        var selectionGeneration = _appendMeasureSelectionGeneration;
+        return RunSaveAsync(token,
+            (id, ct) => _operations.AppendMeasureAsync(_workspaceId, _store, id, expected, measure, ct),
+            updated => updated.Measures.Count == expected.Length + 1 &&
+                updated.Measures.Take(expected.Length).SequenceEqual(expected) && updated.Measures[^1] == measure,
+            success =>
+            {
+                if (selectionGeneration != _appendMeasureSelectionGeneration || !ReferenceEquals(SelectedItem, row)) return;
+                if (revision != _appendMeasureRevision) return;
+                if (success == true)
+                {
+                    _appendMeasureNameDraft = _appendMeasureValueDraft = _appendMeasureUnitDraft = string.Empty;
+                    this.RaisePropertyChanged(nameof(AppendMeasureNameDraft));
+                    this.RaisePropertyChanged(nameof(AppendMeasureValueDraft));
+                    this.RaisePropertyChanged(nameof(AppendMeasureUnitDraft));
+                    _appendMeasureRevision++;
+                    _appendMeasureSucceeded = true;
+                    AppendMeasureStatus = Copy.AppendMeasureSaved;
+                }
+                else if (success == false) { _appendMeasureSucceeded = false; AppendMeasureStatus = Copy.AppendMeasureFailure; }
+                else { _appendMeasureSucceeded = null; AppendMeasureStatus = string.Empty; }
+                this.RaisePropertyChanged(nameof(CanAppendMeasure));
+            });
+    }
+
     private async Task RunSaveAsync(CancellationToken commandToken,
         Func<string, CancellationToken, Task<ResearchExperimentWriteResult>> save,
         Func<ResearchExperiment, bool> confirmsDraft, Action<bool?> feedback,
@@ -833,6 +912,7 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
                 this.RaisePropertyChanged(nameof(SelectedExperiment));
                 RefreshMeasureChoices();
                 this.RaisePropertyChanged(nameof(CanSaveMeasure));
+                this.RaisePropertyChanged(nameof(CanAppendMeasure));
                 this.RaisePropertyChanged(nameof(ReproductionStepsEditNotice));
                 this.RaisePropertyChanged(nameof(SourceReferencesEditNotice));
 
@@ -1146,6 +1226,7 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
         this.RaisePropertyChanged(nameof(CanSaveVersions));
         this.RaisePropertyChanged(nameof(CanSaveMeasure));
         this.RaisePropertyChanged(nameof(CanRefresh));
+        this.RaisePropertyChanged(nameof(CanAppendMeasure));
         this.RaisePropertyChanged(nameof(CanCreate));
         this.RaisePropertyChanged(nameof(CanUseCurrentDraft));
         this.RaisePropertyChanged(nameof(CanPrepareExport));

@@ -169,6 +169,34 @@ public sealed class ResearchExperimentOperations
             : ResearchExperimentOperationStatus.Completed, experiment);
     }
 
+    /// <summary>Appends one validated measure only when the saved ordered measure snapshot still matches.</summary>
+    public async Task<ResearchExperimentWriteResult> AppendMeasureAsync(WorkspaceId selectedWorkspace,
+        IWorkspaceResearchExperimentStore store, string experimentId,
+        IReadOnlyList<ResearchExperimentMeasure> expectedMeasures, ResearchExperimentMeasure measure,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        ArgumentNullException.ThrowIfNull(store);
+        if (!Matches(selectedWorkspace, store))
+            return new ResearchExperimentWriteResult(ResearchExperimentOperationStatus.WorkspaceMismatch, null);
+        if (string.IsNullOrWhiteSpace(experimentId))
+            return new ResearchExperimentWriteResult(ResearchExperimentOperationStatus.InvalidExperimentId, null);
+        if (expectedMeasures is null || measure is null ||
+            expectedMeasures.Any(item => item is null || string.IsNullOrWhiteSpace(item.Name) ||
+                string.IsNullOrWhiteSpace(item.Value) || item.Unit is not null && string.IsNullOrWhiteSpace(item.Unit)) ||
+            string.IsNullOrWhiteSpace(measure.Name) || string.IsNullOrWhiteSpace(measure.Value) ||
+            measure.Unit is not null && string.IsNullOrWhiteSpace(measure.Unit))
+            return new ResearchExperimentWriteResult(ResearchExperimentOperationStatus.InvalidMeasure, null);
+        var expectedSnapshot = expectedMeasures.ToArray();
+        var measureSnapshot = new ResearchExperimentMeasure(measure.Name, measure.Value, measure.Unit);
+        cancellationToken.ThrowIfCancellationRequested();
+        var experiment = await store.AppendResearchExperimentMeasureAsync(experimentId, expectedSnapshot, measureSnapshot, cancellationToken)
+            .ConfigureAwait(false);
+        return new ResearchExperimentWriteResult(experiment is null
+            ? ResearchExperimentOperationStatus.NotFound
+            : ResearchExperimentOperationStatus.Completed, experiment);
+    }
+
     private static bool Matches(WorkspaceId selectedWorkspace, IWorkspaceResearchExperimentStore store) =>
         !string.IsNullOrEmpty(selectedWorkspace.Value) &&
         string.Equals(selectedWorkspace.Value, store.WorkspaceId, StringComparison.Ordinal);
@@ -206,5 +234,7 @@ public enum ResearchExperimentOperationStatus
     /// <summary>The ordered source references are empty or contain an empty entry.</summary>
     InvalidSourceReferences,
     /// <summary>The selected measure or replacement is invalid.</summary>
-    InvalidMeasure
+    InvalidMeasure,
+    /// <summary>The requested experiment identity is empty or whitespace.</summary>
+    InvalidExperimentId
 }

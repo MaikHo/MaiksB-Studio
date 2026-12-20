@@ -10,6 +10,68 @@ public sealed class ResearchExperimentQuestionPersistenceTests
 {
     [Fact]
     [Trait("Suite", "Integration")]
+    public async Task MeasureAppendAddsOneExactDuplicateRowAndPreservesLegacyJsonAndExports()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "MaiksB-Studio-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var workspace = WorkspaceId.Create();
+            var store = await WorkspaceStore.OpenAsync(root, workspace);
+            var target = CreateExperiment("measure append");
+            await store.CreateResearchExperimentAsync(target);
+            var json = JsonNode.Parse(ReadStoredJson(store.WorkspaceFilePath, target.Id))!.AsObject();
+            json["CreatedAtUtcTicks"] = 638702352000000000L;
+            json["FutureField"] = new JsonObject { ["opaque"] = "preserved" };
+            json["Measures"]![0]!["FutureMeasureField"] = new JsonObject { ["opaque"] = "kept" };
+            SetStoredJson(store.WorkspaceFilePath, target.Id, json.ToJsonString());
+
+            var capability = (IWorkspaceResearchExperimentStore)store;
+            var operations = new ResearchExperimentOperations();
+            var expected = target.Measures.ToArray();
+            var duplicate = expected[1];
+            var appended = await operations.AppendMeasureAsync(workspace, capability, target.Id, expected, duplicate);
+            Assert.Equal(ResearchExperimentOperationStatus.Completed, appended.Status);
+            Assert.Equal(expected.Append(duplicate), appended.Experiment!.Measures);
+            var savedJson = JsonNode.Parse(ReadStoredJson(store.WorkspaceFilePath, target.Id))!.AsObject();
+            Assert.Equal("preserved", savedJson["FutureField"]!["opaque"]!.GetValue<string>());
+            Assert.Equal("kept", savedJson["Measures"]![0]!["FutureMeasureField"]!["opaque"]!.GetValue<string>());
+            Assert.Null(savedJson["Measures"]![savedJson["Measures"]!.AsArray().Count - 1]!["Unit"]);
+            Assert.Equal(638702352000000000L, savedJson["CreatedAtUtcTicks"]!.GetValue<long>());
+            Assert.Equal(3, savedJson["Measures"]!.AsArray().Count);
+
+            var staleBefore = ReadStoredJson(store.WorkspaceFilePath, target.Id);
+            Assert.Equal(ResearchExperimentOperationStatus.NotFound,
+                (await operations.AppendMeasureAsync(workspace, capability, target.Id, [new("stale", "snapshot")], new("ignored", "1"))).Status);
+            Assert.Equal(ResearchExperimentOperationStatus.NotFound,
+                (await operations.AppendMeasureAsync(workspace, capability, "missing", expected, new("ignored", "1"))).Status);
+            Assert.Equal(staleBefore, ReadStoredJson(store.WorkspaceFilePath, target.Id));
+            Assert.Equal(ResearchExperimentOperationStatus.WorkspaceMismatch,
+                (await operations.AppendMeasureAsync(WorkspaceId.Create(), capability, target.Id, expected, new("ignored", "1"))).Status);
+            Assert.Equal(staleBefore, ReadStoredJson(store.WorkspaceFilePath, target.Id));
+            foreach (var invalid in new[] { new ResearchExperimentMeasure(" ", "1"), new("valid", "\t"), new("valid", "2", " ") })
+            {
+                Assert.Equal(ResearchExperimentOperationStatus.InvalidMeasure,
+                    (await operations.AppendMeasureAsync(workspace, capability, target.Id, expected, invalid)).Status);
+                await Assert.ThrowsAsync<ArgumentException>(() => capability.AppendResearchExperimentMeasureAsync(target.Id, expected, invalid));
+                Assert.Equal(staleBefore, ReadStoredJson(store.WorkspaceFilePath, target.Id));
+            }
+            Assert.Equal(ResearchExperimentOperationStatus.InvalidExperimentId,
+                (await operations.AppendMeasureAsync(workspace, capability, "\t", expected, duplicate)).Status);
+            Assert.Equal(staleBefore, ReadStoredJson(store.WorkspaceFilePath, target.Id));
+
+            var reopened = await WorkspaceStore.OpenAsync(root, workspace);
+            var persisted = (await reopened.GetResearchExperimentAsync(target.Id))!;
+            Assert.Equal(expected.Append(duplicate), persisted.Measures);
+            Assert.Contains("count", ResearchExperimentJson.Export([persisted]));
+            Assert.Contains("count", ResearchExperimentMarkdown.Render(persisted));
+            Assert.Contains("count", ResearchExperimentCsv.Export([persisted]));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
+    [Trait("Suite", "Integration")]
     public async Task MeasureUpdateChangesOneIndexedEntryAndRejectsStaleSnapshots()
     {
         var root = Path.Combine(Path.GetTempPath(), "MaiksB-Studio-" + Guid.NewGuid().ToString("N"));
