@@ -106,9 +106,9 @@ public sealed class HybridSearchFusion
                 if (candidate is null) continue;
                 var key = candidate.Document;
                 if (key is null) continue;
+                if (!IsEligibleSemantic(key, context, allowedSources, expectedSemanticDocuments)) continue;
                 if (!seenSemantic.Add(key)) continue;
                 semanticRank++;
-                if (!IsEligibleSemantic(key, context, allowedSources, expectedSemanticDocuments)) continue;
                 if (!entries.TryGetValue(key, out var entry))
                     entries.Add(key, entry = new Accumulator(new SearchHit(key.WorkspaceId, key.SourceId,
                         key.RelativePath, key.Revision, candidate.Snippet ?? string.Empty)));

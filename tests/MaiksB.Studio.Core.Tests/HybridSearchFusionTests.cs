@@ -93,6 +93,27 @@ public sealed class HybridSearchFusionTests
     }
 
     [Fact]
+    public void Execute_InvalidSemanticCandidatesDoNotChangeAllowedRanksOrLimitedOutput()
+    {
+        var first = Hit("a.md", "r1");
+        var middle = Hit("middle.md", "r2");
+        var second = Hit("b.md", "r3");
+        var context = Context(first, middle, second);
+        var fullText = new[] { first, middle, second };
+        var foreignWorkspace = new SearchHit("other-workspace", "source", "foreign.md", "r4", "foreign");
+        var staleRevision = new SearchHit("workspace", "source", "unproven.md", "r5", "stale");
+        var unallowedSource = new SearchHit("workspace", "unallowed", "outside.md", "r6", "outside");
+
+        var clean = _fusion.Execute(context, fullText, List((second, "b"), (first, "a")), 2);
+        var contaminated = _fusion.Execute(context, fullText,
+            List((foreignWorkspace, "foreign"), (second, "b"), (staleRevision, "stale"),
+                (unallowedSource, "outside"), (first, "a")), 2);
+
+        Assert.Equal(clean.Hits.Select(Describe), contaminated.Hits.Select(Describe));
+        Assert.Equal(new[] { "a.md", "b.md" }, contaminated.Hits.Select(item => item.Hit.RelativePath));
+    }
+
+    [Fact]
     public void Execute_FiltersFullTextHitsOutsideExplicitWorkspaceAndSourceScope()
     {
         var permitted = Hit("allowed.md", "r1");
@@ -178,4 +199,7 @@ public sealed class HybridSearchFusionTests
 
     private static SearchDocumentKey KeyOf(SearchHit hit) =>
         new(hit.WorkspaceId, hit.SourceId, hit.RelativePath, hit.Revision);
+
+    private static (SearchHit Hit, SearchEvidenceSource Evidence, double Score) Describe(HybridSearchHit hit) =>
+        (hit.Hit, hit.Evidence, hit.ReciprocalRankScore);
 }
