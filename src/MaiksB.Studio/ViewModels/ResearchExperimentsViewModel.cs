@@ -1,0 +1,211 @@
+using System.Collections.ObjectModel;
+using System.Reactive;
+using System.Reactive.Disposables;
+using System.Reactive.Linq;
+using MaiksB.Studio.Core.Research;
+using MaiksB.Studio.Core.Workspaces;
+using MaiksB.Studio.Localization;
+using ReactiveUI;
+
+namespace MaiksB.Studio.ViewModels;
+
+/// <summary>Localized list row for one immutable research experiment.</summary>
+public sealed record ResearchExperimentListItem(ResearchExperiment Experiment, string Question, string KindText);
+
+/// <summary>Manually reads experiments through the selected workspace's explicit research capability.</summary>
+public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableViewModel
+{
+    private readonly WorkspaceId _workspaceId;
+    private readonly IWorkspaceResearchExperimentStore _store;
+    private readonly ResearchExperimentOperations _operations;
+    private readonly SemaphoreSlim _operationGate = new(1, 1);
+    private IUiDispatcher? _uiDispatcher;
+    private UiLanguage _language;
+    private ResearchExperimentListItem? _selectedItem;
+    private ResearchExperimentsState _state = ResearchExperimentsState.Loading;
+    private bool _isActive;
+    private bool _isBusy;
+    private int _activation;
+
+    /// <summary>Creates a read-only panel bound to a workspace and its matching research capability.</summary>
+    public ResearchExperimentsViewModel(WorkspaceId workspaceId, IWorkspaceResearchExperimentStore store,
+        UiLanguage language = UiLanguage.Deutsch, ResearchExperimentOperations? operations = null)
+    {
+        if (string.IsNullOrWhiteSpace(workspaceId.Value)) throw new ArgumentException("A workspace identity is required.", nameof(workspaceId));
+        _workspaceId = workspaceId;
+        _store = store ?? throw new ArgumentNullException(nameof(store));
+        _language = language;
+        _operations = operations ?? new ResearchExperimentOperations();
+        RefreshCommand = ReactiveCommand.CreateFromTask(RunRefreshAsync, this.WhenAnyValue(owner => owner.CanRefresh));
+        this.WhenActivated(disposables =>
+        {
+            _isActive = true;
+            Interlocked.Increment(ref _activation);
+            this.RaisePropertyChanged(nameof(IsActive));
+            this.RaisePropertyChanged(nameof(CanRefresh));
+            SetState(ResearchExperimentsState.Loading);
+            var lifetime = new CancellationTokenSource();
+            ActiveToken = lifetime.Token;
+            Disposable.Create(() =>
+            {
+                _isActive = false;
+                Interlocked.Increment(ref _activation);
+                lifetime.Cancel();
+                lifetime.Dispose();
+                this.RaisePropertyChanged(nameof(IsActive));
+                this.RaisePropertyChanged(nameof(CanRefresh));
+            }).DisposeWith(disposables);
+
+            if (IsBusy)
+                this.WhenAnyValue(owner => owner.IsBusy).Where(busy => !busy).Take(1)
+                    .Subscribe(_ => RefreshCommand.Execute(Unit.Default).Subscribe()).DisposeWith(disposables);
+            else
+                RefreshCommand.Execute(Unit.Default).Subscribe().DisposeWith(disposables);
+        });
+    }
+
+    private CancellationToken ActiveToken { get; set; }
+    /// <summary>ReactiveUI activation boundary owned by the view.</summary>
+    public ViewModelActivator Activator { get; } = new();
+    /// <summary>Experiments read from the bound workspace.</summary>
+    public ObservableCollection<ResearchExperimentListItem> Experiments { get; } = [];
+    /// <summary>Reloads the stored experiment list.</summary>
+    public ReactiveCommand<Unit, ResearchExperimentListResult> RefreshCommand { get; }
+    /// <summary>Localized panel labels and status messages.</summary>
+    public ResearchExperimentsCopy Copy => ResearchExperimentsCopy.For(_language);
+    /// <summary>Whether this view model is currently active.</summary>
+    public bool IsActive => _isActive;
+    /// <summary>Whether a list operation is in progress.</summary>
+    public bool IsBusy => _isBusy;
+    /// <summary>Whether the captured workspace and store capability match.</summary>
+    public bool HasMatchingWorkspace => string.Equals(_workspaceId.Value, _store.WorkspaceId, StringComparison.Ordinal);
+    /// <summary>Whether the active panel can reload.</summary>
+    public bool CanRefresh => IsActive && !IsBusy;
+    /// <summary>Current safe status text.</summary>
+    public string Status => _state switch
+    {
+        ResearchExperimentsState.Loading => Copy.Loading,
+        ResearchExperimentsState.Empty => Copy.Empty,
+        ResearchExperimentsState.Ready => Copy.Ready,
+        ResearchExperimentsState.Unavailable => Copy.Unavailable,
+        _ => Copy.UnexpectedFailure
+    };
+    /// <summary>The selected experiment whose fields are displayed as inert text.</summary>
+    public ResearchExperiment? SelectedExperiment => _selectedItem?.Experiment;
+    /// <summary>Selected list row; selecting it reveals its original experiment.</summary>
+    public ResearchExperimentListItem? SelectedItem
+    {
+        get => _selectedItem;
+        set
+        {
+            if (ReferenceEquals(_selectedItem, value)) return;
+            this.RaiseAndSetIfChanged(ref _selectedItem, value);
+            this.RaisePropertyChanged(nameof(SelectedExperiment));
+            this.RaisePropertyChanged(nameof(SelectedKindText));
+        }
+    }
+    /// <summary>Localized kind of the selected experiment.</summary>
+    public string SelectedKindText => SelectedExperiment?.Kind switch
+    {
+        ResearchExperimentKind.Example => Copy.Example,
+        ResearchExperimentKind.Simulation => Copy.Simulation,
+        ResearchExperimentKind.Measurement => Copy.Measurement,
+        _ => string.Empty
+    };
+    /// <summary>Selected language for panel labels.</summary>
+    public UiLanguage Language
+    {
+        get => _language;
+        set
+        {
+            if (_language == value) return;
+            this.RaiseAndSetIfChanged(ref _language, value);
+            this.RaisePropertyChanged(nameof(Copy));
+            this.RaisePropertyChanged(nameof(Status));
+            var selectedId = SelectedExperiment?.Id;
+            var rows = Experiments.Select(item => ToListItem(item.Experiment)).ToArray();
+            Experiments.Clear();
+            foreach (var row in rows) Experiments.Add(row);
+            SelectedItem = selectedId is null ? null : Experiments.FirstOrDefault(item => item.Experiment.Id == selectedId);
+            this.RaisePropertyChanged(nameof(SelectedKindText));
+        }
+    }
+
+    /// <summary>Attaches the view-owned Avalonia dispatcher before activation.</summary>
+    internal void AttachDispatcher(IUiDispatcher dispatcher) =>
+        _uiDispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
+
+    private async Task<ResearchExperimentListResult> RunRefreshAsync(CancellationToken commandToken)
+    {
+        var generation = Volatile.Read(ref _activation);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(commandToken, ActiveToken);
+        try
+        {
+            await _operationGate.WaitAsync(linked.Token).ConfigureAwait(false);
+            try
+            {
+                await DispatchAsync(() => SetBusy(true)).ConfigureAwait(false);
+                var result = await _operations.ListAsync(_workspaceId, _store, linked.Token).ConfigureAwait(false);
+                await DispatchAsync(() => { if (IsCurrent(generation)) Apply(result); }).ConfigureAwait(false);
+                return result;
+            }
+            finally
+            {
+                try { await DispatchAsync(() => SetBusy(false)).ConfigureAwait(false); }
+                finally { _operationGate.Release(); }
+            }
+        }
+        catch (OperationCanceledException) when (linked.IsCancellationRequested)
+        {
+            return new ResearchExperimentListResult(ResearchExperimentOperationStatus.NotFound, []);
+        }
+        catch (Exception)
+        {
+            try { await DispatchAsync(() => { if (IsCurrent(generation)) SetState(ResearchExperimentsState.UnexpectedFailure); }).ConfigureAwait(false); }
+            catch (Exception) { /* A failing dispatcher must not expose details or flow into an untagged command. */ }
+            return new ResearchExperimentListResult(ResearchExperimentOperationStatus.NotFound, []);
+        }
+    }
+
+    private Task DispatchAsync(Action action) => (_uiDispatcher ??
+        throw new InvalidOperationException("The research-experiment view must attach its UI dispatcher before activation."))
+        .InvokeAsync(action);
+
+    private void Apply(ResearchExperimentListResult result)
+    {
+        if (!HasMatchingWorkspace || result.Status == ResearchExperimentOperationStatus.WorkspaceMismatch)
+        {
+            Experiments.Clear(); SelectedItem = null; SetState(ResearchExperimentsState.Unavailable); return;
+        }
+        Experiments.Clear();
+        foreach (var experiment in result.Experiments) Experiments.Add(ToListItem(experiment));
+        SelectedItem = Experiments.FirstOrDefault();
+        SetState(Experiments.Count == 0 ? ResearchExperimentsState.Empty : ResearchExperimentsState.Ready);
+    }
+
+    private ResearchExperimentListItem ToListItem(ResearchExperiment experiment) => new(experiment, experiment.Question,
+        experiment.Kind switch
+        {
+            ResearchExperimentKind.Example => Copy.Example,
+            ResearchExperimentKind.Simulation => Copy.Simulation,
+            ResearchExperimentKind.Measurement => Copy.Measurement,
+            _ => string.Empty
+        });
+
+    private bool IsCurrent(int generation) => IsActive && generation == Volatile.Read(ref _activation);
+    private void SetState(ResearchExperimentsState state)
+    {
+        if (_state == state) return;
+        _state = state;
+        this.RaisePropertyChanged(nameof(Status));
+    }
+    private void SetBusy(bool value)
+    {
+        if (_isBusy == value) return;
+        _isBusy = value;
+        this.RaisePropertyChanged(nameof(IsBusy));
+        this.RaisePropertyChanged(nameof(CanRefresh));
+    }
+}
+
+internal enum ResearchExperimentsState { Loading, Empty, Ready, Unavailable, UnexpectedFailure }
