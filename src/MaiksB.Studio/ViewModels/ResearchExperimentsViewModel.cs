@@ -13,6 +13,18 @@ namespace MaiksB.Studio.ViewModels;
 public sealed record ResearchExperimentListItem(ResearchExperiment Experiment, string Question, string KindText);
 /// <summary>Localized choice for an explicitly selected experiment kind.</summary>
 public sealed record ResearchExperimentKindOption(ResearchExperimentKind Kind, string Text);
+/// <summary>One explicitly selected single-experiment text format.</summary>
+public enum ResearchExperimentExportFormat
+{
+    /// <summary>Markdown text.</summary>
+    Markdown,
+    /// <summary>JSON text.</summary>
+    Json,
+    /// <summary>CSV text.</summary>
+    Csv
+}
+/// <summary>Localized selectable export format.</summary>
+public sealed record ResearchExperimentExportOption(ResearchExperimentExportFormat Format, string Text);
 
 /// <summary>Manually creates and reads experiments through the captured workspace capability.</summary>
 public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableViewModel
@@ -34,6 +46,12 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
         _newDataVersion = string.Empty, _newReproductionSteps = string.Empty, _newSourceReferences = string.Empty,
         _newMeasureName = string.Empty, _newMeasureValue = string.Empty, _newMeasureUnit = string.Empty;
     private int _activation;
+    private ResearchExperimentExportFormat _exportFormat;
+    private string _exportText = string.Empty;
+    private string _exportStatus = string.Empty;
+    private int _exportGeneration;
+    private bool _hasExplicitSelection;
+    private bool _settingSelectionFromRefresh;
 
     /// <summary>Creates a panel bound to one workspace and its matching research capability.</summary>
     public ResearchExperimentsViewModel(WorkspaceId workspaceId, IWorkspaceResearchExperimentStore store,
@@ -48,6 +66,8 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
         RefreshCommand = ReactiveCommand.CreateFromTask(RunRefreshAsync, this.WhenAnyValue(owner => owner.CanRefresh));
         CreateCommand = ReactiveCommand.CreateFromTask(RunCreateAsync, this.WhenAnyValue(owner => owner.CanCreate));
         UseCurrentDraftCommand = ReactiveCommand.Create(UseCurrentDraft, this.WhenAnyValue(owner => owner.CanUseCurrentDraft));
+        PrepareExportCommand = ReactiveCommand.CreateFromTask(RunPrepareExportAsync, this.WhenAnyValue(owner => owner.CanPrepareExport));
+        CopyExportCommand = ReactiveCommand.CreateFromTask(RunCopyExportAsync, this.WhenAnyValue(owner => owner.CanCopyExport));
         this.WhenActivated(disposables =>
         {
             ResetDraft();
@@ -67,6 +87,7 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
             {
                 _isActive = false;
                 Interlocked.Increment(ref _activation);
+                InvalidateExport();
                 lifetime.Cancel();
                 lifetime.Dispose();
                 this.RaisePropertyChanged(nameof(IsActive));
@@ -94,6 +115,36 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
     public ReactiveCommand<Unit, ResearchExperimentWriteResult?> CreateCommand { get; }
     /// <summary>Explicitly permits a new save after a confirmed or possibly effective previous attempt.</summary>
     public ReactiveCommand<Unit, Unit> UseCurrentDraftCommand { get; }
+    /// <summary>Reads and prepares a preview for one currently selected stored experiment.</summary>
+    public ReactiveCommand<Unit, Unit> PrepareExportCommand { get; }
+    /// <summary>Raises a view-owned interaction for an explicit clipboard write.</summary>
+    public ReactiveCommand<Unit, Unit> CopyExportCommand { get; }
+    /// <summary>Clipboard boundary handled by the Avalonia view.</summary>
+    public Interaction<string, bool> WriteClipboard { get; } = new();
+    /// <summary>Localized export formats.</summary>
+    public IReadOnlyList<ResearchExperimentExportOption> AvailableExportFormats =>
+        [new(ResearchExperimentExportFormat.Markdown, Copy.Markdown), new(ResearchExperimentExportFormat.Json, Copy.Json),
+         new(ResearchExperimentExportFormat.Csv, Copy.Csv)];
+    /// <summary>Localized selected format option.</summary>
+    public ResearchExperimentExportOption? SelectedExportFormat
+    {
+        get => AvailableExportFormats.First(option => option.Format == ExportFormat);
+        set { if (value is not null) ExportFormat = value.Format; }
+    }
+    /// <summary>Selected format for the next single-experiment preview.</summary>
+    public ResearchExperimentExportFormat ExportFormat
+    {
+        get => _exportFormat;
+        set { if (_exportFormat == value) return; this.RaiseAndSetIfChanged(ref _exportFormat, value); InvalidateExport(); }
+    }
+    /// <summary>Unrendered, inert plain-text preview.</summary>
+    public string ExportText => _exportText;
+    /// <summary>Localized export/clipboard status.</summary>
+    public string ExportStatus => _exportStatus;
+    /// <summary>Whether an export may be prepared from the current selected stored row.</summary>
+    public bool CanPrepareExport => IsActive && !IsBusy && HasMatchingWorkspace && _hasExplicitSelection && SelectedItem is not null;
+    /// <summary>Whether the exact current preview may be copied by explicit user action.</summary>
+    public bool CanCopyExport => IsActive && !IsBusy && HasMatchingWorkspace && _hasExplicitSelection && SelectedItem is not null && !string.IsNullOrEmpty(_exportText);
     /// <summary>Explicitly selectable kinds; no kind is selected initially.</summary>
     public IReadOnlyList<ResearchExperimentKindOption> AvailableKinds { get; private set; } = [];
     /// <summary>Whether an active matching panel may create an experiment.</summary>
@@ -168,10 +219,12 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
         set
         {
             if (ReferenceEquals(_selectedItem, value)) return;
+            if (!_settingSelectionFromRefresh) _hasExplicitSelection = value is not null;
             this.RaiseAndSetIfChanged(ref _selectedItem, value);
             this.RaisePropertyChanged(nameof(SelectedExperiment));
             this.RaisePropertyChanged(nameof(SelectedKindText));
             this.RaisePropertyChanged(nameof(CanCreate));
+            InvalidateExport();
         }
     }
     /// <summary>Localized kind of the selected experiment.</summary>
@@ -191,6 +244,8 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
             if (_language == value) return;
             this.RaiseAndSetIfChanged(ref _language, value);
             this.RaisePropertyChanged(nameof(Copy));
+            this.RaisePropertyChanged(nameof(AvailableExportFormats));
+            this.RaisePropertyChanged(nameof(SelectedExportFormat));
             AvailableKinds = BuildKindOptions();
             this.RaisePropertyChanged(nameof(AvailableKinds));
             this.RaisePropertyChanged(nameof(SelectedKindOption));
@@ -208,6 +263,9 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
     internal void AttachDispatcher(IUiDispatcher dispatcher) =>
         _uiDispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
 
+    /// <summary>Accepts an explicit user gesture on the currently displayed selected row.</summary>
+    internal void MarkSelectionExplicitly() { if (SelectedItem is null) return; _hasExplicitSelection = true; this.RaisePropertyChanged(nameof(CanPrepareExport)); }
+
     private async Task<ResearchExperimentListResult> RunRefreshAsync(CancellationToken commandToken)
     {
         var generation = Volatile.Read(ref _activation);
@@ -216,6 +274,7 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
             return new ResearchExperimentListResult(ResearchExperimentOperationStatus.NotFound, []);
         try
         {
+            await DispatchAsync(InvalidateExport).ConfigureAwait(false);
             linked.Token.ThrowIfCancellationRequested();
             await DispatchAsync(() => { if (IsCurrent(generation)) SetBusy(true); }).ConfigureAwait(false);
             linked.Token.ThrowIfCancellationRequested();
@@ -250,6 +309,86 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
         }
     }
 
+    private async Task RunPrepareExportAsync(CancellationToken commandToken)
+    {
+        var generation = Volatile.Read(ref _activation);
+        var row = SelectedItem;
+        var format = ExportFormat;
+        if (row is null || !CanPrepareExport) return;
+        InvalidateExport();
+        var exportGeneration = Volatile.Read(ref _exportGeneration);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(commandToken, ActiveToken);
+        if (!TryAdmit(generation, linked.Token)) return;
+        try
+        {
+            await DispatchAsync(() => { if (IsCurrent(generation)) SetBusy(true); }).ConfigureAwait(false);
+            linked.Token.ThrowIfCancellationRequested();
+            var result = await _operations.GetAsync(_workspaceId, _store, row.Experiment.Id, linked.Token).ConfigureAwait(false);
+            await DispatchAsync(() =>
+            {
+                if (!IsCurrent(generation) || exportGeneration != Volatile.Read(ref _exportGeneration) ||
+                    !ReferenceEquals(SelectedItem, row) || ExportFormat != format) return;
+                if (result.Status != ResearchExperimentOperationStatus.Completed || result.Experiment is null ||
+                    !string.Equals(result.Experiment.Id, row.Experiment.Id, StringComparison.Ordinal) || !HasMatchingWorkspace)
+                { SetExportStatus(Copy.ExportUnavailable); return; }
+                _exportText = format switch
+                {
+                    ResearchExperimentExportFormat.Markdown => ResearchExperimentMarkdown.Render(result.Experiment),
+                    ResearchExperimentExportFormat.Json => ResearchExperimentJson.Export([result.Experiment]),
+                    ResearchExperimentExportFormat.Csv => ResearchExperimentCsv.Export([result.Experiment]),
+                    _ => string.Empty
+                };
+                this.RaisePropertyChanged(nameof(ExportText));
+                this.RaisePropertyChanged(nameof(CanCopyExport));
+                SetExportStatus(string.IsNullOrEmpty(_exportText) ? Copy.ExportUnavailable : Copy.ExportReady);
+            }).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (linked.IsCancellationRequested) { }
+        catch (Exception)
+        {
+            try { await DispatchAsync(() => { if (IsCurrent(generation)) { InvalidateExport(); SetExportStatus(Copy.ExportUnavailable); } }).ConfigureAwait(false); }
+            catch (Exception) { }
+        }
+        finally { await FinishOperationAsync(false); }
+    }
+
+    private async Task RunCopyExportAsync(CancellationToken commandToken)
+    {
+        var generation = Volatile.Read(ref _activation);
+        var exportGeneration = Volatile.Read(ref _exportGeneration);
+        var text = ExportText;
+        if (!CanCopyExport || string.IsNullOrEmpty(text)) return;
+        try
+        {
+            var copied = await WriteClipboard.Handle(text);
+            if (IsCurrent(generation) && exportGeneration == Volatile.Read(ref _exportGeneration) && CanCopyExport)
+                SetExportStatus(copied ? Copy.ClipboardCopied : Copy.ClipboardUnavailable);
+        }
+        catch (Exception)
+        {
+            if (IsCurrent(generation) && exportGeneration == Volatile.Read(ref _exportGeneration))
+                SetExportStatus(Copy.ClipboardUnavailable);
+        }
+    }
+
+    private void InvalidateExport()
+    {
+        Interlocked.Increment(ref _exportGeneration);
+        _exportText = string.Empty;
+        this.RaisePropertyChanged(nameof(ExportText));
+        this.RaisePropertyChanged(nameof(CanPrepareExport));
+        this.RaisePropertyChanged(nameof(CanCopyExport));
+        this.RaisePropertyChanged(nameof(SelectedExportFormat));
+        SetExportStatus(string.Empty);
+    }
+
+    private void SetExportStatus(string value)
+    {
+        if (_exportStatus == value) return;
+        _exportStatus = value;
+        this.RaisePropertyChanged(nameof(ExportStatus));
+    }
+
     private async Task<ResearchExperimentWriteResult?> RunCreateAsync(CancellationToken commandToken)
     {
         var generation = Volatile.Read(ref _activation);
@@ -281,6 +420,7 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
                 var row = ToListItem(result.Experiment);
                 Experiments.Insert(0, row);
                 SelectedItem = row;
+                _hasExplicitSelection = true;
                 _requiresExplicitDraftUse = true;
                 this.RaisePropertyChanged(nameof(CanCreate));
                 this.RaisePropertyChanged(nameof(CanUseCurrentDraft));
@@ -370,6 +510,8 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
         if (!CanUseCurrentDraft) return;
         _requiresExplicitDraftUse = false;
         this.RaisePropertyChanged(nameof(CanUseCurrentDraft));
+        this.RaisePropertyChanged(nameof(CanPrepareExport));
+        this.RaisePropertyChanged(nameof(CanCopyExport));
         this.RaisePropertyChanged(nameof(CanCreate));
     }
 
@@ -399,7 +541,9 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
         }
         Experiments.Clear();
         foreach (var experiment in result.Experiments) Experiments.Add(ToListItem(experiment));
-        SelectedItem = Experiments.FirstOrDefault();
+        _settingSelectionFromRefresh = true;
+        try { SelectedItem = Experiments.FirstOrDefault(); _hasExplicitSelection = false; }
+        finally { _settingSelectionFromRefresh = false; }
         SetState(Experiments.Count == 0 ? ResearchExperimentsState.Empty : ResearchExperimentsState.Ready);
     }
 
@@ -427,6 +571,8 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
         this.RaisePropertyChanged(nameof(CanRefresh));
         this.RaisePropertyChanged(nameof(CanCreate));
         this.RaisePropertyChanged(nameof(CanUseCurrentDraft));
+        this.RaisePropertyChanged(nameof(CanPrepareExport));
+        this.RaisePropertyChanged(nameof(CanCopyExport));
     }
 }
 

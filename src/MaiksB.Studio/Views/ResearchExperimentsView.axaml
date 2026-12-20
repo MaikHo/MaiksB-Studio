@@ -24,6 +24,21 @@
         </ListBox.ItemTemplate>
       </ListBox>
       <TextBlock x:Name="ResearchExperimentsStatus" Text="{Binding Status}" TextWrapping="Wrap" />
+      <TextBlock Text="{Binding Copy.ExportFormat}" FontWeight="SemiBold" Margin="0,12,0,0" />
+      <ComboBox x:Name="ResearchExperimentExportFormatInput" ItemsSource="{Binding AvailableExportFormats}"
+                SelectedItem="{Binding SelectedExportFormat, Mode=TwoWay}"
+                AutomationProperties.Name="{Binding Copy.ExportFormat}">
+        <ComboBox.ItemTemplate><DataTemplate x:DataType="vm:ResearchExperimentExportOption"><TextBlock Text="{Binding Text}" /></DataTemplate></ComboBox.ItemTemplate>
+      </ComboBox>
+      <Button x:Name="ResearchExperimentPrepareExportButton" Content="{Binding Copy.PrepareExport}"
+              Command="{Binding PrepareExportCommand}" IsEnabled="{Binding CanPrepareExport}"
+              AutomationProperties.Name="{Binding Copy.PrepareExport}" />
+      <TextBox x:Name="ResearchExperimentExportPreview" Text="{Binding ExportText}" IsReadOnly="True"
+               AcceptsReturn="True" TextWrapping="Wrap" MinHeight="80" AutomationProperties.Name="{Binding Copy.ExportFormat}" />
+      <Button x:Name="ResearchExperimentCopyExportButton" Content="{Binding Copy.CopyExport}"
+              Command="{Binding CopyExportCommand}" IsEnabled="{Binding CanCopyExport}"
+              AutomationProperties.Name="{Binding Copy.CopyExport}" />
+      <TextBlock x:Name="ResearchExperimentExportStatus" Text="{Binding ExportStatus}" TextWrapping="Wrap" />
       <TextBlock Text="{Binding Copy.CreateHeading}" FontWeight="SemiBold" Margin="0,12,0,0" />
       <TextBlock Text="{Binding Copy.Kind}" />
       <ComboBox x:Name="ResearchExperimentKindInput" ItemsSource="{Binding AvailableKinds}"

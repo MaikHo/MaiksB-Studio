@@ -7,7 +7,10 @@ public sealed record ResearchExperimentsCopy(string Heading, string Refresh, str
     string Sources, string ReproductionSteps, string Example, string Simulation, string Measurement,
     string CreateHeading, string SelectKind, string Create, string Created, string InvalidInput,
     string MeasureName, string MeasureValue, string MeasureUnit, string OnePerLine, string UseCurrentDraft,
-    string CreateFailure, string OutcomeUnknown, string OutcomeUnknownRefreshed)
+    string CreateFailure, string OutcomeUnknown, string OutcomeUnknownRefreshed,
+    string ExportFormat, string Markdown, string Json, string Csv, string PrepareExport, string CopyExport,
+    string ExportReady, string ExportUnavailable, string ClipboardUnavailable, string ClipboardCopied,
+    string ClipboardFailed)
 {
     /// <summary>Returns panel labels in the selected language.</summary>
     public static ResearchExperimentsCopy For(UiLanguage language) => language switch
@@ -21,7 +24,10 @@ public sealed record ResearchExperimentsCopy(string Heading, string Refresh, str
             "Experiment wurde gespeichert.", "Bitte alle Pflichtfelder ausfüllen; Schritte und Quellen jeweils eine Zeile pro Eintrag.",
             "Messgröße", "Wert", "Einheit (optional)", "Je Eintrag eine Zeile", "Aktuellen Entwurf erneut verwenden",
             "Anlegen ist fehlgeschlagen.", "Der Speichervorgang kann bereits wirksam sein. Bitte zuerst aktualisieren.",
-            "Aktualisiert. Prüfen Sie die Liste und bestätigen Sie die erneute Verwendung des Entwurfs ausdrücklich."),
+            "Aktualisiert. Prüfen Sie die Liste und bestätigen Sie die erneute Verwendung des Entwurfs ausdrücklich.",
+            "Exportformat", "Markdown", "JSON", "CSV", "Vorschau vorbereiten", "Text in Zwischenablage kopieren",
+            "Textvorschau ist bereit.", "Exportvorschau ist nicht verfügbar.", "Die Zwischenablage ist nicht verfügbar.",
+            "Text wurde in die Zwischenablage kopiert.", "Text konnte nicht in die Zwischenablage kopiert werden."),
         UiLanguage.English => new("Research experiments", "Refresh", "Loading experiments.",
             "No experiments are saved in this workspace yet.", "Experiments are ready.",
             "Experiments are currently unavailable.", "Unexpected error while loading experiments.",
@@ -30,7 +36,10 @@ public sealed record ResearchExperimentsCopy(string Heading, string Refresh, str
             "Create experiment", "Select kind", "Create", "Experiment saved.",
             "Complete every required field; enter one step or source per line.", "Measure name", "Value", "Unit (optional)", "One item per line",
             "Use current draft again", "Create failed.", "The save may already have taken effect. Refresh before trying again.",
-            "Refreshed. Review the list and explicitly confirm reuse of the draft."),
+            "Refreshed. Review the list and explicitly confirm reuse of the draft.",
+            "Export format", "Markdown", "JSON", "CSV", "Prepare preview", "Copy text to clipboard",
+            "Text preview is ready.", "Export preview is unavailable.", "Clipboard is unavailable.",
+            "Text was copied to the clipboard.", "Text could not be copied to the clipboard."),
         _ => throw new ArgumentOutOfRangeException(nameof(language), language, "Unknown interface language.")
     };
 }
