@@ -14,7 +14,8 @@ public sealed record ResearchExperimentsCopy(string Heading, string Refresh, str
     string EditSetup, string SaveSetup, string SetupSaved, string SetupFailure,
     string EditVersions, string SaveVersions, string VersionsSaved, string VersionsFailure,
     string EditReproductionSteps, string SaveReproductionSteps, string ReproductionStepsSaved, string ReproductionStepsFailure,
-    string ReproductionStepsEditUnavailable)
+    string ReproductionStepsEditUnavailable, string EditSourceReferences, string SaveSourceReferences,
+    string SourceReferencesSaved, string SourceReferencesFailure, string SourceReferencesEditUnavailable)
 {
     /// <summary>Returns panel labels in the selected language.</summary>
     public static ResearchExperimentsCopy For(UiLanguage language) => language switch
@@ -40,7 +41,10 @@ public sealed record ResearchExperimentsCopy(string Heading, string Refresh, str
             "Speichern nicht bestätigt. Bitte aktualisieren und beide Versionen prüfen.",
             "Reproduktionsschritte bearbeiten (ein Schritt pro Zeile)", "Reproduktionsschritte speichern", "Reproduktionsschritte gespeichert.",
             "Speichern nicht bestätigt. Bitte aktualisieren und die Reproduktionsschritte prüfen.",
-            "Mindestens ein gespeicherter Schritt enthält einen Zeilenumbruch und lässt sich in der Ein-Schritt-pro-Zeile-Eingabe nicht eindeutig bearbeiten. Gespeicherte Daten und Exporte bleiben unverändert."),
+            "Mindestens ein gespeicherter Schritt enthält einen Zeilenumbruch und lässt sich in der Ein-Schritt-pro-Zeile-Eingabe nicht eindeutig bearbeiten. Gespeicherte Daten und Exporte bleiben unverändert.",
+            "Quellenhinweise bearbeiten (ein Eintrag pro Zeile)", "Quellenhinweise speichern", "Quellenhinweise gespeichert.",
+            "Speichern nicht bestätigt. Bitte aktualisieren und die Quellenhinweise prüfen.",
+            "Mindestens ein gespeicherter Quellenhinweis enthält einen Zeilenumbruch und lässt sich in der Ein-Quelle-pro-Zeile-Eingabe nicht eindeutig bearbeiten. Gespeicherte Daten und Exporte bleiben unverändert."),
         UiLanguage.English => new("Research experiments", "Refresh", "Loading experiments.",
             "No experiments are saved in this workspace yet.", "Experiments are ready.",
             "Experiments are currently unavailable.", "Unexpected error while loading experiments.",
@@ -61,7 +65,10 @@ public sealed record ResearchExperimentsCopy(string Heading, string Refresh, str
             "Save not confirmed. Refresh to check both versions.",
             "Edit reproduction steps (one step per line)", "Save reproduction steps", "Reproduction steps saved.",
             "Save not confirmed. Refresh to check the reproduction steps.",
-            "At least one stored step contains a line break and cannot be edited unambiguously in the one-step-per-line editor. Stored data and exports are unchanged."),
+            "At least one stored step contains a line break and cannot be edited unambiguously in the one-step-per-line editor. Stored data and exports are unchanged.",
+            "Edit source references (one item per line)", "Save source references", "Source references saved.",
+            "Save not confirmed. Refresh to check the source references.",
+            "At least one stored source reference contains a line break and cannot be edited unambiguously in the one-reference-per-line editor. Stored data and exports are unchanged."),
         _ => throw new ArgumentOutOfRangeException(nameof(language), language, "Unknown interface language.")
     };
 }

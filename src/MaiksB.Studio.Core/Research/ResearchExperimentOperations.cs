@@ -126,6 +126,25 @@ public sealed class ResearchExperimentOperations
             : ResearchExperimentOperationStatus.Completed, experiment);
     }
 
+    /// <summary>Changes ordered plain-text source references through the selected workspace capability.</summary>
+    public async Task<ResearchExperimentWriteResult> UpdateSourceReferencesAsync(WorkspaceId selectedWorkspace,
+        IWorkspaceResearchExperimentStore store, string experimentId, IReadOnlyList<string> sourceReferences,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        ArgumentNullException.ThrowIfNull(store);
+        if (!Matches(selectedWorkspace, store))
+            return new ResearchExperimentWriteResult(ResearchExperimentOperationStatus.WorkspaceMismatch, null);
+        if (sourceReferences is null || sourceReferences.Count == 0 || sourceReferences.Any(string.IsNullOrWhiteSpace))
+            return new ResearchExperimentWriteResult(ResearchExperimentOperationStatus.InvalidSourceReferences, null);
+        cancellationToken.ThrowIfCancellationRequested();
+        var experiment = await store.UpdateResearchExperimentSourceReferencesAsync(experimentId, sourceReferences, cancellationToken)
+            .ConfigureAwait(false);
+        return new ResearchExperimentWriteResult(experiment is null
+            ? ResearchExperimentOperationStatus.NotFound
+            : ResearchExperimentOperationStatus.Completed, experiment);
+    }
+
     private static bool Matches(WorkspaceId selectedWorkspace, IWorkspaceResearchExperimentStore store) =>
         !string.IsNullOrEmpty(selectedWorkspace.Value) &&
         string.Equals(selectedWorkspace.Value, store.WorkspaceId, StringComparison.Ordinal);
@@ -159,5 +178,7 @@ public enum ResearchExperimentOperationStatus
     /// <summary>At least one version is empty or whitespace.</summary>
     InvalidVersions,
     /// <summary>The ordered reproduction steps are empty or contain an empty entry.</summary>
-    InvalidReproductionSteps
+    InvalidReproductionSteps,
+    /// <summary>The ordered source references are empty or contain an empty entry.</summary>
+    InvalidSourceReferences
 }

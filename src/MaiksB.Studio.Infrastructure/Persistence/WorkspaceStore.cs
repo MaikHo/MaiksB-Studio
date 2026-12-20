@@ -305,6 +305,15 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IWorkspaceNoteStore, I
         catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
     }
 
+    /// <summary>Updates only ordered source references in one workspace transaction.</summary>
+    public async Task<ResearchExperiment?> UpdateResearchExperimentSourceReferencesAsync(string experimentId,
+        IReadOnlyList<string> sourceReferences, CancellationToken cancellationToken = default)
+    {
+        try { return await _values.UpdateResearchExperimentSourceReferencesAsync(experimentId, sourceReferences, cancellationToken).ConfigureAwait(false); }
+        catch (WorkspaceDatabaseException) { throw; }
+        catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
+    }
+
     /// <summary>Lists validated experiments stored in this explicitly opened workspace.</summary>
     public Task<IReadOnlyList<ResearchExperiment>> ListResearchExperimentsAsync(CancellationToken cancellationToken = default) => Task.Run<IReadOnlyList<ResearchExperiment>>(() =>
     {

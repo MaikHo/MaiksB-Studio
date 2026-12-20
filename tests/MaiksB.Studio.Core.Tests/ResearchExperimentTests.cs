@@ -350,6 +350,8 @@ public sealed class ResearchExperimentTests
             return Task.FromResult(updated);
         }
 
+        public Task<ResearchExperiment?> UpdateResearchExperimentSourceReferencesAsync(string experimentId,
+            IReadOnlyList<string> sourceReferences, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<ResearchExperiment?> GetResearchExperimentAsync(string experimentId,
             CancellationToken cancellationToken = default)
         {
