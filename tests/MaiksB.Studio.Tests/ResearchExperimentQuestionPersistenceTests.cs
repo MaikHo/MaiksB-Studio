@@ -1,8 +1,8 @@
 using MaiksB.Studio.Core.Research;
 using MaiksB.Studio.Core.Workspaces;
-using MaiksB.Studio.Infrastructure.Persistence;
 using MaiksB.Studio.Persistence;
 using Microsoft.Data.Sqlite;
+using System.Text.Json.Nodes;
 
 namespace MaiksB.Studio.Tests;
 
@@ -26,12 +26,25 @@ public sealed class ResearchExperimentQuestionPersistenceTests
             await capability.CreateResearchExperimentAsync(target);
             await capability.CreateResearchExperimentAsync(other);
             var otherJson = ReadStoredJson(store.WorkspaceFilePath, other.Id);
+            var targetWithExtension = JsonNode.Parse(ReadStoredJson(store.WorkspaceFilePath, target.Id))!.AsObject();
+            targetWithExtension["FutureField"] = new JsonObject
+            {
+                ["opaque"] = "keep-this-value",
+                ["revision"] = 17
+            };
+            SetStoredJson(store.WorkspaceFilePath, target.Id, targetWithExtension.ToJsonString());
 
             var changed = await operations.UpdateQuestionAsync(workspaceId, capability, target.Id, "exact replacement\nquestion");
             Assert.Equal(ResearchExperimentOperationStatus.Completed, changed.Status);
             var updated = Assert.IsType<ResearchExperiment>(changed.Experiment);
             Assert.Equal("exact replacement\nquestion", updated.Question);
             AssertUnchanged(target, updated);
+            using (var updatedJson = System.Text.Json.JsonDocument.Parse(ReadStoredJson(store.WorkspaceFilePath, target.Id)))
+            {
+                var futureField = updatedJson.RootElement.GetProperty("FutureField");
+                Assert.Equal("keep-this-value", futureField.GetProperty("opaque").GetString());
+                Assert.Equal(17, futureField.GetProperty("revision").GetInt32());
+            }
             Assert.Equal(otherJson, ReadStoredJson(store.WorkspaceFilePath, other.Id));
 
             store = await WorkspaceStore.OpenAsync(root, workspaceId);

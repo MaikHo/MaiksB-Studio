@@ -2,10 +2,11 @@ using Microsoft.Data.Sqlite;
 using MaiksB.Studio.Core.Bookmarks;
 using MaiksB.Studio.Core.Notes;
 using MaiksB.Studio.Core.Sources;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using MaiksB.Studio.Core.Workspaces;
 using MaiksB.Studio.Core.LearningPaths;
 using MaiksB.Studio.Core.Research;
-using System.Text.Json;
 
 namespace MaiksB.Studio.Persistence;
 
@@ -297,8 +298,12 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
             var current = RestoreResearchExperiment(experimentId, json);
             if (!ResearchExperiment.TryRestore(current.Id, current.Kind, question, current.Setup,
                     current.SoftwareVersion, current.DataVersion, current.ReproductionSteps,
-                    current.SourceReferences, current.Measures, out var updated))
+                    current.SourceReferences, current.Measures, out _))
                 throw new ArgumentException("Ungültige Fragestellung.", nameof(question));
+
+            var record = JsonNode.Parse(json) as JsonObject ??
+                throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält ein ungültiges Forschungsexperiment.");
+            record[nameof(ResearchExperiment.Question)] = question;
 
             cancellationToken.ThrowIfCancellationRequested();
             using (var write = connection.CreateCommand())
@@ -306,7 +311,7 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
                 write.Transaction = transaction;
                 write.CommandText = "UPDATE workspace_values SET value=$value WHERE key=$key;";
                 write.Parameters.AddWithValue("$key", key);
-                write.Parameters.AddWithValue("$value", JsonSerializer.Serialize(StoredResearchExperiment.From(updated!), ResearchJsonOptions));
+                write.Parameters.AddWithValue("$value", record.ToJsonString(ResearchJsonOptions));
                 if (write.ExecuteNonQuery() != 1)
                     throw new WorkspaceDatabaseException("Das Forschungsexperiment wurde während der Aktualisierung entfernt.");
             }
