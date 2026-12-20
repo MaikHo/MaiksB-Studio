@@ -22,7 +22,35 @@ public sealed class FindIdenticalSourceTextCandidatesTests
         Assert.Equal(2, candidate.Documents.Count);
         Assert.Equal(new[] { "a.md", "nested/b.md" }, candidate.Documents.Select(item => item.RelativePath));
         Assert.All(candidate.Documents, item => Assert.False(Path.IsPathRooted(item.RelativePath)));
+        Assert.Equal(2, browser.ListCallsFor(Grant)); // one bounded inventory for each phase
         Assert.Equal(4, browser.OpenCalls); // current authorized read plus final revision revalidation
+    }
+
+    [Fact, Trait("Suite", "Unit")]
+    public async Task InventoriesAreBatchedOncePerSourceInEachPhase()
+    {
+        var secondGrant = new SourceGrant("source-b", Path.Combine(Root, "other"), true);
+        var browser = new FakeBrowser();
+        var picks = Picks(browser, Grant, ("a.md", "shared"), ("b.md", "shared"))
+            .Concat(Picks(browser, secondGrant, ("c.md", "shared"), ("d.md", "shared"))).ToArray();
+        var scope = new[] { Grant, secondGrant };
+
+        var result = await Execute(browser, scope, picks);
+
+        Assert.Equal(FindIdenticalSourceTextCandidatesDisposition.Complete, result.Disposition);
+        var group = Assert.Single(result.Candidates);
+        Assert.Equal(4, group.Documents.Count);
+        Assert.Equal(2, browser.ListCallsFor(Grant));
+        Assert.Equal(2, browser.ListCallsFor(secondGrant));
+        Assert.Equal(4, browser.OpenCallsFor(Grant));
+        Assert.Equal(4, browser.OpenCallsFor(secondGrant));
+        foreach (var grant in scope)
+        {
+            Assert.Equal(1, browser.ListCallsFor(grant, phase: 1));
+            Assert.Equal(1, browser.ListCallsFor(grant, phase: 2));
+            Assert.Equal(2, browser.OpenCallsFor(grant, phase: 1));
+            Assert.Equal(2, browser.OpenCallsFor(grant, phase: 2));
+        }
     }
 
     [Fact, Trait("Suite", "Unit")]
@@ -73,6 +101,36 @@ public sealed class FindIdenticalSourceTextCandidatesTests
         Assert.Equal(FindIdenticalSourceTextCandidatesDisposition.NotAuthorized, result.Disposition);
         Assert.Empty(result.Candidates);
         Assert.Equal(1, browser.OpenCalls);
+    }
+
+    [Fact, Trait("Suite", "Unit")]
+    public async Task RevocationAtFinalGrantRevalidationDiscardsCompletedReads()
+    {
+        var grantReads = 0;
+        var browser = new FakeBrowser();
+        var session = new FakeGrantReader(Workspace, () => ++grantReads <= 12 ? [Grant] : [Grant with { IsEnabled = false }]);
+
+        var result = await Execute(browser, session, [Grant], Picks(browser, ("a.md", "same"), ("b.md", "same")));
+
+        Assert.Equal(FindIdenticalSourceTextCandidatesDisposition.NotAuthorized, result.Disposition);
+        Assert.Empty(result.Candidates);
+        Assert.Equal(2, browser.ListCallsFor(Grant));
+        Assert.Equal(8, browser.OpenCallsFor(Grant));
+        Assert.Equal(13, grantReads);
+    }
+
+    [Fact, Trait("Suite", "Unit")]
+    public async Task UnsafeRelativePathIsRejectedByTheBatchBrowseBoundary()
+    {
+        var browser = new FakeBrowser();
+        var invalid = new SelectedSourceDocument(Grant, new MarkdownDocumentCandidate("../outside.md", 4));
+
+        var result = await Execute(browser, [Grant], [invalid]);
+
+        Assert.Equal(FindIdenticalSourceTextCandidatesDisposition.Unavailable, result.Disposition);
+        Assert.Empty(result.Candidates);
+        Assert.Equal(1, browser.ListCallsFor(Grant));
+        Assert.Equal(0, browser.OpenCallsFor(Grant));
     }
 
     [Fact, Trait("Suite", "Unit")]
@@ -128,10 +186,14 @@ public sealed class FindIdenticalSourceTextCandidatesTests
         Assert.Equal(0, browser.OpenCalls);
     }
 
-    private static SelectedSourceDocument[] Picks(FakeBrowser browser, params (string Path, string Content)[] files)
+    private static SelectedSourceDocument[] Picks(FakeBrowser browser, params (string Path, string Content)[] files) =>
+        Picks(browser, Grant, files);
+
+    private static SelectedSourceDocument[] Picks(FakeBrowser browser, SourceGrant grant,
+        params (string Path, string Content)[] files)
     {
-        foreach (var file in files) browser.Ensure(file.Path, file.Content);
-        return files.Select(file => new SelectedSourceDocument(Grant,
+        foreach (var file in files) browser.Ensure(grant.Root, file.Path, file.Content);
+        return files.Select(file => new SelectedSourceDocument(grant,
                 new MarkdownDocumentCandidate(file.Path, System.Text.Encoding.UTF8.GetByteCount(file.Content))))
             .ToArray();
     }
@@ -160,40 +222,65 @@ public sealed class FindIdenticalSourceTextCandidatesTests
 
     private sealed class FakeBrowser : IMarkdownSourceBrowser
     {
-        private readonly Dictionary<string, Queue<string>> _content = new(StringComparer.Ordinal);
+        private readonly Dictionary<(string Root, string Path), Queue<string>> _content = new();
+        private readonly Dictionary<string, int> _listCallsByRoot = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, int> _openCallsByRoot = new(StringComparer.Ordinal);
+        private readonly Dictionary<(string Root, int Phase), int> _listCallsByPhase = new();
+        private readonly Dictionary<(string Root, int Phase), int> _openCallsByPhase = new();
+        private readonly Dictionary<string, int> _currentPhaseByRoot = new(StringComparer.Ordinal);
 
+        public int ListCalls { get; private set; }
         public int OpenCalls { get; private set; }
         public Action? OnOpen { get; init; }
         public Func<Task>? OnOpenAsync { get; init; }
 
-        public void Enqueue(string path, params string[] content) => _content[path] = new Queue<string>(content);
+        public int ListCallsFor(SourceGrant grant) => _listCallsByRoot.GetValueOrDefault(Path.GetFullPath(grant.Root));
+        public int OpenCallsFor(SourceGrant grant) => _openCallsByRoot.GetValueOrDefault(Path.GetFullPath(grant.Root));
+        public int ListCallsFor(SourceGrant grant, int phase) =>
+            _listCallsByPhase.GetValueOrDefault((Path.GetFullPath(grant.Root), phase));
+        public int OpenCallsFor(SourceGrant grant, int phase) =>
+            _openCallsByPhase.GetValueOrDefault((Path.GetFullPath(grant.Root), phase));
 
-        public void Ensure(string path, string content)
+        public void Enqueue(string path, params string[] content) =>
+            _content[(Path.GetFullPath(Root), path)] = new Queue<string>(content);
+
+        public void Ensure(string root, string path, string content)
         {
-            if (!_content.ContainsKey(path)) _content.Add(path, new Queue<string>([content]));
+            var key = (Path.GetFullPath(root), path);
+            if (!_content.ContainsKey(key)) _content.Add(key, new Queue<string>([content]));
         }
 
         public Task<MarkdownDocumentListResult> ListAsync(string root, CancellationToken cancellationToken = default)
         {
-            var candidates = _content.Select(pair => new MarkdownDocumentCandidate(pair.Key,
-                System.Text.Encoding.UTF8.GetByteCount(pair.Value.Peek()))).ToArray();
+            var canonicalRoot = Path.GetFullPath(root);
+            ListCalls++;
+            var phase = ListCallsForRoot(canonicalRoot) + 1;
+            _currentPhaseByRoot[canonicalRoot] = phase;
+            _listCallsByRoot[canonicalRoot] = phase;
+            _listCallsByPhase[(canonicalRoot, phase)] = 1;
+            var candidates = _content.Where(pair => string.Equals(pair.Key.Root, canonicalRoot, StringComparison.Ordinal))
+                .Select(pair => new MarkdownDocumentCandidate(pair.Key.Path,
+                    System.Text.Encoding.UTF8.GetByteCount(pair.Value.Peek()))).ToArray();
             return Task.FromResult(new MarkdownDocumentListResult(ScanStatus.Complete, candidates,
-                SourcePath: Path.GetFullPath(Root)));
+                SourcePath: canonicalRoot));
         }
 
         public async Task<MarkdownDocument?> OpenAsync(string root, MarkdownDocumentCandidate candidate,
             CancellationToken cancellationToken = default)
         {
             OpenCalls++;
+            var canonicalRoot = Path.GetFullPath(root);
+            _openCallsByRoot[canonicalRoot] = OpenCallsForRoot(canonicalRoot) + 1;
+            var phase = _currentPhaseByRoot.GetValueOrDefault(canonicalRoot);
+            _openCallsByPhase[(canonicalRoot, phase)] = _openCallsByPhase.GetValueOrDefault((canonicalRoot, phase)) + 1;
             OnOpen?.Invoke();
             if (OnOpenAsync is not null) await OnOpenAsync();
-            if (!_content.TryGetValue(candidate.RelativePath, out var content))
-            {
-                content = new Queue<string>(["text"]);
-                _content.Add(candidate.RelativePath, content);
-            }
+            if (!_content.TryGetValue((canonicalRoot, candidate.RelativePath), out var content)) return null;
             var text = content.Count > 1 ? content.Dequeue() : content.Peek();
             return new(candidate.RelativePath, text);
         }
+
+        private int ListCallsForRoot(string root) => _listCallsByRoot.GetValueOrDefault(root);
+        private int OpenCallsForRoot(string root) => _openCallsByRoot.GetValueOrDefault(root);
     }
 }

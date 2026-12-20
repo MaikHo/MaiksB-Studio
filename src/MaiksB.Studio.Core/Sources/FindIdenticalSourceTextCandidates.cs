@@ -44,9 +44,9 @@ public sealed class FindIdenticalSourceTextCandidates(BrowseSourceDocuments brow
     public const int MaximumSelectedDocuments = 128;
 
     /// <summary>
-    /// Reopens each unique selection through <see cref="BrowseSourceDocuments.OpenAsync"/> and returns only
-    /// same-revision groups. The caller must cancel when its active workspace session is retired; the results
-    /// are scoped to this call and are not authorization for a later display or open.
+    /// Reads each unique selection in two phases through <see cref="BrowseSourceDocuments.OpenBatchAsync"/>,
+    /// each with a fresh per-source inventory, and returns only same-revision groups. The caller must cancel
+    /// when its active workspace session is retired; results are not authorization for later display or open.
     /// </summary>
     public async Task<FindIdenticalSourceTextCandidatesResult> ExecuteAsync(
         IWorkspaceSourceGrantReader session, string workspaceId, IReadOnlyList<SourceGrant> currentScope,
@@ -79,52 +79,52 @@ public sealed class FindIdenticalSourceTextCandidates(BrowseSourceDocuments brow
             }
             unique.Add(selection);
         }
+        if (unique.GroupBy(selection => selection.Source.SourceId, StringComparer.Ordinal)
+            .Any(group => group.Any(selection => !SameGrant(selection.Source, group.First().Source))))
+            return Empty(FindIdenticalSourceTextCandidatesDisposition.InvalidSelection);
 
-        var identities = new List<OpenedSourceDocumentIdentity>(unique.Count);
-        foreach (var selection in unique)
+        // Keep these as separate phases so phase two uses a fresh bounded inventory per source.
+        var first = await ReadPhaseAsync(session, workspaceId, currentScope, unique, cancellationToken)
+            .ConfigureAwait(false);
+        if (first.Disposition != FindIdenticalSourceTextCandidatesDisposition.Complete)
+            return Empty(first.Disposition);
+        var second = await ReadPhaseAsync(session, workspaceId, currentScope, unique, cancellationToken)
+            .ConfigureAwait(false);
+        if (second.Disposition != FindIdenticalSourceTextCandidatesDisposition.Complete)
+            return Empty(second.Disposition);
+        if (first.Identities.Count != second.Identities.Count)
+            return Empty(FindIdenticalSourceTextCandidatesDisposition.Unavailable);
+        for (var index = 0; index < first.Identities.Count; index++)
         {
-            if (cancellationToken.IsCancellationRequested)
-                return Empty(FindIdenticalSourceTextCandidatesDisposition.Cancelled);
-            var opened = await browser.OpenAsync(session, workspaceId, selection.Source, currentScope,
-                selection.Candidate, cancellationToken).ConfigureAwait(false);
-            if (opened.Disposition == BrowseSourceDisposition.Cancelled || cancellationToken.IsCancellationRequested)
-                return Empty(FindIdenticalSourceTextCandidatesDisposition.Cancelled);
-            if (opened.Disposition == BrowseSourceDisposition.NotAuthorized)
-                return Empty(FindIdenticalSourceTextCandidatesDisposition.NotAuthorized);
-            if (opened.Disposition != BrowseSourceDisposition.Complete || opened.OpenedDocumentIdentity is null)
-                return Empty(FindIdenticalSourceTextCandidatesDisposition.Unavailable);
-
-            var identity = opened.OpenedDocumentIdentity;
-            if (!MatchesSelection(identity, workspaceId, selection))
-                return Empty(FindIdenticalSourceTextCandidatesDisposition.Unavailable);
-            identities.Add(identity);
-        }
-
-        // Reopen every item through the same current grant/list/read checks before exposing a result. This
-        // discards a mixed snapshot if an earlier source was revoked or its text changed during the operation.
-        for (var index = 0; index < unique.Count; index++)
-        {
-            if (cancellationToken.IsCancellationRequested)
-                return Empty(FindIdenticalSourceTextCandidatesDisposition.Cancelled);
-            var selected = unique[index];
-            var confirmed = await browser.OpenAsync(session, workspaceId, selected.Source, currentScope,
-                selected.Candidate, cancellationToken).ConfigureAwait(false);
-            if (confirmed.Disposition == BrowseSourceDisposition.Cancelled || cancellationToken.IsCancellationRequested)
-                return Empty(FindIdenticalSourceTextCandidatesDisposition.Cancelled);
-            if (confirmed.Disposition == BrowseSourceDisposition.NotAuthorized)
-                return Empty(FindIdenticalSourceTextCandidatesDisposition.NotAuthorized);
-            if (confirmed.Disposition != BrowseSourceDisposition.Complete || confirmed.OpenedDocumentIdentity is null)
-                return Empty(FindIdenticalSourceTextCandidatesDisposition.Unavailable);
-            if (!MatchesSelection(confirmed.OpenedDocumentIdentity, workspaceId, selected))
-                return Empty(FindIdenticalSourceTextCandidatesDisposition.Unavailable);
-            if (!string.Equals(identities[index].Revision, confirmed.OpenedDocumentIdentity.Revision,
+            if (!string.Equals(first.Identities[index].Revision, second.Identities[index].Revision,
                     StringComparison.Ordinal))
                 return Empty(FindIdenticalSourceTextCandidatesDisposition.RevisionChanged);
         }
+
+        if (!string.Equals(session.WorkspaceId, workspaceId, StringComparison.Ordinal))
+            return Empty(FindIdenticalSourceTextCandidatesDisposition.NotAuthorized);
+        if (cancellationToken.IsCancellationRequested)
+            return Empty(FindIdenticalSourceTextCandidatesDisposition.Cancelled);
+        IReadOnlyList<SourceGrant> finalGrants;
+        try
+        {
+            finalGrants = await session.ReadSourceGrantsAsync(workspaceId, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        { return Empty(FindIdenticalSourceTextCandidatesDisposition.Cancelled); }
+        catch (Exception error) when (IsExpected(error))
+        { return Empty(FindIdenticalSourceTextCandidatesDisposition.Unavailable); }
+        if (cancellationToken.IsCancellationRequested)
+            return Empty(FindIdenticalSourceTextCandidatesDisposition.Cancelled);
+        if (!string.Equals(session.WorkspaceId, workspaceId, StringComparison.Ordinal) ||
+            unique.Any(selection => !finalGrants.Any(grant => grant.IsEnabled &&
+                string.Equals(grant.SourceId, selection.Source.SourceId, StringComparison.Ordinal) &&
+                SameGrant(grant, selection.Source))))
+            return Empty(FindIdenticalSourceTextCandidatesDisposition.NotAuthorized);
         if (cancellationToken.IsCancellationRequested)
             return Empty(FindIdenticalSourceTextCandidatesDisposition.Cancelled);
 
-        var groups = identities
+        var groups = second.Identities
             .GroupBy(identity => identity.Revision, StringComparer.Ordinal)
             .Where(group => group.Select(identity => (identity.SourceId, identity.RelativePath)).Distinct().Count() > 1)
             .OrderBy(group => group.Key, StringComparer.Ordinal)
@@ -135,6 +135,38 @@ public sealed class FindIdenticalSourceTextCandidates(BrowseSourceDocuments brow
                         identity.SourceId, identity.RelativePath, identity.Revision)).ToArray()))
             .ToArray();
         return new(FindIdenticalSourceTextCandidatesDisposition.Complete, groups);
+    }
+
+    private async Task<PhaseResult> ReadPhaseAsync(IWorkspaceSourceGrantReader session, string workspaceId,
+        IReadOnlyList<SourceGrant> currentScope, IReadOnlyList<SelectedSourceDocument> selections,
+        CancellationToken cancellationToken)
+    {
+        var identities = new List<OpenedSourceDocumentIdentity>(selections.Count);
+        foreach (var sourceGroup in selections.GroupBy(item => item.Source.SourceId, StringComparer.Ordinal))
+        {
+            if (cancellationToken.IsCancellationRequested)
+                return Phase(FindIdenticalSourceTextCandidatesDisposition.Cancelled);
+            if (!string.Equals(session.WorkspaceId, workspaceId, StringComparison.Ordinal))
+                return Phase(FindIdenticalSourceTextCandidatesDisposition.NotAuthorized);
+            var sourceSelections = sourceGroup.ToArray();
+            var batch = await browser.OpenBatchAsync(session, workspaceId, sourceSelections[0].Source,
+                currentScope, sourceSelections.Select(item => item.Candidate).ToArray(), cancellationToken)
+                .ConfigureAwait(false);
+            if (batch.Disposition == BrowseSourceDisposition.Cancelled || cancellationToken.IsCancellationRequested)
+                return Phase(FindIdenticalSourceTextCandidatesDisposition.Cancelled);
+            if (batch.Disposition == BrowseSourceDisposition.NotAuthorized)
+                return Phase(FindIdenticalSourceTextCandidatesDisposition.NotAuthorized);
+            if (batch.Disposition != BrowseSourceDisposition.Complete ||
+                batch.OpenedDocuments.Count != sourceSelections.Length)
+                return Phase(FindIdenticalSourceTextCandidatesDisposition.Unavailable);
+            for (var index = 0; index < sourceSelections.Length; index++)
+            {
+                if (!MatchesSelection(batch.OpenedDocuments[index], workspaceId, sourceSelections[index]))
+                    return Phase(FindIdenticalSourceTextCandidatesDisposition.Unavailable);
+                identities.Add(batch.OpenedDocuments[index]);
+            }
+        }
+        return new(FindIdenticalSourceTextCandidatesDisposition.Complete, identities);
     }
 
     private static bool SameDocument(SelectedSourceDocument left, SelectedSourceDocument right) =>
@@ -154,6 +186,15 @@ public sealed class FindIdenticalSourceTextCandidates(BrowseSourceDocuments brow
         string.Equals(identity.WorkspaceId, workspaceId, StringComparison.Ordinal) &&
         string.Equals(identity.SourceId, selection.Source.SourceId, StringComparison.Ordinal) &&
         string.Equals(identity.RelativePath, selection.Candidate.RelativePath, StringComparison.Ordinal);
+
+    private static bool IsExpected(Exception error) => error is IOException or UnauthorizedAccessException or
+        ArgumentException or InvalidOperationException;
+
+    private static PhaseResult Phase(FindIdenticalSourceTextCandidatesDisposition disposition) =>
+        new(disposition, Array.Empty<OpenedSourceDocumentIdentity>());
+
+    private sealed record PhaseResult(FindIdenticalSourceTextCandidatesDisposition Disposition,
+        IReadOnlyList<OpenedSourceDocumentIdentity> Identities);
 
     private static FindIdenticalSourceTextCandidatesResult Empty(FindIdenticalSourceTextCandidatesDisposition disposition) =>
         new(disposition, Array.Empty<IdenticalSourceTextCandidate>());
