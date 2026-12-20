@@ -46,6 +46,41 @@ public sealed class LearningLessonOperationsTests
         Assert.Empty(store.Lessons);
     }
 
+    [Fact]
+    public async Task RenameChangesOnlyTitleForSelectedWorkspacePathAndHonorsCancellation()
+    {
+        var workspaceId = WorkspaceId.Create();
+        var otherId = WorkspaceId.Create();
+        var store = new MemoryLessonStore(workspaceId.Value);
+        var pathId = WorkspaceLearningPath.Create("path").Id;
+        var otherPathId = WorkspaceLearningPath.Create("other").Id;
+        store.Paths.UnionWith([pathId, otherPathId]);
+        var original = WorkspaceLearningLesson.Create(pathId, "Old", "Text");
+        store.Lessons.Add(original);
+        var operations = new LearningLessonOperations();
+
+        Assert.Equal(LearningLessonOperationStatus.WorkspaceMismatch,
+            (await operations.RenameAsync(otherId, store, pathId, original.Id, "New")).Status);
+        Assert.Equal(LearningLessonOperationStatus.ParentMismatch,
+            (await operations.RenameAsync(workspaceId, store, otherPathId, original.Id, "New")).Status);
+        Assert.Equal(LearningLessonOperationStatus.InvalidLesson,
+            (await operations.RenameAsync(workspaceId, store, pathId, original.Id, " ")).Status);
+        Assert.Equal(LearningLessonOperationStatus.InvalidLesson,
+            (await operations.RenameAsync(workspaceId, store, pathId, original.Id,
+                new string('x', WorkspaceLearningLesson.MaximumTitleLength + 1))).Status);
+        using var cancelled = new CancellationTokenSource(); cancelled.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => operations.RenameAsync(workspaceId, store, pathId, original.Id, "New", cancelled.Token));
+        Assert.Equal(original, Assert.Single(store.Lessons));
+
+        var result = await operations.RenameAsync(workspaceId, store, pathId, original.Id, "  New title  ");
+        Assert.Equal(LearningLessonOperationStatus.Completed, result.Status);
+        Assert.Equal(original.Id, result.Lesson!.Id);
+        Assert.Equal(pathId, result.Lesson.PathId);
+        Assert.Equal(original.CreatedAtUtc, result.Lesson.CreatedAtUtc);
+        Assert.Equal("Text", result.Lesson.Text);
+        Assert.Equal("New title", result.Lesson.Title);
+    }
+
     private sealed class MemoryLessonStore(string workspaceId) : IWorkspaceLearningLessonStore
     {
         public string WorkspaceId => workspaceId;
@@ -59,6 +94,16 @@ public sealed class LearningLessonOperationsTests
             if (Lessons.Any(item => item.Id == lesson.Id)) throw new InvalidOperationException("duplicate id");
             Lessons.Add(lesson);
             return Task.CompletedTask;
+        }
+
+        public Task<bool> UpdateLessonAsync(WorkspaceLearningLesson lesson, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!Paths.Contains(lesson.PathId)) throw new LearningPathNotFoundException();
+            var index = Lessons.FindIndex(item => item.Id == lesson.Id && item.PathId == lesson.PathId);
+            if (index < 0) return Task.FromResult(false);
+            Lessons[index] = lesson;
+            return Task.FromResult(true);
         }
 
         public Task<WorkspaceLearningLesson?> GetLessonAsync(string lessonId, CancellationToken cancellationToken = default)

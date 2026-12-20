@@ -216,6 +216,15 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IWorkspaceNoteStore, I
         catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
     }
 
+    /// <summary>Updates one existing lesson without changing its identity or parent path.</summary>
+    public async Task<bool> UpdateLessonAsync(WorkspaceLearningLesson lesson, CancellationToken cancellationToken = default)
+    {
+        try { return await _values.UpdateLessonAsync(lesson, cancellationToken).ConfigureAwait(false); }
+        catch (LearningPathNotFoundException) { throw; }
+        catch (WorkspaceDatabaseException) { throw; }
+        catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
+    }
+
     /// <summary>Reads one lesson from this explicitly opened workspace.</summary>
     public Task<WorkspaceLearningLesson?> GetLessonAsync(string lessonId, CancellationToken cancellationToken = default) => Task.Run(() =>
     {

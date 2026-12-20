@@ -34,6 +34,13 @@ public sealed record WorkspaceLearningLesson
     /// <summary>UTC instant when the lesson was created.</summary>
     public DateTimeOffset CreatedAtUtc { get; }
 
+    /// <summary>Creates the same lesson identity with a validated replacement title.</summary>
+    public WorkspaceLearningLesson WithTitle(string title)
+    {
+        ValidateContent(title, Text);
+        return new WorkspaceLearningLesson(Id, PathId, title.Trim(), Text, CreatedAtUtc);
+    }
+
     /// <summary>Creates a lesson with a fresh identifier after validating its values.</summary>
     public static WorkspaceLearningLesson Create(string pathId, string title, string? text = null)
     {

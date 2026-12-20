@@ -52,6 +52,48 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
         catch { transaction.Rollback(); throw; }
     }, cancellationToken);
 
+    internal Task<bool> UpdateLessonAsync(WorkspaceLearningLesson lesson, CancellationToken cancellationToken) => Task.Run(() =>
+    {
+        ArgumentNullException.ThrowIfNull(lesson);
+        if (!WorkspaceLearningLesson.TryCreateStored(lesson.Id, lesson.PathId, lesson.Title, lesson.Text,
+                lesson.CreatedAtUtc.UtcTicks, out _))
+            throw new ArgumentException("Ungültige Lektion.", nameof(lesson));
+        cancellationToken.ThrowIfCancellationRequested();
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        try
+        {
+            using (var parent = connection.CreateCommand())
+            {
+                parent.Transaction = transaction;
+                parent.CommandText = "SELECT 1 FROM learning_paths WHERE path_id=$path LIMIT 1;";
+                parent.Parameters.AddWithValue("$path", lesson.PathId);
+                if (parent.ExecuteScalar() is null) throw new LearningPathNotFoundException();
+            }
+            var key = LearningLessonKey(lesson.Id);
+            using (var read = connection.CreateCommand())
+            {
+                read.Transaction = transaction;
+                read.CommandText = "SELECT value FROM workspace_values WHERE key=$key;";
+                read.Parameters.AddWithValue("$key", key);
+                var json = read.ExecuteScalar() as string;
+                if (json is null) { transaction.Commit(); return false; }
+                var current = RestoreLesson(key, json);
+                if (!string.Equals(current.PathId, lesson.PathId, StringComparison.Ordinal))
+                { transaction.Commit(); return false; }
+            }
+            using var update = connection.CreateCommand(); update.Transaction = transaction;
+            update.CommandText = "UPDATE workspace_values SET value=$value WHERE key=$key;";
+            update.Parameters.AddWithValue("$key", key);
+            update.Parameters.AddWithValue("$value", JsonSerializer.Serialize(StoredLearningLesson.From(lesson)));
+            var updated = update.ExecuteNonQuery() == 1;
+            cancellationToken.ThrowIfCancellationRequested();
+            transaction.Commit();
+            return updated;
+        }
+        catch { transaction.Rollback(); throw; }
+    }, cancellationToken);
+
     internal WorkspaceLearningLesson? GetLesson(string lessonId, CancellationToken cancellationToken)
     {
         if (!Guid.TryParseExact(lessonId, "N", out var parsed) ||

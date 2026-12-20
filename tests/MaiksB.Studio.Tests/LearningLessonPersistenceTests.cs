@@ -10,6 +10,66 @@ public sealed class LearningLessonPersistenceTests
 {
     [Fact]
     [Trait("Suite", "Integration")]
+    public async Task RenameUpdatesOnlySelectedExistingLessonAndSurvivesReopen()
+    {
+        var root = NewRoot();
+        try
+        {
+            var firstId = WorkspaceId.Create();
+            var secondId = WorkspaceId.Create();
+            var first = await WorkspaceStore.OpenAsync(root, firstId);
+            var second = await WorkspaceStore.OpenAsync(root, secondId);
+            var firstLessons = (IWorkspaceLearningLessonStore)first;
+            var secondLessons = (IWorkspaceLearningLessonStore)second;
+            var path = WorkspaceLearningPath.Create("Parent");
+            var otherPath = WorkspaceLearningPath.Create("Other parent");
+            await first.CreateLearningPathAsync(path);
+            await first.CreateLearningPathAsync(otherPath);
+            await second.CreateLearningPathAsync(path);
+            var operations = new LearningLessonOperations();
+            var created = Assert.IsType<WorkspaceLearningLesson>((await operations.CreateAsync(firstId, firstLessons,
+                path.Id, "Original", "Keep this text")).Lesson);
+            Assert.True(WorkspaceLearningLesson.TryCreateStored(created.Id, path.Id, "Separate workspace",
+                null, created.CreatedAtUtc.UtcTicks, out var foreignLesson));
+            var foreign = Assert.IsType<WorkspaceLearningLesson>(foreignLesson);
+            await secondLessons.CreateLessonAsync(foreign);
+
+            Assert.Equal(LearningLessonOperationStatus.WorkspaceMismatch,
+                (await operations.RenameAsync(secondId, firstLessons, path.Id, created.Id, "No write")).Status);
+            Assert.Equal(LearningLessonOperationStatus.ParentMismatch,
+                (await operations.RenameAsync(firstId, firstLessons, otherPath.Id, created.Id, "No write")).Status);
+            Assert.Equal(LearningLessonOperationStatus.NotFound,
+                (await operations.RenameAsync(firstId, firstLessons, path.Id, Guid.NewGuid().ToString("N"), "No write")).Status);
+            Assert.Equal(LearningLessonOperationStatus.InvalidLesson,
+                (await operations.RenameAsync(firstId, firstLessons, path.Id, created.Id, new string('x', 121))).Status);
+            using (var cancelled = new CancellationTokenSource())
+            {
+                cancelled.Cancel();
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => operations.RenameAsync(firstId,
+                    firstLessons, path.Id, created.Id, "No write", cancelled.Token));
+            }
+            Assert.Equal(created, await firstLessons.GetLessonAsync(created.Id));
+
+            var renamed = await operations.RenameAsync(firstId, firstLessons, path.Id, created.Id, "  Updated  ");
+            Assert.Equal(LearningLessonOperationStatus.Completed, renamed.Status);
+            Assert.Equal("Updated", renamed.Lesson!.Title);
+            Assert.Equal(created.Id, renamed.Lesson.Id);
+            Assert.Equal(created.PathId, renamed.Lesson.PathId);
+            Assert.Equal(created.Text, renamed.Lesson.Text);
+            Assert.Equal(created.CreatedAtUtc, renamed.Lesson.CreatedAtUtc);
+            Assert.Equal("Separate workspace", (await secondLessons.GetLessonAsync(foreign.Id))!.Title);
+
+            first = await WorkspaceStore.OpenAsync(root, firstId);
+            firstLessons = (IWorkspaceLearningLessonStore)first;
+            var reopened = await firstLessons.GetLessonAsync(created.Id);
+            Assert.Equal(renamed.Lesson, reopened);
+            Assert.Equal(8, ReadSchemaVersion(first.WorkspaceFilePath));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
+    [Trait("Suite", "Integration")]
     public async Task LessonsPersistPerWorkspaceAndPathAndAreIncludedPassivelyInSnapshot()
     {
         var root = NewRoot();
@@ -125,6 +185,9 @@ public sealed class LearningLessonPersistenceTests
             SetLessonJson(store.WorkspaceFilePath, lesson.Id, "{");
             await Assert.ThrowsAsync<WorkspaceDatabaseException>(async () => await capability.GetLessonAsync(lesson.Id));
             await Assert.ThrowsAsync<WorkspaceDatabaseException>(async () => await capability.ListLessonsAsync(path.Id));
+            await Assert.ThrowsAsync<WorkspaceDatabaseException>(() => operations.RenameAsync(workspaceId,
+                capability, path.Id, lesson.Id, "Must not overwrite"));
+            Assert.Equal("{", ReadLessonJson(store.WorkspaceFilePath, lesson.Id));
 
             var baseJson = $$"""{"Id":"{{lesson.Id}}","PathId":"{{path.Id}}","Title":"Unique title","Text":null,"CreatedAtUtcTicks":638000000000000000}""";
             foreach (var invalidTimestamp in new[]
@@ -177,6 +240,15 @@ public sealed class LearningLessonPersistenceTests
         Assert.Equal(1, command.ExecuteNonQuery());
     }
 
+    private static string ReadLessonJson(string databasePath, string lessonId)
+    {
+        using var connection = SqliteTestConnectionFactory.Open(databasePath, SqliteOpenMode.ReadOnly);
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT value FROM workspace_values WHERE key=$key;";
+        command.Parameters.AddWithValue("$key", $"learning.lesson.v1:{lessonId}");
+        return (string)command.ExecuteScalar()!;
+    }
+
     private static void SetLessonTimestamp(string databasePath, string lessonId, long ticks)
     {
         using var connection = SqliteTestConnectionFactory.Open(databasePath, SqliteOpenMode.ReadWrite);
@@ -188,6 +260,14 @@ public sealed class LearningLessonPersistenceTests
         command.CommandText = "UPDATE workspace_values SET value=$value WHERE key=$key;";
         command.Parameters.AddWithValue("$value", json.ToJsonString());
         Assert.Equal(1, command.ExecuteNonQuery());
+    }
+
+    private static int ReadSchemaVersion(string databasePath)
+    {
+        using var connection = SqliteTestConnectionFactory.Open(databasePath, SqliteOpenMode.ReadOnly);
+        using var command = connection.CreateCommand();
+        command.CommandText = "PRAGMA user_version;";
+        return Convert.ToInt32(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture);
     }
 
     private static string NewRoot()

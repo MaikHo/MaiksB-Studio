@@ -374,6 +374,7 @@ public sealed class LearningLessonsPanelHeadlessTests
             if (DelayWrites) { WriteStarted.TrySetResult(); await ReleaseWrites.Task; }
             await _inner.CreateLessonAsync(lesson, cancellationToken);
         }
+        public Task<bool> UpdateLessonAsync(WorkspaceLearningLesson lesson, CancellationToken cancellationToken = default) => _inner.UpdateLessonAsync(lesson, cancellationToken);
         public Task<WorkspaceLearningLesson?> GetLessonAsync(string lessonId, CancellationToken cancellationToken = default) => _inner.GetLessonAsync(lessonId, cancellationToken);
         public Task<IReadOnlyList<WorkspaceLearningLesson>> ListLessonsAsync(string pathId, CancellationToken cancellationToken = default)
         {
