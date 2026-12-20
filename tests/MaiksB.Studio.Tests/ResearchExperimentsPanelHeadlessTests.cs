@@ -18,6 +18,112 @@ public sealed class ResearchExperimentsPanelHeadlessTests
 {
     [AvaloniaFact]
     [Trait("Suite", "Headless")]
+    public async Task BoundEditorRejectsInvalidInputAndCreatesInExplicitCapability()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var id = WorkspaceId.Create();
+        var store = new WritableResearchStore(id.Value);
+        var vm = new ResearchExperimentsViewModel(id, store, UiLanguage.English);
+        var view = new ResearchExperimentsView { DataContext = vm };
+        var window = new Window { Content = view, Width = 700, Height = 700 };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        await WaitForAsync(() => vm.Status == vm.Copy.Empty);
+
+        var save = view.FindControl<Button>("ResearchExperimentCreateButton")!;
+        Assert.Null(vm.NewKind);
+        save.Command!.Execute(null);
+        await WaitForAsync(() => vm.Status == vm.Copy.InvalidInput);
+        Assert.Equal(0, store.CreateCalls);
+        Assert.Equal("Complete every required field; enter one step or source per line.", vm.Status);
+
+        view.FindControl<ComboBox>("ResearchExperimentKindInput")!.SelectedItem =
+            vm.AvailableKinds.Single(option => option.Kind == ResearchExperimentKind.Measurement);
+        view.FindControl<TextBox>("ResearchExperimentQuestionInput")!.Text = "Q";
+        view.FindControl<TextBox>("ResearchExperimentSetupInput")!.Text = "setup";
+        view.FindControl<TextBox>("ResearchExperimentSoftwareInput")!.Text = "tool v1";
+        view.FindControl<TextBox>("ResearchExperimentDataInput")!.Text = "data v1";
+        view.FindControl<TextBox>("ResearchExperimentStepsInput")!.Text = "step one\nstep two";
+        view.FindControl<TextBox>("ResearchExperimentSourcesInput")!.Text = "source:manual";
+        view.FindControl<TextBox>("ResearchExperimentMeasureNameInput")!.Text = "latency";
+        view.FindControl<TextBox>("ResearchExperimentMeasureValueInput")!.Text = "42";
+        Assert.True(save.IsEnabled);
+        save.Command.Execute(null);
+        await WaitForAsync(() => store.CreateCalls == 1 && !vm.IsBusy);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Equal(1, store.CreateCalls);
+        Assert.Single(vm.Experiments);
+        Assert.Equal("Q", view.FindControl<TextBlock>("ResearchExperimentQuestion")!.Text);
+        Assert.Equal("Measurement", view.FindControl<TextBlock>("ResearchExperimentKind")!.Text);
+        Assert.Equal("step one\nstep two", vm.NewReproductionSteps);
+        Assert.Equal(["step one", "step two"], vm.SelectedExperiment!.ReproductionSteps);
+        Assert.Equal("42", vm.SelectedExperiment.Measures.Single().Value);
+        Assert.Equal("Experiment saved.", view.FindControl<TextBlock>("ResearchExperimentsStatus")!.Text);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task LateCreateCompletionAfterDeactivationDoesNotPublishSuccess()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var id = WorkspaceId.Create();
+        var store = new DelayedCreateResearchStore(id.Value);
+        var vm = new ResearchExperimentsViewModel(id, store, UiLanguage.English);
+        var view = new ResearchExperimentsView { DataContext = vm };
+        var window = new Window { Content = view, Width = 700, Height = 700 };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        await WaitForAsync(() => vm.Status == vm.Copy.Empty);
+        vm.NewKind = ResearchExperimentKind.Example;
+        vm.NewQuestion = "late";
+        vm.NewSetup = "setup";
+        vm.NewSoftwareVersion = "tool";
+        vm.NewDataVersion = "data";
+        vm.NewReproductionSteps = "step";
+        vm.NewSourceReferences = "reference";
+        vm.NewMeasureName = "value";
+        vm.NewMeasureValue = "1";
+        var createFinished = vm.CreateCommand.IsExecuting.Where(running => running)
+            .SelectMany(_ => vm.CreateCommand.IsExecuting.Where(running => !running).Take(1))
+            .FirstAsync().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+        view.FindControl<Button>("ResearchExperimentCreateButton")!.Command!.Execute(null);
+        await store.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var oldStatus = vm.Status;
+        window.Content = null;
+        Dispatcher.UIThread.RunJobs();
+        store.Release.TrySetResult();
+        await store.Finished.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await createFinished;
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Equal(oldStatus, vm.Status);
+        Assert.Empty(vm.Experiments);
+        Assert.Equal(1, store.CreateCalls);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task ForeignCapabilityCannotBeUsedByCreateEditor()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var store = new WritableResearchStore(WorkspaceId.Create().Value);
+        var vm = new ResearchExperimentsViewModel(WorkspaceId.Create(), store, UiLanguage.English);
+        var view = new ResearchExperimentsView { DataContext = vm };
+        var window = new Window { Content = view, Width = 700, Height = 700 };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        await WaitForAsync(() => vm.Status == vm.Copy.Unavailable);
+        var save = view.FindControl<Button>("ResearchExperimentCreateButton")!;
+        Assert.False(save.IsEnabled);
+        Assert.Equal(0, store.CreateCalls);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
     public async Task PanelLoadsSelectsAndRendersExperimentDetailsAsText()
     {
         WorkspaceWindowSmokeTests.SetupHeadless();
@@ -333,6 +439,39 @@ public sealed class ResearchExperimentsPanelHeadlessTests
             ListCalls++;
             return Task.FromResult(experiments);
         }
+    }
+
+    private sealed class WritableResearchStore(string workspaceId) : IWorkspaceResearchExperimentStore
+    {
+        private readonly List<ResearchExperiment> _experiments = [];
+        public string WorkspaceId { get; } = workspaceId;
+        public int CreateCalls { get; private set; }
+        public Task CreateResearchExperimentAsync(ResearchExperiment experiment, CancellationToken cancellationToken = default)
+        { cancellationToken.ThrowIfCancellationRequested(); CreateCalls++; _experiments.Add(experiment); return Task.CompletedTask; }
+        public Task<ResearchExperiment?> GetResearchExperimentAsync(string experimentId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(_experiments.FirstOrDefault(item => item.Id == experimentId));
+        public Task<IReadOnlyList<ResearchExperiment>> ListResearchExperimentsAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<ResearchExperiment>>(_experiments.ToArray());
+    }
+
+    private sealed class DelayedCreateResearchStore(string workspaceId) : IWorkspaceResearchExperimentStore
+    {
+        public string WorkspaceId { get; } = workspaceId;
+        public int CreateCalls { get; private set; }
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Finished { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public async Task CreateResearchExperimentAsync(ResearchExperiment experiment, CancellationToken cancellationToken = default)
+        {
+            CreateCalls++;
+            Started.TrySetResult();
+            try { await Release.Task; }
+            finally { Finished.TrySetResult(); }
+        }
+        public Task<ResearchExperiment?> GetResearchExperimentAsync(string experimentId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<ResearchExperiment?>(null);
+        public Task<IReadOnlyList<ResearchExperiment>> ListResearchExperimentsAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<ResearchExperiment>>([]);
     }
 
     private sealed class DelayedResearchStore(string workspaceId) : IWorkspaceResearchExperimentStore

@@ -4,7 +4,9 @@ namespace MaiksB.Studio.Localization;
 public sealed record ResearchExperimentsCopy(string Heading, string Refresh, string Loading, string Empty,
     string Ready, string Unavailable, string UnexpectedFailure, string SelectPrompt, string Kind,
     string Question, string Setup, string SoftwareVersion, string DataVersion, string Measures,
-    string Sources, string ReproductionSteps, string Example, string Simulation, string Measurement)
+    string Sources, string ReproductionSteps, string Example, string Simulation, string Measurement,
+    string CreateHeading, string SelectKind, string Create, string Created, string InvalidInput,
+    string MeasureName, string MeasureValue, string MeasureUnit, string OnePerLine)
 {
     /// <summary>Returns panel labels in the selected language.</summary>
     public static ResearchExperimentsCopy For(UiLanguage language) => language switch
@@ -14,12 +16,16 @@ public sealed record ResearchExperimentsCopy(string Heading, string Refresh, str
             "Experimente sind derzeit nicht verfügbar.", "Unerwarteter Fehler beim Laden der Experimente.",
             "Wählen Sie ein Experiment aus, um die Details anzuzeigen.", "Art", "Fragestellung", "Aufbau",
             "Softwareversion", "Datenversion", "Messgrößen", "Quellen", "Reproduktionsschritte",
-            "Beispiel", "Simulation", "Messung"),
+            "Beispiel", "Simulation", "Messung", "Experiment anlegen", "Art auswählen", "Anlegen",
+            "Experiment wurde gespeichert.", "Bitte alle Pflichtfelder ausfüllen; Schritte und Quellen jeweils eine Zeile pro Eintrag.",
+            "Messgröße", "Wert", "Einheit (optional)", "Je Eintrag eine Zeile"),
         UiLanguage.English => new("Research experiments", "Refresh", "Loading experiments.",
             "No experiments are saved in this workspace yet.", "Experiments are ready.",
             "Experiments are currently unavailable.", "Unexpected error while loading experiments.",
             "Select an experiment to view its details.", "Kind", "Question", "Setup", "Software version",
-            "Data version", "Measures", "Sources", "Reproduction steps", "Example", "Simulation", "Measurement"),
+            "Data version", "Measures", "Sources", "Reproduction steps", "Example", "Simulation", "Measurement",
+            "Create experiment", "Select kind", "Create", "Experiment saved.",
+            "Complete every required field; enter one step or source per line.", "Measure name", "Value", "Unit (optional)", "One item per line"),
         _ => throw new ArgumentOutOfRangeException(nameof(language), language, "Unknown interface language.")
     };
 }

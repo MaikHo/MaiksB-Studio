@@ -8,7 +8,8 @@
              x:DataType="vm:ResearchExperimentsViewModel">
   <Grid ColumnDefinitions="280,*" RowDefinitions="Auto,*" ColumnSpacing="12" RowSpacing="8" Margin="12">
     <TextBlock Grid.ColumnSpan="2" Text="{Binding Copy.Heading}" FontSize="20" FontWeight="SemiBold" />
-    <StackPanel Grid.Row="1" Spacing="8">
+    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+    <StackPanel Spacing="8">
       <Button x:Name="ResearchExperimentsRefreshButton" Content="{Binding Copy.Refresh}"
               Command="{Binding RefreshCommand}" IsEnabled="{Binding CanRefresh}" HorizontalAlignment="Left" />
       <ListBox x:CompileBindings="False" x:Name="ResearchExperimentsList" ItemsSource="{Binding Experiments}"
@@ -23,7 +24,35 @@
         </ListBox.ItemTemplate>
       </ListBox>
       <TextBlock x:Name="ResearchExperimentsStatus" Text="{Binding Status}" TextWrapping="Wrap" />
+      <TextBlock Text="{Binding Copy.CreateHeading}" FontWeight="SemiBold" Margin="0,12,0,0" />
+      <ComboBox x:Name="ResearchExperimentKindInput" ItemsSource="{Binding AvailableKinds}"
+                SelectedItem="{Binding SelectedKindOption, Mode=TwoWay}"
+                PlaceholderText="{Binding Copy.SelectKind}">
+        <ComboBox.ItemTemplate><DataTemplate x:DataType="vm:ResearchExperimentKindOption"><TextBlock Text="{Binding Text}" /></DataTemplate></ComboBox.ItemTemplate>
+      </ComboBox>
+      <TextBox x:Name="ResearchExperimentQuestionInput" Watermark="{Binding Copy.Question}"
+               Text="{Binding NewQuestion, Mode=TwoWay}" AcceptsReturn="True" />
+      <TextBox x:Name="ResearchExperimentSetupInput" Watermark="{Binding Copy.Setup}"
+               Text="{Binding NewSetup, Mode=TwoWay}" AcceptsReturn="True" />
+      <TextBox x:Name="ResearchExperimentSoftwareInput" Watermark="{Binding Copy.SoftwareVersion}"
+               Text="{Binding NewSoftwareVersion, Mode=TwoWay}" />
+      <TextBox x:Name="ResearchExperimentDataInput" Watermark="{Binding Copy.DataVersion}"
+               Text="{Binding NewDataVersion, Mode=TwoWay}" />
+      <TextBlock Text="{Binding Copy.OnePerLine}" FontSize="12" Opacity="0.75" />
+      <TextBox x:Name="ResearchExperimentStepsInput" Watermark="{Binding Copy.ReproductionSteps}"
+               Text="{Binding NewReproductionSteps, Mode=TwoWay}" AcceptsReturn="True" MinHeight="54" />
+      <TextBox x:Name="ResearchExperimentSourcesInput" Watermark="{Binding Copy.Sources}"
+               Text="{Binding NewSourceReferences, Mode=TwoWay}" AcceptsReturn="True" MinHeight="54" />
+      <TextBox x:Name="ResearchExperimentMeasureNameInput" Watermark="{Binding Copy.MeasureName}"
+               Text="{Binding NewMeasureName, Mode=TwoWay}" />
+      <TextBox x:Name="ResearchExperimentMeasureValueInput" Watermark="{Binding Copy.MeasureValue}"
+               Text="{Binding NewMeasureValue, Mode=TwoWay}" />
+      <TextBox x:Name="ResearchExperimentMeasureUnitInput" Watermark="{Binding Copy.MeasureUnit}"
+               Text="{Binding NewMeasureUnit, Mode=TwoWay}" />
+      <Button x:Name="ResearchExperimentCreateButton" Content="{Binding Copy.Create}"
+              Command="{Binding CreateCommand}" IsEnabled="{Binding CanCreate}" HorizontalAlignment="Left" />
     </StackPanel>
+    </ScrollViewer>
     <ScrollViewer Grid.Column="1" Grid.Row="1" VerticalScrollBarVisibility="Auto">
       <StackPanel Spacing="8" IsVisible="{Binding SelectedExperiment, Converter={x:Static converters:ObjectConverters.IsNotNull}}">
         <TextBlock Text="{Binding Copy.Kind}" FontWeight="Bold" />
