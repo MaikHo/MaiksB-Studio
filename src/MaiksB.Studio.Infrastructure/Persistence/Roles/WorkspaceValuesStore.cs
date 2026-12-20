@@ -273,6 +273,14 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
     }
 
     internal Task<ResearchExperiment?> UpdateResearchExperimentQuestionAsync(string experimentId, string question,
+        CancellationToken cancellationToken) =>
+        UpdateExperimentAsync(experimentId, nameof(ResearchExperiment.Question), question, cancellationToken);
+
+    internal Task<ResearchExperiment?> UpdateResearchExperimentSetupAsync(string experimentId, string setup,
+        CancellationToken cancellationToken) =>
+        UpdateExperimentAsync(experimentId, nameof(ResearchExperiment.Setup), setup, cancellationToken);
+
+    private Task<ResearchExperiment?> UpdateExperimentAsync(string experimentId, string field, string value,
         CancellationToken cancellationToken) => Task.Run(() =>
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -296,14 +304,16 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
             }
 
             var current = RestoreResearchExperiment(experimentId, json);
-            if (!ResearchExperiment.TryRestore(current.Id, current.Kind, question, current.Setup,
+            if (!ResearchExperiment.TryRestore(current.Id, current.Kind,
+                    field == nameof(ResearchExperiment.Question) ? value : current.Question,
+                    field == nameof(ResearchExperiment.Setup) ? value : current.Setup,
                     current.SoftwareVersion, current.DataVersion, current.ReproductionSteps,
                     current.SourceReferences, current.Measures, out var updated))
-                throw new ArgumentException("Ungültige Fragestellung.", nameof(question));
+                throw new ArgumentException("Ungültiger Versuchstext.", field);
 
             var record = JsonNode.Parse(json) as JsonObject ??
                 throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält ein ungültiges Forschungsexperiment.");
-            record[nameof(ResearchExperiment.Question)] = question;
+            record[field] = value;
 
             cancellationToken.ThrowIfCancellationRequested();
             using (var write = connection.CreateCommand())

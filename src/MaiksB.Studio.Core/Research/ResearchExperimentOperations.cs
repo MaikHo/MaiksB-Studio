@@ -69,6 +69,25 @@ public sealed class ResearchExperimentOperations
             : ResearchExperimentOperationStatus.Completed, experiment);
     }
 
+    /// <summary>Changes the setup of one existing experiment through the selected workspace capability.</summary>
+    public async Task<ResearchExperimentWriteResult> UpdateSetupAsync(WorkspaceId selectedWorkspace,
+        IWorkspaceResearchExperimentStore store, string experimentId, string setup,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        ArgumentNullException.ThrowIfNull(store);
+        if (!Matches(selectedWorkspace, store))
+            return new ResearchExperimentWriteResult(ResearchExperimentOperationStatus.WorkspaceMismatch, null);
+        if (string.IsNullOrWhiteSpace(setup))
+            return new ResearchExperimentWriteResult(ResearchExperimentOperationStatus.InvalidSetup, null);
+        cancellationToken.ThrowIfCancellationRequested();
+        var experiment = await store.UpdateResearchExperimentSetupAsync(experimentId, setup, cancellationToken)
+            .ConfigureAwait(false);
+        return new ResearchExperimentWriteResult(experiment is null
+            ? ResearchExperimentOperationStatus.NotFound
+            : ResearchExperimentOperationStatus.Completed, experiment);
+    }
+
     private static bool Matches(WorkspaceId selectedWorkspace, IWorkspaceResearchExperimentStore store) =>
         !string.IsNullOrEmpty(selectedWorkspace.Value) &&
         string.Equals(selectedWorkspace.Value, store.WorkspaceId, StringComparison.Ordinal);
@@ -96,5 +115,7 @@ public enum ResearchExperimentOperationStatus
     /// <summary>The requested experiment was not present in the selected workspace.</summary>
     NotFound,
     /// <summary>The requested question is empty or whitespace.</summary>
-    InvalidQuestion
+    InvalidQuestion,
+    /// <summary>The setup is empty or whitespace.</summary>
+    InvalidSetup
 }

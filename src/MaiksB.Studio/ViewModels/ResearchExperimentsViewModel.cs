@@ -76,6 +76,10 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
     private string _questionStatus = string.Empty;
     private int _editVersion;
     private bool _questionEditedSinceSelection;
+    private string _setupDraft = string.Empty;
+    private string _setupStatus = string.Empty;
+    private int _setupVersion;
+    private bool _setupEditedSinceSelection;
     private bool _hasExplicitSelection;
     private bool _settingSelectionFromRefresh;
 
@@ -91,6 +95,7 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
         _operations = operations ?? new ResearchExperimentOperations();
         RefreshCommand = ReactiveCommand.CreateFromTask(RunRefreshAsync, this.WhenAnyValue(owner => owner.CanRefresh));
         SaveQuestionCommand = ReactiveCommand.CreateFromTask(RunSaveQuestionAsync, this.WhenAnyValue(owner => owner.CanSaveQuestion));
+        SaveSetupCommand = ReactiveCommand.CreateFromTask(RunSaveSetupAsync, this.WhenAnyValue(owner => owner.CanSaveSetup));
         CreateCommand = ReactiveCommand.CreateFromTask(RunCreateAsync, this.WhenAnyValue(owner => owner.CanCreate));
         UseCurrentDraftCommand = ReactiveCommand.Create(UseCurrentDraft, this.WhenAnyValue(owner => owner.CanUseCurrentDraft));
         PrepareExportCommand = ReactiveCommand.CreateFromTask(RunPrepareExportAsync, this.WhenAnyValue(owner => owner.CanPrepareExport));
@@ -103,6 +108,7 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
             Interlocked.Increment(ref _activation);
             this.RaisePropertyChanged(nameof(IsActive));
             this.RaisePropertyChanged(nameof(CanSaveQuestion));
+            this.RaisePropertyChanged(nameof(CanSaveSetup));
             this.RaisePropertyChanged(nameof(CanRefresh));
             this.RaisePropertyChanged(nameof(CanCreate));
             this.RaisePropertyChanged(nameof(CanUseCurrentDraft));
@@ -120,6 +126,7 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
                 lifetime.Dispose();
                 this.RaisePropertyChanged(nameof(IsActive));
                 this.RaisePropertyChanged(nameof(CanSaveQuestion));
+                this.RaisePropertyChanged(nameof(CanSaveSetup));
                 this.RaisePropertyChanged(nameof(CanRefresh));
                 this.RaisePropertyChanged(nameof(CanCreate));
                 this.RaisePropertyChanged(nameof(CanUseCurrentDraft));
@@ -228,6 +235,37 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
         this.RaisePropertyChanged(nameof(CanSaveQuestion));
     }
 
+    /// <summary>Unsaved setup belonging only to the current selection.</summary>
+    public string SetupDraft
+    {
+        get => _setupDraft;
+        set
+        {
+            if (_setupDraft == value) return;
+            _setupEditedSinceSelection = true;
+            this.RaiseAndSetIfChanged(ref _setupDraft, value);
+            ResetSetupFeedback();
+        }
+    }
+    /// <summary>Localized feedback for the current edit.</summary>
+    public string SetupStatus
+    {
+        get => _setupStatus;
+        private set => this.RaiseAndSetIfChanged(ref _setupStatus, value);
+    }
+    /// <summary>Only a valid change in the active workspace can be submitted.</summary>
+    public bool CanSaveSetup => IsActive && !IsBusy && HasMatchingWorkspace && SelectedExperiment is { } selected &&
+        !string.IsNullOrWhiteSpace(SetupDraft) && SetupDraft != selected.Setup;
+    /// <summary>Submits the selected setup explicitly within the current activation.</summary>
+    public ReactiveCommand<Unit, Unit> SaveSetupCommand { get; }
+
+    private void ResetSetupFeedback()
+    {
+        _setupVersion++;
+        SetupStatus = string.Empty;
+        this.RaisePropertyChanged(nameof(CanSaveSetup));
+    }
+
     /// <summary>Manually entered research question.</summary>
     public string NewQuestion { get => _newQuestion; set => this.RaiseAndSetIfChanged(ref _newQuestion, value); }
     /// <summary>Manually entered experiment setup.</summary>
@@ -285,6 +323,10 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
             _questionDraft = value?.Question ?? string.Empty;
             this.RaisePropertyChanged(nameof(QuestionDraft));
             ResetQuestionFeedback();
+            _setupEditedSinceSelection = false;
+            _setupDraft = value?.Experiment.Setup ?? string.Empty;
+            this.RaisePropertyChanged(nameof(SetupDraft));
+            ResetSetupFeedback();
             this.RaisePropertyChanged(nameof(SelectedExperiment));
             this.RaisePropertyChanged(nameof(SelectedKindText));
             this.RaisePropertyChanged(nameof(CanCreate));
@@ -309,6 +351,7 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
             this.RaisePropertyChanged(nameof(SelectedKindOption));
             this.RaisePropertyChanged(nameof(Status));
             QuestionStatus = string.Empty;
+            SetupStatus = string.Empty;
             foreach (var row in Experiments) row.Localize(KindLabel(row.Experiment.Kind));
             this.RaisePropertyChanged(nameof(SelectedKindText));
         }
@@ -364,28 +407,41 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
         }
     }
 
-    private async Task RunSaveQuestionAsync(CancellationToken commandToken)
+    private Task RunSaveQuestionAsync(CancellationToken token) => RunSaveAsync(false, token);
+    private Task RunSaveSetupAsync(CancellationToken token) => RunSaveAsync(true, token);
+
+    private async Task RunSaveAsync(bool editSetup, CancellationToken commandToken)
     {
         var generation = Volatile.Read(ref _activation);
-        if (!CanSaveQuestion || SelectedItem is not { } row) return;
-        var question = QuestionDraft;
-        var version = _editVersion;
+        if (!(editSetup ? CanSaveSetup : CanSaveQuestion) || SelectedItem is not { } row) return;
+        var draft = editSetup ? SetupDraft : QuestionDraft;
+        int CurrentVersion() => editSetup ? _setupVersion : _editVersion;
+        var version = CurrentVersion();
+        void Feedback(string message)
+        {
+            if (version != CurrentVersion()) return;
+            if (editSetup) SetupStatus = message;
+            else QuestionStatus = message;
+        }
+
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(commandToken, ActiveToken);
         if (!TryAdmit(generation, linked.Token)) return;
         try
         {
             SetBusy(true);
-            QuestionStatus = string.Empty;
+            Feedback(string.Empty);
             InvalidateExport();
-            var result = await _operations.UpdateQuestionAsync(_workspaceId, _store, row.Experiment.Id, question, linked.Token)
+            var result = await (editSetup
+                ? _operations.UpdateSetupAsync(_workspaceId, _store, row.Experiment.Id, draft, linked.Token)
+                : _operations.UpdateQuestionAsync(_workspaceId, _store, row.Experiment.Id, draft, linked.Token))
                 .ConfigureAwait(false);
             await DispatchAsync(() =>
             {
                 if (!IsCurrent(generation) || linked.IsCancellationRequested) return;
                 if (!HasMatchingWorkspace || result.Status != ResearchExperimentOperationStatus.Completed ||
-                    result.Experiment is not { } updated || updated.Id != row.Experiment.Id || updated.Question != question)
+                    result.Experiment is not { } updated || updated.Id != row.Experiment.Id || (editSetup ? updated.Setup : updated.Question) != draft)
                 {
-                    if (version == _editVersion) QuestionStatus = Copy.QuestionFailure;
+                    Feedback(editSetup ? Copy.SetupFailure : Copy.QuestionFailure);
                     return;
                 }
 
@@ -394,9 +450,11 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
                 this.RaisePropertyChanged(nameof(SelectedExperiment));
 
                 // Returning to this row reloads its old snapshot. Only follow the save if no new input followed.
+                if (!_setupEditedSinceSelection)
+                    this.RaiseAndSetIfChanged(ref _setupDraft, updated.Setup, nameof(SetupDraft));
                 if (!_questionEditedSinceSelection)
                     this.RaiseAndSetIfChanged(ref _questionDraft, updated.Question, nameof(QuestionDraft));
-                if (version == _editVersion) QuestionStatus = Copy.QuestionSaved;
+                Feedback(editSetup ? Copy.SetupSaved : Copy.QuestionSaved);
             }).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (linked.IsCancellationRequested) { }
@@ -406,7 +464,7 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
             {
                 await DispatchAsync(() =>
                 {
-                    if (IsCurrent(generation) && version == _editVersion) QuestionStatus = Copy.QuestionFailure;
+                    if (IsCurrent(generation)) Feedback(editSetup ? Copy.SetupFailure : Copy.QuestionFailure);
                 }).ConfigureAwait(false);
             }
             catch (Exception) { /* Dispatcher unavailable during teardown. */ }
@@ -687,6 +745,7 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
         _isBusy = value;
         this.RaisePropertyChanged(nameof(IsBusy));
         this.RaisePropertyChanged(nameof(CanSaveQuestion));
+        this.RaisePropertyChanged(nameof(CanSaveSetup));
         this.RaisePropertyChanged(nameof(CanRefresh));
         this.RaisePropertyChanged(nameof(CanCreate));
         this.RaisePropertyChanged(nameof(CanUseCurrentDraft));

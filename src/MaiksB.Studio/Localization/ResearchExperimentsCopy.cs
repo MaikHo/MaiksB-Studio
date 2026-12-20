@@ -10,7 +10,8 @@ public sealed record ResearchExperimentsCopy(string Heading, string Refresh, str
     string CreateFailure, string OutcomeUnknown, string OutcomeUnknownRefreshed,
     string ExportFormat, string Markdown, string Json, string Csv, string PrepareExport, string CopyExport,
     string ExportReady, string ExportUnavailable, string ClipboardUnavailable, string ClipboardCopied,
-    string ClipboardFailed, string EditQuestion, string SaveQuestion, string QuestionSaved, string QuestionFailure)
+    string ClipboardFailed, string EditQuestion, string SaveQuestion, string QuestionSaved, string QuestionFailure,
+    string EditSetup, string SaveSetup, string SetupSaved, string SetupFailure)
 {
     /// <summary>Returns panel labels in the selected language.</summary>
     public static ResearchExperimentsCopy For(UiLanguage language) => language switch
@@ -29,7 +30,9 @@ public sealed record ResearchExperimentsCopy(string Heading, string Refresh, str
             "Textvorschau ist bereit.", "Exportvorschau ist nicht verfügbar.", "Die Zwischenablage ist nicht verfügbar.",
             "Text wurde in die Zwischenablage kopiert.", "Text konnte nicht in die Zwischenablage kopiert werden.",
             "Fragestellung bearbeiten", "Fragestellung speichern", "Fragestellung gespeichert.",
-            "Speichern nicht bestätigt. Bitte aktualisieren und die Fragestellung prüfen."),
+            "Speichern nicht bestätigt. Bitte aktualisieren und die Fragestellung prüfen.",
+            "Versuchsaufbau bearbeiten", "Versuchsaufbau speichern", "Versuchsaufbau gespeichert.",
+            "Speichern nicht bestätigt. Bitte aktualisieren und den Versuchsaufbau prüfen."),
         UiLanguage.English => new("Research experiments", "Refresh", "Loading experiments.",
             "No experiments are saved in this workspace yet.", "Experiments are ready.",
             "Experiments are currently unavailable.", "Unexpected error while loading experiments.",
@@ -43,7 +46,9 @@ public sealed record ResearchExperimentsCopy(string Heading, string Refresh, str
             "Text preview is ready.", "Export preview is unavailable.", "Clipboard is unavailable.",
             "Text was copied to the clipboard.", "Text could not be copied to the clipboard.",
             "Edit question", "Save question", "Question saved.",
-            "Save not confirmed. Refresh to check the question."),
+            "Save not confirmed. Refresh to check the question.",
+            "Edit setup", "Save setup", "Setup saved.",
+            "Save not confirmed. Refresh to check the setup."),
         _ => throw new ArgumentOutOfRangeException(nameof(language), language, "Unknown interface language.")
     };
 }
