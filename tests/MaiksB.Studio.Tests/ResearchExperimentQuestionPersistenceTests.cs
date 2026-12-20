@@ -27,6 +27,7 @@ public sealed class ResearchExperimentQuestionPersistenceTests
             await capability.CreateResearchExperimentAsync(other);
             var otherJson = ReadStoredJson(store.WorkspaceFilePath, other.Id);
             var targetWithExtension = JsonNode.Parse(ReadStoredJson(store.WorkspaceFilePath, target.Id))!.AsObject();
+            targetWithExtension["CreatedAtUtcTicks"] = 638702352000000000L;
             targetWithExtension["FutureField"] = new JsonObject
             {
                 ["opaque"] = "keep-this-value",
@@ -130,6 +131,32 @@ public sealed class ResearchExperimentQuestionPersistenceTests
             Assert.Equal(["repeat", "second", "repeat"], reopenedSteps.ReproductionSteps);
             Assert.True(JsonNode.DeepEquals(expected, JsonNode.Parse(ReadStoredJson(afterStepsStore.WorkspaceFilePath, target.Id))));
             Assert.Equal(otherJson, ReadStoredJson(afterStepsStore.WorkspaceFilePath, other.Id));
+
+            var beforeSources = ReadStoredJson(afterStepsStore.WorkspaceFilePath, target.Id);
+            foreach (var invalid in new IReadOnlyList<string>[] { [], ["valid", "  "] })
+            {
+                Assert.Equal(ResearchExperimentOperationStatus.InvalidSourceReferences,
+                    (await operations.UpdateSourceReferencesAsync(workspaceId, capability, target.Id, invalid)).Status);
+                await Assert.ThrowsAsync<ArgumentException>(() =>
+                    capability.UpdateResearchExperimentSourceReferencesAsync(target.Id, invalid));
+                Assert.Equal(beforeSources, ReadStoredJson(afterStepsStore.WorkspaceFilePath, target.Id));
+            }
+            Assert.Equal(ResearchExperimentOperationStatus.WorkspaceMismatch,
+                (await operations.UpdateSourceReferencesAsync(otherWorkspaceId, capability, target.Id, ["wrong workspace"])).Status);
+            Assert.Equal(ResearchExperimentOperationStatus.NotFound,
+                (await operations.UpdateSourceReferencesAsync(workspaceId, capability, "missing", ["missing"])).Status);
+            var sourceChange = await operations.UpdateSourceReferencesAsync(workspaceId, capability, target.Id,
+                ["repeat source", "second source", "repeat source"]);
+            Assert.Equal(ResearchExperimentOperationStatus.Completed, sourceChange.Status);
+            Assert.Equal(["repeat source", "second source", "repeat source"], sourceChange.Experiment!.SourceReferences);
+            expected["SourceReferences"] = System.Text.Json.JsonSerializer.SerializeToNode(new[] { "repeat source", "second source", "repeat source" });
+            var afterSourcesStore = await WorkspaceStore.OpenAsync(root, workspaceId);
+            var reopenedSources = Assert.IsType<ResearchExperiment>(await afterSourcesStore.GetResearchExperimentAsync(target.Id));
+            Assert.Equal(target.Id, reopenedSources.Id);
+            Assert.Equal(638702352000000000L, JsonNode.Parse(ReadStoredJson(afterSourcesStore.WorkspaceFilePath, target.Id))!["CreatedAtUtcTicks"]!.GetValue<long>());
+            Assert.Equal(["repeat source", "second source", "repeat source"], reopenedSources.SourceReferences);
+            Assert.True(JsonNode.DeepEquals(expected, JsonNode.Parse(ReadStoredJson(afterSourcesStore.WorkspaceFilePath, target.Id))));
+            Assert.Equal(otherJson, ReadStoredJson(afterSourcesStore.WorkspaceFilePath, other.Id));
 
             SetStoredJson(store.WorkspaceFilePath, target.Id, "{");
             await Assert.ThrowsAsync<WorkspaceDatabaseException>(() =>

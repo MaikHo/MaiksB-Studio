@@ -111,6 +111,31 @@ public sealed class ResearchExperimentQuestionOperationsTests
         Assert.Equal(original.Measures, result.Experiment?.Measures);
     }
 
+    [Fact]
+    public async Task SourceReferencesRequireBoundWorkspaceNonemptyLinesAndPreserveOrderAndDuplicates()
+    {
+        var workspace = WorkspaceId.Create();
+        var original = CreateExperiment();
+        var store = new MemoryStore(workspace.Value, original);
+        var operations = new ResearchExperimentOperations();
+        foreach (var foreign in new[] { default(WorkspaceId), WorkspaceId.Create() })
+            Assert.Equal(ResearchExperimentOperationStatus.WorkspaceMismatch,
+                (await operations.UpdateSourceReferencesAsync(foreign, store, original.Id, ["ignored"])).Status);
+        foreach (var invalid in new IReadOnlyList<string>[] { [], ["one", " "] })
+            Assert.Equal(ResearchExperimentOperationStatus.InvalidSourceReferences,
+                (await operations.UpdateSourceReferencesAsync(workspace, store, original.Id, invalid)).Status);
+        Assert.Equal(ResearchExperimentOperationStatus.NotFound,
+            (await operations.UpdateSourceReferencesAsync(workspace, store, "missing", ["ignored"])).Status);
+        var result = await operations.UpdateSourceReferencesAsync(workspace, store, original.Id,
+            ["repeat", "second", "repeat"]);
+        Assert.Equal(ResearchExperimentOperationStatus.Completed, result.Status);
+        Assert.Equal(["repeat", "second", "repeat"], store.Entry.SourceReferences);
+        Assert.Equal(original.Id, result.Experiment?.Id);
+        Assert.Equal(original.Question, result.Experiment?.Question);
+        Assert.Equal(original.ReproductionSteps, result.Experiment?.ReproductionSteps);
+        Assert.Equal(original.Measures, result.Experiment?.Measures);
+    }
+
     private static ResearchExperiment CreateExperiment()
     {
         Assert.True(ResearchExperiment.TryCreate(ResearchExperimentKind.Measurement, "original question", "setup",
@@ -132,6 +157,17 @@ public sealed class ResearchExperimentQuestionOperationsTests
             if (!ResearchExperiment.TryRestore(Entry.Id, Entry.Kind, Entry.Question, Entry.Setup, Entry.SoftwareVersion,
                     Entry.DataVersion, reproductionSteps, Entry.SourceReferences, Entry.Measures, out var updated))
                 throw new ArgumentException("Invalid reproduction steps", nameof(reproductionSteps));
+            Entry = updated!;
+            return Task.FromResult(updated);
+        }
+        public Task<ResearchExperiment?> UpdateResearchExperimentSourceReferencesAsync(string experimentId,
+            IReadOnlyList<string> sourceReferences, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (Entry.Id != experimentId) return Task.FromResult<ResearchExperiment?>(null);
+            if (!ResearchExperiment.TryRestore(Entry.Id, Entry.Kind, Entry.Question, Entry.Setup, Entry.SoftwareVersion,
+                    Entry.DataVersion, Entry.ReproductionSteps, sourceReferences, Entry.Measures, out var updated))
+                throw new ArgumentException("Invalid source references", nameof(sourceReferences));
             Entry = updated!;
             return Task.FromResult(updated);
         }

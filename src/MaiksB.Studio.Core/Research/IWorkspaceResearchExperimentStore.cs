@@ -26,6 +26,10 @@ public interface IWorkspaceResearchExperimentStore
     Task<ResearchExperiment?> UpdateResearchExperimentReproductionStepsAsync(string experimentId,
         IReadOnlyList<string> reproductionSteps, CancellationToken cancellationToken = default);
 
+    /// <summary>Replaces only the ordered manual source references of one existing experiment.</summary>
+    Task<ResearchExperiment?> UpdateResearchExperimentSourceReferencesAsync(string experimentId,
+        IReadOnlyList<string> sourceReferences, CancellationToken cancellationToken = default);
+
     /// <summary>Reads one experiment by its stable identifier.</summary>
     Task<ResearchExperiment?> GetResearchExperimentAsync(string experimentId,
         CancellationToken cancellationToken = default);

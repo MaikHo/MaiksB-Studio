@@ -84,6 +84,10 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
     private string _reproductionStepsStatus = string.Empty;
     private int _reproductionStepsVersion;
     private bool _reproductionStepsEditedSinceSelection;
+    private string _sourceReferencesDraft = string.Empty;
+    private string _sourceReferencesStatus = string.Empty;
+    private int _sourceReferencesVersion;
+    private bool _sourceReferencesEditedSinceSelection;
     private string _softwareVersionDraft = string.Empty;
     private string _dataVersionDraft = string.Empty;
     private string _versionsStatus = string.Empty;
@@ -107,6 +111,7 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
         SaveQuestionCommand = ReactiveCommand.CreateFromTask(RunSaveQuestionAsync, this.WhenAnyValue(owner => owner.CanSaveQuestion));
         SaveSetupCommand = ReactiveCommand.CreateFromTask(RunSaveSetupAsync, this.WhenAnyValue(owner => owner.CanSaveSetup));
         SaveReproductionStepsCommand = ReactiveCommand.CreateFromTask(RunSaveReproductionStepsAsync, this.WhenAnyValue(owner => owner.CanSaveReproductionSteps));
+        SaveSourceReferencesCommand = ReactiveCommand.CreateFromTask(RunSaveSourceReferencesAsync, this.WhenAnyValue(owner => owner.CanSaveSourceReferences));
         SaveVersionsCommand = ReactiveCommand.CreateFromTask(RunSaveVersionsAsync, this.WhenAnyValue(owner => owner.CanSaveVersions));
         CreateCommand = ReactiveCommand.CreateFromTask(RunCreateAsync, this.WhenAnyValue(owner => owner.CanCreate));
         UseCurrentDraftCommand = ReactiveCommand.Create(UseCurrentDraft, this.WhenAnyValue(owner => owner.CanUseCurrentDraft));
@@ -122,6 +127,7 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
             this.RaisePropertyChanged(nameof(CanSaveQuestion));
             this.RaisePropertyChanged(nameof(CanSaveSetup));
             this.RaisePropertyChanged(nameof(CanSaveReproductionSteps));
+            this.RaisePropertyChanged(nameof(CanSaveSourceReferences));
             this.RaisePropertyChanged(nameof(CanSaveVersions));
             this.RaisePropertyChanged(nameof(CanRefresh));
             this.RaisePropertyChanged(nameof(CanCreate));
@@ -142,6 +148,7 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
                 this.RaisePropertyChanged(nameof(CanSaveQuestion));
                 this.RaisePropertyChanged(nameof(CanSaveSetup));
                 this.RaisePropertyChanged(nameof(CanSaveReproductionSteps));
+                this.RaisePropertyChanged(nameof(CanSaveSourceReferences));
                 this.RaisePropertyChanged(nameof(CanSaveVersions));
                 this.RaisePropertyChanged(nameof(CanRefresh));
                 this.RaisePropertyChanged(nameof(CanCreate));
@@ -314,6 +321,39 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
     /// <summary>Explicitly saves the ordered reproduction steps for the selected experiment.</summary>
     public ReactiveCommand<Unit, Unit> SaveReproductionStepsCommand { get; }
 
+    /// <summary>One manual source reference per line for the current selection.</summary>
+    public string SourceReferencesDraft
+    {
+        get => _sourceReferencesDraft;
+        set
+        {
+            if (_sourceReferencesDraft == value) return;
+            _sourceReferencesEditedSinceSelection = true;
+            this.RaiseAndSetIfChanged(ref _sourceReferencesDraft, value);
+            _sourceReferencesVersion++;
+            SourceReferencesStatus = string.Empty;
+            this.RaisePropertyChanged(nameof(CanSaveSourceReferences));
+        }
+    }
+    /// <summary>Localized save feedback for source references.</summary>
+    public string SourceReferencesStatus { get => _sourceReferencesStatus; private set => this.RaiseAndSetIfChanged(ref _sourceReferencesStatus, value); }
+    /// <summary>Explains when a stored reference contains line breaks the editor cannot represent.</summary>
+    public string SourceReferencesEditNotice => SelectedExperiment is { } selected &&
+        selected.SourceReferences.Any(reference => reference.Contains('\r') || reference.Contains('\n'))
+            ? Copy.SourceReferencesEditUnavailable : string.Empty;
+    /// <summary>Only a nonempty changed list in the active workspace can be saved.</summary>
+    public bool CanSaveSourceReferences => IsActive && !IsBusy && HasMatchingWorkspace && SelectedExperiment is { } selected &&
+        selected.SourceReferences.All(reference => !reference.Contains('\r') && !reference.Contains('\n')) &&
+        TryParseSourceReferences(SourceReferencesDraft, out var references) && !references.SequenceEqual(selected.SourceReferences);
+    /// <summary>Explicitly saves the ordered manual source references for the selected experiment.</summary>
+    public ReactiveCommand<Unit, Unit> SaveSourceReferencesCommand { get; }
+
+    private static bool TryParseSourceReferences(string text, out string[] references)
+    {
+        references = text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').Split('\n', StringSplitOptions.None);
+        return references.Length > 0 && references.All(reference => !string.IsNullOrWhiteSpace(reference));
+    }
+
     private static bool TryParseReproductionSteps(string text, out string[] steps)
     {
         steps = text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').Split('\n', StringSplitOptions.None);
@@ -437,6 +477,13 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
             ReproductionStepsStatus = string.Empty;
             this.RaisePropertyChanged(nameof(CanSaveReproductionSteps));
             this.RaisePropertyChanged(nameof(ReproductionStepsEditNotice));
+            _sourceReferencesEditedSinceSelection = false;
+            _sourceReferencesDraft = value is null ? string.Empty : string.Join("\n", value.Experiment.SourceReferences);
+            this.RaisePropertyChanged(nameof(SourceReferencesDraft));
+            _sourceReferencesVersion++;
+            SourceReferencesStatus = string.Empty;
+            this.RaisePropertyChanged(nameof(CanSaveSourceReferences));
+            this.RaisePropertyChanged(nameof(SourceReferencesEditNotice));
             _softwareEditedSinceSelection = _dataEditedSinceSelection = false;
             _softwareVersionDraft = value?.Experiment.SoftwareVersion ?? string.Empty;
             _dataVersionDraft = value?.Experiment.DataVersion ?? string.Empty;
@@ -444,6 +491,8 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
             this.RaisePropertyChanged(nameof(DataVersionDraft));
             ResetVersionsFeedback();
             this.RaisePropertyChanged(nameof(SelectedExperiment));
+            this.RaisePropertyChanged(nameof(ReproductionStepsEditNotice));
+            this.RaisePropertyChanged(nameof(SourceReferencesEditNotice));
             this.RaisePropertyChanged(nameof(SelectedKindText));
             this.RaisePropertyChanged(nameof(CanCreate));
             InvalidateExport();
@@ -467,6 +516,7 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
             this.RaisePropertyChanged(nameof(SelectedKindOption));
             this.RaisePropertyChanged(nameof(Status));
             this.RaisePropertyChanged(nameof(ReproductionStepsEditNotice));
+            this.RaisePropertyChanged(nameof(SourceReferencesEditNotice));
             QuestionStatus = string.Empty;
             SetupStatus = string.Empty;
             VersionsStatus = string.Empty;
@@ -569,6 +619,20 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
             });
     }
 
+    private Task RunSaveSourceReferencesAsync(CancellationToken token)
+    {
+        if (!CanSaveSourceReferences || !TryParseSourceReferences(SourceReferencesDraft, out var references)) return Task.CompletedTask;
+        var revision = _sourceReferencesVersion;
+        return RunSaveAsync(token,
+            (id, ct) => _operations.UpdateSourceReferencesAsync(_workspaceId, _store, id, references, ct),
+            updated => updated.SourceReferences.SequenceEqual(references),
+            success =>
+            {
+                if (revision == _sourceReferencesVersion)
+                    SourceReferencesStatus = success switch { true => Copy.SourceReferencesSaved, false => Copy.SourceReferencesFailure, null => string.Empty };
+            });
+    }
+
     private Task RunSaveVersionsAsync(CancellationToken token)
     {
         if (!CanSaveVersions) return Task.CompletedTask;
@@ -611,12 +675,16 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
                 row.Apply(updated);
                 if (!ReferenceEquals(SelectedItem, row)) return;
                 this.RaisePropertyChanged(nameof(SelectedExperiment));
+                this.RaisePropertyChanged(nameof(ReproductionStepsEditNotice));
+                this.RaisePropertyChanged(nameof(SourceReferencesEditNotice));
 
                 // Returning to this row reloads its old snapshot. Only follow the save if no new input followed.
                 if (!_setupEditedSinceSelection)
                     this.RaiseAndSetIfChanged(ref _setupDraft, updated.Setup, nameof(SetupDraft));
                 if (!_reproductionStepsEditedSinceSelection)
                     this.RaiseAndSetIfChanged(ref _reproductionStepsDraft, string.Join("\n", updated.ReproductionSteps), nameof(ReproductionStepsDraft));
+                if (!_sourceReferencesEditedSinceSelection)
+                    this.RaiseAndSetIfChanged(ref _sourceReferencesDraft, string.Join("\n", updated.SourceReferences), nameof(SourceReferencesDraft));
                 if (!_questionEditedSinceSelection)
                     this.RaiseAndSetIfChanged(ref _questionDraft, updated.Question, nameof(QuestionDraft));
                 if (!_softwareEditedSinceSelection)
@@ -916,6 +984,7 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
         this.RaisePropertyChanged(nameof(CanSaveQuestion));
         this.RaisePropertyChanged(nameof(CanSaveSetup));
         this.RaisePropertyChanged(nameof(CanSaveReproductionSteps));
+        this.RaisePropertyChanged(nameof(CanSaveSourceReferences));
         this.RaisePropertyChanged(nameof(CanSaveVersions));
         this.RaisePropertyChanged(nameof(CanRefresh));
         this.RaisePropertyChanged(nameof(CanCreate));

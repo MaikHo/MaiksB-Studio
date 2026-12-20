@@ -294,6 +294,16 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
             record[nameof(ResearchExperiment.ReproductionSteps)] = JsonSerializer.SerializeToNode(reproductionSteps, ResearchJsonOptions),
             cancellationToken);
 
+    internal Task<ResearchExperiment?> UpdateResearchExperimentSourceReferencesAsync(string experimentId,
+        IReadOnlyList<string> sourceReferences, CancellationToken cancellationToken)
+    {
+        if (sourceReferences is null || sourceReferences.Count == 0 || sourceReferences.Any(string.IsNullOrWhiteSpace))
+            throw new ArgumentException("Ungültige Quellenhinweise.", nameof(sourceReferences));
+        return UpdateExperimentAsync(experimentId, record =>
+            record[nameof(ResearchExperiment.SourceReferences)] = JsonSerializer.SerializeToNode(sourceReferences, ResearchJsonOptions),
+            cancellationToken);
+    }
+
     private Task<ResearchExperiment?> UpdateExperimentAsync(string experimentId, Action<JsonObject> edit,
         CancellationToken cancellationToken) => Task.Run(() =>
     {

@@ -144,6 +144,14 @@
           </ItemsControl.ItemTemplate>
         </ItemsControl>
         <TextBlock Text="{Binding Copy.Sources}" FontWeight="Bold" />
+        <TextBlock Text="{Binding Copy.EditSourceReferences}" FontWeight="Bold" />
+        <TextBlock x:Name="ResearchExperimentSourceReferencesEditNotice" Text="{Binding SourceReferencesEditNotice}" TextWrapping="Wrap" />
+        <TextBox x:Name="ResearchExperimentSourceReferencesDraft" Text="{Binding SourceReferencesDraft, Mode=TwoWay}"
+                 AcceptsReturn="True" TextWrapping="Wrap" AutomationProperties.Name="{Binding Copy.EditSourceReferences}" />
+        <Button x:Name="ResearchExperimentSaveSourceReferencesButton" Content="{Binding Copy.SaveSourceReferences}"
+                Command="{Binding SaveSourceReferencesCommand}" IsEnabled="{Binding CanSaveSourceReferences}"
+                AutomationProperties.Name="{Binding Copy.SaveSourceReferences}" />
+        <TextBlock x:Name="ResearchExperimentSourceReferencesStatus" Text="{Binding SourceReferencesStatus}" TextWrapping="Wrap" />
         <ItemsControl ItemsSource="{Binding SelectedExperiment.SourceReferences}">
           <ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding .}" TextWrapping="Wrap" /></DataTemplate></ItemsControl.ItemTemplate>
         </ItemsControl>
