@@ -49,6 +49,13 @@
         <Button x:Name="LearningLessonRenameButton" Content="{Binding Copy.RenameLesson}"
                 Command="{Binding RenameLessonCommand}" IsEnabled="{Binding CanRenameLesson}" />
         <TextBlock x:Name="LearningLessonRenameStatus" Text="{Binding LessonRenameStatus}" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding Copy.SelectedLessonTextLabel}" />
+        <TextBox x:Name="LearningSelectedLessonTextInput" Text="{Binding SelectedLessonText, Mode=TwoWay}"
+                 Watermark="{Binding Copy.SelectedLessonTextLabel}" AcceptsReturn="True" TextWrapping="Wrap"
+                 MaxLength="4000" MinHeight="100" IsEnabled="{Binding CanEditSelectedLessonText}" />
+        <Button x:Name="LearningLessonTextSaveButton" Content="{Binding Copy.SaveLessonText}"
+                Command="{Binding SaveLessonTextCommand}" IsEnabled="{Binding CanSaveSelectedLessonText}" />
+        <TextBlock x:Name="LearningLessonTextSaveStatus" Text="{Binding LessonTextSaveStatus}" TextWrapping="Wrap" />
         <TextBlock x:Name="LearningLessonsStatus" Text="{Binding LessonStatus}" TextWrapping="Wrap" />
         <TextBox x:Name="LearningLessonTitleInput" Text="{Binding LessonTitle, Mode=TwoWay}"
                  Watermark="{Binding Copy.LessonTitlePlaceholder}" MaxLength="120" IsEnabled="{Binding CanRefreshLessons}" />
