@@ -72,6 +72,7 @@ internal sealed class WorkspaceResources(IWorkspaceSession session, IWorkspaceIn
     public IWorkspaceSession Session { get; } = session;
     private IWorkspaceIndexWriteRetirement Retirement { get; } = retirement;
     public bool IsDisposed { get { lock (_gate) return _disposed; } }
+    public bool IsRetired => Volatile.Read(ref _retired) != 0;
     public IReadOnlyCollection<string> UnavailableSourceIds { get { lock (_gate) return _unavailable.ToArray(); } }
 
     public ISourceReconciler? GetReconciler(string sourceId)

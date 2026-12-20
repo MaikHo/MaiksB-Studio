@@ -71,7 +71,7 @@ public sealed class ArchitectureGateTests
     {
         Assert.Equal(new[]
         {
-            "Activate", "Dispose", "DisposeAsync", "get_IsDisposed", "get_Session", "get_UnavailableSourceIds",
+            "Activate", "Dispose", "DisposeAsync", "get_IsDisposed", "get_IsRetired", "get_Session", "get_UnavailableSourceIds",
             "GetReconciler", "Retire", "StopAndDrainSourceAsync", "StopWatchersAsync", "TryAddReconciler"
         }.Order(StringComparer.Ordinal), GetPortMemberNames(typeof(MaiksB.Studio.Core.Workspaces.IWorkspaceResources)));
     }
