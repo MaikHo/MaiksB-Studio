@@ -909,6 +909,7 @@ public sealed class ResearchExperimentsPanelHeadlessTests
         public string WorkspaceId { get; } = workspaceId;
         public int ListCalls { get; private set; }
         public Task CreateResearchExperimentAsync(ResearchExperiment experiment, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<ResearchExperiment?> UpdateResearchExperimentQuestionAsync(string experimentId, string question, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<ResearchExperiment?> GetResearchExperimentAsync(string experimentId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<ResearchExperiment>> ListResearchExperimentsAsync(CancellationToken cancellationToken = default)
         {
@@ -925,6 +926,7 @@ public sealed class ResearchExperimentsPanelHeadlessTests
         public int CreateCalls { get; private set; }
         public Task CreateResearchExperimentAsync(ResearchExperiment experiment, CancellationToken cancellationToken = default)
         { cancellationToken.ThrowIfCancellationRequested(); CreateCalls++; _experiments.Add(experiment); return Task.CompletedTask; }
+        public Task<ResearchExperiment?> UpdateResearchExperimentQuestionAsync(string experimentId, string question, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<ResearchExperiment?> GetResearchExperimentAsync(string experimentId, CancellationToken cancellationToken = default) =>
             Task.FromResult(_experiments.FirstOrDefault(item => item.Id == experimentId));
         public Task<IReadOnlyList<ResearchExperiment>> ListResearchExperimentsAsync(CancellationToken cancellationToken = default)
@@ -940,6 +942,7 @@ public sealed class ResearchExperimentsPanelHeadlessTests
         public TaskCompletionSource GetStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource<ResearchExperiment?> ReleaseGet { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public Task CreateResearchExperimentAsync(ResearchExperiment value, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<ResearchExperiment?> UpdateResearchExperimentQuestionAsync(string experimentId, string question, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public async Task<ResearchExperiment?> GetResearchExperimentAsync(string experimentId, CancellationToken cancellationToken = default)
         { GetStarted.TrySetResult(); return await ReleaseGet.Task; }
         public Task<IReadOnlyList<ResearchExperiment>> ListResearchExperimentsAsync(CancellationToken cancellationToken = default) =>
@@ -951,6 +954,7 @@ public sealed class ResearchExperimentsPanelHeadlessTests
         public string WorkspaceId { get; } = workspaceId;
         public ResearchExperiment? GetResult { get; set; }
         public Task CreateResearchExperimentAsync(ResearchExperiment value, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<ResearchExperiment?> UpdateResearchExperimentQuestionAsync(string experimentId, string question, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<ResearchExperiment?> GetResearchExperimentAsync(string experimentId, CancellationToken cancellationToken = default) => Task.FromResult(GetResult);
         public Task<IReadOnlyList<ResearchExperiment>> ListResearchExperimentsAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<ResearchExperiment>>([experiment, other]);
@@ -977,6 +981,7 @@ public sealed class ResearchExperimentsPanelHeadlessTests
             }
             finally { Finished.TrySetResult(); }
         }
+        public Task<ResearchExperiment?> UpdateResearchExperimentQuestionAsync(string experimentId, string question, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<ResearchExperiment?> GetResearchExperimentAsync(string experimentId, CancellationToken cancellationToken = default) =>
             Task.FromResult<ResearchExperiment?>(null);
         public Task<IReadOnlyList<ResearchExperiment>> ListResearchExperimentsAsync(CancellationToken cancellationToken = default)
@@ -992,6 +997,7 @@ public sealed class ResearchExperimentsPanelHeadlessTests
         public TaskCompletionSource<IReadOnlyList<ResearchExperiment>> ReleaseFirstRead { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public Task CreateResearchExperimentAsync(ResearchExperiment experiment, CancellationToken cancellationToken = default) =>
             Task.FromException(new NotSupportedException());
+        public Task<ResearchExperiment?> UpdateResearchExperimentQuestionAsync(string experimentId, string question, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<ResearchExperiment?> GetResearchExperimentAsync(string experimentId, CancellationToken cancellationToken = default) =>
             Task.FromResult<ResearchExperiment?>(null);
         public async Task<IReadOnlyList<ResearchExperiment>> ListResearchExperimentsAsync(CancellationToken cancellationToken = default)
@@ -1036,6 +1042,7 @@ public sealed class ResearchExperimentsPanelHeadlessTests
         public int CreateCalls { get; private set; }
         public Task CreateResearchExperimentAsync(ResearchExperiment experiment, CancellationToken cancellationToken = default)
         { CreateCalls++; throw new NotSupportedException(); }
+        public Task<ResearchExperiment?> UpdateResearchExperimentQuestionAsync(string experimentId, string question, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<ResearchExperiment?> GetResearchExperimentAsync(string experimentId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public async Task<IReadOnlyList<ResearchExperiment>> ListResearchExperimentsAsync(CancellationToken cancellationToken = default)
         {
@@ -1054,6 +1061,7 @@ public sealed class ResearchExperimentsPanelHeadlessTests
     {
         public string WorkspaceId { get; } = workspaceId;
         public Task CreateResearchExperimentAsync(ResearchExperiment experiment, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<ResearchExperiment?> UpdateResearchExperimentQuestionAsync(string experimentId, string question, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<ResearchExperiment?> GetResearchExperimentAsync(string experimentId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<ResearchExperiment>> ListResearchExperimentsAsync(CancellationToken cancellationToken = default) =>
             Task.FromException<IReadOnlyList<ResearchExperiment>>(new InvalidOperationException("adapter secret"));
@@ -1066,6 +1074,7 @@ public sealed class ResearchExperimentsPanelHeadlessTests
         public TaskCompletionSource SecondReadStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource<IReadOnlyList<ResearchExperiment>> ReleaseSecondRead { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public Task CreateResearchExperimentAsync(ResearchExperiment experiment, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<ResearchExperiment?> UpdateResearchExperimentQuestionAsync(string experimentId, string question, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<ResearchExperiment?> GetResearchExperimentAsync(string experimentId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public async Task<IReadOnlyList<ResearchExperiment>> ListResearchExperimentsAsync(CancellationToken cancellationToken = default)
         {

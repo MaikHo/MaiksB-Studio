@@ -50,6 +50,25 @@ public sealed class ResearchExperimentOperations
         return new ResearchExperimentListResult(ResearchExperimentOperationStatus.Completed, experiments);
     }
 
+    /// <summary>Changes the question of one existing experiment through the selected workspace capability.</summary>
+    public async Task<ResearchExperimentWriteResult> UpdateQuestionAsync(WorkspaceId selectedWorkspace,
+        IWorkspaceResearchExperimentStore store, string experimentId, string question,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        ArgumentNullException.ThrowIfNull(store);
+        if (!Matches(selectedWorkspace, store))
+            return new ResearchExperimentWriteResult(ResearchExperimentOperationStatus.WorkspaceMismatch, null);
+        if (string.IsNullOrWhiteSpace(question))
+            return new ResearchExperimentWriteResult(ResearchExperimentOperationStatus.InvalidQuestion, null);
+        cancellationToken.ThrowIfCancellationRequested();
+        var experiment = await store.UpdateResearchExperimentQuestionAsync(experimentId, question, cancellationToken)
+            .ConfigureAwait(false);
+        return new ResearchExperimentWriteResult(experiment is null
+            ? ResearchExperimentOperationStatus.NotFound
+            : ResearchExperimentOperationStatus.Completed, experiment);
+    }
+
     private static bool Matches(WorkspaceId selectedWorkspace, IWorkspaceResearchExperimentStore store) =>
         !string.IsNullOrEmpty(selectedWorkspace.Value) &&
         string.Equals(selectedWorkspace.Value, store.WorkspaceId, StringComparison.Ordinal);
@@ -75,5 +94,7 @@ public enum ResearchExperimentOperationStatus
     /// <summary>The selected workspace did not match the bound capability.</summary>
     WorkspaceMismatch,
     /// <summary>The requested experiment was not present in the selected workspace.</summary>
-    NotFound
+    NotFound,
+    /// <summary>The requested question is empty or whitespace.</summary>
+    InvalidQuestion
 }
