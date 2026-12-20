@@ -38,10 +38,104 @@ public sealed class ResearchExperimentsPanelHeadlessTests
     public Task ExplicitVersionSavePreservesOtherDraftsAndExportsStoredPair() =>
         CheckStoredEditAsync("SoftwareVersion");
 
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public Task ExplicitReproductionStepsSaveKeepsOrderDuplicatesAndUpdatesExports() =>
+        CheckStoredEditAsync("ReproductionSteps");
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task DelayedReproductionStepSaveDoesNotReplaceAnotherSelectionDraft()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var id = WorkspaceId.Create();
+        var store = new WritableResearchStore(id.Value);
+        var first = Create(ResearchExperimentKind.Example, "A");
+        var second = Create(ResearchExperimentKind.Simulation, "B");
+        await store.CreateResearchExperimentAsync(first);
+        await store.CreateResearchExperimentAsync(second);
+        var vm = new ResearchExperimentsViewModel(id, store, UiLanguage.English);
+        var view = new ResearchExperimentsView { DataContext = vm };
+        var window = new Window { Content = view, Width = 900, Height = 900 };
+        var loaded = WaitForCommandFinish(vm.RefreshCommand);
+        window.Show();
+        await loaded;
+        try
+        {
+            await WaitForAsync(() => vm.Experiments.Count == 2 && !vm.IsBusy);
+            var list = view.FindControl<ListBox>("ResearchExperimentsList")!;
+            Click(window, await FindListItemAsync(window, list, 0));
+            var release = new TaskCompletionSource<ResearchExperiment?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            store.Update = (_, _) => release.Task;
+            var editor = view.FindControl<TextBox>("ResearchExperimentReproductionStepsDraft")!;
+            var save = view.FindControl<Button>("ResearchExperimentSaveReproductionStepsButton")!;
+            editor.Text = "saved A steps\nrepeat\nsaved A steps";
+            await WaitForAsync(() => save.IsEnabled);
+            var completed = WaitForCommandFinish(vm.SaveReproductionStepsCommand);
+            Click(window, save);
+            await WaitForAsync(() => vm.IsBusy);
+            Click(window, await FindListItemAsync(window, list, 1));
+            editor.Text = "independent B draft";
+            await WaitForAsync(() => vm.ReproductionStepsDraft == "independent B draft");
+            Assert.True(ResearchExperiment.TryRestore(first.Id, first.Kind, first.Question, first.Setup, first.SoftwareVersion,
+                first.DataVersion, ["saved A steps", "repeat", "saved A steps"], first.SourceReferences, first.Measures, out var updated));
+            release.SetResult(updated);
+            await completed;
+            Assert.Same(vm.Experiments[1], vm.SelectedItem);
+            Assert.Equal("independent B draft", vm.ReproductionStepsDraft);
+            Assert.Equal(["saved A steps", "repeat", "saved A steps"], vm.Experiments[0].Experiment.ReproductionSteps);
+            Assert.Empty(vm.ReproductionStepsStatus);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task LegacyStepContainingNewlineKeepsStoredStepsAndExportsUnchanged()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var root = Directory.CreateTempSubdirectory("MaiksB-Research-legacy-steps-");
+        var window = new Window { Width = 900, Height = 900 };
+        try
+        {
+            var view = new ResearchExperimentsView();
+            window.Content = view;
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            var id = WorkspaceId.Create();
+            var store = (IWorkspaceResearchExperimentStore)await WorkspaceStore.OpenAsync(root.FullName, id);
+            Assert.True(ResearchExperiment.TryCreate(ResearchExperimentKind.Example, "legacy step", "setup", "tool", "data",
+                ["one stored step\nwith second line"], ["synthetic source"], [new ResearchExperimentMeasure("m", "1")], out var original));
+            await store.CreateResearchExperimentAsync(original!);
+            var vm = new ResearchExperimentsViewModel(id, store, UiLanguage.English);
+            var loaded = WaitForCommandFinish(vm.RefreshCommand);
+            view.DataContext = vm;
+            await loaded;
+            await WaitForAsync(() => vm.Experiments.Count == 1 && !vm.IsBusy);
+            var list = view.FindControl<ListBox>("ResearchExperimentsList")!;
+            Click(window, await FindListItemAsync(window, list, 0));
+            var save = view.FindControl<Button>("ResearchExperimentSaveReproductionStepsButton")!;
+            Assert.False(save.IsEnabled);
+            Assert.Contains("cannot be edited unambiguously", vm.ReproductionStepsEditNotice, StringComparison.Ordinal);
+            Assert.Equal(vm.Copy.ReproductionStepsEditUnavailable,
+                view.FindControl<TextBlock>("ResearchExperimentReproductionStepsEditNotice")!.Text);
+            Assert.Equal("one stored step\nwith second line", vm.ReproductionStepsDraft);
+            var beforeExports = new[] { ResearchExperimentMarkdown.Render(original!), ResearchExperimentJson.Export([original!]),
+                ResearchExperimentCsv.Export([original!]) };
+            var reopened = (IWorkspaceResearchExperimentStore)await WorkspaceStore.OpenAsync(root.FullName, id);
+            var persisted = (await reopened.GetResearchExperimentAsync(original!.Id))!;
+            Assert.Equal(["one stored step\nwith second line"], persisted.ReproductionSteps);
+            Assert.Equal(beforeExports, new[] { ResearchExperimentMarkdown.Render(persisted), ResearchExperimentJson.Export([persisted]),
+                ResearchExperimentCsv.Export([persisted]) });
+        }
+        finally { window.Close(); root.Delete(recursive: true); }
+    }
+
     private static async Task CheckStoredEditAsync(string field)
     {
         var versions = field == "SoftwareVersion";
         var setup = field == "Setup";
+        var reproductionSteps = field == "ReproductionSteps";
         WorkspaceWindowSmokeTests.SetupHeadless();
         var root = Directory.CreateTempSubdirectory("MaiksB-Research-");
         var window = new Window { Width = 900, Height = 900 };
@@ -79,15 +173,15 @@ public sealed class ResearchExperimentsPanelHeadlessTests
             if (setup) vm.QuestionDraft = "independent question draft";
             var editor = view.FindControl<TextBox>($"ResearchExperiment{field}Draft")!;
             var save = view.FindControl<Button>($"ResearchExperimentSave{action}Button")!;
-            var create = view.FindControl<TextBox>($"ResearchExperiment{(versions ? "Software" : field)}Input")!;
+            var create = view.FindControl<TextBox>($"ResearchExperiment{(versions ? "Software" : reproductionSteps ? "Question" : field)}Input")!;
             create.Text = "separate creation draft";
-            Assert.Equal(versions ? original.SoftwareVersion : setup ? original.Setup : original.Question, editor.Text);
-            Assert.Equal(versions ? "Save versions" : setup ? "Save setup" : "Save question", save.Content);
+            Assert.Equal(versions ? original.SoftwareVersion : setup ? original.Setup : reproductionSteps ? string.Join("\n", original.ReproductionSteps) : original.Question, editor.Text);
+            Assert.Equal(versions ? "Save versions" : setup ? "Save setup" : reproductionSteps ? "Save reproduction steps" : "Save question", save.Content);
             Assert.False(save.IsEnabled);
             editor.Text = "   ";
             Dispatcher.UIThread.RunJobs();
             Assert.False(save.IsEnabled);
-            var changed = versions ? "nightly tool" : setup ? "Updated setup\nline two" : "Updated synthetic question?";
+            var changed = versions ? "nightly tool" : setup ? "Updated setup\nline two" : reproductionSteps ? "step B\r\nstep A\nstep B" : "Updated synthetic question?";
             editor.Text = changed;
             await WaitForAsync(() => save.IsEnabled);
             var before = (await store.GetResearchExperimentAsync(original.Id))!;
@@ -102,20 +196,22 @@ public sealed class ResearchExperimentsPanelHeadlessTests
                 await WaitForAsync(() => save.IsEnabled);
             }
             Assert.Equal(original.Question, before.Question);
-            var completed = WaitForCommandFinish(versions ? vm.SaveVersionsCommand : setup ? vm.SaveSetupCommand : vm.SaveQuestionCommand);
+            var completed = WaitForCommandFinish(versions ? vm.SaveVersionsCommand : setup ? vm.SaveSetupCommand : reproductionSteps ? vm.SaveReproductionStepsCommand : vm.SaveQuestionCommand);
             Click(window, save);
             await completed;
             Assert.False(vm.IsBusy);
-            Assert.Equal(versions ? vm.Copy.VersionsSaved : setup ? vm.Copy.SetupSaved : vm.Copy.QuestionSaved, versions ? vm.VersionsStatus : setup ? vm.SetupStatus : vm.QuestionStatus);
+            Assert.Equal(versions ? vm.Copy.VersionsSaved : setup ? vm.Copy.SetupSaved : reproductionSteps ? vm.Copy.ReproductionStepsSaved : vm.Copy.QuestionSaved,
+                versions ? vm.VersionsStatus : setup ? vm.SetupStatus : reproductionSteps ? vm.ReproductionStepsStatus : vm.QuestionStatus);
             if (versions)
             {
                 Assert.Equal("independent setup draft", vm.SetupDraft);
                 Assert.Equal("creation data", vm.NewDataVersion);
             }
             if (setup || versions) Assert.Equal("independent question draft", vm.QuestionDraft);
-            Assert.Equal(changed, view.FindControl<TextBlock>($"ResearchExperiment{field}")!.Text);
+            if (!reproductionSteps) Assert.Equal(changed, view.FindControl<TextBlock>($"ResearchExperiment{field}")!.Text);
+            else Assert.Equal(new[] { "step B", "step A", "step B" }, vm.SelectedExperiment!.ReproductionSteps);
             var item = await FindListItemAsync(window, list, 0);
-            Assert.Contains(item.GetVisualDescendants().OfType<TextBlock>(), block => block.Text == (setup || versions ? original.Question : changed));
+            Assert.Contains(item.GetVisualDescendants().OfType<TextBlock>(), block => block.Text == (setup || versions || reproductionSteps ? original.Question : changed));
             Assert.Equal("separate creation draft", create.Text);
             Assert.False(save.IsEnabled);
             Assert.Empty(vm.ExportText);
@@ -124,10 +220,11 @@ public sealed class ResearchExperimentsPanelHeadlessTests
 
             var reopened = (IWorkspaceResearchExperimentStore)await WorkspaceStore.OpenAsync(root.FullName, id);
             var updated = Assert.IsType<ResearchExperiment>(await reopened.GetResearchExperimentAsync(original.Id));
-            Assert.Equal(setup || versions ? original.Question : changed, updated.Question);
+            Assert.Equal(setup || versions || reproductionSteps ? original.Question : changed, updated.Question);
             Assert.Equal(versions ? changed : original.SoftwareVersion, updated.SoftwareVersion);
             Assert.Equal(original.DataVersion, updated.DataVersion);
             Assert.Equal(setup ? changed : original.Setup, updated.Setup);
+            Assert.Equal(reproductionSteps ? new[] { "step B", "step A", "step B" } : original.ReproductionSteps, updated.ReproductionSteps);
             var selector = view.FindControl<ComboBox>("ResearchExperimentExportFormatInput")!;
             string[] expected = [ResearchExperimentMarkdown.Render(updated), ResearchExperimentJson.Export([updated]),
                 ResearchExperimentCsv.Export([updated])];
@@ -147,8 +244,8 @@ public sealed class ResearchExperimentsPanelHeadlessTests
             view.DataContext = fresh;
             await reloaded;
             await WaitForAsync(() => fresh.SelectedItem != null && !fresh.IsBusy);
-            Assert.Equal(changed, editor.Text);
-            Assert.Equal(versions ? "Versionen speichern" : setup ? "Versuchsaufbau speichern" : "Fragestellung speichern", save.Content);
+            Assert.Equal(reproductionSteps ? changed.Replace("\r\n", "\n", StringComparison.Ordinal) : changed, editor.Text);
+            Assert.Equal(versions ? "Versionen speichern" : setup ? "Versuchsaufbau speichern" : reproductionSteps ? "Reproduktionsschritte speichern" : "Fragestellung speichern", save.Content);
             Assert.False(save.IsEnabled);
         }
         finally
@@ -1303,6 +1400,8 @@ public sealed class ResearchExperimentsPanelHeadlessTests
             string softwareVersion, string dataVersion, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<ResearchExperiment?> UpdateResearchExperimentSetupAsync(string experimentId, string setup, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<ResearchExperiment?> GetResearchExperimentAsync(string experimentId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<ResearchExperiment?> UpdateResearchExperimentReproductionStepsAsync(string experimentId,
+            IReadOnlyList<string> reproductionSteps, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<ResearchExperiment>> ListResearchExperimentsAsync(CancellationToken cancellationToken = default)
         {
             ListCalls++;
@@ -1325,6 +1424,8 @@ public sealed class ResearchExperimentsPanelHeadlessTests
             string softwareVersion, string dataVersion, CancellationToken cancellationToken = default) => Update(experimentId, softwareVersion);
         public Task<ResearchExperiment?> UpdateResearchExperimentSetupAsync(string experimentId, string setup,
             CancellationToken cancellationToken = default) => Update(experimentId, setup);
+        public Task<ResearchExperiment?> UpdateResearchExperimentReproductionStepsAsync(string experimentId,
+            IReadOnlyList<string> reproductionSteps, CancellationToken cancellationToken = default) => Update(experimentId, string.Join("\n", reproductionSteps));
         public Task<ResearchExperiment?> GetResearchExperimentAsync(string experimentId, CancellationToken cancellationToken = default) =>
             Task.FromResult(_experiments.FirstOrDefault(item => item.Id == experimentId));
         public Task<IReadOnlyList<ResearchExperiment>> ListResearchExperimentsAsync(CancellationToken cancellationToken = default)
@@ -1346,6 +1447,8 @@ public sealed class ResearchExperimentsPanelHeadlessTests
         public Task<ResearchExperiment?> UpdateResearchExperimentSetupAsync(string experimentId, string setup, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public async Task<ResearchExperiment?> GetResearchExperimentAsync(string experimentId, CancellationToken cancellationToken = default)
         { GetStarted.TrySetResult(); return await ReleaseGet.Task; }
+        public Task<ResearchExperiment?> UpdateResearchExperimentReproductionStepsAsync(string experimentId,
+            IReadOnlyList<string> reproductionSteps, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<ResearchExperiment>> ListResearchExperimentsAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<ResearchExperiment>>([experiment, other]);
     }
@@ -1360,6 +1463,8 @@ public sealed class ResearchExperimentsPanelHeadlessTests
             string softwareVersion, string dataVersion, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<ResearchExperiment?> UpdateResearchExperimentSetupAsync(string experimentId, string setup, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<ResearchExperiment?> GetResearchExperimentAsync(string experimentId, CancellationToken cancellationToken = default) => Task.FromResult(GetResult);
+        public Task<ResearchExperiment?> UpdateResearchExperimentReproductionStepsAsync(string experimentId,
+            IReadOnlyList<string> reproductionSteps, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<ResearchExperiment>> ListResearchExperimentsAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<ResearchExperiment>>([experiment, other]);
     }
@@ -1391,6 +1496,8 @@ public sealed class ResearchExperimentsPanelHeadlessTests
         public Task<ResearchExperiment?> UpdateResearchExperimentSetupAsync(string experimentId, string setup, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<ResearchExperiment?> GetResearchExperimentAsync(string experimentId, CancellationToken cancellationToken = default) =>
             Task.FromResult<ResearchExperiment?>(null);
+        public Task<ResearchExperiment?> UpdateResearchExperimentReproductionStepsAsync(string experimentId,
+            IReadOnlyList<string> reproductionSteps, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<ResearchExperiment>> ListResearchExperimentsAsync(CancellationToken cancellationToken = default)
         { ListCalls++; return Task.FromResult<IReadOnlyList<ResearchExperiment>>([]); }
     }
@@ -1419,6 +1526,8 @@ public sealed class ResearchExperimentsPanelHeadlessTests
             }
             return [Create(ResearchExperimentKind.Measurement, "current activation read")];
         }
+        public Task<ResearchExperiment?> UpdateResearchExperimentReproductionStepsAsync(string experimentId,
+            IReadOnlyList<string> reproductionSteps, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 
     private sealed class InlineAdmissionDispatcher : IUiDispatcher
@@ -1468,6 +1577,8 @@ public sealed class ResearchExperimentsPanelHeadlessTests
             }
             finally { Finished.TrySetResult(); }
         }
+        public Task<ResearchExperiment?> UpdateResearchExperimentReproductionStepsAsync(string experimentId,
+            IReadOnlyList<string> reproductionSteps, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 
     private sealed class ThrowingResearchStore(string workspaceId) : IWorkspaceResearchExperimentStore
@@ -1479,6 +1590,8 @@ public sealed class ResearchExperimentsPanelHeadlessTests
             string softwareVersion, string dataVersion, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<ResearchExperiment?> UpdateResearchExperimentSetupAsync(string experimentId, string setup, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<ResearchExperiment?> GetResearchExperimentAsync(string experimentId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<ResearchExperiment?> UpdateResearchExperimentReproductionStepsAsync(string experimentId,
+            IReadOnlyList<string> reproductionSteps, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<ResearchExperiment>> ListResearchExperimentsAsync(CancellationToken cancellationToken = default) =>
             Task.FromException<IReadOnlyList<ResearchExperiment>>(new InvalidOperationException("adapter secret"));
     }
@@ -1501,5 +1614,7 @@ public sealed class ResearchExperimentsPanelHeadlessTests
             SecondReadStarted.TrySetResult();
             return await ReleaseSecondRead.Task;
         }
+        public Task<ResearchExperiment?> UpdateResearchExperimentReproductionStepsAsync(string experimentId,
+            IReadOnlyList<string> reproductionSteps, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 }

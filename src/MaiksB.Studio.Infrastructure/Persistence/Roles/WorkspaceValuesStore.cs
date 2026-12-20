@@ -288,6 +288,12 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
             record[nameof(ResearchExperiment.DataVersion)] = dataVersion;
         }, cancellationToken);
 
+    internal Task<ResearchExperiment?> UpdateResearchExperimentReproductionStepsAsync(string experimentId,
+        IReadOnlyList<string> reproductionSteps, CancellationToken cancellationToken) =>
+        UpdateExperimentAsync(experimentId, record =>
+            record[nameof(ResearchExperiment.ReproductionSteps)] = JsonSerializer.SerializeToNode(reproductionSteps, ResearchJsonOptions),
+            cancellationToken);
+
     private Task<ResearchExperiment?> UpdateExperimentAsync(string experimentId, Action<JsonObject> edit,
         CancellationToken cancellationToken) => Task.Run(() =>
     {

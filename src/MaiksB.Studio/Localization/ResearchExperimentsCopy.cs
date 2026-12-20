@@ -12,7 +12,9 @@ public sealed record ResearchExperimentsCopy(string Heading, string Refresh, str
     string ExportReady, string ExportUnavailable, string ClipboardUnavailable, string ClipboardCopied,
     string ClipboardFailed, string EditQuestion, string SaveQuestion, string QuestionSaved, string QuestionFailure,
     string EditSetup, string SaveSetup, string SetupSaved, string SetupFailure,
-    string EditVersions, string SaveVersions, string VersionsSaved, string VersionsFailure)
+    string EditVersions, string SaveVersions, string VersionsSaved, string VersionsFailure,
+    string EditReproductionSteps, string SaveReproductionSteps, string ReproductionStepsSaved, string ReproductionStepsFailure,
+    string ReproductionStepsEditUnavailable)
 {
     /// <summary>Returns panel labels in the selected language.</summary>
     public static ResearchExperimentsCopy For(UiLanguage language) => language switch
@@ -35,7 +37,10 @@ public sealed record ResearchExperimentsCopy(string Heading, string Refresh, str
             "Versuchsaufbau bearbeiten", "Versuchsaufbau speichern", "Versuchsaufbau gespeichert.",
             "Speichern nicht bestätigt. Bitte aktualisieren und den Versuchsaufbau prüfen.",
             "Software- und Datenversion bearbeiten", "Versionen speichern", "Beide Versionen gespeichert.",
-            "Speichern nicht bestätigt. Bitte aktualisieren und beide Versionen prüfen."),
+            "Speichern nicht bestätigt. Bitte aktualisieren und beide Versionen prüfen.",
+            "Reproduktionsschritte bearbeiten (ein Schritt pro Zeile)", "Reproduktionsschritte speichern", "Reproduktionsschritte gespeichert.",
+            "Speichern nicht bestätigt. Bitte aktualisieren und die Reproduktionsschritte prüfen.",
+            "Mindestens ein gespeicherter Schritt enthält einen Zeilenumbruch und lässt sich in der Ein-Schritt-pro-Zeile-Eingabe nicht eindeutig bearbeiten. Gespeicherte Daten und Exporte bleiben unverändert."),
         UiLanguage.English => new("Research experiments", "Refresh", "Loading experiments.",
             "No experiments are saved in this workspace yet.", "Experiments are ready.",
             "Experiments are currently unavailable.", "Unexpected error while loading experiments.",
@@ -53,7 +58,10 @@ public sealed record ResearchExperimentsCopy(string Heading, string Refresh, str
             "Edit setup", "Save setup", "Setup saved.",
             "Save not confirmed. Refresh to check the setup.",
             "Edit software and data versions", "Save versions", "Both versions saved.",
-            "Save not confirmed. Refresh to check both versions."),
+            "Save not confirmed. Refresh to check both versions.",
+            "Edit reproduction steps (one step per line)", "Save reproduction steps", "Reproduction steps saved.",
+            "Save not confirmed. Refresh to check the reproduction steps.",
+            "At least one stored step contains a line break and cannot be edited unambiguously in the one-step-per-line editor. Stored data and exports are unchanged."),
         _ => throw new ArgumentOutOfRangeException(nameof(language), language, "Unknown interface language.")
     };
 }
