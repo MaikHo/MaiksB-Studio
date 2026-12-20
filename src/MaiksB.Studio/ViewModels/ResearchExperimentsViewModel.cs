@@ -50,6 +50,8 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
         UseCurrentDraftCommand = ReactiveCommand.Create(UseCurrentDraft, this.WhenAnyValue(owner => owner.CanUseCurrentDraft));
         this.WhenActivated(disposables =>
         {
+            ResetDraft();
+            _requiresExplicitDraftUse = false;
             _isActive = true;
             Interlocked.Increment(ref _activation);
             this.RaisePropertyChanged(nameof(IsActive));
@@ -58,9 +60,6 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
             this.RaisePropertyChanged(nameof(CanUseCurrentDraft));
             Experiments.Clear();
             SelectedItem = null;
-            ResetDraft();
-            _refreshRequiredBeforeCreate = false;
-            _requiresExplicitDraftUse = false;
             SetState(ResearchExperimentsState.Loading);
             var lifetime = new CancellationTokenSource();
             ActiveToken = lifetime.Token;
@@ -247,9 +246,7 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
         }
         finally
         {
-            try { await DispatchAsync(() => SetBusy(false)).ConfigureAwait(false); }
-            catch (Exception) { }
-            ReleaseAdmission();
+            await FinishOperationAsync(false);
         }
     }
 
@@ -268,6 +265,7 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(commandToken, ActiveToken);
         if (!TryAdmit(generation, linked.Token)) return null;
         var storeCallStarted = false;
+        var resultPresented = false;
         try
         {
             linked.Token.ThrowIfCancellationRequested();
@@ -287,6 +285,7 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
                 this.RaisePropertyChanged(nameof(CanCreate));
                 this.RaisePropertyChanged(nameof(CanUseCurrentDraft));
                 SetState(ResearchExperimentsState.Created);
+                resultPresented = true;
             }).ConfigureAwait(false);
             return result;
         }
@@ -305,9 +304,36 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
         }
         finally
         {
-            try { await DispatchAsync(() => SetBusy(false)).ConfigureAwait(false); }
-            catch (Exception) { }
-            ReleaseAdmission();
+            await FinishOperationAsync(storeCallStarted && !resultPresented);
+        }
+    }
+
+    private async Task FinishOperationAsync(bool requireRefreshBeforeCreate)
+    {
+        var admissionReleased = false;
+        try
+        {
+            await DispatchAsync(() =>
+            {
+                if (requireRefreshBeforeCreate)
+                {
+                    _refreshRequiredBeforeCreate = true;
+                    _requiresExplicitDraftUse = true;
+                    if (IsActive)
+                    {
+                        this.RaisePropertyChanged(nameof(CanCreate));
+                        this.RaisePropertyChanged(nameof(CanUseCurrentDraft));
+                    }
+                }
+                ReleaseAdmission();
+                admissionReleased = true;
+                SetBusy(false);
+            }).ConfigureAwait(false);
+        }
+        catch (Exception) { }
+        finally
+        {
+            if (!admissionReleased) ReleaseAdmission();
         }
     }
 

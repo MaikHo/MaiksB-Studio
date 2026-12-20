@@ -188,25 +188,24 @@ public sealed class ResearchExperimentsPanelHeadlessTests
         window.Close();
     }
 
-    [AvaloniaFact]
+    [Fact]
     [Trait("Suite", "Headless")]
     public async Task DeactivationBeforeStoreCallCancelsAdmittedCreate()
     {
-        WorkspaceWindowSmokeTests.SetupHeadless();
         var id = WorkspaceId.Create();
         var store = new WritableResearchStore(id.Value);
         var vm = new ResearchExperimentsViewModel(id, store, UiLanguage.English);
-        var dispatcher = new TestAvaloniaUiDispatcher();
+        var dispatcher = new InlineAdmissionDispatcher();
         vm.AttachDispatcher(dispatcher);
         var activation = vm.Activator.Activate();
-        await WaitForAsync(() => vm.Status == vm.Copy.Empty);
+        await WaitForConditionAsync(() => vm.Status == vm.Copy.Empty);
         EnterValidDraft(vm);
-        var barrier = dispatcher.PauseNextInvokeCompletion();
+        dispatcher.PauseNextInvokeCompletion();
         vm.CreateCommand.Execute(Unit.Default).Subscribe();
-        await barrier.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await dispatcher.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
         activation.Dispose();
-        barrier.Release.TrySetResult();
-        await WaitForAsync(() => !vm.IsBusy);
+        dispatcher.Release.TrySetResult();
+        await WaitForConditionAsync(() => !vm.IsBusy);
         Assert.Equal(0, store.CreateCalls);
         Assert.Empty(vm.Experiments);
     }
@@ -239,6 +238,65 @@ public sealed class ResearchExperimentsPanelHeadlessTests
         Dispatcher.UIThread.RunJobs();
         Assert.Equal("No experiments are saved in this workspace yet.", view.FindControl<TextBlock>("ResearchExperimentsStatus")!.Text);
         Assert.Empty(newVm.Experiments);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task ReactivatedSameViewModelRunsFreshReadAfterOldBlockedReadCompletes()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var id = WorkspaceId.Create();
+        var store = new ReactivatedResearchStore(id.Value);
+        var vm = new ResearchExperimentsViewModel(id, store, UiLanguage.English);
+        var view = new ResearchExperimentsView { DataContext = vm };
+        var window = new Window { Content = view, Width = 700, Height = 500 };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        await store.FirstReadStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        await Dispatcher.UIThread.InvokeAsync(() => window.Content = null);
+        await Dispatcher.UIThread.InvokeAsync(() => window.Content = view);
+        Assert.Equal(1, store.ListCalls);
+        store.ReleaseFirstRead.TrySetResult([Create(ResearchExperimentKind.Example, "stale old read")]);
+        await WaitForAsync(() => store.ListCalls == 2 && vm.Experiments.Count == 1);
+
+        Assert.Equal("current activation read", vm.SelectedExperiment!.Question);
+        Assert.Equal("Experiments are ready.", vm.Status);
+        Assert.DoesNotContain(vm.Experiments, item => item.Question == "stale old read");
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task UncertainCreateRequiresSuccessfulRefreshAndExplicitDraftUse()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var id = WorkspaceId.Create();
+        var store = new DelayedCreateResearchStore(id.Value);
+        var vm = new ResearchExperimentsViewModel(id, store, UiLanguage.English);
+        var view = new ResearchExperimentsView { DataContext = vm };
+        var window = new Window { Content = view, Width = 900, Height = 1400 };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        await WaitForAsync(() => vm.Status == vm.Copy.Empty);
+        EnterValidDraft(vm);
+        var save = view.FindControl<Button>("ResearchExperimentCreateButton")!;
+        var finished = WaitForCommandFinish(vm.CreateCommand);
+        Click(window, save);
+        await store.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        store.ReleaseWithError.TrySetResult(new InvalidOperationException("synthetic uncertain write"));
+        await finished;
+        Assert.Equal(vm.Copy.OutcomeUnknown, vm.Status);
+        Assert.False(save.IsEnabled);
+        Assert.Equal(1, store.CreateCalls);
+
+        var refresh = view.FindControl<Button>("ResearchExperimentsRefreshButton")!;
+        Click(window, refresh);
+        await WaitForAsync(() => vm.Status == vm.Copy.OutcomeUnknownRefreshed);
+        Assert.False(save.IsEnabled);
+        Assert.True(view.FindControl<Button>("ResearchExperimentUseDraftButton")!.IsVisible);
+        Assert.Equal(2, store.ListCalls);
         window.Close();
     }
 
@@ -552,6 +610,16 @@ public sealed class ResearchExperimentsPanelHeadlessTests
         Dispatcher.UIThread.RunJobs();
     }
 
+    private static async Task WaitForConditionAsync(Func<bool> condition)
+    {
+        var timeout = DateTime.UtcNow + TimeSpan.FromSeconds(5);
+        while (!condition())
+        {
+            if (DateTime.UtcNow >= timeout) throw new TimeoutException("The research operation did not reach the expected state.");
+            await Task.Delay(10);
+        }
+    }
+
     private static void EnterValidDraft(ResearchExperimentsViewModel vm)
     {
         vm.NewKind = ResearchExperimentKind.Measurement;
@@ -642,6 +710,49 @@ public sealed class ResearchExperimentsPanelHeadlessTests
             Task.FromResult<ResearchExperiment?>(null);
         public Task<IReadOnlyList<ResearchExperiment>> ListResearchExperimentsAsync(CancellationToken cancellationToken = default)
         { ListCalls++; return Task.FromResult<IReadOnlyList<ResearchExperiment>>([]); }
+    }
+
+    private sealed class ReactivatedResearchStore(string workspaceId) : IWorkspaceResearchExperimentStore
+    {
+        private int _listCalls;
+        public string WorkspaceId { get; } = workspaceId;
+        public int ListCalls => Volatile.Read(ref _listCalls);
+        public TaskCompletionSource FirstReadStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource<IReadOnlyList<ResearchExperiment>> ReleaseFirstRead { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Task CreateResearchExperimentAsync(ResearchExperiment experiment, CancellationToken cancellationToken = default) =>
+            Task.FromException(new NotSupportedException());
+        public Task<ResearchExperiment?> GetResearchExperimentAsync(string experimentId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<ResearchExperiment?>(null);
+        public async Task<IReadOnlyList<ResearchExperiment>> ListResearchExperimentsAsync(CancellationToken cancellationToken = default)
+        {
+            if (Interlocked.Increment(ref _listCalls) == 1)
+            {
+                FirstReadStarted.TrySetResult();
+                return await ReleaseFirstRead.Task;
+            }
+            return [Create(ResearchExperimentKind.Measurement, "current activation read")];
+        }
+    }
+
+    private sealed class InlineAdmissionDispatcher : IUiDispatcher
+    {
+        private int _pauseNext;
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public bool CheckAccess() => true;
+        public void Post(Action action) => action();
+        public Task InvokeAsync(Action action)
+        {
+            action();
+            return Interlocked.Exchange(ref _pauseNext, 0) == 0 ? Task.CompletedTask : WaitForReleaseAsync();
+        }
+        public Task<T> InvokeAsync<T>(Func<T> action) => Task.FromResult(action());
+        public void PauseNextInvokeCompletion() => Interlocked.Exchange(ref _pauseNext, 1);
+        private async Task WaitForReleaseAsync()
+        {
+            Entered.TrySetResult();
+            await Release.Task;
+        }
     }
 
     private sealed class DelayedResearchStore(string workspaceId) : IWorkspaceResearchExperimentStore
