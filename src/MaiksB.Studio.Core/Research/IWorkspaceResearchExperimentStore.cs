@@ -30,6 +30,11 @@ public interface IWorkspaceResearchExperimentStore
     Task<ResearchExperiment?> UpdateResearchExperimentSourceReferencesAsync(string experimentId,
         IReadOnlyList<string> sourceReferences, CancellationToken cancellationToken = default);
 
+    /// <summary>Changes one indexed measure only when the ordered measure snapshot still matches.</summary>
+    Task<ResearchExperiment?> UpdateResearchExperimentMeasureAsync(string experimentId, int measureIndex,
+        IReadOnlyList<ResearchExperimentMeasure> expectedMeasures, ResearchExperimentMeasure measure,
+        CancellationToken cancellationToken = default) => throw new NotSupportedException("This research store does not support measure editing.");
+
     /// <summary>Reads one experiment by its stable identifier.</summary>
     Task<ResearchExperiment?> GetResearchExperimentAsync(string experimentId,
         CancellationToken cancellationToken = default);

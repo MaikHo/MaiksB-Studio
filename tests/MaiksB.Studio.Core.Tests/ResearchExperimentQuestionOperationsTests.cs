@@ -6,6 +6,27 @@ namespace MaiksB.Studio.Core.Tests;
 public sealed class ResearchExperimentQuestionOperationsTests
 {
     [Fact]
+    public async Task MeasureUpdateValidatesBindingIndexAndAllTextBeforeCallingStore()
+    {
+        var workspace = WorkspaceId.Create();
+        var experiment = CreateExperiment();
+        var store = new MemoryStore(workspace.Value, experiment);
+        var operations = new ResearchExperimentOperations();
+        var expected = experiment.Measures.ToArray();
+        Assert.Equal(ResearchExperimentOperationStatus.WorkspaceMismatch,
+            (await operations.UpdateMeasureAsync(WorkspaceId.Create(), store, experiment.Id, 0, expected, new("new", "2"))).Status);
+        Assert.Equal(ResearchExperimentOperationStatus.InvalidMeasure,
+            (await operations.UpdateMeasureAsync(workspace, store, experiment.Id, -1, expected, new("new", "2"))).Status);
+        Assert.Equal(ResearchExperimentOperationStatus.InvalidMeasure,
+            (await operations.UpdateMeasureAsync(workspace, store, experiment.Id, 0, expected, new(" ", "2"))).Status);
+        Assert.Equal(ResearchExperimentOperationStatus.InvalidMeasure,
+            (await operations.UpdateMeasureAsync(workspace, store, experiment.Id, 0, expected, new("new", " "))).Status);
+        var result = await operations.UpdateMeasureAsync(workspace, store, experiment.Id, 0, expected, new("latency", "4", null));
+        Assert.Equal(ResearchExperimentOperationStatus.Completed, result.Status);
+        Assert.Equal("4", result.Experiment!.Measures[0].Value);
+    }
+
+    [Fact]
     public async Task UpdatesOnlyTheQuestionAndRejectsWrongWorkspaceMissingInvalidAndCancelledRequests()
     {
         var workspace = WorkspaceId.Create();
@@ -170,6 +191,18 @@ public sealed class ResearchExperimentQuestionOperationsTests
                 throw new ArgumentException("Invalid source references", nameof(sourceReferences));
             Entry = updated!;
             return Task.FromResult(updated);
+        }
+        public Task<ResearchExperiment?> UpdateResearchExperimentMeasureAsync(string experimentId, int measureIndex,
+            IReadOnlyList<ResearchExperimentMeasure> expectedMeasures, ResearchExperimentMeasure measure,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (Entry.Id != experimentId || !Entry.Measures.SequenceEqual(expectedMeasures)) return Task.FromResult<ResearchExperiment?>(null);
+            var measures = Entry.Measures.ToArray(); measures[measureIndex] = measure;
+            if (!ResearchExperiment.TryRestore(Entry.Id, Entry.Kind, Entry.Question, Entry.Setup, Entry.SoftwareVersion,
+                    Entry.DataVersion, Entry.ReproductionSteps, Entry.SourceReferences, measures, out var updated))
+                throw new ArgumentException("Invalid measure", nameof(measure));
+            Entry = updated!; return Task.FromResult(updated);
         }
         public Task<ResearchExperiment?> GetResearchExperimentAsync(string experimentId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<ResearchExperiment>> ListResearchExperimentsAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();

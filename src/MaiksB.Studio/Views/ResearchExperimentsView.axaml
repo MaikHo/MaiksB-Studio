@@ -143,6 +143,28 @@
             </DataTemplate>
           </ItemsControl.ItemTemplate>
         </ItemsControl>
+        <TextBlock Text="{Binding Copy.EditMeasure}" FontWeight="Bold" />
+        <ComboBox x:Name="ResearchExperimentMeasureSelector" ItemsSource="{Binding MeasureChoices}"
+                  SelectedIndex="{Binding SelectedMeasureIndex, Mode=TwoWay}"
+                  AutomationProperties.Name="{Binding Copy.EditMeasure}">
+          <ComboBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:ResearchExperimentMeasureChoice">
+              <TextBlock Text="{Binding Label}" />
+            </DataTemplate>
+          </ComboBox.ItemTemplate>
+        </ComboBox>
+        <TextBlock Text="{Binding Copy.MeasureName}" />
+        <TextBox x:Name="ResearchExperimentMeasureNameDraft" Text="{Binding MeasureNameDraft, Mode=TwoWay}"
+                 AcceptsReturn="True" TextWrapping="Wrap" AutomationProperties.Name="{Binding Copy.MeasureName}" />
+        <TextBlock Text="{Binding Copy.MeasureValue}" />
+        <TextBox x:Name="ResearchExperimentMeasureValueDraft" Text="{Binding MeasureValueDraft, Mode=TwoWay}"
+                 AcceptsReturn="True" TextWrapping="Wrap" AutomationProperties.Name="{Binding Copy.MeasureValue}" />
+        <TextBlock Text="{Binding Copy.MeasureUnit}" />
+        <TextBox x:Name="ResearchExperimentMeasureUnitDraft" Text="{Binding MeasureUnitDraft, Mode=TwoWay}"
+                 AcceptsReturn="True" TextWrapping="Wrap" AutomationProperties.Name="{Binding Copy.MeasureUnit}" />
+        <Button x:Name="ResearchExperimentSaveMeasureButton" Content="{Binding Copy.SaveMeasure}"
+                Command="{Binding SaveMeasureCommand}" IsEnabled="{Binding CanSaveMeasure}" />
+        <TextBlock x:Name="ResearchExperimentMeasureStatus" Text="{Binding MeasureStatus}" TextWrapping="Wrap" />
         <TextBlock Text="{Binding Copy.Sources}" FontWeight="Bold" />
         <TextBlock Text="{Binding Copy.EditSourceReferences}" FontWeight="Bold" />
         <TextBlock x:Name="ResearchExperimentSourceReferencesEditNotice" Text="{Binding SourceReferencesEditNotice}" TextWrapping="Wrap" />
