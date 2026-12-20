@@ -102,11 +102,7 @@ public sealed class ResearchExperimentQuestionPersistenceTests
 
     private static string ReadStoredJson(string databasePath, string id)
     {
-        using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
-        {
-            DataSource = databasePath, Mode = SqliteOpenMode.ReadOnly
-        }.ToString());
-        connection.Open();
+        using var connection = SqliteTestConnectionFactory.Open(databasePath, SqliteOpenMode.ReadOnly);
         using var command = connection.CreateCommand();
         command.CommandText = "SELECT value FROM workspace_values WHERE key=$key;";
         command.Parameters.AddWithValue("$key", "research.experiment.v1:" + id);
@@ -115,11 +111,7 @@ public sealed class ResearchExperimentQuestionPersistenceTests
 
     private static void SetStoredJson(string databasePath, string id, string value)
     {
-        using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
-        {
-            DataSource = databasePath, Mode = SqliteOpenMode.ReadWrite
-        }.ToString());
-        connection.Open();
+        using var connection = SqliteTestConnectionFactory.Open(databasePath, SqliteOpenMode.ReadWrite);
         using var command = connection.CreateCommand();
         command.CommandText = "UPDATE workspace_values SET value=$value WHERE key=$key;";
         command.Parameters.AddWithValue("$key", "research.experiment.v1:" + id);
