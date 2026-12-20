@@ -26,5 +26,32 @@
     <TextBox x:Name="LearningPathsName" Text="{Binding Name, Mode=TwoWay}"
              Watermark="{Binding Copy.NamePlaceholder}" MaxLength="120" />
     <TextBlock x:Name="LearningPathsStatus" Text="{Binding Status}" TextWrapping="Wrap" />
+    <Border x:Name="LearningLessonsPanel" BorderThickness="1" BorderBrush="#808080" Padding="10" Margin="0,8,0,0">
+      <StackPanel Spacing="6">
+        <TextBlock Text="{Binding Copy.LessonsHeading}" FontSize="18" FontWeight="SemiBold" />
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <Button x:Name="LearningLessonsRefreshButton" Content="{Binding Copy.RefreshLessons}"
+                  Command="{Binding RefreshLessonsCommand}" IsEnabled="{Binding CanRefreshLessons}" />
+        </StackPanel>
+        <ListBox x:CompileBindings="False" x:Name="LearningLessonsList" ItemsSource="{Binding Lessons}"
+                 SelectedItem="{Binding SelectedLesson, Mode=TwoWay}" MinHeight="72" MaxHeight="160">
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="paths:WorkspaceLearningLesson">
+              <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+        <TextBlock x:Name="LearningLessonTitle" Text="{Binding SelectedLesson.Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
+        <TextBlock x:Name="LearningLessonText" Text="{Binding SelectedLessonContent}" TextWrapping="Wrap" />
+        <TextBlock x:Name="LearningLessonsStatus" Text="{Binding LessonStatus}" TextWrapping="Wrap" />
+        <TextBox x:Name="LearningLessonTitleInput" Text="{Binding LessonTitle, Mode=TwoWay}"
+                 Watermark="{Binding Copy.LessonTitlePlaceholder}" MaxLength="120" IsEnabled="{Binding CanRefreshLessons}" />
+        <TextBox x:Name="LearningLessonTextInput" Text="{Binding LessonText, Mode=TwoWay}"
+                 Watermark="{Binding Copy.LessonTextPlaceholder}" AcceptsReturn="True" TextWrapping="Wrap"
+                 MaxLength="4000" MinHeight="72" IsEnabled="{Binding CanRefreshLessons}" />
+        <Button x:Name="LearningLessonCreateButton" Content="{Binding Copy.CreateLesson}"
+                Command="{Binding CreateLessonCommand}" IsEnabled="{Binding CanCreateLesson}" />
+      </StackPanel>
+    </Border>
   </StackPanel>
 </UserControl>

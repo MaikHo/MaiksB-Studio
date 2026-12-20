@@ -14,48 +14,75 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
 {
     private readonly WorkspaceId _workspaceId;
     private readonly IWorkspaceLearningPathStore _store;
+    private readonly IWorkspaceLearningLessonStore? _lessonStore;
     private readonly LearningPathOperations _operations;
+    private readonly LearningLessonOperations _lessonOperations;
     private readonly SemaphoreSlim _operationGate = new(1, 1);
     private IUiDispatcher? _uiDispatcher;
     private UiLanguage _language;
     private WorkspaceLearningPath? _selectedPath;
+    private WorkspaceLearningLesson? _selectedLesson;
+    private string _lessonTitle = string.Empty;
+    private string _lessonText = string.Empty;
+    private LearningLessonsPresentationState _lessonStatus = LearningLessonsPresentationState.Unavailable;
     private string _name = string.Empty;
     private LearningPathsPresentationState _status = LearningPathsPresentationState.Loading;
     private bool _isActive;
     private bool _isBusy;
     private int _activation;
+    private int _lessonSelection;
+    private int _lessonCreateInFlight;
+    // Collapses any number of path changes while the serial operation gate is occupied into one current-path refresh.
+    private bool _lessonRefreshPending;
 
     /// <summary>Creates a panel bound to the supplied workspace identity and workspace-bound store.</summary>
     public LearningPathsViewModel(WorkspaceId workspaceId, IWorkspaceLearningPathStore store,
-        UiLanguage language = UiLanguage.Deutsch, LearningPathOperations? operations = null)
+        UiLanguage language = UiLanguage.Deutsch, LearningPathOperations? operations = null,
+        IWorkspaceLearningLessonStore? lessonStore = null, LearningLessonOperations? lessonOperations = null)
     {
         if (string.IsNullOrWhiteSpace(workspaceId.Value)) throw new ArgumentException("A workspace identity is required.", nameof(workspaceId));
         _workspaceId = workspaceId;
         _store = store ?? throw new ArgumentNullException(nameof(store));
+        _lessonStore = lessonStore;
         _operations = operations ?? new LearningPathOperations();
+        _lessonOperations = lessonOperations ?? new LearningLessonOperations();
         _language = language;
         RefreshCommand = ReactiveCommand.CreateFromTask(RunRefreshAsync, this.WhenAnyValue(owner => owner.CanRefresh));
         CreateCommand = ReactiveCommand.CreateFromTask(RunCreateAsync, this.WhenAnyValue(owner => owner.CanCreate));
         RenameCommand = ReactiveCommand.CreateFromTask(RunRenameAsync, this.WhenAnyValue(owner => owner.CanRename));
+        RefreshLessonsCommand = ReactiveCommand.CreateFromTask(RunRefreshLessonsAsync, this.WhenAnyValue(owner => owner.CanRefreshLessons));
+        CreateLessonCommand = ReactiveCommand.CreateFromTask(RunCreateLessonAsync, this.WhenAnyValue(owner => owner.CanCreateLesson));
 
         this.WhenActivated(disposables =>
         {
             _isActive = true;
             this.RaisePropertyChanged(nameof(IsActive));
             this.RaisePropertyChanged(nameof(CanCreate));
+            this.RaisePropertyChanged(nameof(CanRefresh));
             this.RaisePropertyChanged(nameof(CanRename));
+            this.RaisePropertyChanged(nameof(CanRefreshLessons));
+            this.RaisePropertyChanged(nameof(CanCreateLesson));
             var activation = Interlocked.Increment(ref _activation);
             SetStatus(LearningPathsPresentationState.Loading);
+            ClearLessonSelection();
             var lifetime = new CancellationTokenSource();
             Disposable.Create(() =>
             {
                 _isActive = false;
                 Interlocked.Increment(ref _activation);
+                Interlocked.Increment(ref _lessonSelection);
+                _lessonRefreshPending = false;
+                ClearLessonSelection();
+                SetLessonStatus(_lessonStore is null ? LearningLessonsPresentationState.Unavailable : LearningLessonsPresentationState.Inactive);
+                SetBusy(false);
                 lifetime.Cancel();
                 lifetime.Dispose();
                 this.RaisePropertyChanged(nameof(IsActive));
                 this.RaisePropertyChanged(nameof(CanCreate));
+                this.RaisePropertyChanged(nameof(CanRefresh));
                 this.RaisePropertyChanged(nameof(CanRename));
+                this.RaisePropertyChanged(nameof(CanRefreshLessons));
+                this.RaisePropertyChanged(nameof(CanCreateLesson));
             }).DisposeWith(disposables);
 
             // Each invocation is linked to this activation; deactivation cancels work and the generation guard
@@ -82,12 +109,18 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
     public ViewModelActivator Activator { get; } = new();
     /// <summary>Paths read from the captured workspace.</summary>
     public ObservableCollection<WorkspaceLearningPath> Paths { get; } = [];
+    /// <summary>Lessons belonging to the explicitly selected learning path.</summary>
+    public ObservableCollection<WorkspaceLearningLesson> Lessons { get; } = [];
     /// <summary>Reloads the bound workspace path list.</summary>
     public ReactiveCommand<Unit, LearningPathListResult> RefreshCommand { get; }
     /// <summary>Creates a path using the current name field.</summary>
     public ReactiveCommand<Unit, LearningPathWriteResult> CreateCommand { get; }
     /// <summary>Renames the selected path using the current name field.</summary>
     public ReactiveCommand<Unit, LearningPathWriteResult> RenameCommand { get; }
+    /// <summary>Reads lessons for the explicitly selected path.</summary>
+    public ReactiveCommand<Unit, LearningLessonListResult> RefreshLessonsCommand { get; }
+    /// <summary>Creates a lesson only after the user activates the separate create action.</summary>
+    public ReactiveCommand<Unit, LearningLessonWriteResult> CreateLessonCommand { get; }
     /// <summary>Localized labels and messages for the panel.</summary>
     public LearningPathsCopy Copy => LearningPathsCopy.For(_language);
     /// <summary>Whether the panel's activation is alive.</summary>
@@ -102,6 +135,61 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
     public bool CanCreate => CanRefresh && CanEdit && IsValidName(Name);
     /// <summary>Whether a selected path can be renamed to the current valid name.</summary>
     public bool CanRename => CanCreate && SelectedPath is not null;
+    /// <summary>Whether a lesson store is available for the captured workspace.</summary>
+    public bool CanUseLessons => _lessonStore is not null && CanEdit &&
+        string.Equals(_workspaceId.Value, _lessonStore.WorkspaceId, StringComparison.Ordinal);
+    /// <summary>Whether lessons can be refreshed for the selected path.</summary>
+    public bool CanRefreshLessons => CanRefresh && CanUseLessons && SelectedPath is not null;
+    /// <summary>Whether a valid lesson can be explicitly created for the selected path.</summary>
+    public bool CanCreateLesson => CanRefreshLessons && !IsBusy && IsValidLessonTitle(LessonTitle) && LessonText.Length <= WorkspaceLearningLesson.MaximumTextLength;
+    /// <summary>Safe lesson state message.</summary>
+    public string LessonStatus
+    {
+        get
+        {
+            if (CanUseLessons && SelectedPath is not null && (LessonTitle.Length > 0 || LessonText.Length > 0) &&
+                (!IsValidLessonTitle(LessonTitle) || LessonText.Length > WorkspaceLearningLesson.MaximumTextLength))
+                return Copy.InvalidLesson;
+            return _lessonStatus switch
+            {
+                LearningLessonsPresentationState.Unavailable => Copy.LessonsUnavailable,
+                LearningLessonsPresentationState.Inactive => Copy.LessonsInactive,
+                LearningLessonsPresentationState.Loading => Copy.LessonsLoading,
+                LearningLessonsPresentationState.Empty => Copy.LessonsEmpty,
+                LearningLessonsPresentationState.Ready => Copy.LessonsReady,
+                LearningLessonsPresentationState.Created => Copy.LessonCreated,
+                LearningLessonsPresentationState.Invalid => Copy.InvalidLesson,
+                LearningLessonsPresentationState.PathNotFound => Copy.LessonPathMissing,
+                LearningLessonsPresentationState.WorkspaceMismatch => Copy.WorkspaceMismatch,
+                _ => Copy.LessonUnexpectedFailure
+            };
+        }
+    }
+    /// <summary>Current user-authored title for the separate create action.</summary>
+    public string LessonTitle
+    {
+        get => _lessonTitle;
+        set { if (_lessonTitle == value) return; this.RaiseAndSetIfChanged(ref _lessonTitle, value ?? string.Empty); this.RaisePropertyChanged(nameof(CanCreateLesson)); this.RaisePropertyChanged(nameof(LessonStatus)); }
+    }
+    /// <summary>Optional literal text for the separate create action.</summary>
+    public string LessonText
+    {
+        get => _lessonText;
+        set { if (_lessonText == value) return; this.RaiseAndSetIfChanged(ref _lessonText, value ?? string.Empty); this.RaisePropertyChanged(nameof(CanCreateLesson)); this.RaisePropertyChanged(nameof(LessonStatus)); }
+    }
+    /// <summary>Read-only selected lesson.</summary>
+    public WorkspaceLearningLesson? SelectedLesson
+    {
+        get => _selectedLesson;
+        set
+        {
+            if (ReferenceEquals(_selectedLesson, value)) return;
+            this.RaiseAndSetIfChanged(ref _selectedLesson, value);
+            this.RaisePropertyChanged(nameof(SelectedLessonContent));
+        }
+    }
+    /// <summary>Displays lesson text literally, without parsing markup or commands.</summary>
+    public string SelectedLessonContent => SelectedLesson?.Text ?? Copy.LessonContentEmpty;
 
     /// <summary>Attaches the view-owned dispatcher before this panel is activated.</summary>
     internal void AttachDispatcher(IUiDispatcher dispatcher) =>
@@ -116,8 +204,146 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
             if (ReferenceEquals(_selectedPath, value)) return;
             this.RaiseAndSetIfChanged(ref _selectedPath, value);
             if (value is not null) Name = value.Name;
+            Interlocked.Increment(ref _lessonSelection);
+            ClearLessonSelection();
+            if (value is null)
+                SetLessonStatus(_lessonStore is null ? LearningLessonsPresentationState.Unavailable : LearningLessonsPresentationState.Inactive);
+            else if (_lessonStore is null)
+                SetLessonStatus(LearningLessonsPresentationState.Unavailable);
+            else if (!CanUseLessons)
+                SetLessonStatus(LearningLessonsPresentationState.WorkspaceMismatch);
+            else if (IsActive)
+            {
+                SetLessonStatus(LearningLessonsPresentationState.Loading);
+                RequestLessonRefresh();
+            }
+            this.RaisePropertyChanged(nameof(CanRefreshLessons));
+            this.RaisePropertyChanged(nameof(CanCreateLesson));
             this.RaisePropertyChanged(nameof(CanRename));
         }
+    }
+
+    private async Task<LearningLessonListResult> RunRefreshLessonsAsync(CancellationToken commandToken)
+    {
+        var generation = Volatile.Read(ref _activation);
+        var selection = Volatile.Read(ref _lessonSelection);
+        var pathId = SelectedPath?.Id;
+        if (_lessonStore is null || pathId is null || !CanUseLessons)
+            return new LearningLessonListResult(_lessonStore is null || pathId is null ? LearningLessonOperationStatus.NotFound : LearningLessonOperationStatus.WorkspaceMismatch, []);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(commandToken, ActiveToken);
+        try
+        {
+            return await RunExclusiveAsync(async token =>
+            {
+                var result = await _lessonOperations.ListAsync(_workspaceId, _lessonStore, pathId, token).ConfigureAwait(false);
+                await DispatchToUiAsync(() =>
+                {
+                    if (!IsCurrentLessonSelection(generation, selection, pathId)) return;
+                    if (result.Status == LearningLessonOperationStatus.Completed)
+                    {
+                        Lessons.Clear(); foreach (var lesson in result.Lessons) Lessons.Add(lesson);
+                        SelectedLesson = null;
+                        SetLessonStatus(Lessons.Count == 0 ? LearningLessonsPresentationState.Empty : LearningLessonsPresentationState.Ready);
+                    }
+                    else SetLessonStatus(result.Status == LearningLessonOperationStatus.WorkspaceMismatch ? LearningLessonsPresentationState.WorkspaceMismatch : LearningLessonsPresentationState.PathNotFound);
+                }).ConfigureAwait(false);
+                return result;
+            }, linked.Token, generation).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (linked.IsCancellationRequested) { return new LearningLessonListResult(LearningLessonOperationStatus.NotFound, []); }
+        catch (Exception)
+        {
+            await ReportLessonFailureAsync(generation, selection, pathId).ConfigureAwait(false);
+            return new LearningLessonListResult(LearningLessonOperationStatus.NotFound, []);
+        }
+    }
+
+    private async Task<LearningLessonWriteResult> RunCreateLessonAsync(CancellationToken commandToken)
+    {
+        if (Interlocked.CompareExchange(ref _lessonCreateInFlight, 1, 0) != 0)
+            return new LearningLessonWriteResult(LearningLessonOperationStatus.NotFound, null);
+        try
+        {
+            var generation = Volatile.Read(ref _activation);
+            var selection = Volatile.Read(ref _lessonSelection);
+            var pathId = SelectedPath?.Id;
+            var title = LessonTitle;
+            var text = LessonText;
+            if (_lessonStore is null || pathId is null || !CanUseLessons)
+                return new LearningLessonWriteResult(_lessonStore is null || pathId is null ? LearningLessonOperationStatus.NotFound : LearningLessonOperationStatus.WorkspaceMismatch, null);
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(commandToken, ActiveToken);
+            try
+            {
+                return await RunExclusiveAsync(async token =>
+                {
+                    var result = await _lessonOperations.CreateAsync(_workspaceId, _lessonStore, pathId, title, text, token).ConfigureAwait(false);
+                    await DispatchToUiAsync(() =>
+                    {
+                        if (!IsCurrentLessonSelection(generation, selection, pathId)) return;
+                        if (result.Status == LearningLessonOperationStatus.Completed && result.Lesson is not null)
+                        {
+                            Lessons.Add(result.Lesson);
+                            SelectedLesson = result.Lesson;
+                            LessonTitle = string.Empty;
+                            LessonText = string.Empty;
+                            SetLessonStatus(LearningLessonsPresentationState.Created);
+                        }
+                        else SetLessonStatus(result.Status switch
+                        {
+                            LearningLessonOperationStatus.InvalidLesson => LearningLessonsPresentationState.Invalid,
+                            LearningLessonOperationStatus.PathNotFound => LearningLessonsPresentationState.PathNotFound,
+                            LearningLessonOperationStatus.WorkspaceMismatch => LearningLessonsPresentationState.WorkspaceMismatch,
+                            _ => LearningLessonsPresentationState.UnexpectedFailure
+                        });
+                    }).ConfigureAwait(false);
+                    return result;
+                }, linked.Token, generation).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (linked.IsCancellationRequested) { return new LearningLessonWriteResult(LearningLessonOperationStatus.NotFound, null); }
+            catch (Exception)
+            {
+                await ReportLessonFailureAsync(generation, selection, pathId).ConfigureAwait(false);
+                return new LearningLessonWriteResult(LearningLessonOperationStatus.NotFound, null);
+            }
+        }
+        finally { Volatile.Write(ref _lessonCreateInFlight, 0); }
+    }
+
+    private async Task ReportLessonFailureAsync(int generation, int selection, string pathId)
+    {
+        try { await DispatchToUiAsync(() => { if (IsCurrentLessonSelection(generation, selection, pathId)) SetLessonStatus(LearningLessonsPresentationState.UnexpectedFailure); }).ConfigureAwait(false); }
+        catch (Exception) { }
+    }
+
+    private bool IsCurrentLessonSelection(int generation, int selection, string pathId) =>
+        IsCurrent(generation) && selection == Volatile.Read(ref _lessonSelection) && SelectedPath?.Id == pathId;
+
+    private void ClearLessonSelection()
+    {
+        Lessons.Clear();
+        SelectedLesson = null;
+        LessonTitle = string.Empty;
+        LessonText = string.Empty;
+    }
+
+    private void RequestLessonRefresh()
+    {
+        var pathId = SelectedPath?.Id;
+        if (!IsActive || pathId is null) return;
+        if (IsBusy)
+        {
+            _lessonRefreshPending = true;
+            return;
+        }
+        _lessonRefreshPending = false;
+        RefreshLessonsCommand.Execute(Unit.Default).Subscribe();
+    }
+
+    private void SetLessonStatus(LearningLessonsPresentationState state)
+    {
+        if (_lessonStatus == state) return;
+        _lessonStatus = state;
+        this.RaisePropertyChanged(nameof(LessonStatus));
     }
 
     /// <summary>Current name editor value.</summary>
@@ -160,6 +386,8 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
             this.RaiseAndSetIfChanged(ref _language, value);
             this.RaisePropertyChanged(nameof(Copy));
             this.RaisePropertyChanged(nameof(Status));
+            this.RaisePropertyChanged(nameof(LessonStatus));
+            this.RaisePropertyChanged(nameof(SelectedLessonContent));
         }
     }
 
@@ -177,7 +405,7 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
                     if (IsCurrent(generation)) ApplyList(result, generation);
                 }).ConfigureAwait(false);
                 return result;
-            }, linked.Token).ConfigureAwait(false);
+            }, linked.Token, generation).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (linked.IsCancellationRequested)
         {
@@ -207,7 +435,7 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
                     if (IsCurrent(generation)) ApplyWrite(result, generation, created: true);
                 }).ConfigureAwait(false);
                 return result;
-            }, linked.Token).ConfigureAwait(false);
+            }, linked.Token, generation).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (linked.IsCancellationRequested)
         {
@@ -237,7 +465,7 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
                     if (IsCurrent(generation)) ApplyWrite(result, generation, created: false);
                 }).ConfigureAwait(false);
                 return result;
-            }, linked.Token).ConfigureAwait(false);
+            }, linked.Token, generation).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (linked.IsCancellationRequested)
         {
@@ -265,7 +493,7 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
         }
     }
 
-    private async Task<T> RunExclusiveAsync<T>(Func<CancellationToken, Task<T>> operation, CancellationToken cancellationToken)
+    private async Task<T> RunExclusiveAsync<T>(Func<CancellationToken, Task<T>> operation, CancellationToken cancellationToken, int? generation = null)
     {
         await _operationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -275,7 +503,7 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
         }
         finally
         {
-            try { await DispatchToUiAsync(() => SetBusy(false)).ConfigureAwait(false); }
+            try { await DispatchToUiAsync(() => { if (generation is null || IsCurrent(generation.Value)) SetBusy(false); }).ConfigureAwait(false); }
             finally { _operationGate.Release(); }
         }
     }
@@ -340,9 +568,17 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
         this.RaisePropertyChanged(nameof(CanRefresh));
         this.RaisePropertyChanged(nameof(CanCreate));
         this.RaisePropertyChanged(nameof(CanRename));
+        this.RaisePropertyChanged(nameof(CanRefreshLessons));
+        this.RaisePropertyChanged(nameof(CanCreateLesson));
+        if (!isBusy && _lessonRefreshPending)
+        {
+            _lessonRefreshPending = false;
+            RequestLessonRefresh();
+        }
     }
 
     private static bool IsValidName(string? name) => !string.IsNullOrWhiteSpace(name) && name.Trim().Length <= WorkspaceLearningPath.MaximumNameLength;
+    private static bool IsValidLessonTitle(string? title) => !string.IsNullOrWhiteSpace(title) && title.Trim().Length <= WorkspaceLearningLesson.MaximumTitleLength;
 }
 
 internal enum LearningPathsPresentationState
@@ -356,4 +592,9 @@ internal enum LearningPathsPresentationState
     WorkspaceMismatch,
     Unavailable,
     UnexpectedFailure
+}
+
+internal enum LearningLessonsPresentationState
+{
+    Unavailable, Inactive, Loading, Empty, Ready, Created, Invalid, PathNotFound, WorkspaceMismatch, UnexpectedFailure
 }
