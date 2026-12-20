@@ -81,11 +81,64 @@ public sealed class LearningLessonOperationsTests
         Assert.Equal("New title", result.Lesson.Title);
     }
 
+    [Fact]
+    public async Task UpdateTextUsesLessonRulesAndPreservesIdentityAndCurrentTitle()
+    {
+        var workspaceId = WorkspaceId.Create();
+        var otherId = WorkspaceId.Create();
+        var store = new MemoryLessonStore(workspaceId.Value);
+        var pathId = WorkspaceLearningPath.Create("path").Id;
+        var otherPathId = WorkspaceLearningPath.Create("other").Id;
+        store.Paths.UnionWith([pathId, otherPathId]);
+        var original = WorkspaceLearningLesson.Create(pathId, "Original title", "old text");
+        store.Lessons.Add(original);
+        var operations = new LearningLessonOperations();
+
+        Assert.Equal(LearningLessonOperationStatus.WorkspaceMismatch,
+            (await operations.UpdateTextAsync(otherId, store, pathId, original.Id, "No write")).Status);
+        Assert.Equal(LearningLessonOperationStatus.ParentMismatch,
+            (await operations.UpdateTextAsync(workspaceId, store, otherPathId, original.Id, "No write")).Status);
+        Assert.Equal(LearningLessonOperationStatus.NotFound,
+            (await operations.UpdateTextAsync(workspaceId, store, pathId, Guid.NewGuid().ToString("N"), "No write")).Status);
+        Assert.Equal(LearningLessonOperationStatus.InvalidLesson,
+            (await operations.UpdateTextAsync(workspaceId, store, pathId, original.Id,
+                new string('x', WorkspaceLearningLesson.MaximumTextLength + 1))).Status);
+
+        var changed = await operations.UpdateTextAsync(workspaceId, store, pathId, original.Id, "  new text  ");
+        Assert.Equal(LearningLessonOperationStatus.Completed, changed.Status);
+        Assert.Equal("new text", changed.Lesson!.Text);
+        Assert.Equal(original.Id, changed.Lesson.Id);
+        Assert.Equal(original.PathId, changed.Lesson.PathId);
+        Assert.Equal(original.Title, changed.Lesson.Title);
+        Assert.Equal(original.CreatedAtUtc, changed.Lesson.CreatedAtUtc);
+
+        var emptied = await operations.UpdateTextAsync(workspaceId, store, pathId, original.Id, "   ");
+        Assert.Null(emptied.Lesson!.Text);
+        var nulled = await operations.UpdateTextAsync(workspaceId, store, pathId, original.Id, null);
+        Assert.Null(nulled.Lesson!.Text);
+        var bounded = await operations.UpdateTextAsync(workspaceId, store, pathId, original.Id,
+            new string('x', WorkspaceLearningLesson.MaximumTextLength));
+        Assert.Equal(WorkspaceLearningLesson.MaximumTextLength, bounded.Lesson!.Text!.Length);
+        Assert.Equal(LearningLessonOperationStatus.InvalidLesson,
+            (await operations.UpdateTextAsync(workspaceId, store, pathId, original.Id,
+                new string('x', WorkspaceLearningLesson.MaximumTextLength + 1))).Status);
+
+        store.BeforeTextPatch = () =>
+        {
+            var current = Assert.Single(store.Lessons);
+            store.Lessons[0] = current.WithTitle("Renamed after core read");
+        };
+        var raced = await operations.UpdateTextAsync(workspaceId, store, pathId, original.Id, "after rename");
+        Assert.Equal("Renamed after core read", raced.Lesson!.Title);
+        Assert.Equal("after rename", raced.Lesson.Text);
+    }
+
     private sealed class MemoryLessonStore(string workspaceId) : IWorkspaceLearningLessonStore
     {
         public string WorkspaceId => workspaceId;
         public List<WorkspaceLearningLesson> Lessons { get; } = [];
         public HashSet<string> Paths { get; } = [];
+        public Action? BeforeTextPatch { get; set; }
 
         public Task CreateLessonAsync(WorkspaceLearningLesson lesson, CancellationToken cancellationToken = default)
         {
@@ -104,6 +157,19 @@ public sealed class LearningLessonOperationsTests
             var index = Lessons.FindIndex(item => item.Id == lessonId && item.PathId == pathId);
             if (index < 0) return Task.FromResult<WorkspaceLearningLesson?>(null);
             Lessons[index] = Lessons[index].WithTitle(title);
+            return Task.FromResult<WorkspaceLearningLesson?>(Lessons[index]);
+        }
+
+        public Task<WorkspaceLearningLesson?> UpdateLessonTextAsync(string pathId, string lessonId, string? text,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            BeforeTextPatch?.Invoke();
+            BeforeTextPatch = null;
+            if (!Paths.Contains(pathId)) throw new LearningPathNotFoundException();
+            var index = Lessons.FindIndex(item => item.Id == lessonId && item.PathId == pathId);
+            if (index < 0) return Task.FromResult<WorkspaceLearningLesson?>(null);
+            Lessons[index] = Lessons[index].WithText(text);
             return Task.FromResult<WorkspaceLearningLesson?>(Lessons[index]);
         }
 

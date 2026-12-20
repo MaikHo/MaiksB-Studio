@@ -94,6 +94,94 @@ public sealed class LearningLessonPersistenceTests
 
     [Fact]
     [Trait("Suite", "Integration")]
+    public async Task TextPatchPreservesCurrentFieldsValidatesScopeAndSurvivesReopen()
+    {
+        var root = NewRoot();
+        try
+        {
+            var workspaceId = WorkspaceId.Create();
+            var otherWorkspaceId = WorkspaceId.Create();
+            var store = await WorkspaceStore.OpenAsync(root, workspaceId);
+            var otherStore = await WorkspaceStore.OpenAsync(root, otherWorkspaceId);
+            var lessons = (IWorkspaceLearningLessonStore)store;
+            var otherLessons = (IWorkspaceLearningLessonStore)otherStore;
+            var path = WorkspaceLearningPath.Create("Parent");
+            var otherPath = WorkspaceLearningPath.Create("Other parent");
+            await store.CreateLearningPathAsync(path);
+            await store.CreateLearningPathAsync(otherPath);
+            await otherStore.CreateLearningPathAsync(path);
+            var operations = new LearningLessonOperations();
+            var created = Assert.IsType<WorkspaceLearningLesson>((await operations.CreateAsync(workspaceId,
+                lessons, path.Id, "Original title", "old text")).Lesson);
+            var originalJson = ReadLessonJson(store.WorkspaceFilePath, created.Id);
+
+            Assert.Equal(LearningLessonOperationStatus.WorkspaceMismatch,
+                (await operations.UpdateTextAsync(otherWorkspaceId, lessons, path.Id, created.Id, "blocked")).Status);
+            Assert.Equal(LearningLessonOperationStatus.ParentMismatch,
+                (await operations.UpdateTextAsync(workspaceId, lessons, otherPath.Id, created.Id, "blocked")).Status);
+            Assert.Equal(LearningLessonOperationStatus.NotFound,
+                (await operations.UpdateTextAsync(workspaceId, lessons, path.Id, Guid.NewGuid().ToString("N"), "blocked")).Status);
+            Assert.Equal(originalJson, ReadLessonJson(store.WorkspaceFilePath, created.Id));
+            using (var cancelled = new CancellationTokenSource())
+            {
+                cancelled.Cancel();
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                    operations.UpdateTextAsync(workspaceId, lessons, path.Id, created.Id, "blocked", cancelled.Token));
+            }
+            Assert.Equal(originalJson, ReadLessonJson(store.WorkspaceFilePath, created.Id));
+
+            var renamed = await lessons.UpdateLessonTitleAsync(path.Id, created.Id, "Current stored title");
+            Assert.Equal("Current stored title", renamed!.Title);
+            const long currentTicks = 638500000000000000;
+            SetLessonTimestamp(store.WorkspaceFilePath, created.Id, currentTicks);
+            var withCurrentFields = await lessons.GetLessonAsync(created.Id);
+            Assert.NotNull(withCurrentFields);
+
+            Assert.Equal(LearningLessonOperationStatus.InvalidLesson,
+                (await operations.UpdateTextAsync(workspaceId, lessons, path.Id, created.Id,
+                    new string('x', WorkspaceLearningLesson.MaximumTextLength + 1))).Status);
+            Assert.Equal(withCurrentFields, await lessons.GetLessonAsync(created.Id));
+
+            var updated = await operations.UpdateTextAsync(workspaceId, lessons, path.Id, created.Id, "  replacement  ");
+            Assert.Equal(LearningLessonOperationStatus.Completed, updated.Status);
+            Assert.Equal("replacement", updated.Lesson!.Text);
+            Assert.Equal("Current stored title", updated.Lesson.Title);
+            Assert.Equal(created.Id, updated.Lesson.Id);
+            Assert.Equal(path.Id, updated.Lesson.PathId);
+            Assert.Equal(new DateTimeOffset(currentTicks, TimeSpan.Zero), updated.Lesson.CreatedAtUtc);
+
+            var empty = await operations.UpdateTextAsync(workspaceId, lessons, path.Id, created.Id, string.Empty);
+            Assert.Null(empty.Lesson!.Text);
+            var bounded = await operations.UpdateTextAsync(workspaceId, lessons, path.Id, created.Id,
+                new string('x', WorkspaceLearningLesson.MaximumTextLength));
+            Assert.Equal(WorkspaceLearningLesson.MaximumTextLength, bounded.Lesson!.Text!.Length);
+            Assert.Equal(LearningLessonOperationStatus.InvalidLesson,
+                (await operations.UpdateTextAsync(workspaceId, lessons, path.Id, created.Id,
+                    new string('x', WorkspaceLearningLesson.MaximumTextLength + 1))).Status);
+
+            await Assert.ThrowsAsync<LearningPathNotFoundException>(async () =>
+                await lessons.UpdateLessonTextAsync(Guid.NewGuid().ToString("N"), created.Id, "blocked"));
+
+            var foreign = WorkspaceLearningLesson.Create(path.Id, "Separate workspace", "foreign body");
+            await otherLessons.CreateLessonAsync(foreign);
+            Assert.Equal("foreign body", (await otherLessons.GetLessonAsync(foreign.Id))!.Text);
+
+            store = await WorkspaceStore.OpenAsync(root, workspaceId);
+            lessons = (IWorkspaceLearningLessonStore)store;
+            var reopened = await lessons.GetLessonAsync(created.Id);
+            Assert.Equal(bounded.Lesson, reopened);
+            Assert.Equal(8, ReadSchemaVersion(store.WorkspaceFilePath));
+
+            SetLessonJson(store.WorkspaceFilePath, created.Id, "{");
+            await Assert.ThrowsAsync<WorkspaceDatabaseException>(() =>
+                operations.UpdateTextAsync(workspaceId, lessons, path.Id, created.Id, "must not overwrite"));
+            Assert.Equal("{", ReadLessonJson(store.WorkspaceFilePath, created.Id));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
+    [Trait("Suite", "Integration")]
     public async Task LessonsPersistPerWorkspaceAndPathAndAreIncludedPassivelyInSnapshot()
     {
         var root = NewRoot();
