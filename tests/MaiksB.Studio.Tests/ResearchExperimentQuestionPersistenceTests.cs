@@ -27,6 +27,7 @@ public sealed class ResearchExperimentQuestionPersistenceTests
             await capability.CreateResearchExperimentAsync(other);
             var otherJson = ReadStoredJson(store.WorkspaceFilePath, other.Id);
             var targetWithExtension = JsonNode.Parse(ReadStoredJson(store.WorkspaceFilePath, target.Id))!.AsObject();
+            targetWithExtension["CreatedAtUtcTicks"] = 638702352000000000L;
             targetWithExtension["FutureField"] = new JsonObject
             {
                 ["opaque"] = "keep-this-value",
@@ -152,6 +153,7 @@ public sealed class ResearchExperimentQuestionPersistenceTests
             var afterSourcesStore = await WorkspaceStore.OpenAsync(root, workspaceId);
             var reopenedSources = Assert.IsType<ResearchExperiment>(await afterSourcesStore.GetResearchExperimentAsync(target.Id));
             Assert.Equal(target.Id, reopenedSources.Id);
+            Assert.Equal(638702352000000000L, JsonNode.Parse(ReadStoredJson(afterSourcesStore.WorkspaceFilePath, target.Id))!["CreatedAtUtcTicks"]!.GetValue<long>());
             Assert.Equal(["repeat source", "second source", "repeat source"], reopenedSources.SourceReferences);
             Assert.True(JsonNode.DeepEquals(expected, JsonNode.Parse(ReadStoredJson(afterSourcesStore.WorkspaceFilePath, target.Id))));
             Assert.Equal(otherJson, ReadStoredJson(afterSourcesStore.WorkspaceFilePath, other.Id));
