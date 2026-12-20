@@ -227,6 +227,230 @@ public sealed class LearningLessonsPanelHeadlessTests
 
     [AvaloniaFact]
     [Trait("Suite", "Headless")]
+    public async Task TextEditorLoadsSavedTextAndWritesOnlyThroughExplicitSaveIncludingEmptyText()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var root = Path.Combine(Path.GetTempPath(), "maiksb-learning-lesson-text-edit-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var id = WorkspaceId.Create();
+            var session = await WorkspaceStore.OpenAsync(root, id);
+            var paths = (IWorkspaceLearningPathStore)session;
+            var path = WorkspaceLearningPath.Create("Text path");
+            await paths.CreateLearningPathAsync(path);
+            var lessons = new RecordingLessonStore((IWorkspaceLearningLessonStore)session);
+            var original = WorkspaceLearningLesson.Create(path.Id, "Keep title", "saved first line\nsaved second line");
+            await lessons.Inner.CreateLessonAsync(original);
+            var vm = new LearningPathsViewModel(id, paths, UiLanguage.English, lessonStore: lessons);
+            var view = new LearningPathsView { DataContext = vm };
+            var window = new Window { Content = view };
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            await WaitForAsync(() => vm.Paths.Count == 1);
+            view.FindControl<ListBox>("LearningPathsList")!.SelectedItem = vm.Paths.Single();
+            Dispatcher.UIThread.RunJobs();
+            await WaitForAsync(() => vm.Lessons.Count == 1);
+            var list = view.FindControl<ListBox>("LearningLessonsList")!;
+            var editor = view.FindControl<TextBox>("LearningSelectedLessonTextInput")!;
+            var save = view.FindControl<Button>("LearningLessonTextSaveButton")!;
+            var status = view.FindControl<TextBlock>("LearningLessonTextSaveStatus")!;
+            list.SelectedItem = vm.Lessons.Single();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(original.Text, editor.Text);
+            Assert.True(editor.AcceptsReturn);
+            Assert.Equal(WorkspaceLearningLesson.MaximumTextLength, editor.MaxLength);
+            Assert.True(save.IsEnabled);
+            Assert.Equal("Save text", save.Content);
+            Assert.Equal(0, lessons.TextUpdateCalls);
+
+            editor.Text = "updated first line\nupdated second line";
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(0, lessons.TextUpdateCalls);
+            Assert.Equal(original.Text, (await lessons.Inner.GetLessonAsync(original.Id))!.Text);
+            await ExecuteAsync((ReactiveCommand<Unit, LearningLessonWriteResult>)save.Command!);
+            Assert.Equal(1, lessons.TextUpdateCalls);
+            Assert.Equal(path.Id, lessons.LastTextPathId);
+            Assert.Equal(original.Id, lessons.LastTextLessonId);
+            var saved = (await lessons.Inner.GetLessonAsync(original.Id))!;
+            Assert.Equal("updated first line\nupdated second line", saved.Text);
+            Assert.Equal("Keep title", saved.Title);
+            Assert.Equal(vm.Copy.LessonTextSaved, status.Text);
+            await WaitForAsync(() => !vm.IsBusy);
+
+            list.SelectedItem = null;
+            Dispatcher.UIThread.RunJobs();
+            list.SelectedItem = vm.Lessons.Single();
+            Dispatcher.UIThread.RunJobs();
+            await WaitForAsync(() => vm.SelectedLesson is not null);
+            editor.Text = string.Empty;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(string.Empty, vm.SelectedLessonText);
+            Assert.True(vm.CanSaveSelectedLessonText, $"active={vm.IsActive}; busy={vm.IsBusy}; path={vm.SelectedPath?.Id}; lesson={vm.SelectedLesson?.Id}; canUse={vm.CanUseLessons}; canEdit={vm.CanEditSelectedLessonText}");
+            vm.Language = UiLanguage.Deutsch;
+            Assert.Equal("Text speichern", save.Content);
+            Assert.True(save.IsEnabled);
+            Assert.Equal(1, lessons.TextUpdateCalls);
+            await ExecuteAsync((ReactiveCommand<Unit, LearningLessonWriteResult>)save.Command!);
+            Assert.Equal(2, lessons.TextUpdateCalls);
+            Assert.Null((await lessons.Inner.GetLessonAsync(original.Id))!.Text);
+            Assert.Equal("Keep title", (await lessons.Inner.GetLessonAsync(original.Id))!.Title);
+            Assert.Equal("Lektionstext gespeichert.", status.Text);
+            vm.SelectedLessonText = new string('x', WorkspaceLearningLesson.MaximumTextLength + 1);
+            Assert.False(vm.CanSaveSelectedLessonText);
+            Assert.False(save.IsEnabled);
+            Assert.Equal(2, lessons.TextUpdateCalls);
+            window.Close();
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task MismatchedWorkspaceBlocksExplicitTextSave()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var root = Path.Combine(Path.GetTempPath(), "maiksb-learning-lesson-text-scope-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var id = WorkspaceId.Create();
+            var session = await WorkspaceStore.OpenAsync(root, id);
+            var paths = (IWorkspaceLearningPathStore)session;
+            var path = WorkspaceLearningPath.Create("Bound path");
+            await paths.CreateLearningPathAsync(path);
+            var lessons = new RecordingLessonStore((IWorkspaceLearningLessonStore)session) { WorkspaceIdOverride = WorkspaceId.Create().Value };
+            var seed = WorkspaceLearningLesson.Create(path.Id, "Existing title", "unchanged");
+            await lessons.Inner.CreateLessonAsync(seed);
+            var vm = new LearningPathsViewModel(id, paths, UiLanguage.English, lessonStore: lessons);
+            var view = new LearningPathsView { DataContext = vm };
+            var window = new Window { Content = view };
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            await WaitForAsync(() => vm.Paths.Count == 1);
+            view.FindControl<ListBox>("LearningPathsList")!.SelectedItem = vm.Paths.Single();
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(vm.CanUseLessons);
+            vm.SelectedLesson = seed;
+            Assert.False(view.FindControl<TextBox>("LearningSelectedLessonTextInput")!.IsEnabled);
+            Assert.False(view.FindControl<Button>("LearningLessonTextSaveButton")!.IsEnabled);
+            Assert.Equal(0, lessons.TextUpdateCalls);
+            Assert.Equal("unchanged", (await lessons.Inner.GetLessonAsync(seed.Id))!.Text);
+            window.Close();
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task DelayedTextSaveUpdatesOnlyOriginalRowAfterAnotherSamePathLessonIsSelected()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var root = Path.Combine(Path.GetTempPath(), "maiksb-learning-lesson-text-selection-race-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var id = WorkspaceId.Create();
+            var session = await WorkspaceStore.OpenAsync(root, id);
+            var paths = (IWorkspaceLearningPathStore)session;
+            var path = WorkspaceLearningPath.Create("Shared path");
+            await paths.CreateLearningPathAsync(path);
+            var lessons = new RecordingLessonStore((IWorkspaceLearningLessonStore)session) { DelayTextUpdate = true };
+            var first = WorkspaceLearningLesson.Create(path.Id, "Lesson A", "body A");
+            var second = WorkspaceLearningLesson.Create(path.Id, "Lesson B", "body B");
+            await lessons.Inner.CreateLessonAsync(first);
+            await lessons.Inner.CreateLessonAsync(second);
+            var vm = new LearningPathsViewModel(id, paths, UiLanguage.English, lessonStore: lessons);
+            var view = new LearningPathsView { DataContext = vm };
+            var window = new Window { Content = view };
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            await WaitForAsync(() => vm.Paths.Count == 1);
+            view.FindControl<ListBox>("LearningPathsList")!.SelectedItem = vm.Paths.Single();
+            Dispatcher.UIThread.RunJobs();
+            await WaitForAsync(() => vm.Lessons.Count == 2);
+            var lessonList = view.FindControl<ListBox>("LearningLessonsList")!;
+            var editor = view.FindControl<TextBox>("LearningSelectedLessonTextInput")!;
+            var status = view.FindControl<TextBlock>("LearningLessonTextSaveStatus")!;
+            lessonList.SelectedItem = vm.Lessons.Single(lesson => lesson.Id == first.Id);
+            editor.Text = "saved A body";
+            Dispatcher.UIThread.RunJobs();
+            var execution = vm.SaveLessonTextCommand.Execute().ToTask();
+            await lessons.TextUpdateStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            lessonList.SelectedItem = vm.Lessons.Single(lesson => lesson.Id == second.Id);
+            editor.Text = "Unsaved B draft";
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(string.Empty, vm.LessonTextSaveStatus);
+            lessons.ReleaseTextUpdate.TrySetResult();
+            var result = await execution.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(LearningLessonOperationStatus.Completed, result.Status);
+            Assert.Equal("saved A body", vm.Lessons.Single(lesson => lesson.Id == first.Id).Text);
+            Assert.Equal("body B", vm.Lessons.Single(lesson => lesson.Id == second.Id).Text);
+            Assert.Equal(second.Id, vm.SelectedLesson!.Id);
+            Assert.Equal("Unsaved B draft", editor.Text);
+            Assert.Equal(string.Empty, status.Text);
+            Assert.Equal("Lesson A", vm.Lessons.Single(lesson => lesson.Id == first.Id).Title);
+            window.Close();
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task DelayedTextSaveCannotPublishAfterPanelReactivation()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var root = Path.Combine(Path.GetTempPath(), "maiksb-learning-lesson-text-reactivate-race-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var id = WorkspaceId.Create();
+            var session = await WorkspaceStore.OpenAsync(root, id);
+            var paths = (IWorkspaceLearningPathStore)session;
+            var path = WorkspaceLearningPath.Create("Path");
+            await paths.CreateLearningPathAsync(path);
+            var lessons = new RecordingLessonStore((IWorkspaceLearningLessonStore)session) { DelayTextUpdate = true };
+            var seed = WorkspaceLearningLesson.Create(path.Id, "Lesson", "persisted body");
+            await lessons.Inner.CreateLessonAsync(seed);
+            var vm = new LearningPathsViewModel(id, paths, UiLanguage.English, lessonStore: lessons);
+            var firstView = new LearningPathsView { DataContext = vm };
+            var firstWindow = new Window { Content = firstView };
+            firstWindow.Show();
+            Dispatcher.UIThread.RunJobs();
+            await WaitForAsync(() => vm.Paths.Count == 1);
+            firstView.FindControl<ListBox>("LearningPathsList")!.SelectedItem = vm.Paths.Single();
+            Dispatcher.UIThread.RunJobs();
+            await WaitForAsync(() => vm.Lessons.Count == 1);
+            firstView.FindControl<ListBox>("LearningLessonsList")!.SelectedItem = vm.Lessons.Single();
+            firstView.FindControl<TextBox>("LearningSelectedLessonTextInput")!.Text = "late saved body";
+            Dispatcher.UIThread.RunJobs();
+            var execution = vm.SaveLessonTextCommand.Execute().ToTask();
+            await lessons.TextUpdateStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            firstWindow.Close();
+
+            var reopenedView = new LearningPathsView { DataContext = vm };
+            var reopenedWindow = new Window { Content = reopenedView };
+            reopenedWindow.Show();
+            Dispatcher.UIThread.RunJobs();
+            await WaitForAsync(() => vm.IsActive);
+            lessons.ReleaseTextUpdate.TrySetResult();
+            await execution.WaitAsync(TimeSpan.FromSeconds(5));
+            await WaitForAsync(() => vm.Paths.Count == 1 && vm.Lessons.Count == 1);
+            reopenedView.FindControl<ListBox>("LearningPathsList")!.SelectedItem = vm.Paths.Single();
+            Dispatcher.UIThread.RunJobs();
+            await WaitForAsync(() => vm.Lessons.Count == 1);
+            reopenedView.FindControl<ListBox>("LearningLessonsList")!.SelectedItem = vm.Lessons.Single();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("late saved body", reopenedView.FindControl<TextBox>("LearningSelectedLessonTextInput")!.Text);
+            Assert.Equal(string.Empty, reopenedView.FindControl<TextBlock>("LearningLessonTextSaveStatus")!.Text);
+            Assert.Equal(1, lessons.TextUpdateCalls);
+            reopenedWindow.Close();
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
     public async Task DelayedRenameCannotPublishIntoAChangedLessonSelection()
     {
         WorkspaceWindowSmokeTests.SetupHeadless();
@@ -618,13 +842,17 @@ public sealed class LearningLessonsPanelHeadlessTests
         public string WorkspaceId => WorkspaceIdOverride ?? _inner.WorkspaceId;
         public int CreateCalls { get; set; }
         public int RenameCalls { get; private set; }
+        public int TextUpdateCalls { get; private set; }
         public string? LastRenamedPathId { get; private set; }
         public string? LastRenamedLessonId { get; private set; }
+        public string? LastTextPathId { get; private set; }
+        public string? LastTextLessonId { get; private set; }
         public int ListCalls { get; private set; }
         public string? LastCreatedPathId { get; private set; }
         public string? LastListedPathId { get; private set; }
         public bool DelayWrites { get; set; }
         public bool DelayRename { get; set; }
+        public bool DelayTextUpdate { get; set; }
         public bool FailDelayedRename { get; set; }
         public bool DelayFirstList { get; set; }
         private int _listCalls;
@@ -634,6 +862,8 @@ public sealed class LearningLessonsPanelHeadlessTests
         public TaskCompletionSource ReleaseWrites { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource RenameStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource ReleaseRename { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource TextUpdateStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource ReleaseTextUpdate { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public async Task CreateLessonAsync(WorkspaceLearningLesson lesson, CancellationToken cancellationToken = default)
         {
             CreateCalls++;
@@ -651,7 +881,21 @@ public sealed class LearningLessonsPanelHeadlessTests
             return DelayedRenameAsync(pathId, lessonId, title);
         }
         public Task<WorkspaceLearningLesson?> UpdateLessonTextAsync(string pathId, string lessonId, string? text,
-            CancellationToken cancellationToken = default) => _inner.UpdateLessonTextAsync(pathId, lessonId, text, cancellationToken);
+            CancellationToken cancellationToken = default)
+        {
+            TextUpdateCalls++;
+            LastTextPathId = pathId;
+            LastTextLessonId = lessonId;
+            return DelayTextUpdate
+                ? DelayedTextUpdateAsync(pathId, lessonId, text)
+                : _inner.UpdateLessonTextAsync(pathId, lessonId, text, cancellationToken);
+        }
+        private async Task<WorkspaceLearningLesson?> DelayedTextUpdateAsync(string pathId, string lessonId, string? text)
+        {
+            TextUpdateStarted.TrySetResult();
+            await ReleaseTextUpdate.Task;
+            return await _inner.UpdateLessonTextAsync(pathId, lessonId, text, CancellationToken.None);
+        }
         private async Task<WorkspaceLearningLesson?> DelayedRenameAsync(string pathId, string lessonId, string title)
         {
             RenameStarted.TrySetResult();
