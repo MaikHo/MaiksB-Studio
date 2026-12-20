@@ -115,7 +115,7 @@ public sealed class FindIdenticalSourceTextCandidatesTests
         Assert.Equal(FindIdenticalSourceTextCandidatesDisposition.NotAuthorized, result.Disposition);
         Assert.Empty(result.Candidates);
         Assert.Equal(2, browser.ListCallsFor(Grant));
-        Assert.Equal(8, browser.OpenCallsFor(Grant));
+        Assert.Equal(4, browser.OpenCallsFor(Grant));
         Assert.Equal(13, grantReads);
     }
 
