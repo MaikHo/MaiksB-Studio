@@ -89,6 +89,48 @@ public sealed class ResearchExperimentsPanelHeadlessTests
         finally { window.Close(); }
     }
 
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task LegacyStepContainingNewlineKeepsStoredStepsAndExportsUnchanged()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var root = Directory.CreateTempSubdirectory("MaiksB-Research-legacy-steps-");
+        var window = new Window { Width = 900, Height = 900 };
+        try
+        {
+            var view = new ResearchExperimentsView();
+            window.Content = view;
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            var id = WorkspaceId.Create();
+            var store = (IWorkspaceResearchExperimentStore)await WorkspaceStore.OpenAsync(root.FullName, id);
+            Assert.True(ResearchExperiment.TryCreate(ResearchExperimentKind.Example, "legacy step", "setup", "tool", "data",
+                ["one stored step\nwith second line"], ["synthetic source"], [new ResearchExperimentMeasure("m", "1")], out var original));
+            await store.CreateResearchExperimentAsync(original!);
+            var vm = new ResearchExperimentsViewModel(id, store, UiLanguage.English);
+            var loaded = WaitForCommandFinish(vm.RefreshCommand);
+            view.DataContext = vm;
+            await loaded;
+            await WaitForAsync(() => vm.Experiments.Count == 1 && !vm.IsBusy);
+            var list = view.FindControl<ListBox>("ResearchExperimentsList")!;
+            Click(window, await FindListItemAsync(window, list, 0));
+            var save = view.FindControl<Button>("ResearchExperimentSaveReproductionStepsButton")!;
+            Assert.False(save.IsEnabled);
+            Assert.Contains("cannot be edited unambiguously", vm.ReproductionStepsEditNotice, StringComparison.Ordinal);
+            Assert.Equal(vm.Copy.ReproductionStepsEditUnavailable,
+                view.FindControl<TextBlock>("ResearchExperimentReproductionStepsEditNotice")!.Text);
+            Assert.Equal("one stored step\nwith second line", vm.ReproductionStepsDraft);
+            var beforeExports = new[] { ResearchExperimentMarkdown.Render(original!), ResearchExperimentJson.Export([original!]),
+                ResearchExperimentCsv.Export([original!]) };
+            var reopened = (IWorkspaceResearchExperimentStore)await WorkspaceStore.OpenAsync(root.FullName, id);
+            var persisted = (await reopened.GetResearchExperimentAsync(original!.Id))!;
+            Assert.Equal(["one stored step\nwith second line"], persisted.ReproductionSteps);
+            Assert.Equal(beforeExports, new[] { ResearchExperimentMarkdown.Render(persisted), ResearchExperimentJson.Export([persisted]),
+                ResearchExperimentCsv.Export([persisted]) });
+        }
+        finally { window.Close(); root.Delete(recursive: true); }
+    }
+
     private static async Task CheckStoredEditAsync(string field)
     {
         var versions = field == "SoftwareVersion";

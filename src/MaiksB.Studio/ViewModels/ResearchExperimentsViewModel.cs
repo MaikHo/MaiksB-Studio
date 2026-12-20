@@ -302,8 +302,14 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
         get => _reproductionStepsStatus;
         private set => this.RaiseAndSetIfChanged(ref _reproductionStepsStatus, value);
     }
+    /// <summary>Explains when an older step contains line breaks the one-line-per-step editor cannot represent.</summary>
+    public string ReproductionStepsEditNotice => SelectedExperiment is { } selected &&
+        selected.ReproductionSteps.Any(step => step.Contains('\r') || step.Contains('\n'))
+            ? Copy.ReproductionStepsEditUnavailable
+            : string.Empty;
     /// <summary>Only a nonempty changed list in the active workspace can be saved.</summary>
     public bool CanSaveReproductionSteps => IsActive && !IsBusy && HasMatchingWorkspace && SelectedExperiment is { } selected &&
+        selected.ReproductionSteps.All(step => !step.Contains('\r') && !step.Contains('\n')) &&
         TryParseReproductionSteps(ReproductionStepsDraft, out var steps) && !steps.SequenceEqual(selected.ReproductionSteps);
     /// <summary>Explicitly saves the ordered reproduction steps for the selected experiment.</summary>
     public ReactiveCommand<Unit, Unit> SaveReproductionStepsCommand { get; }
@@ -430,6 +436,7 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
             _reproductionStepsVersion++;
             ReproductionStepsStatus = string.Empty;
             this.RaisePropertyChanged(nameof(CanSaveReproductionSteps));
+            this.RaisePropertyChanged(nameof(ReproductionStepsEditNotice));
             _softwareEditedSinceSelection = _dataEditedSinceSelection = false;
             _softwareVersionDraft = value?.Experiment.SoftwareVersion ?? string.Empty;
             _dataVersionDraft = value?.Experiment.DataVersion ?? string.Empty;
@@ -459,6 +466,7 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
             this.RaisePropertyChanged(nameof(AvailableKinds));
             this.RaisePropertyChanged(nameof(SelectedKindOption));
             this.RaisePropertyChanged(nameof(Status));
+            this.RaisePropertyChanged(nameof(ReproductionStepsEditNotice));
             QuestionStatus = string.Empty;
             SetupStatus = string.Empty;
             VersionsStatus = string.Empty;
