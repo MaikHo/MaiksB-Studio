@@ -52,6 +52,53 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
         catch { transaction.Rollback(); throw; }
     }, cancellationToken);
 
+    internal Task<WorkspaceLearningLesson?> UpdateLessonTitleAsync(string pathId, string lessonId, string title,
+        CancellationToken cancellationToken) => Task.Run(() =>
+    {
+        if (!Guid.TryParseExact(pathId, "N", out var parsedPathId) ||
+            !string.Equals(parsedPathId.ToString("N"), pathId, StringComparison.Ordinal))
+            throw new ArgumentException("Ungültige Lernpfad-ID.", nameof(pathId));
+        if (!Guid.TryParseExact(lessonId, "N", out var parsedLessonId) ||
+            !string.Equals(parsedLessonId.ToString("N"), lessonId, StringComparison.Ordinal))
+            throw new ArgumentException("Ungültige Lektion-ID.", nameof(lessonId));
+        cancellationToken.ThrowIfCancellationRequested();
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        try
+        {
+            using (var parent = connection.CreateCommand())
+            {
+                parent.Transaction = transaction;
+                parent.CommandText = "SELECT 1 FROM learning_paths WHERE path_id=$path LIMIT 1;";
+                parent.Parameters.AddWithValue("$path", pathId);
+                if (parent.ExecuteScalar() is null) throw new LearningPathNotFoundException();
+            }
+            var key = LearningLessonKey(lessonId);
+            WorkspaceLearningLesson current;
+            using (var read = connection.CreateCommand())
+            {
+                read.Transaction = transaction;
+                read.CommandText = "SELECT value FROM workspace_values WHERE key=$key;";
+                read.Parameters.AddWithValue("$key", key);
+                var json = read.ExecuteScalar() as string;
+                if (json is null) { transaction.Commit(); return null; }
+                current = RestoreLesson(key, json);
+                if (!string.Equals(current.PathId, pathId, StringComparison.Ordinal))
+                { transaction.Commit(); return null; }
+            }
+            var renamed = current.WithTitle(title);
+            using var update = connection.CreateCommand(); update.Transaction = transaction;
+            update.CommandText = "UPDATE workspace_values SET value=$value WHERE key=$key;";
+            update.Parameters.AddWithValue("$key", key);
+            update.Parameters.AddWithValue("$value", JsonSerializer.Serialize(StoredLearningLesson.From(renamed)));
+            var updated = update.ExecuteNonQuery() == 1;
+            cancellationToken.ThrowIfCancellationRequested();
+            transaction.Commit();
+            return updated ? renamed : null;
+        }
+        catch { transaction.Rollback(); throw; }
+    }, cancellationToken);
+
     internal WorkspaceLearningLesson? GetLesson(string lessonId, CancellationToken cancellationToken)
     {
         if (!Guid.TryParseExact(lessonId, "N", out var parsed) ||
