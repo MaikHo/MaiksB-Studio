@@ -304,6 +304,56 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
             cancellationToken);
     }
 
+    internal Task<ResearchExperiment?> UpdateResearchExperimentMeasureAsync(string experimentId, int measureIndex,
+        IReadOnlyList<ResearchExperimentMeasure> expectedMeasures, ResearchExperimentMeasure measure,
+        CancellationToken cancellationToken) => Task.Run(() =>
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        try
+        {
+            var key = ResearchExperimentKeyPrefix + experimentId;
+            string? json;
+            using (var read = connection.CreateCommand())
+            {
+                read.Transaction = transaction;
+                read.CommandText = "SELECT value FROM workspace_values WHERE key=$key;";
+                read.Parameters.AddWithValue("$key", key);
+                json = read.ExecuteScalar() as string;
+            }
+            if (json is null) { transaction.Commit(); return null; }
+            _ = RestoreResearchExperiment(experimentId, json);
+            var record = JsonNode.Parse(json) as JsonObject ??
+                throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält ein ungültiges Forschungsexperiment.");
+            if (record[nameof(ResearchExperiment.Measures)] is not JsonArray measures || measureIndex < 0 ||
+                measureIndex >= measures.Count || measures.Count != expectedMeasures.Count)
+            { transaction.Commit(); return null; }
+            var current = RestoreResearchExperiment(experimentId, json).Measures;
+            if (!current.SequenceEqual(expectedMeasures)) { transaction.Commit(); return null; }
+            if (measures[measureIndex] is not JsonObject measureObject)
+                throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält eine ungültige Messgröße.");
+            measureObject[nameof(ResearchExperimentMeasure.Name)] = measure.Name;
+            measureObject[nameof(ResearchExperimentMeasure.Value)] = measure.Value;
+            measureObject[nameof(ResearchExperimentMeasure.Unit)] = measure.Unit is null ? null : JsonValue.Create(measure.Unit);
+            var updatedJson = record.ToJsonString(ResearchJsonOptions);
+            var updated = RestoreResearchExperiment(experimentId, updatedJson);
+            cancellationToken.ThrowIfCancellationRequested();
+            using (var write = connection.CreateCommand())
+            {
+                write.Transaction = transaction;
+                write.CommandText = "UPDATE workspace_values SET value=$value WHERE key=$key;";
+                write.Parameters.AddWithValue("$key", key);
+                write.Parameters.AddWithValue("$value", updatedJson);
+                if (write.ExecuteNonQuery() != 1) { transaction.Commit(); return null; }
+            }
+            cancellationToken.ThrowIfCancellationRequested();
+            transaction.Commit();
+            return updated;
+        }
+        catch { transaction.Rollback(); throw; }
+    }, cancellationToken);
+
     private Task<ResearchExperiment?> UpdateExperimentAsync(string experimentId, Action<JsonObject> edit,
         CancellationToken cancellationToken) => Task.Run(() =>
     {

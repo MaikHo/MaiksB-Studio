@@ -10,6 +10,47 @@ public sealed class ResearchExperimentQuestionPersistenceTests
 {
     [Fact]
     [Trait("Suite", "Integration")]
+    public async Task MeasureUpdateChangesOneIndexedEntryAndRejectsStaleSnapshots()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "MaiksB-Studio-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var workspace = WorkspaceId.Create();
+            var store = await WorkspaceStore.OpenAsync(root, workspace);
+            var target = CreateExperiment("measure edit");
+            await store.CreateResearchExperimentAsync(target);
+            var json = JsonNode.Parse(ReadStoredJson(store.WorkspaceFilePath, target.Id))!.AsObject();
+            json["CreatedAtUtcTicks"] = 638702352000000000L;
+            json["FutureField"] = "untouched";
+            json["Measures"]![0]!["FutureMeasureField"] = new JsonObject { ["opaque"] = "kept" };
+            SetStoredJson(store.WorkspaceFilePath, target.Id, json.ToJsonString());
+
+            var capability = (IWorkspaceResearchExperimentStore)store;
+            var operations = new ResearchExperimentOperations();
+            var expected = target.Measures.ToArray();
+            var replacement = new ResearchExperimentMeasure("latency,\nms", "line1\nline2", null);
+            var saved = await operations.UpdateMeasureAsync(workspace, capability, target.Id, 0, expected, replacement);
+            Assert.Equal(ResearchExperimentOperationStatus.Completed, saved.Status);
+            Assert.Equal(replacement, saved.Experiment!.Measures[0]);
+            Assert.Equal(expected[1], saved.Experiment.Measures[1]);
+            var savedJson = JsonNode.Parse(ReadStoredJson(store.WorkspaceFilePath, target.Id))!.AsObject();
+            Assert.Equal("untouched", savedJson["FutureField"]!.GetValue<string>());
+            Assert.Equal("kept", savedJson["Measures"]![0]!["FutureMeasureField"]!["opaque"]!.GetValue<string>());
+            Assert.Null(savedJson["Measures"]![0]!["Unit"]);
+            Assert.Equal(638702352000000000L, savedJson["CreatedAtUtcTicks"]!.GetValue<long>());
+            var beforeStale = ReadStoredJson(store.WorkspaceFilePath, target.Id);
+            Assert.Equal(ResearchExperimentOperationStatus.NotFound,
+                (await operations.UpdateMeasureAsync(workspace, capability, target.Id, 0, expected, new("other", "4"))).Status);
+            Assert.Equal(beforeStale, ReadStoredJson(store.WorkspaceFilePath, target.Id));
+            var reopened = await WorkspaceStore.OpenAsync(root, workspace);
+            Assert.Equal(replacement, (await reopened.GetResearchExperimentAsync(target.Id))!.Measures[0]);
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
+    [Trait("Suite", "Integration")]
     public async Task QuestionUpdateUsesTheExistingWorkspaceRecordAndPreservesEveryOtherValue()
     {
         var root = Path.Combine(Path.GetTempPath(), "MaiksB-Studio-" + Guid.NewGuid().ToString("N"));
