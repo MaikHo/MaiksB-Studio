@@ -1,0 +1,69 @@
+using MaiksB.Studio.Core.Research;
+using MaiksB.Studio.Core.Workspaces;
+
+namespace MaiksB.Studio.Core.Tests;
+
+public sealed class ResearchExperimentQuestionOperationsTests
+{
+    [Fact]
+    public async Task UpdatesOnlyTheQuestionAndRejectsWrongWorkspaceMissingInvalidAndCancelledRequests()
+    {
+        var workspace = WorkspaceId.Create();
+        var otherWorkspace = WorkspaceId.Create();
+        var experiment = CreateExperiment();
+        var store = new MemoryStore(workspace.Value, experiment);
+        var operations = new ResearchExperimentOperations();
+
+        var updated = await operations.UpdateQuestionAsync(workspace, store, experiment.Id, "new exact question\nline 2");
+        Assert.Equal(ResearchExperimentOperationStatus.Completed, updated.Status);
+        Assert.Equal("new exact question\nline 2", updated.Experiment?.Question);
+        Assert.Equal(experiment.Id, updated.Experiment?.Id);
+        Assert.Equal(experiment.Kind, updated.Experiment?.Kind);
+        Assert.Equal(experiment.Setup, updated.Experiment?.Setup);
+        Assert.Equal(experiment.SoftwareVersion, updated.Experiment?.SoftwareVersion);
+        Assert.Equal(experiment.DataVersion, updated.Experiment?.DataVersion);
+        Assert.Equal(experiment.ReproductionSteps, updated.Experiment?.ReproductionSteps);
+        Assert.Equal(experiment.SourceReferences, updated.Experiment?.SourceReferences);
+        Assert.Equal(experiment.Measures, updated.Experiment?.Measures);
+
+        Assert.Equal(ResearchExperimentOperationStatus.WorkspaceMismatch,
+            (await operations.UpdateQuestionAsync(otherWorkspace, store, experiment.Id, "ignored")).Status);
+        Assert.Equal(ResearchExperimentOperationStatus.NotFound,
+            (await operations.UpdateQuestionAsync(workspace, store, Guid.NewGuid().ToString("N"), "ignored")).Status);
+        Assert.Equal(ResearchExperimentOperationStatus.InvalidQuestion,
+            (await operations.UpdateQuestionAsync(workspace, store, experiment.Id, " \t ")).Status);
+
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            operations.UpdateQuestionAsync(workspace, store, experiment.Id, "ignored", cancellation.Token));
+        Assert.Equal("new exact question\nline 2", store.Entry.Question);
+    }
+
+    private static ResearchExperiment CreateExperiment()
+    {
+        Assert.True(ResearchExperiment.TryCreate(ResearchExperimentKind.Measurement, "original question", "setup",
+            "software-version", "data-version", ["step one", "step two"], ["source one", "source two"],
+            [new ResearchExperimentMeasure("latency", "12.5", "ms")], out var experiment));
+        return Assert.IsType<ResearchExperiment>(experiment);
+    }
+
+    private sealed class MemoryStore(string workspaceId, ResearchExperiment entry) : IWorkspaceResearchExperimentStore
+    {
+        public string WorkspaceId { get; } = workspaceId;
+        public ResearchExperiment Entry { get; private set; } = entry;
+        public Task CreateResearchExperimentAsync(ResearchExperiment experiment, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<ResearchExperiment?> GetResearchExperimentAsync(string experimentId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<ResearchExperiment>> ListResearchExperimentsAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<ResearchExperiment?> UpdateResearchExperimentQuestionAsync(string experimentId, string question, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (Entry.Id != experimentId) return Task.FromResult<ResearchExperiment?>(null);
+            if (!ResearchExperiment.TryRestore(Entry.Id, Entry.Kind, question, Entry.Setup, Entry.SoftwareVersion,
+                    Entry.DataVersion, Entry.ReproductionSteps, Entry.SourceReferences, Entry.Measures, out var updated))
+                throw new ArgumentException("Invalid question", nameof(question));
+            Entry = updated!;
+            return Task.FromResult(updated);
+        }
+    }
+}

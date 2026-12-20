@@ -2,10 +2,11 @@ using Microsoft.Data.Sqlite;
 using MaiksB.Studio.Core.Bookmarks;
 using MaiksB.Studio.Core.Notes;
 using MaiksB.Studio.Core.Sources;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using MaiksB.Studio.Core.Workspaces;
 using MaiksB.Studio.Core.LearningPaths;
 using MaiksB.Studio.Core.Research;
-using System.Text.Json;
 
 namespace MaiksB.Studio.Persistence;
 
@@ -270,6 +271,56 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
         var json = command.ExecuteScalar() as string;
         return json is null ? null : RestoreResearchExperiment(experimentId, json);
     }
+
+    internal Task<ResearchExperiment?> UpdateResearchExperimentQuestionAsync(string experimentId, string question,
+        CancellationToken cancellationToken) => Task.Run(() =>
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        try
+        {
+            var key = ResearchExperimentKeyPrefix + experimentId;
+            string? json;
+            using (var read = connection.CreateCommand())
+            {
+                read.Transaction = transaction;
+                read.CommandText = "SELECT value FROM workspace_values WHERE key=$key;";
+                read.Parameters.AddWithValue("$key", key);
+                json = read.ExecuteScalar() as string;
+            }
+            if (json is null)
+            {
+                transaction.Commit();
+                return null;
+            }
+
+            var current = RestoreResearchExperiment(experimentId, json);
+            if (!ResearchExperiment.TryRestore(current.Id, current.Kind, question, current.Setup,
+                    current.SoftwareVersion, current.DataVersion, current.ReproductionSteps,
+                    current.SourceReferences, current.Measures, out var updated))
+                throw new ArgumentException("Ungültige Fragestellung.", nameof(question));
+
+            var record = JsonNode.Parse(json) as JsonObject ??
+                throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält ein ungültiges Forschungsexperiment.");
+            record[nameof(ResearchExperiment.Question)] = question;
+
+            cancellationToken.ThrowIfCancellationRequested();
+            using (var write = connection.CreateCommand())
+            {
+                write.Transaction = transaction;
+                write.CommandText = "UPDATE workspace_values SET value=$value WHERE key=$key;";
+                write.Parameters.AddWithValue("$key", key);
+                write.Parameters.AddWithValue("$value", record.ToJsonString(ResearchJsonOptions));
+                if (write.ExecuteNonQuery() != 1)
+                    throw new WorkspaceDatabaseException("Das Forschungsexperiment wurde während der Aktualisierung entfernt.");
+            }
+            cancellationToken.ThrowIfCancellationRequested();
+            transaction.Commit();
+            return updated;
+        }
+        catch { transaction.Rollback(); throw; }
+    }, cancellationToken);
 
     internal IReadOnlyList<ResearchExperiment> ListResearchExperiments(CancellationToken cancellationToken)
     {

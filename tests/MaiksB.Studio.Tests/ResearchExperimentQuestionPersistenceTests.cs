@@ -1,0 +1,121 @@
+using MaiksB.Studio.Core.Research;
+using MaiksB.Studio.Core.Workspaces;
+using MaiksB.Studio.Persistence;
+using Microsoft.Data.Sqlite;
+using System.Text.Json.Nodes;
+
+namespace MaiksB.Studio.Tests;
+
+public sealed class ResearchExperimentQuestionPersistenceTests
+{
+    [Fact]
+    [Trait("Suite", "Integration")]
+    public async Task QuestionUpdateUsesTheExistingWorkspaceRecordAndPreservesEveryOtherValue()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "MaiksB-Studio-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var workspaceId = WorkspaceId.Create();
+            var otherWorkspaceId = WorkspaceId.Create();
+            var store = await WorkspaceStore.OpenAsync(root, workspaceId);
+            var capability = (IWorkspaceResearchExperimentStore)store;
+            var operations = new ResearchExperimentOperations();
+            var target = CreateExperiment("original question");
+            var other = CreateExperiment("other record");
+            await capability.CreateResearchExperimentAsync(target);
+            await capability.CreateResearchExperimentAsync(other);
+            var otherJson = ReadStoredJson(store.WorkspaceFilePath, other.Id);
+            var targetWithExtension = JsonNode.Parse(ReadStoredJson(store.WorkspaceFilePath, target.Id))!.AsObject();
+            targetWithExtension["FutureField"] = new JsonObject
+            {
+                ["opaque"] = "keep-this-value",
+                ["revision"] = 17
+            };
+            SetStoredJson(store.WorkspaceFilePath, target.Id, targetWithExtension.ToJsonString());
+
+            var changed = await operations.UpdateQuestionAsync(workspaceId, capability, target.Id, "exact replacement\nquestion");
+            Assert.Equal(ResearchExperimentOperationStatus.Completed, changed.Status);
+            var updated = Assert.IsType<ResearchExperiment>(changed.Experiment);
+            Assert.Equal("exact replacement\nquestion", updated.Question);
+            AssertUnchanged(target, updated);
+            using (var updatedJson = System.Text.Json.JsonDocument.Parse(ReadStoredJson(store.WorkspaceFilePath, target.Id)))
+            {
+                var futureField = updatedJson.RootElement.GetProperty("FutureField");
+                Assert.Equal("keep-this-value", futureField.GetProperty("opaque").GetString());
+                Assert.Equal(17, futureField.GetProperty("revision").GetInt32());
+            }
+            Assert.Equal(otherJson, ReadStoredJson(store.WorkspaceFilePath, other.Id));
+
+            store = await WorkspaceStore.OpenAsync(root, workspaceId);
+            capability = (IWorkspaceResearchExperimentStore)store;
+            var reopened = Assert.IsType<ResearchExperiment>(await capability.GetResearchExperimentAsync(target.Id));
+            Assert.Equal("exact replacement\nquestion", reopened.Question);
+            AssertUnchanged(target, reopened);
+            Assert.Equal(ResearchExperimentOperationStatus.WorkspaceMismatch,
+                (await operations.UpdateQuestionAsync(otherWorkspaceId, capability, target.Id, "ignored")).Status);
+            Assert.Equal(ResearchExperimentOperationStatus.NotFound,
+                (await operations.UpdateQuestionAsync(workspaceId, capability, Guid.NewGuid().ToString("N"), "ignored")).Status);
+            Assert.Equal(ResearchExperimentOperationStatus.InvalidQuestion,
+                (await operations.UpdateQuestionAsync(workspaceId, capability, target.Id, " \t ")).Status);
+
+            using (var cancellation = new CancellationTokenSource())
+            {
+                cancellation.Cancel();
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                    operations.UpdateQuestionAsync(workspaceId, capability, target.Id, "ignored", cancellation.Token));
+            }
+            Assert.Equal("exact replacement\nquestion", (await capability.GetResearchExperimentAsync(target.Id))?.Question);
+
+            SetStoredJson(store.WorkspaceFilePath, target.Id, "{");
+            await Assert.ThrowsAsync<WorkspaceDatabaseException>(() =>
+                capability.UpdateResearchExperimentQuestionAsync(target.Id, "should not be written"));
+            Assert.Equal("{", ReadStoredJson(store.WorkspaceFilePath, target.Id));
+            Assert.Equal(otherJson, ReadStoredJson(store.WorkspaceFilePath, other.Id));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    private static ResearchExperiment CreateExperiment(string question)
+    {
+        Assert.True(ResearchExperiment.TryCreate(ResearchExperimentKind.Measurement, question, "setup",
+            "software-version", "data-version", ["step one", "step two"], ["source one", "source two"],
+            [new ResearchExperimentMeasure("latency", "12.5", "ms"), new ResearchExperimentMeasure("count", "3")],
+            out var experiment));
+        return Assert.IsType<ResearchExperiment>(experiment);
+    }
+
+    private static void AssertUnchanged(ResearchExperiment expected, ResearchExperiment actual)
+    {
+        Assert.Equal(expected.Id, actual.Id);
+        Assert.Equal(expected.Kind, actual.Kind);
+        Assert.Equal(expected.Setup, actual.Setup);
+        Assert.Equal(expected.SoftwareVersion, actual.SoftwareVersion);
+        Assert.Equal(expected.DataVersion, actual.DataVersion);
+        Assert.Equal(expected.ReproductionSteps, actual.ReproductionSteps);
+        Assert.Equal(expected.SourceReferences, actual.SourceReferences);
+        Assert.Equal(expected.Measures, actual.Measures);
+    }
+
+    private static string ReadStoredJson(string databasePath, string id)
+    {
+        using var connection = SqliteTestConnectionFactory.Open(databasePath, SqliteOpenMode.ReadOnly);
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT value FROM workspace_values WHERE key=$key;";
+        command.Parameters.AddWithValue("$key", "research.experiment.v1:" + id);
+        return Assert.IsType<string>(command.ExecuteScalar());
+    }
+
+    private static void SetStoredJson(string databasePath, string id, string value)
+    {
+        using var connection = SqliteTestConnectionFactory.Open(databasePath, SqliteOpenMode.ReadWrite);
+        using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE workspace_values SET value=$value WHERE key=$key;";
+        command.Parameters.AddWithValue("$key", "research.experiment.v1:" + id);
+        command.Parameters.AddWithValue("$value", value);
+        Assert.Equal(1, command.ExecuteNonQuery());
+    }
+}

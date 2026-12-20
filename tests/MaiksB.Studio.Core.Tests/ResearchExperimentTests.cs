@@ -312,6 +312,19 @@ public sealed class ResearchExperimentTests
             return Task.CompletedTask;
         }
 
+        public Task<ResearchExperiment?> UpdateResearchExperimentQuestionAsync(string experimentId, string question,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!Entries.TryGetValue(experimentId, out var current)) return Task.FromResult<ResearchExperiment?>(null);
+            if (!ResearchExperiment.TryRestore(current.Id, current.Kind, question, current.Setup,
+                    current.SoftwareVersion, current.DataVersion, current.ReproductionSteps,
+                    current.SourceReferences, current.Measures, out var updated))
+                throw new ArgumentException("Invalid question", nameof(question));
+            Entries[experimentId] = updated!;
+            return Task.FromResult(updated);
+        }
+
         public Task<ResearchExperiment?> GetResearchExperimentAsync(string experimentId,
             CancellationToken cancellationToken = default)
         {
