@@ -324,6 +324,18 @@ public sealed class ResearchExperimentTests
             Entries[experimentId] = updated!;
             return Task.FromResult(updated);
         }
+        public Task<ResearchExperiment?> UpdateResearchExperimentSetupAsync(string experimentId, string setup,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!Entries.TryGetValue(experimentId, out var current)) return Task.FromResult<ResearchExperiment?>(null);
+            if (!ResearchExperiment.TryRestore(current.Id, current.Kind, current.Question, setup,
+                    current.SoftwareVersion, current.DataVersion, current.ReproductionSteps,
+                    current.SourceReferences, current.Measures, out var updated))
+                throw new ArgumentException("Invalid setup", nameof(setup));
+            Entries[experimentId] = updated!;
+            return Task.FromResult(updated);
+        }
 
         public Task<ResearchExperiment?> GetResearchExperimentAsync(string experimentId,
             CancellationToken cancellationToken = default)

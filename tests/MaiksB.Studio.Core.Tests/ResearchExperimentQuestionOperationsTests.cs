@@ -40,6 +40,29 @@ public sealed class ResearchExperimentQuestionOperationsTests
         Assert.Equal("new exact question\nline 2", store.Entry.Question);
     }
 
+    [Fact]
+    public async Task SetupRequiresBoundWorkspaceExistingRecordAndNonblankText()
+    {
+        var workspace = WorkspaceId.Create();
+        var original = CreateExperiment();
+        var store = new MemoryStore(workspace.Value, original);
+        var operations = new ResearchExperimentOperations();
+        Assert.Equal(ResearchExperimentOperationStatus.WorkspaceMismatch,
+            (await operations.UpdateSetupAsync(default, store, original.Id, "ignored")).Status);
+        Assert.Equal(ResearchExperimentOperationStatus.WorkspaceMismatch,
+            (await operations.UpdateSetupAsync(WorkspaceId.Create(), store, original.Id, "ignored")).Status);
+        foreach (var invalid in new[] { "", " \t\n" })
+            Assert.Equal(ResearchExperimentOperationStatus.InvalidSetup,
+                (await operations.UpdateSetupAsync(workspace, store, original.Id, invalid)).Status);
+        Assert.Equal(ResearchExperimentOperationStatus.NotFound,
+            (await operations.UpdateSetupAsync(workspace, store, "missing", "ignored")).Status);
+        Assert.Same(original, store.Entry);
+        var result = await operations.UpdateSetupAsync(workspace, store, original.Id, " line one\nline two ");
+        Assert.Equal(ResearchExperimentOperationStatus.Completed, result.Status);
+        Assert.Equal(" line one\nline two ", result.Experiment?.Setup);
+        Assert.Equal(original.Question, store.Entry.Question);
+    }
+
     private static ResearchExperiment CreateExperiment()
     {
         Assert.True(ResearchExperiment.TryCreate(ResearchExperimentKind.Measurement, "original question", "setup",
@@ -62,6 +85,16 @@ public sealed class ResearchExperimentQuestionOperationsTests
             if (!ResearchExperiment.TryRestore(Entry.Id, Entry.Kind, question, Entry.Setup, Entry.SoftwareVersion,
                     Entry.DataVersion, Entry.ReproductionSteps, Entry.SourceReferences, Entry.Measures, out var updated))
                 throw new ArgumentException("Invalid question", nameof(question));
+            Entry = updated!;
+            return Task.FromResult(updated);
+        }
+        public Task<ResearchExperiment?> UpdateResearchExperimentSetupAsync(string experimentId, string setup, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (Entry.Id != experimentId) return Task.FromResult<ResearchExperiment?>(null);
+            if (!ResearchExperiment.TryRestore(Entry.Id, Entry.Kind, Entry.Question, setup, Entry.SoftwareVersion,
+                    Entry.DataVersion, Entry.ReproductionSteps, Entry.SourceReferences, Entry.Measures, out var updated))
+                throw new ArgumentException("Invalid setup", nameof(setup));
             Entry = updated!;
             return Task.FromResult(updated);
         }

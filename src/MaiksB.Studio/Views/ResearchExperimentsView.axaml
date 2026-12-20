@@ -100,6 +100,13 @@
         <TextBlock x:Name="ResearchExperimentQuestionStatus" Text="{Binding QuestionStatus}" TextWrapping="Wrap" />
         <TextBlock Text="{Binding Copy.Setup}" FontWeight="Bold" />
         <TextBlock x:Name="ResearchExperimentSetup" Text="{Binding SelectedExperiment.Setup}" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding Copy.EditSetup}" FontWeight="Bold" />
+        <TextBox x:Name="ResearchExperimentSetupDraft" Text="{Binding SetupDraft, Mode=TwoWay}"
+                 AcceptsReturn="True" TextWrapping="Wrap" AutomationProperties.Name="{Binding Copy.EditSetup}" />
+        <Button x:Name="ResearchExperimentSaveSetupButton" Content="{Binding Copy.SaveSetup}"
+                Command="{Binding SaveSetupCommand}" IsEnabled="{Binding CanSaveSetup}"
+                AutomationProperties.Name="{Binding Copy.SaveSetup}" />
+        <TextBlock x:Name="ResearchExperimentSetupStatus" Text="{Binding SetupStatus}" TextWrapping="Wrap" />
         <TextBlock Text="{Binding Copy.SoftwareVersion}" FontWeight="Bold" />
         <TextBlock Text="{Binding SelectedExperiment.SoftwareVersion}" TextWrapping="Wrap" />
         <TextBlock Text="{Binding Copy.DataVersion}" FontWeight="Bold" />

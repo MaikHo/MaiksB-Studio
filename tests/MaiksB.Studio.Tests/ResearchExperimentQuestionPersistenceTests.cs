@@ -67,6 +67,25 @@ public sealed class ResearchExperimentQuestionPersistenceTests
             }
             Assert.Equal("exact replacement\nquestion", (await capability.GetResearchExperimentAsync(target.Id))?.Question);
 
+            var beforeSetup = ReadStoredJson(store.WorkspaceFilePath, target.Id);
+            Assert.Equal(ResearchExperimentOperationStatus.WorkspaceMismatch,
+                (await operations.UpdateSetupAsync(otherWorkspaceId, capability, target.Id, "ignored")).Status);
+            Assert.Equal(ResearchExperimentOperationStatus.NotFound,
+                (await operations.UpdateSetupAsync(workspaceId, capability, "missing", "ignored")).Status);
+            Assert.Equal(ResearchExperimentOperationStatus.InvalidSetup,
+                (await operations.UpdateSetupAsync(workspaceId, capability, target.Id, " \n")).Status);
+            await Assert.ThrowsAsync<ArgumentException>(() => capability.UpdateResearchExperimentSetupAsync(target.Id, " "));
+            Assert.Equal(beforeSetup, ReadStoredJson(store.WorkspaceFilePath, target.Id));
+
+            const string setup = "first line\nsecond line";
+            var result = await operations.UpdateSetupAsync(workspaceId, capability, target.Id, setup);
+            Assert.Equal(ResearchExperimentOperationStatus.Completed, result.Status);
+            var afterSetup = await WorkspaceStore.OpenAsync(root, workspaceId);
+            Assert.Equal(setup, (await afterSetup.GetResearchExperimentAsync(target.Id))?.Setup);
+            var expected = JsonNode.Parse(beforeSetup)!;
+            expected["Setup"] = setup;
+            Assert.True(JsonNode.DeepEquals(expected, JsonNode.Parse(ReadStoredJson(afterSetup.WorkspaceFilePath, target.Id))));
+
             SetStoredJson(store.WorkspaceFilePath, target.Id, "{");
             await Assert.ThrowsAsync<WorkspaceDatabaseException>(() =>
                 capability.UpdateResearchExperimentQuestionAsync(target.Id, "should not be written"));
