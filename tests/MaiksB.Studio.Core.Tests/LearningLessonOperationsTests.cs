@@ -96,14 +96,15 @@ public sealed class LearningLessonOperationsTests
             return Task.CompletedTask;
         }
 
-        public Task<bool> UpdateLessonAsync(WorkspaceLearningLesson lesson, CancellationToken cancellationToken = default)
+        public Task<WorkspaceLearningLesson?> UpdateLessonTitleAsync(string pathId, string lessonId, string title,
+            CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (!Paths.Contains(lesson.PathId)) throw new LearningPathNotFoundException();
-            var index = Lessons.FindIndex(item => item.Id == lesson.Id && item.PathId == lesson.PathId);
-            if (index < 0) return Task.FromResult(false);
-            Lessons[index] = lesson;
-            return Task.FromResult(true);
+            if (!Paths.Contains(pathId)) throw new LearningPathNotFoundException();
+            var index = Lessons.FindIndex(item => item.Id == lessonId && item.PathId == pathId);
+            if (index < 0) return Task.FromResult<WorkspaceLearningLesson?>(null);
+            Lessons[index] = Lessons[index].WithTitle(title);
+            return Task.FromResult<WorkspaceLearningLesson?>(Lessons[index]);
         }
 
         public Task<WorkspaceLearningLesson?> GetLessonAsync(string lessonId, CancellationToken cancellationToken = default)

@@ -59,6 +59,30 @@ public sealed class LearningLessonPersistenceTests
             Assert.Equal(created.CreatedAtUtc, renamed.Lesson.CreatedAtUtc);
             Assert.Equal("Separate workspace", (await secondLessons.GetLessonAsync(foreign.Id))!.Title);
 
+            var direct = WorkspaceLearningLesson.Create(path.Id, "Store original", "Initial text");
+            await firstLessons.CreateLessonAsync(direct);
+            const long latestTicks = 638500000000000000;
+            SetLessonJson(first.WorkspaceFilePath, direct.Id,
+                System.Text.Json.JsonSerializer.Serialize(new
+                {
+                    Id = direct.Id,
+                    PathId = path.Id,
+                    Title = "Persisted current title",
+                    Text = "Persisted current text",
+                    CreatedAtUtcTicks = latestTicks
+                }));
+            var currentJson = ReadLessonJson(first.WorkspaceFilePath, direct.Id);
+            Assert.Null(await firstLessons.UpdateLessonTitleAsync(otherPath.Id, direct.Id, "Wrong parent"));
+            Assert.Equal(currentJson, ReadLessonJson(first.WorkspaceFilePath, direct.Id));
+            Assert.Equal("Persisted current title", (await firstLessons.GetLessonAsync(direct.Id))!.Title);
+            var fromStore = await firstLessons.UpdateLessonTitleAsync(path.Id, direct.Id, "  Store renamed  ");
+            Assert.Equal("Store renamed", fromStore!.Title);
+            Assert.Equal(direct.Id, fromStore.Id);
+            Assert.Equal(path.Id, fromStore.PathId);
+            Assert.Equal("Persisted current text", fromStore.Text);
+            Assert.Equal(new DateTimeOffset(latestTicks, TimeSpan.Zero), fromStore.CreatedAtUtc);
+            Assert.Equal(fromStore, await firstLessons.GetLessonAsync(direct.Id));
+
             first = await WorkspaceStore.OpenAsync(root, firstId);
             firstLessons = (IWorkspaceLearningLessonStore)first;
             var reopened = await firstLessons.GetLessonAsync(created.Id);

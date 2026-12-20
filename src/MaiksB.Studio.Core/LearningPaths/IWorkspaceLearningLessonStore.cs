@@ -9,8 +9,9 @@ public interface IWorkspaceLearningLessonStore
     /// <summary>Creates one lesson for an existing path in this workspace.</summary>
     Task CreateLessonAsync(WorkspaceLearningLesson lesson, CancellationToken cancellationToken = default);
 
-    /// <summary>Updates the title of an existing lesson in its existing parent path.</summary>
-    Task<bool> UpdateLessonAsync(WorkspaceLearningLesson lesson, CancellationToken cancellationToken = default);
+    /// <summary>Changes only the title of an existing lesson in its existing parent path and returns the stored lesson.</summary>
+    Task<WorkspaceLearningLesson?> UpdateLessonTitleAsync(string pathId, string lessonId, string title,
+        CancellationToken cancellationToken = default);
 
     /// <summary>Reads one lesson by its independent identifier.</summary>
     Task<WorkspaceLearningLesson?> GetLessonAsync(string lessonId, CancellationToken cancellationToken = default);

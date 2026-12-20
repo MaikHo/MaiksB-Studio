@@ -49,8 +49,9 @@ public sealed class LearningLessonOperations
         cancellationToken.ThrowIfCancellationRequested();
         try
         {
-            return await store.UpdateLessonAsync(renamed, cancellationToken).ConfigureAwait(false)
-                ? new LearningLessonWriteResult(LearningLessonOperationStatus.Completed, renamed)
+            var updated = await store.UpdateLessonTitleAsync(pathId, lessonId, renamed.Title, cancellationToken).ConfigureAwait(false);
+            return updated is not null
+                ? new LearningLessonWriteResult(LearningLessonOperationStatus.Completed, updated)
                 : new LearningLessonWriteResult(LearningLessonOperationStatus.NotFound, null);
         }
         catch (LearningPathNotFoundException)
