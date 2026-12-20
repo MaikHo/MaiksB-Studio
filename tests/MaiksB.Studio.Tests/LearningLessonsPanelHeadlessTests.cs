@@ -139,7 +139,267 @@ public sealed class LearningLessonsPanelHeadlessTests
             Assert.Equal(mismatched.Copy.WorkspaceMismatch, mismatched.LessonStatus);
             Assert.Equal(0, recorder.ListCalls);
             Assert.Equal(0, recorder.CreateCalls);
+            Assert.Equal(0, recorder.RenameCalls);
+            Assert.False(view.FindControl<Button>("LearningLessonRenameButton")!.IsEnabled);
             window.Close();
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task RenameControlWritesOnceOnlyAfterExplicitSelectionAndKeepsLessonText()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var root = Path.Combine(Path.GetTempPath(), "maiksb-learning-lesson-rename-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var id = WorkspaceId.Create();
+            var session = await WorkspaceStore.OpenAsync(root, id);
+            var paths = (IWorkspaceLearningPathStore)session;
+            var pathA = WorkspaceLearningPath.Create("Path A");
+            var pathB = WorkspaceLearningPath.Create("Path B");
+            await paths.CreateLearningPathAsync(pathA);
+            await paths.CreateLearningPathAsync(pathB);
+            var lessons = new RecordingLessonStore((IWorkspaceLearningLessonStore)session);
+            var originalA = WorkspaceLearningLesson.Create(pathA.Id, "First", "keep this body");
+            var originalB = WorkspaceLearningLesson.Create(pathB.Id, "Second", "other body");
+            await lessons.Inner.CreateLessonAsync(originalA);
+            await lessons.Inner.CreateLessonAsync(originalB);
+            var vm = new LearningPathsViewModel(id, paths, UiLanguage.English, lessonStore: lessons);
+            var view = new LearningPathsView { DataContext = vm };
+            var window = new Window { Content = view };
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            await WaitForAsync(() => vm.Paths.Count == 2);
+            var pathList = view.FindControl<ListBox>("LearningPathsList")!;
+            var lessonList = view.FindControl<ListBox>("LearningLessonsList")!;
+            var title = view.FindControl<TextBox>("LearningSelectedLessonTitleInput")!;
+            var rename = view.FindControl<Button>("LearningLessonRenameButton")!;
+            Assert.Equal(0, lessons.RenameCalls);
+            Assert.False(rename.IsEnabled);
+
+            pathList.SelectedItem = vm.Paths.Single(path => path.Id == pathA.Id);
+            Dispatcher.UIThread.RunJobs();
+            await WaitForAsync(() => vm.Lessons.Count == 1);
+            lessonList.SelectedItem = vm.Lessons.Single();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(originalA.Title, title.Text);
+            Assert.Equal(0, lessons.RenameCalls);
+
+            title.Text = string.Empty;
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(title.IsEnabled);
+            Assert.False(rename.IsEnabled);
+            Assert.Equal(0, lessons.RenameCalls);
+            title.Text = "   ";
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(title.IsEnabled);
+            Assert.False(rename.IsEnabled);
+            Assert.Equal(0, lessons.RenameCalls);
+
+            title.Text = "  Revised title  ";
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(title.IsEnabled);
+            Assert.True(rename.IsEnabled);
+            Assert.Equal(0, lessons.RenameCalls);
+            await ExecuteAsync((ReactiveCommand<Unit, LearningLessonWriteResult>)rename.Command!);
+            Assert.Equal(1, lessons.RenameCalls);
+            Assert.Equal(pathA.Id, lessons.LastRenamedPathId);
+            Assert.Equal(originalA.Id, lessons.LastRenamedLessonId);
+            Assert.Equal("Revised title", (await lessons.Inner.GetLessonAsync(originalA.Id))!.Title);
+            Assert.Equal("keep this body", (await lessons.Inner.GetLessonAsync(originalA.Id))!.Text);
+            Assert.Equal("Second", (await lessons.Inner.GetLessonAsync(originalB.Id))!.Title);
+            Assert.Equal(vm.Copy.LessonRenamed, view.FindControl<TextBlock>("LearningLessonRenameStatus")!.Text);
+
+            title.Text = "   ";
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(rename.IsEnabled);
+            Assert.Equal(1, lessons.RenameCalls);
+            vm.SelectedLessonTitle = new string('x', 121);
+            Assert.False(vm.CanRenameLesson);
+            Assert.Equal(1, lessons.RenameCalls);
+            window.Close();
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task DelayedRenameCannotPublishIntoAChangedLessonSelection()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var root = Path.Combine(Path.GetTempPath(), "maiksb-learning-lesson-rename-race-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var id = WorkspaceId.Create();
+            var session = await WorkspaceStore.OpenAsync(root, id);
+            var paths = (IWorkspaceLearningPathStore)session;
+            var firstPath = WorkspaceLearningPath.Create("First path");
+            var secondPath = WorkspaceLearningPath.Create("Second path");
+            await paths.CreateLearningPathAsync(firstPath);
+            await paths.CreateLearningPathAsync(secondPath);
+            var lessons = new RecordingLessonStore((IWorkspaceLearningLessonStore)session);
+            var firstLesson = WorkspaceLearningLesson.Create(firstPath.Id, "First lesson", "first body");
+            var secondLesson = WorkspaceLearningLesson.Create(secondPath.Id, "Second lesson", "second body");
+            await lessons.Inner.CreateLessonAsync(firstLesson);
+            await lessons.Inner.CreateLessonAsync(secondLesson);
+            lessons.DelayRename = true;
+            var vm = new LearningPathsViewModel(id, paths, UiLanguage.English, lessonStore: lessons);
+            var view = new LearningPathsView { DataContext = vm };
+            var window = new Window { Content = view };
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            await WaitForAsync(() => vm.Paths.Count == 2);
+            var pathList = view.FindControl<ListBox>("LearningPathsList")!;
+            var lessonList = view.FindControl<ListBox>("LearningLessonsList")!;
+            pathList.SelectedItem = vm.Paths.Single(path => path.Id == firstPath.Id);
+            Dispatcher.UIThread.RunJobs();
+            await WaitForAsync(() => vm.Lessons.Count == 1);
+            lessonList.SelectedItem = vm.Lessons.Single();
+            var title = view.FindControl<TextBox>("LearningSelectedLessonTitleInput")!;
+            title.Text = "Late first title";
+            Dispatcher.UIThread.RunJobs();
+            var rename = (ReactiveCommand<Unit, LearningLessonWriteResult>)view.FindControl<Button>("LearningLessonRenameButton")!.Command!;
+            var execution = rename.Execute().ToTask();
+            await lessons.RenameStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            pathList.SelectedItem = vm.Paths.Single(path => path.Id == secondPath.Id);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Empty(vm.Lessons);
+            Assert.Null(vm.SelectedLesson);
+            Assert.Equal(string.Empty, title.Text);
+            Assert.Equal(string.Empty, view.FindControl<TextBlock>("LearningLessonRenameStatus")!.Text);
+
+            lessons.ReleaseRename.TrySetResult();
+            await execution.WaitAsync(TimeSpan.FromSeconds(5));
+            await WaitForAsync(() => vm.Lessons.Count == 1 && vm.Lessons.Single().Id == secondLesson.Id);
+            lessonList.SelectedItem = vm.Lessons.Single();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(secondLesson.Id, vm.SelectedLesson!.Id);
+            Assert.Equal("Second lesson", title.Text);
+            Assert.Equal(string.Empty, view.FindControl<TextBlock>("LearningLessonRenameStatus")!.Text);
+            Assert.Equal("Late first title", (await lessons.Inner.GetLessonAsync(firstLesson.Id))!.Title);
+            window.Close();
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task DelayedRenameKeepsSamePathLessonListCurrentWithoutReplacingOtherDraft()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var root = Path.Combine(Path.GetTempPath(), "maiksb-learning-lesson-same-path-rename-race-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var id = WorkspaceId.Create();
+            var session = await WorkspaceStore.OpenAsync(root, id);
+            var paths = (IWorkspaceLearningPathStore)session;
+            var path = WorkspaceLearningPath.Create("Shared path");
+            await paths.CreateLearningPathAsync(path);
+            var lessons = new RecordingLessonStore((IWorkspaceLearningLessonStore)session) { DelayRename = true };
+            var first = WorkspaceLearningLesson.Create(path.Id, "Lesson A", "body A");
+            var second = WorkspaceLearningLesson.Create(path.Id, "Lesson B", "body B");
+            await lessons.Inner.CreateLessonAsync(first);
+            await lessons.Inner.CreateLessonAsync(second);
+
+            var vm = new LearningPathsViewModel(id, paths, UiLanguage.English, lessonStore: lessons);
+            var view = new LearningPathsView { DataContext = vm };
+            var window = new Window { Content = view };
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            await WaitForAsync(() => vm.Paths.Count == 1);
+            view.FindControl<ListBox>("LearningPathsList")!.SelectedItem = vm.Paths.Single();
+            Dispatcher.UIThread.RunJobs();
+            await WaitForAsync(() => vm.Lessons.Count == 2);
+            var listCalls = lessons.ListCalls;
+            var lessonList = view.FindControl<ListBox>("LearningLessonsList")!;
+            var title = view.FindControl<TextBox>("LearningSelectedLessonTitleInput")!;
+            lessonList.SelectedItem = vm.Lessons.Single(lesson => lesson.Id == first.Id);
+            title.Text = "Renamed A";
+            Dispatcher.UIThread.RunJobs();
+
+            var rename = (ReactiveCommand<Unit, LearningLessonWriteResult>)view.FindControl<Button>("LearningLessonRenameButton")!.Command!;
+            var execution = rename.Execute().ToTask();
+            await lessons.RenameStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            lessonList.SelectedItem = vm.Lessons.Single(lesson => lesson.Id == second.Id);
+            vm.SelectedLessonTitle = "Unsaved B draft";
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(second.Id, vm.SelectedLesson!.Id);
+
+            lessons.ReleaseRename.TrySetResult();
+            var result = await execution.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(LearningLessonOperationStatus.Completed, result.Status);
+            Assert.Equal("Renamed A", vm.Lessons.Single(lesson => lesson.Id == first.Id).Title);
+            Assert.Equal("Lesson B", vm.Lessons.Single(lesson => lesson.Id == second.Id).Title);
+            Assert.Equal(second.Id, vm.SelectedLesson!.Id);
+            Assert.Equal("Unsaved B draft", vm.SelectedLessonTitle);
+            Assert.Equal(string.Empty, vm.LessonRenameStatus);
+            Assert.Equal(listCalls, lessons.ListCalls);
+
+            lessonList.SelectedItem = vm.Lessons.Single(lesson => lesson.Id == first.Id);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("Renamed A", title.Text);
+            Assert.Equal("body A", vm.SelectedLessonContent);
+            Assert.Equal(listCalls, lessons.ListCalls);
+            window.Close();
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task DelayedRenameFailureCannotPublishAfterReactivation()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var root = Path.Combine(Path.GetTempPath(), "maiksb-learning-lesson-reactivate-race-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var id = WorkspaceId.Create();
+            var session = await WorkspaceStore.OpenAsync(root, id);
+            var paths = (IWorkspaceLearningPathStore)session;
+            var path = WorkspaceLearningPath.Create("Path");
+            await paths.CreateLearningPathAsync(path);
+            var lessons = new RecordingLessonStore((IWorkspaceLearningLessonStore)session) { DelayRename = true, FailDelayedRename = true };
+            var original = WorkspaceLearningLesson.Create(path.Id, "Original title", "unchanged");
+            await lessons.Inner.CreateLessonAsync(original);
+            var vm = new LearningPathsViewModel(id, paths, UiLanguage.English, lessonStore: lessons);
+            var firstView = new LearningPathsView { DataContext = vm };
+            var firstWindow = new Window { Content = firstView };
+            firstWindow.Show();
+            Dispatcher.UIThread.RunJobs();
+            await WaitForAsync(() => vm.Paths.Count == 1);
+            firstView.FindControl<ListBox>("LearningPathsList")!.SelectedItem = vm.Paths.Single();
+            Dispatcher.UIThread.RunJobs();
+            await WaitForAsync(() => vm.Lessons.Count == 1);
+            firstView.FindControl<ListBox>("LearningLessonsList")!.SelectedItem = vm.Lessons.Single();
+            firstView.FindControl<TextBox>("LearningSelectedLessonTitleInput")!.Text = "Stale failure title";
+            Dispatcher.UIThread.RunJobs();
+            var rename = (ReactiveCommand<Unit, LearningLessonWriteResult>)firstView.FindControl<Button>("LearningLessonRenameButton")!.Command!;
+            var execution = rename.Execute().ToTask();
+            await lessons.RenameStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            firstWindow.Close();
+            var newView = new LearningPathsView { DataContext = vm };
+            var newWindow = new Window { Content = newView };
+            newWindow.Show();
+            Dispatcher.UIThread.RunJobs();
+            await WaitForAsync(() => vm.IsActive);
+            lessons.ReleaseRename.TrySetResult();
+            await execution.WaitAsync(TimeSpan.FromSeconds(5));
+            await WaitForAsync(() => vm.Paths.Count == 1 && vm.Lessons.Count == 1);
+            newView.FindControl<ListBox>("LearningPathsList")!.SelectedItem = vm.Paths.Single();
+            Dispatcher.UIThread.RunJobs();
+            newView.FindControl<ListBox>("LearningLessonsList")!.SelectedItem = vm.Lessons.Single();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("Original title", newView.FindControl<TextBox>("LearningSelectedLessonTitleInput")!.Text);
+            Assert.Equal(string.Empty, newView.FindControl<TextBlock>("LearningLessonRenameStatus")!.Text);
+            newWindow.Close();
         }
         finally { Directory.Delete(root, recursive: true); }
     }
@@ -357,16 +617,23 @@ public sealed class LearningLessonsPanelHeadlessTests
         public string? WorkspaceIdOverride { get; set; }
         public string WorkspaceId => WorkspaceIdOverride ?? _inner.WorkspaceId;
         public int CreateCalls { get; set; }
+        public int RenameCalls { get; private set; }
+        public string? LastRenamedPathId { get; private set; }
+        public string? LastRenamedLessonId { get; private set; }
         public int ListCalls { get; private set; }
         public string? LastCreatedPathId { get; private set; }
         public string? LastListedPathId { get; private set; }
         public bool DelayWrites { get; set; }
+        public bool DelayRename { get; set; }
+        public bool FailDelayedRename { get; set; }
         public bool DelayFirstList { get; set; }
         private int _listCalls;
         public TaskCompletionSource FirstListStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource ReleaseFirstList { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource WriteStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource ReleaseWrites { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource RenameStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource ReleaseRename { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public async Task CreateLessonAsync(WorkspaceLearningLesson lesson, CancellationToken cancellationToken = default)
         {
             CreateCalls++;
@@ -375,7 +642,21 @@ public sealed class LearningLessonsPanelHeadlessTests
             await _inner.CreateLessonAsync(lesson, cancellationToken);
         }
         public Task<WorkspaceLearningLesson?> UpdateLessonTitleAsync(string pathId, string lessonId, string title,
-            CancellationToken cancellationToken = default) => _inner.UpdateLessonTitleAsync(pathId, lessonId, title, cancellationToken);
+            CancellationToken cancellationToken = default)
+        {
+            RenameCalls++;
+            LastRenamedPathId = pathId;
+            LastRenamedLessonId = lessonId;
+            if (!DelayRename) return _inner.UpdateLessonTitleAsync(pathId, lessonId, title, cancellationToken);
+            return DelayedRenameAsync(pathId, lessonId, title);
+        }
+        private async Task<WorkspaceLearningLesson?> DelayedRenameAsync(string pathId, string lessonId, string title)
+        {
+            RenameStarted.TrySetResult();
+            await ReleaseRename.Task;
+            if (FailDelayedRename) throw new InvalidOperationException("Synthetic delayed rename failure.");
+            return await _inner.UpdateLessonTitleAsync(pathId, lessonId, title, CancellationToken.None);
+        }
         public Task<WorkspaceLearningLesson?> GetLessonAsync(string lessonId, CancellationToken cancellationToken = default) => _inner.GetLessonAsync(lessonId, cancellationToken);
         public Task<IReadOnlyList<WorkspaceLearningLesson>> ListLessonsAsync(string pathId, CancellationToken cancellationToken = default)
         {
