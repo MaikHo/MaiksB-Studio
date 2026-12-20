@@ -56,7 +56,8 @@ public sealed class WorkspaceResourcesFactory : IWorkspaceResourcesFactory
 
 /// <summary>Owns all watcher/reconciliation objects prepared for one explicitly opened workspace.</summary>
 internal sealed class WorkspaceResources(IWorkspaceSession session, IWorkspaceIndexWriteRetirement retirement,
-    Func<IWorkspaceReconciliationSession, SourceGrant, ISourceReconciler> createReconciler) : IWorkspaceResources
+    Func<IWorkspaceReconciliationSession, SourceGrant, ISourceReconciler> createReconciler) :
+    IWorkspaceResources, IWorkspaceRetirementState
 {
     private readonly object _gate = new();
     private readonly Dictionary<string, ISourceReconciler> _reconcilers = new(StringComparer.Ordinal);

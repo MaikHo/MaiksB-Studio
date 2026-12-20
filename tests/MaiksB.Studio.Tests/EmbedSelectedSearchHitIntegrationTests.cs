@@ -47,7 +47,55 @@ public sealed class EmbedSelectedSearchHitIntegrationTests
             Assert.Equal(1, provider.CallCount);
             Assert.DoesNotContain(content, System.Text.Json.JsonSerializer.Serialize(result), StringComparison.Ordinal);
             owner.Retire();
-            Assert.True(owner.IsRetired);
+            Assert.True(owner is IWorkspaceRetirementState { IsRetired: true });
+        }
+        finally
+        {
+            if (owner is not null) await owner.DisposeAsync();
+            if (session is IAsyncDisposable asyncSession) await asyncSession.DisposeAsync();
+            else (session as IDisposable)?.Dispose();
+            if (Directory.Exists(dataRoot)) Directory.Delete(dataRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    [Trait("Suite", "Integration")]
+    public async Task RealWorkspaceOwnerRetirementWhileProviderIsPendingDiscardsLateVectors()
+    {
+        var dataRoot = Path.Combine(Path.GetTempPath(), "maiksb-embedding-retirement-tests", Guid.NewGuid().ToString("N"));
+        var sourceRoot = Path.Combine(dataRoot, "synthetic-source");
+        Directory.CreateDirectory(sourceRoot);
+        const string relativePath = "selected.md";
+        const string content = "synthetic workspace document selected for retirement";
+        await File.WriteAllTextAsync(Path.Combine(sourceRoot, relativePath), content);
+        var workspaceId = WorkspaceId.Create();
+        var sourceId = Guid.NewGuid().ToString("N");
+        IWorkspaceSession? session = null;
+        IWorkspaceResources? owner = null;
+        try
+        {
+            session = await new WorkspaceStoreFactory().OpenAsync(dataRoot, workspaceId, CancellationToken.None);
+            await session.GrantSourceAsync(workspaceId.Value, sourceId, sourceRoot, CancellationToken.None);
+            var grants = await session.ReadSourceGrantsAsync(workspaceId.Value, CancellationToken.None);
+            var scanner = new MarkdownSourceScanner();
+            owner = new WorkspaceResourcesFactory(scanner).Create(session, grants, CancellationToken.None);
+            var provider = new BlockingSyntheticEmbeddingProvider();
+            var hit = new SearchHit(workspaceId.Value, sourceId, relativePath, DocumentRevision.Compute(content),
+                "synthetic search excerpt");
+            var operation = new EmbedSelectedSearchHit(new OpenSearchHit(scanner), provider).ExecuteAsync(
+                session, owner, workspaceId.Value, hit, grants, "synthetic-embedder", "fixture-revision-7");
+
+            await provider.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            owner.Retire();
+            Assert.True(owner is IWorkspaceRetirementState { IsRetired: true });
+            Assert.False(owner.IsDisposed);
+            provider.Release.TrySetResult();
+
+            var result = await operation.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Equal(EmbedSelectedSearchHitDisposition.OwnerRetired, result.Disposition);
+            Assert.Empty(result.Segments);
+            Assert.Null(result.Identity);
+            Assert.Equal(1, provider.CallCount);
         }
         finally
         {
@@ -67,6 +115,22 @@ public sealed class EmbedSelectedSearchHitIntegrationTests
             IReadOnlyList<IReadOnlyList<float>> vectors = request.Inputs
                 .Select(_ => (IReadOnlyList<float>)new[] { 0f, 1f, 2f }).ToArray();
             return Task.FromResult(new EmbeddingModelResponse(request.ModelId, vectors));
+        }
+    }
+
+    private sealed class BlockingSyntheticEmbeddingProvider : ILocalEmbeddingProvider
+    {
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public int CallCount { get; private set; }
+        public async Task<EmbeddingModelResponse> GenerateAsync(EmbeddingProbeRequest request, CancellationToken cancellationToken)
+        {
+            CallCount++;
+            Started.TrySetResult();
+            await Release.Task.ConfigureAwait(false); // Deliberately ignores cancellation.
+            IReadOnlyList<IReadOnlyList<float>> vectors = request.Inputs
+                .Select(_ => (IReadOnlyList<float>)new[] { 0f, 1f, 2f }).ToArray();
+            return new EmbeddingModelResponse(request.ModelId, vectors);
         }
     }
 }

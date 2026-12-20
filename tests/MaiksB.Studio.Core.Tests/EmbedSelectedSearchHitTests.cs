@@ -21,7 +21,8 @@ public sealed class EmbedSelectedSearchHitTests
         var session = new TestSession(Workspace, [Grant]);
         var owner = new TestOwner(session);
         var provider = new StubProvider();
-        var result = await UseCase(new MutableScanner(Content), provider).ExecuteAsync(session, owner, Workspace,
+        var scanner = new MutableScanner(Content);
+        var result = await UseCase(scanner, provider).ExecuteAsync(session, owner, Workspace,
             Hit(), [Grant], "synthetic-embedder", "fixture-revision-7");
 
         Assert.Equal(EmbedSelectedSearchHitDisposition.Embedded, result.Disposition);
@@ -32,6 +33,8 @@ public sealed class EmbedSelectedSearchHitTests
         Assert.Equal(3, result.Dimensions);
         Assert.Equal(new[] { 0f, 1f, 2f }, Assert.Single(result.Segments).Vector);
         Assert.Equal(1, provider.CallCount);
+        Assert.Equal(2, scanner.Calls);
+        Assert.Equal(4, session.GrantReads);
         Assert.DoesNotContain(Content, System.Text.Json.JsonSerializer.Serialize(result), StringComparison.Ordinal);
     }
 
@@ -56,6 +59,22 @@ public sealed class EmbedSelectedSearchHitTests
             Assert.Null(result.Identity);
             Assert.Equal(0, provider.CallCount);
         }
+    }
+
+    [Fact]
+    public async Task OwnerWithoutExplicitRetirementEvidenceDoesNotCallProvider()
+    {
+        var session = new TestSession(Workspace, [Grant]);
+        var provider = new StubProvider();
+
+        var result = await UseCase(new MutableScanner(Content), provider).ExecuteAsync(session,
+            new OwnerWithoutRetirementEvidence(session), Workspace, Hit(), [Grant],
+            "synthetic-embedder", "fixture-revision-7");
+
+        Assert.Equal(EmbedSelectedSearchHitDisposition.OwnerUnverified, result.Disposition);
+        Assert.Empty(result.Segments);
+        Assert.Null(result.Identity);
+        Assert.Equal(0, provider.CallCount);
     }
 
     [Theory]
@@ -121,10 +140,14 @@ public sealed class EmbedSelectedSearchHitTests
     private sealed class MutableScanner(string content) : IMarkdownSourceScanner
     {
         public string Content { get; set; } = content;
+        public int Calls { get; private set; }
         public Task<MarkdownScanResult> ScanAsync(string root, CancellationToken cancellationToken,
-            IProgress<string>? inspectedEntries = null) =>
-            Task.FromResult(new MarkdownScanResult(ScanStatus.Complete,
+            IProgress<string>? inspectedEntries = null)
+        {
+            Calls++;
+            return Task.FromResult(new MarkdownScanResult(ScanStatus.Complete,
                 [new MarkdownDocument(Path, Content)], SourcePath: Root));
+        }
     }
 
     private sealed class StubProvider(bool block = false) : ILocalEmbeddingProvider
@@ -147,12 +170,15 @@ public sealed class EmbedSelectedSearchHitTests
     {
         private readonly object _gate = new();
         private IReadOnlyList<SourceGrant> _grants = grants;
+        private int _grantReads;
         public string Id { get; } = id;
+        public int GrantReads => Volatile.Read(ref _grantReads);
         public void SetGrant(SourceGrant grant) { lock (_gate) _grants = [grant]; }
         public Task<IReadOnlyList<SourceGrant>> GetSourceGrantsAsync(string workspaceId, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (!string.Equals(workspaceId, Id, StringComparison.Ordinal)) throw new SearchWorkspaceMismatchException();
+            Interlocked.Increment(ref _grantReads);
             lock (_gate) return Task.FromResult(_grants);
         }
         public Task GrantSourceAsync(string workspaceId, string sourceId, string root, CancellationToken cancellationToken) => Task.CompletedTask;
@@ -167,7 +193,7 @@ public sealed class EmbedSelectedSearchHitTests
         public Task<bool> RemoveBookmarkAsync(string workspaceId, string sourceId, string relativePath, CancellationToken cancellationToken = default) => Task.FromResult(false);
     }
 
-    private sealed class TestOwner(IWorkspaceSession session) : IWorkspaceResources
+    private sealed class TestOwner(IWorkspaceSession session) : IWorkspaceResources, IWorkspaceRetirementState
     {
         public IWorkspaceSession Session { get; } = session;
         public IReadOnlyCollection<string> UnavailableSourceIds => Array.Empty<string>();
@@ -179,7 +205,22 @@ public sealed class EmbedSelectedSearchHitTests
         public ValueTask StopAndDrainSourceAsync(string sourceId) => ValueTask.CompletedTask;
         public ValueTask StopWatchersAsync() => ValueTask.CompletedTask;
         public void Activate() { }
-        public void Dispose() => IsDisposed = true;
+        public void Dispose() { Retire(); IsDisposed = true; }
         public ValueTask DisposeAsync() { Dispose(); return ValueTask.CompletedTask; }
+    }
+
+    private sealed class OwnerWithoutRetirementEvidence(IWorkspaceSession session) : IWorkspaceResources
+    {
+        public IWorkspaceSession Session { get; } = session;
+        public IReadOnlyCollection<string> UnavailableSourceIds => Array.Empty<string>();
+        public bool IsDisposed => false;
+        public ISourceReconciler? GetReconciler(string sourceId) => null;
+        public bool TryAddReconciler(SourceGrant grant) => true;
+        public void Retire() { }
+        public ValueTask StopAndDrainSourceAsync(string sourceId) => ValueTask.CompletedTask;
+        public ValueTask StopWatchersAsync() => ValueTask.CompletedTask;
+        public void Activate() { }
+        public void Dispose() { }
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 }

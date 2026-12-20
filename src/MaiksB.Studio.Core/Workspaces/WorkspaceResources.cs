@@ -21,8 +21,6 @@ public interface IWorkspaceResources : IDisposable, IAsyncDisposable
     IReadOnlyCollection<string> UnavailableSourceIds { get; }
     /// <summary>Whether this owner has stopped and released its resources.</summary>
     bool IsDisposed { get; }
-    /// <summary>Whether this owner has crossed its synchronous retirement boundary.</summary>
-    bool IsRetired => IsDisposed;
     /// <summary>Closes admission of new owner-scoped derived-index writes without waiting or invoking callbacks.</summary>
     void Retire();
     /// <summary>Looks up the resource for one already prepared source.</summary>
@@ -35,6 +33,13 @@ public interface IWorkspaceResources : IDisposable, IAsyncDisposable
     ValueTask StopWatchersAsync();
     /// <summary>Activates passive watchers after publication and updates this owner's current unavailable scope.</summary>
     void Activate();
+}
+
+/// <summary>Explicit evidence that a workspace owner has not crossed its synchronous retirement boundary.</summary>
+public interface IWorkspaceRetirementState
+{
+    /// <summary>Whether this owner has closed its synchronous derived-index admission boundary.</summary>
+    bool IsRetired { get; }
 }
 
 /// <summary>Creates a host-owned runtime after its workspace and source scope have been prepared.</summary>

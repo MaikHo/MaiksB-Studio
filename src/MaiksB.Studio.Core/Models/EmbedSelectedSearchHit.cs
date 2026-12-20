@@ -17,6 +17,8 @@ public enum EmbedSelectedSearchHitDisposition
     NotAuthorized,
     /// <summary>The owner crossed its retirement boundary.</summary>
     OwnerRetired,
+    /// <summary>The owner did not expose explicit evidence of its retirement state.</summary>
+    OwnerUnverified,
     /// <summary>The operation was cancelled.</summary>
     Cancelled,
     /// <summary>An expected provider or validation failure prevented an accepted result.</summary>
@@ -74,27 +76,21 @@ public sealed class EmbedSelectedSearchHit(OpenSearchHit openSearchHit, ILocalEm
         ArgumentNullException.ThrowIfNull(hit);
         ArgumentNullException.ThrowIfNull(authorizedSourceScope);
 
-        if (!OwnerIsUsable(session, owner)) return Empty(EmbedSelectedSearchHitDisposition.OwnerRetired);
-        var initial = await ResolveAsync(session, owner, workspaceId, hit, authorizedSourceScope, cancellationToken)
+        var ownerBlock = GetOwnerBlock(session, owner);
+        if (ownerBlock.HasValue) return Empty(ownerBlock.Value);
+        var resolved = await ResolveAsync(session, owner, workspaceId, hit, authorizedSourceScope, cancellationToken)
             .ConfigureAwait(false);
         if (cancellationToken.IsCancellationRequested) return Empty(EmbedSelectedSearchHitDisposition.Cancelled);
-        if (initial.Disposition != EmbedSelectedSearchHitDisposition.Embedded)
-            return Empty(initial.Disposition);
-
-        var beforeProvider = await ResolveAsync(session, owner, workspaceId, hit, authorizedSourceScope, cancellationToken)
-            .ConfigureAwait(false);
-        if (cancellationToken.IsCancellationRequested) return Empty(EmbedSelectedSearchHitDisposition.Cancelled);
-        if (beforeProvider.Disposition != EmbedSelectedSearchHitDisposition.Embedded ||
-            !SameIdentity(initial.Identity!, beforeProvider.Identity!))
-            return Empty(beforeProvider.Disposition == EmbedSelectedSearchHitDisposition.Embedded
-                ? EmbedSelectedSearchHitDisposition.Stale : beforeProvider.Disposition);
-        if (!OwnerIsUsable(session, owner)) return Empty(EmbedSelectedSearchHitDisposition.OwnerRetired);
+        if (resolved.Disposition != EmbedSelectedSearchHitDisposition.Embedded)
+            return Empty(resolved.Disposition);
+        ownerBlock = GetOwnerBlock(session, owner);
+        if (ownerBlock.HasValue) return Empty(ownerBlock.Value);
 
         DocumentEmbeddingResult embedded;
         try
         {
             embedded = await new EmbedDocument(provider).ExecuteAsync(WorkspaceId.Parse(workspaceId), hit.SourceId,
-                beforeProvider.DocumentContent!, modelId, modelRevision, cancellationToken).ConfigureAwait(false);
+                resolved.DocumentContent!, modelId, modelRevision, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -106,15 +102,17 @@ public sealed class EmbedSelectedSearchHit(OpenSearchHit openSearchHit, ILocalEm
         }
 
         if (cancellationToken.IsCancellationRequested) return Empty(EmbedSelectedSearchHitDisposition.Cancelled);
-        if (!OwnerIsUsable(session, owner)) return Empty(EmbedSelectedSearchHitDisposition.OwnerRetired);
+        ownerBlock = GetOwnerBlock(session, owner);
+        if (ownerBlock.HasValue) return Empty(ownerBlock.Value);
         var final = await ResolveAsync(session, owner, workspaceId, hit, authorizedSourceScope, cancellationToken)
             .ConfigureAwait(false);
         if (cancellationToken.IsCancellationRequested) return Empty(EmbedSelectedSearchHitDisposition.Cancelled);
         if (final.Disposition != EmbedSelectedSearchHitDisposition.Embedded ||
-            !SameIdentity(initial.Identity!, final.Identity!))
+            !SameIdentity(resolved.Identity!, final.Identity!))
             return Empty(final.Disposition == EmbedSelectedSearchHitDisposition.Embedded
                 ? EmbedSelectedSearchHitDisposition.Stale : final.Disposition);
-        if (!OwnerIsUsable(session, owner)) return Empty(EmbedSelectedSearchHitDisposition.OwnerRetired);
+        ownerBlock = GetOwnerBlock(session, owner);
+        if (ownerBlock.HasValue) return Empty(ownerBlock.Value);
 
         var segments = embedded.Segments.Select(segment => new EmbeddedSearchHitSegment(segment.StartUtf16,
             segment.EndUtf16, Array.AsReadOnly(segment.Vector.ToArray()))).ToArray();
@@ -126,10 +124,12 @@ public sealed class EmbedSelectedSearchHit(OpenSearchHit openSearchHit, ILocalEm
         string workspaceId, SearchHit hit, IReadOnlyCollection<SourceGrant> authorizedSourceScope,
         CancellationToken cancellationToken)
     {
-        if (!OwnerIsUsable(session, owner)) return new(EmbedSelectedSearchHitDisposition.OwnerRetired);
+        var ownerBlock = GetOwnerBlock(session, owner);
+        if (ownerBlock.HasValue) return new(ownerBlock.Value);
         var opened = await openSearchHit.ExecuteAsync(session, workspaceId, hit, authorizedSourceScope, cancellationToken)
             .ConfigureAwait(false);
-        if (!OwnerIsUsable(session, owner)) return new(EmbedSelectedSearchHitDisposition.OwnerRetired);
+        ownerBlock = GetOwnerBlock(session, owner);
+        if (ownerBlock.HasValue) return new(ownerBlock.Value);
         if (cancellationToken.IsCancellationRequested) return new(EmbedSelectedSearchHitDisposition.Cancelled);
         if (opened.Disposition != OpenSearchHitDisposition.Opened || opened.Document is null ||
             opened.OpenedDocumentIdentity is null)
@@ -137,8 +137,15 @@ public sealed class EmbedSelectedSearchHit(OpenSearchHit openSearchHit, ILocalEm
         return new(EmbedSelectedSearchHitDisposition.Embedded, opened.OpenedDocumentIdentity, opened.Document.Content);
     }
 
-    private static bool OwnerIsUsable(IWorkspaceSession session, IWorkspaceResources owner) =>
-        ReferenceEquals(session, owner.Session) && !owner.IsRetired && !owner.IsDisposed;
+    private static EmbedSelectedSearchHitDisposition? GetOwnerBlock(IWorkspaceSession session, IWorkspaceResources owner)
+    {
+        if (!ReferenceEquals(session, owner.Session)) return EmbedSelectedSearchHitDisposition.NotAuthorized;
+        if (owner is not IWorkspaceRetirementState retirementState)
+            return EmbedSelectedSearchHitDisposition.OwnerUnverified;
+        return retirementState.IsRetired || owner.IsDisposed
+            ? EmbedSelectedSearchHitDisposition.OwnerRetired
+            : null;
+    }
 
     private static bool SameIdentity(OpenedSourceDocumentIdentity left, OpenedSourceDocumentIdentity right) =>
         string.Equals(left.WorkspaceId, right.WorkspaceId, StringComparison.Ordinal) &&
