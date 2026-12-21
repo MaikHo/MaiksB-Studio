@@ -1577,6 +1577,76 @@ public sealed class ResearchExperimentsPanelHeadlessTests
         window.Close();
     }
 
+    [Fact]
+    public void ResearchExperimentExportFormatKeepsExistingNumericValues()
+    {
+        Assert.Equal(0, (int)ResearchExperimentExportFormat.Markdown);
+        Assert.Equal(1, (int)ResearchExperimentExportFormat.Json);
+        Assert.Equal(2, (int)ResearchExperimentExportFormat.Csv);
+        Assert.Equal(3, (int)ResearchExperimentExportFormat.JsonWithRawObservations);
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task RawObservationsExportPreviewIsClearedOnDeactivationAndRequiresExplicitPreparationAgain()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var id = WorkspaceId.Create();
+        var experiment = Create(ResearchExperimentKind.Measurement, "saved question", "saved setup", "stored raw 🧪\r\nline two");
+        var store = new WritableResearchStore(id.Value);
+        await store.CreateResearchExperimentAsync(experiment);
+        var vm = new ResearchExperimentsViewModel(id, store, UiLanguage.English);
+        var copied = new List<string>();
+        var view = new ResearchExperimentsView
+        {
+            DataContext = vm,
+            ClipboardWriter = text => { copied.Add(text); return Task.FromResult(true); }
+        };
+        var window = new Window { Content = view, Width = 900, Height = 900 };
+        window.Show();
+        await WaitForAsync(() => vm.Experiments.Count == 1 && !vm.IsBusy);
+
+        var list = view.FindControl<ListBox>("ResearchExperimentsList")!;
+        var selector = view.FindControl<ComboBox>("ResearchExperimentExportFormatInput")!;
+        var prepare = view.FindControl<Button>("ResearchExperimentPrepareExportButton")!;
+        var copy = view.FindControl<Button>("ResearchExperimentCopyExportButton")!;
+        Click(window, await FindListItemAsync(window, list, 0));
+        selector.SelectedIndex = 3;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(ResearchExperimentExportFormat.JsonWithRawObservations, vm.ExportFormat);
+        var prepared = WaitForCommandFinish(vm.PrepareExportCommand);
+        Click(window, prepare);
+        await prepared;
+        Assert.True(vm.CanCopyExport);
+        Assert.Contains("rawObservations", vm.ExportText, StringComparison.Ordinal);
+
+        window.Content = null;
+        await WaitForAsync(() => !vm.IsActive);
+        Assert.Empty(vm.ExportText);
+        Assert.False(vm.CanCopyExport);
+
+        window.Content = view;
+        await WaitForAsync(() => vm.IsActive && !vm.IsBusy && vm.Experiments.Count == 1);
+        Assert.Empty(vm.ExportText);
+        Assert.False(vm.CanCopyExport);
+        Assert.False(copy.IsEnabled);
+        Assert.Empty(copied);
+
+        Click(window, await FindListItemAsync(window, list, 0));
+        await WaitForAsync(() => vm.CanPrepareExport && prepare.IsEnabled);
+        Assert.Empty(vm.ExportText);
+        var explicitlyPrepared = WaitForCommandFinish(vm.PrepareExportCommand);
+        Click(window, prepare);
+        await explicitlyPrepared;
+        Assert.True(vm.CanCopyExport);
+        Assert.Contains("rawObservations", vm.ExportText, StringComparison.Ordinal);
+        var explicitlyCopied = WaitForCommandFinish(vm.CopyExportCommand);
+        Click(window, copy);
+        await explicitlyCopied;
+        Assert.Equal(vm.ExportText, Assert.Single(copied));
+        window.Close();
+    }
+
     [AvaloniaFact]
     [Trait("Suite", "Headless")]
     public async Task LateStoredExperimentReadAfterDeactivationCannotRestorePreviewOrCopy()

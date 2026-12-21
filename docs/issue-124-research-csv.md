@@ -13,7 +13,7 @@
 
 CSV ist eine flache Messwertansicht, kein Round-trip-Format. Es enthält keine `schemaVersion`; Schritt- und Quellenlisten werden zu einer Zeilenzelle verbunden und damit nicht als typisierte, getrennte JSON-Arrays repräsentiert. Die Wiederholung der Experimentmetadaten pro Messgröße dient dem Filtern und Sortieren in Tabellenprogrammen. JSON bleibt die strukturierte Projektion mit eigenen Arrays und Schema-Version.
 
-## Exportvertrag: JSON v1 und ausdrücklich gewähltes JSON v2
+## Exportvertrag: JSON v1 und JSON v2
 
 Die Rohbeobachtungen bleiben optionale, manuell erfasste Klartextnotizen im bestehenden Experiment. Der bisherige JSON-v1-Export bleibt Standard für JSON und behält seine bisherige Struktur und Ausgabe-Bytes. Eine zusätzliche Formatwahl „JSON mit Rohbeobachtungen (v2)“ / “JSON with raw observations (v2)” erzeugt `schemaVersion: 2`; jedes Experiment erhält nach `measures` ein `rawObservations`-Feld als JSON-String. Auch ein leerer gespeicherter Wert wird ausdrücklich als `"rawObservations": ""` ausgegeben. Reihenfolge von Experimenten, Feldern und Sammlungen folgt der vorhandenen Projektion; Text einschließlich Unicode, führender/abschließender Leerzeichen und CR/LF-Mischung bleibt im String unverändert. Es gibt keine automatische Beifügung zu v1 und keinen Import- oder Round-trip-Vertrag.
 

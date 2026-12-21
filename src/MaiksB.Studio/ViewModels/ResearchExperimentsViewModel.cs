@@ -51,10 +51,10 @@ public enum ResearchExperimentExportFormat
     Markdown,
     /// <summary>JSON text.</summary>
     Json,
-    /// <summary>JSON schema version 2 including saved raw observations.</summary>
-    JsonWithRawObservations,
     /// <summary>CSV text.</summary>
-    Csv
+    Csv,
+    /// <summary>JSON schema version 2 including saved raw observations.</summary>
+    JsonWithRawObservations
 }
 /// <summary>Localized selectable export format.</summary>
 public sealed record ResearchExperimentExportOption(ResearchExperimentExportFormat Format, string Text);
