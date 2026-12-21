@@ -25,3 +25,21 @@ Diese Checkliste ergänzt die bestehende [Offline-Explorer-Abnahme](offline-expl
 5. „Einrichtung“ öffnen, in Schritt 1 den Workspace-Picker abbrechen und den bestehenden Workspace prüfen. Danach einen Workspace ausdrücklich auswählen; die Einrichtung muss zu Schritt 2 wechseln und den Vertrauenshinweis vor „Quelle hinzufügen“ zeigen. Quellpicker abbrechen und anschließend die Einrichtung schließen: der bereits geöffnete Workspace bleibt geöffnet, eine abgebrochene Quelle bleibt ohne Freigabe. Eine synthetische Quelle ausdrücklich hinzufügen, dann „Fertig“ wählen; Workspace und erfolgreich hinzugefügte Quelle bleiben bestehen. Auswahl allein darf weder öffnen noch freigeben. Anschließend die bestehenden Widerruf- und Workspace-Isolation-Schritte der [Explorer-Checkliste](offline-explorer-manuelle-abnahme.md) ausführen.
 
 Protokolliere Plattform, Architektur, Skalierung, Commit und jedes tatsächliche Ergebnis. Nicht ausgeführte native Punkte bleiben offen; eine erfolgreiche Bedienprobe ist keine Release-, Sicherheits- oder Lizenzfreigabe.
+
+## Entwicklungsstand nach Main-Integration
+
+Main `e9998595188841ca22120752dd35453047b3864f` wurde am PR-Head `2c129d63b34fd992d76fc012be6a1d6967cef634` regulär und konfliktfrei integriert. Der lokale Integrations-Head ist `8e2a75e42079fa1f0ec279e18ff133d25464c612`. Die aus Main übernommenen Lernpanel- und Flashcard-Dateien wurden in diesem Schritt nicht manuell geändert. Der PR bleibt Draft; diese Integration ist kein PR-Merge nach Main.
+
+Auf diesem Integrations-Head wurden mit dem vorhandenen .NET SDK 10.0.404 und NuGet-Cache folgende Linux-Prüfungen ausgeführt:
+
+- `dotnet restore MaiksB.Studio.sln --locked-mode`: bestanden.
+- `python3 tools/verify_avalonia_xaml_warning.py --negative-probe`: bestanden; eine synthetische zweite AVLN3001-Warnung wurde erkannt und vom Gate abgelehnt.
+- `python3 tools/verify_avalonia_xaml_warning.py --verify`: Release-Rebuild bestanden; nur die bekannte Warnung `MainWindow.axaml` / `avares://MaiksB.Studio/MainWindow.axaml` blieb sichtbar.
+- Setup-/Notizen-Fensterfälle (`WorkspaceWindowSmokeTests` und `NotesDesktopEntryHeadlessTests`): **49/49**.
+- Desktop-Headless-Suite (`Suite=Headless`): **190/190**.
+- Core- und Architekturtests: **230/230**.
+- Unit- und Integrationstests: **215/215**.
+
+Diese Headless-Ergebnisse enthalten die 560×400-DIP-Layoutfälle, DE/EN, Fokus, explizite Workspace-/Quellenaktionen sowie die Notizen-Shell- und Exportfälle. Sie belegen Avalonia-Control-Layout und synthetische Testgrenzen, keine native Fenstergeometrie oder OS-Picker-Bedienung. Für den Integrations-Head wurde in diesem Schritt kein natives Fenster gestartet. Der letzte zuvor gemessene 200-%-Lauf lag bei 1180×812 Client-Pixeln beziehungsweise 590×406 DIP auf Code-Head `5fe205b`; er belegt die Zielgröße 560×400 DIP nicht und ist keine Messung dieses Integrations-Heads. Der X11-Codepfad zur Skalierung ist in Avalonia 11.3.9 [X11Screens.Scaling.cs](https://github.com/AvaloniaUI/Avalonia/blob/11.3.9/src/Avalonia.X11/Screens/X11Screens.Scaling.cs) einsehbar. Eine Avalonia-AT-SPI-Controlbaum- oder Screenreader-Prüfung liegt für diesen Head nicht vor; ein nativer GTK-Picker ersetzt sie nicht.
+
+Exakte CI-Jobs sind für den gepushten finalen PR-Head separat nachzuweisen. Native 1120×800-Clientpixel bei wirksamen 200 %, zugängliche Beschriftungen/Controlnamen und Screenreader bleiben offen.
