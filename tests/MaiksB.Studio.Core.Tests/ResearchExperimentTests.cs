@@ -107,6 +107,44 @@ public sealed class ResearchExperimentTests
     }
 
     [Fact]
+    public void JsonV1BytesRemainThePinnedProjectionWhenRawObservationsExist()
+    {
+        var experiment = Create(ResearchExperimentKind.Example, question: "golden question");
+        Assert.True(ResearchExperiment.TryRestore(experiment.Id, experiment.Kind, experiment.Question, experiment.Setup,
+            experiment.SoftwareVersion, experiment.DataVersion, experiment.ReproductionSteps,
+            experiment.SourceReferences, experiment.Measures, "must stay out", out var withRaw));
+
+        const string expected = """
+            {
+              "schemaVersion": 1,
+              "experiments": [
+                {
+                  "kind": "example",
+                  "question": "golden question",
+                  "setup": "Synthetic setup",
+                  "softwareVersion": "tool 1.0",
+                  "dataVersion": "dataset v1",
+                  "reproductionSteps": [
+                    "Record the synthetic observation"
+                  ],
+                  "sourceReferences": [
+                    "https://example.invalid/source"
+                  ],
+                  "measures": [
+                    {
+                      "name": "duration",
+                      "value": "12",
+                      "unit": "ms"
+                    }
+                  ]
+                }
+              ]
+            }
+            """;
+        Assert.Equal(expected, ResearchExperimentJson.Export([withRaw!]));
+    }
+
+    [Fact]
     public void JsonExportPreservesLiteralStringsAndIncludesOptionalUnitsAsNull()
     {
         const string question = "line one\nquoted: \"literal\"";
@@ -127,6 +165,33 @@ public sealed class ResearchExperimentTests
         Assert.Equal("ms", measures[0].GetProperty("unit").GetString());
         Assert.Equal(JsonValueKind.Null, measures[1].GetProperty("unit").ValueKind);
         Assert.Equal("not converted", measures[1].GetProperty("value").GetString());
+    }
+
+    [Fact]
+    public void JsonV2AddsOnlyRawObservationStringAndKeepsItsExactTextAndOrder()
+    {
+        const string raw = "  Δ observation\r\nline two\nend  ";
+        var experiment = Create(ResearchExperimentKind.Measurement, question: "Unicode 🧪");
+        Assert.True(ResearchExperiment.TryRestore(experiment.Id, experiment.Kind, experiment.Question, experiment.Setup,
+            experiment.SoftwareVersion, experiment.DataVersion, experiment.ReproductionSteps,
+            experiment.SourceReferences, experiment.Measures, raw, out var withRaw));
+
+        var jsonText = ResearchExperimentJson.ExportWithRawObservations([withRaw!]);
+        Assert.Equal(jsonText, ResearchExperimentJson.ExportWithRawObservations([withRaw!]));
+        using var json = JsonDocument.Parse(jsonText);
+        var root = json.RootElement;
+        Assert.Equal(2, root.GetProperty("schemaVersion").GetInt32());
+        Assert.Equal(["schemaVersion", "experiments"], root.EnumerateObject().Select(property => property.Name));
+        var item = root.GetProperty("experiments")[0];
+        Assert.Equal(["kind", "question", "setup", "softwareVersion", "dataVersion", "reproductionSteps",
+                "sourceReferences", "measures", "rawObservations"],
+            item.EnumerateObject().Select(property => property.Name));
+        Assert.Equal(raw, item.GetProperty("rawObservations").GetString());
+
+        var empty = ResearchExperimentJson.ExportWithRawObservations([experiment]);
+        using var emptyJson = JsonDocument.Parse(empty);
+        Assert.Equal(string.Empty, emptyJson.RootElement.GetProperty("experiments")[0]
+            .GetProperty("rawObservations").GetString());
     }
 
     [Fact]

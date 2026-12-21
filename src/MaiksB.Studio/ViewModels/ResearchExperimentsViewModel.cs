@@ -51,6 +51,8 @@ public enum ResearchExperimentExportFormat
     Markdown,
     /// <summary>JSON text.</summary>
     Json,
+    /// <summary>JSON schema version 2 including saved raw observations.</summary>
+    JsonWithRawObservations,
     /// <summary>CSV text.</summary>
     Csv
 }
@@ -348,7 +350,8 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
     /// <summary>Localized export formats.</summary>
     public IReadOnlyList<ResearchExperimentExportOption> AvailableExportFormats =>
         [new(ResearchExperimentExportFormat.Markdown, Copy.Markdown), new(ResearchExperimentExportFormat.Json, Copy.Json),
-         new(ResearchExperimentExportFormat.Csv, Copy.Csv)];
+         new(ResearchExperimentExportFormat.Csv, Copy.Csv),
+         new(ResearchExperimentExportFormat.JsonWithRawObservations, Copy.JsonWithRawObservations)];
     /// <summary>Localized selected format option.</summary>
     public ResearchExperimentExportOption? SelectedExportFormat
     {
@@ -1054,6 +1057,8 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
                 {
                     ResearchExperimentExportFormat.Markdown => ResearchExperimentMarkdown.Render(result.Experiment),
                     ResearchExperimentExportFormat.Json => ResearchExperimentJson.Export([result.Experiment]),
+                    ResearchExperimentExportFormat.JsonWithRawObservations =>
+                        ResearchExperimentJson.ExportWithRawObservations([result.Experiment]),
                     ResearchExperimentExportFormat.Csv => ResearchExperimentCsv.Export([result.Experiment]),
                     _ => string.Empty
                 };
