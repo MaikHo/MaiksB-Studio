@@ -103,6 +103,169 @@ public sealed class LearningLessonsPanelHeadlessTests
 
     [AvaloniaFact]
     [Trait("Suite", "Headless")]
+    public async Task CompletionButtonExplicitlyTogglesSavedStateAndPreservesLessonDrafts()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var root = Path.Combine(Path.GetTempPath(), "maiksb-learning-lesson-completion-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var id = WorkspaceId.Create();
+            var session = await WorkspaceStore.OpenAsync(root, id);
+            var paths = (IWorkspaceLearningPathStore)session;
+            var path = WorkspaceLearningPath.Create("Completion path");
+            await paths.CreateLearningPathAsync(path);
+            var original = WorkspaceLearningLesson.Create(path.Id, "Saved title", "Saved body");
+            await ((IWorkspaceLearningLessonStore)session).CreateLessonAsync(original);
+            var lessons = new RecordingLessonStore((IWorkspaceLearningLessonStore)session);
+            var vm = new LearningPathsViewModel(id, paths, UiLanguage.English, lessonStore: lessons);
+            var view = new LearningPathsView { DataContext = vm };
+            var window = new Window { Content = view };
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            await WaitForAsync(() => vm.Paths.Count == 1);
+            var pathList = view.FindControl<ListBox>("LearningPathsList")!;
+            var lessonList = view.FindControl<ListBox>("LearningLessonsList")!;
+            var button = view.FindControl<Button>("LearningLessonCompletionButton")!;
+            var visibleStatus = view.FindControl<TextBlock>("LearningLessonCompletionStatus")!;
+            var actionStatus = view.FindControl<TextBlock>("LearningLessonCompletionActionStatus")!;
+            Assert.False(button.IsEnabled);
+            Assert.Equal(0, lessons.CompletionCalls);
+
+            pathList.SelectedItem = vm.Paths.Single(item => item.Id == path.Id);
+            Dispatcher.UIThread.RunJobs();
+            await WaitForAsync(() => vm.Lessons.Count == 1);
+            lessonList.SelectedItem = vm.Lessons.Single();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(vm.Copy.LessonOpenStatus, visibleStatus.Text);
+            Assert.Equal(vm.Copy.MarkLessonCompleted, button.Content);
+            Assert.True(button.IsEnabled);
+            Assert.Equal(0, lessons.CompletionCalls);
+
+            vm.SelectedLessonTitle = "Unsubmitted title draft";
+            vm.SelectedLessonText = "Unsubmitted text draft";
+            Dispatcher.UIThread.RunJobs();
+            await ExecuteAsync((ReactiveCommand<Unit, LearningLessonWriteResult>)button.Command!);
+            Assert.Equal(1, lessons.CompletionCalls);
+            Assert.Equal(original.Id, lessons.LastCompletionLessonId);
+            Assert.True(vm.SelectedLesson!.IsCompleted);
+            Assert.Equal(vm.Copy.LessonCompletedStatus, visibleStatus.Text);
+            Assert.Equal(vm.Copy.MarkLessonOpen, button.Content);
+            Assert.Equal(vm.Copy.LessonCompletionSaved, actionStatus.Text);
+            Assert.Equal("Unsubmitted title draft", vm.SelectedLessonTitle);
+            Assert.Equal("Unsubmitted text draft", vm.SelectedLessonText);
+            var completed = (await ((IWorkspaceLearningLessonStore)session).GetLessonAsync(original.Id))!;
+            Assert.True(completed.IsCompleted);
+            Assert.Equal(original.Title, completed.Title);
+            Assert.Equal(original.Text, completed.Text);
+
+            await ExecuteAsync((ReactiveCommand<Unit, LearningLessonWriteResult>)button.Command!);
+            Assert.Equal(2, lessons.CompletionCalls);
+            Assert.False(vm.SelectedLesson!.IsCompleted);
+            Assert.Equal(vm.Copy.LessonOpenStatus, visibleStatus.Text);
+            Assert.Equal(vm.Copy.MarkLessonCompleted, button.Content);
+            Assert.Equal("Unsubmitted title draft", vm.SelectedLessonTitle);
+            Assert.Equal("Unsubmitted text draft", vm.SelectedLessonText);
+            window.Close();
+
+            var reopened = await WorkspaceStore.OpenAsync(root, id);
+            var reopenedLesson = (await ((IWorkspaceLearningLessonStore)reopened).GetLessonAsync(original.Id))!;
+            Assert.False(reopenedLesson.IsCompleted);
+            Assert.Equal(original.Title, reopenedLesson.Title);
+            Assert.Equal(original.Text, reopenedLesson.Text);
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task DelayedCompletionAndFailureCannotPublishIntoAChangedLessonSelection()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var root = Path.Combine(Path.GetTempPath(), "maiksb-learning-lesson-completion-race-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var id = WorkspaceId.Create();
+            var session = await WorkspaceStore.OpenAsync(root, id);
+            var paths = (IWorkspaceLearningPathStore)session;
+            var path = WorkspaceLearningPath.Create("Completion race path");
+            await paths.CreateLearningPathAsync(path);
+            var first = WorkspaceLearningLesson.Create(path.Id, "Lesson A", "A body");
+            var second = WorkspaceLearningLesson.Create(path.Id, "Lesson B", "B body");
+            var lessons = new RecordingLessonStore((IWorkspaceLearningLessonStore)session) { DelayCompletion = true };
+            await lessons.Inner.CreateLessonAsync(first);
+            await lessons.Inner.CreateLessonAsync(second);
+            var vm = new LearningPathsViewModel(id, paths, UiLanguage.English, lessonStore: lessons);
+            var view = new LearningPathsView { DataContext = vm };
+            var window = new Window { Content = view };
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            await WaitForAsync(() => vm.Paths.Count == 1);
+            view.FindControl<ListBox>("LearningPathsList")!.SelectedItem = vm.Paths.Single();
+            Dispatcher.UIThread.RunJobs();
+            await WaitForAsync(() => vm.Lessons.Count == 2);
+            var lessonList = view.FindControl<ListBox>("LearningLessonsList")!;
+            var button = view.FindControl<Button>("LearningLessonCompletionButton")!;
+            lessonList.SelectedItem = vm.Lessons.Single(item => item.Id == first.Id);
+            Dispatcher.UIThread.RunJobs();
+            var delayed = ExecuteAsync((ReactiveCommand<Unit, LearningLessonWriteResult>)button.Command!);
+            await lessons.CompletionStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(button.IsEnabled);
+            lessonList.SelectedItem = vm.Lessons.Single(item => item.Id == second.Id);
+            Dispatcher.UIThread.RunJobs();
+            lessonList.SelectedItem = vm.Lessons.Single(item => item.Id == first.Id);
+            Dispatcher.UIThread.RunJobs();
+            lessons.ReleaseCompletion.TrySetResult();
+            Assert.Equal(LearningLessonOperationStatus.Completed, (await delayed).Status);
+            Assert.Equal(first.Id, vm.SelectedLesson!.Id);
+            Assert.True(vm.SelectedLesson.IsCompleted);
+            Assert.Equal(vm.Copy.LessonCompletedStatus, view.FindControl<TextBlock>("LearningLessonCompletionStatus")!.Text);
+            Assert.Equal(vm.Copy.MarkLessonOpen, button.Content);
+            window.Close();
+
+            var failingId = WorkspaceId.Create();
+            var failureRoot = Path.Combine(root, "failure");
+            Directory.CreateDirectory(failureRoot);
+            var failingSession = await WorkspaceStore.OpenAsync(failureRoot, failingId);
+            var failingPaths = (IWorkspaceLearningPathStore)failingSession;
+            var failingPath = WorkspaceLearningPath.Create("Failure path");
+            await failingPaths.CreateLearningPathAsync(failingPath);
+            var failingA = WorkspaceLearningLesson.Create(failingPath.Id, "Failure A");
+            var failingB = WorkspaceLearningLesson.Create(failingPath.Id, "Failure B");
+            var failingStore = new RecordingLessonStore((IWorkspaceLearningLessonStore)failingSession)
+            { DelayCompletion = true, FailDelayedCompletion = true };
+            await failingStore.Inner.CreateLessonAsync(failingA);
+            await failingStore.Inner.CreateLessonAsync(failingB);
+            var failingVm = new LearningPathsViewModel(failingId, failingPaths, UiLanguage.English, lessonStore: failingStore);
+            var failingView = new LearningPathsView { DataContext = failingVm };
+            var failingWindow = new Window { Content = failingView };
+            failingWindow.Show();
+            Dispatcher.UIThread.RunJobs();
+            await WaitForAsync(() => failingVm.Paths.Count == 1);
+            failingView.FindControl<ListBox>("LearningPathsList")!.SelectedItem = failingVm.Paths.Single();
+            Dispatcher.UIThread.RunJobs();
+            await WaitForAsync(() => failingVm.Lessons.Count == 2);
+            var failingList = failingView.FindControl<ListBox>("LearningLessonsList")!;
+            failingList.SelectedItem = failingVm.Lessons.Single(item => item.Id == failingA.Id);
+            Dispatcher.UIThread.RunJobs();
+            var failed = ExecuteAsync((ReactiveCommand<Unit, LearningLessonWriteResult>)failingView.FindControl<Button>("LearningLessonCompletionButton")!.Command!);
+            await failingStore.CompletionStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            failingList.SelectedItem = failingVm.Lessons.Single(item => item.Id == failingB.Id);
+            Dispatcher.UIThread.RunJobs();
+            failingStore.ReleaseCompletion.TrySetResult();
+            Assert.Equal(LearningLessonOperationStatus.NotFound, (await failed).Status);
+            Assert.Equal(failingB.Id, failingVm.SelectedLesson!.Id);
+            Assert.Equal(string.Empty, failingVm.LessonCompletionStatus);
+            Assert.Equal(failingVm.Copy.LessonOpenStatus, failingView.FindControl<TextBlock>("LearningLessonCompletionStatus")!.Text);
+            failingWindow.Close();
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
     public async Task MissingOrMismatchedLessonCapabilityNeverCallsLessonStore()
     {
         WorkspaceWindowSmokeTests.SetupHeadless();
@@ -903,6 +1066,8 @@ public sealed class LearningLessonsPanelHeadlessTests
         public int CreateCalls { get; set; }
         public int RenameCalls { get; private set; }
         public int TextUpdateCalls { get; private set; }
+        public int CompletionCalls { get; private set; }
+        public string? LastCompletionLessonId { get; private set; }
         public string? LastRenamedPathId { get; private set; }
         public string? LastRenamedLessonId { get; private set; }
         public string? LastTextPathId { get; private set; }
@@ -913,6 +1078,8 @@ public sealed class LearningLessonsPanelHeadlessTests
         public bool DelayWrites { get; set; }
         public bool DelayRename { get; set; }
         public bool DelayTextUpdate { get; set; }
+        public bool DelayCompletion { get; set; }
+        public bool FailDelayedCompletion { get; set; }
         public bool FailDelayedRename { get; set; }
         public bool DelayFirstList { get; set; }
         private int _listCalls;
@@ -924,6 +1091,8 @@ public sealed class LearningLessonsPanelHeadlessTests
         public TaskCompletionSource ReleaseRename { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource TextUpdateStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource ReleaseTextUpdate { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource CompletionStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource ReleaseCompletion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public async Task CreateLessonAsync(WorkspaceLearningLesson lesson, CancellationToken cancellationToken = default)
         {
             CreateCalls++;
@@ -951,8 +1120,22 @@ public sealed class LearningLessonsPanelHeadlessTests
                 : _inner.UpdateLessonTextAsync(pathId, lessonId, text, cancellationToken);
         }
         public Task<WorkspaceLearningLesson?> UpdateLessonCompletionAsync(string pathId, string lessonId,
-            bool isCompleted, CancellationToken cancellationToken = default) =>
-            _inner.UpdateLessonCompletionAsync(pathId, lessonId, isCompleted, cancellationToken);
+            bool isCompleted, CancellationToken cancellationToken = default)
+        {
+            CompletionCalls++;
+            LastCompletionLessonId = lessonId;
+            return DelayCompletion
+                ? DelayedCompletionAsync(pathId, lessonId, isCompleted)
+                : _inner.UpdateLessonCompletionAsync(pathId, lessonId, isCompleted, cancellationToken);
+        }
+        private async Task<WorkspaceLearningLesson?> DelayedCompletionAsync(string pathId, string lessonId,
+            bool isCompleted)
+        {
+            CompletionStarted.TrySetResult();
+            await ReleaseCompletion.Task;
+            if (FailDelayedCompletion) throw new InvalidOperationException("Synthetic delayed completion failure.");
+            return await _inner.UpdateLessonCompletionAsync(pathId, lessonId, isCompleted, CancellationToken.None);
+        }
         private async Task<WorkspaceLearningLesson?> DelayedTextUpdateAsync(string pathId, string lessonId, string? text)
         {
             TextUpdateStarted.TrySetResult();

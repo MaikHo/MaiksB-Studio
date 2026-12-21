@@ -10,7 +10,9 @@ public sealed record LearningPathsCopy(string Heading, string Refresh, string Ne
     string LessonPathMissing, string LessonUnexpectedFailure, string LessonContentEmpty,
     string RenameLesson, string SelectedLessonTitlePlaceholder, string LessonRenamed, string InvalidLessonTitle, string LessonRenameMissing,
     string SelectedLessonTextLabel, string SaveLessonText, string LessonTextSaved, string InvalidLessonText,
-    string LessonTextSaveMissing, string LessonTextSaveFailure)
+    string LessonTextSaveMissing, string LessonTextSaveFailure,
+    string MarkLessonCompleted, string MarkLessonOpen, string LessonOpenStatus, string LessonCompletedStatus,
+    string LessonCompletionSaved, string LessonCompletionMissing, string LessonCompletionFailure)
 {
     /// <summary>Returns display text for the selected interface language.</summary>
     public static LearningPathsCopy For(UiLanguage language) => language switch
@@ -27,7 +29,10 @@ public sealed record LearningPathsCopy(string Heading, string Refresh, string Ne
             "Der ausgewählte Lernpfad ist nicht mehr vorhanden.", "Unerwarteter Fehler bei den Lektionen.", "Kein zusätzlicher Text.",
             "Lektion umbenennen", "Titel der ausgewählten Lektion", "Lektion umbenannt.", "Der Titel muss 1 bis 120 Zeichen enthalten.", "Die ausgewählte Lektion ist nicht mehr vorhanden.",
             "Text der ausgewählten Lektion", "Text speichern", "Lektionstext gespeichert.", "Der Text darf höchstens 4000 Zeichen enthalten.",
-            "Der Text der ausgewählten Lektion konnte nicht gespeichert werden.", "Unerwarteter Fehler beim Speichern des Lektionstexts."),
+            "Der Text der ausgewählten Lektion konnte nicht gespeichert werden.", "Unerwarteter Fehler beim Speichern des Lektionstexts.",
+            "Als abgeschlossen markieren", "Wieder als offen markieren", "Status: Offen", "Status: Abgeschlossen",
+            "Abschlussstatus gespeichert.", "Der Status der ausgewählten Lektion konnte nicht gespeichert werden.",
+            "Unerwarteter Fehler beim Speichern des Abschlussstatus."),
         UiLanguage.English => new("Learning paths", "Refresh", "Create path", "Rename",
             "Learning path name", "Loading learning paths.",
             "There are no learning paths yet.", "Learning paths are ready.", "Learning path created.",
@@ -41,7 +46,10 @@ public sealed record LearningPathsCopy(string Heading, string Refresh, string Ne
             "The selected learning path no longer exists.", "Unexpected lesson error.", "No additional text.",
             "Rename lesson", "Selected lesson title", "Lesson renamed.", "The title must contain 1 to 120 characters.", "The selected lesson no longer exists.",
             "Text for the selected lesson", "Save text", "Lesson text saved.", "Text must contain at most 4000 characters.",
-            "The selected lesson text could not be saved.", "Unexpected error while saving lesson text."),
+            "The selected lesson text could not be saved.", "Unexpected error while saving lesson text.",
+            "Mark as completed", "Mark as open", "Status: Open", "Status: Completed",
+            "Completion status saved.", "The selected lesson status could not be saved.",
+            "Unexpected error while saving lesson status."),
         _ => throw new ArgumentOutOfRangeException(nameof(language), language, "Unknown interface language.")
     };
 }

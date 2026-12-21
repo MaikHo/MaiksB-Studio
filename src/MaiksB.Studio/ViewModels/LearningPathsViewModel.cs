@@ -28,6 +28,7 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
     private string _lessonRenameStatus = string.Empty;
     private string _selectedLessonText = string.Empty;
     private string _lessonTextSaveStatus = string.Empty;
+    private string _lessonCompletionStatus = string.Empty;
     private LearningLessonsPresentationState _lessonStatus = LearningLessonsPresentationState.Unavailable;
     private string _name = string.Empty;
     private LearningPathsPresentationState _status = LearningPathsPresentationState.Loading;
@@ -40,6 +41,8 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
     private int _lessonTextSaveInFlight;
     private int _lessonEditorGeneration;
     private int _lessonTextEditorGeneration;
+    private int _lessonTargetSelection;
+    private int _lessonCompletionInFlight;
     // Collapses any number of path changes while the serial operation gate is occupied into one current-path refresh.
     private bool _lessonRefreshPending;
 
@@ -62,6 +65,8 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
         CreateLessonCommand = ReactiveCommand.CreateFromTask(RunCreateLessonAsync, this.WhenAnyValue(owner => owner.CanCreateLesson));
         RenameLessonCommand = ReactiveCommand.CreateFromTask(RunRenameLessonAsync, this.WhenAnyValue(owner => owner.CanRenameLesson));
         SaveLessonTextCommand = ReactiveCommand.CreateFromTask(RunSaveLessonTextAsync, this.WhenAnyValue(owner => owner.CanSaveSelectedLessonText));
+        SetLessonCompletionCommand = ReactiveCommand.CreateFromTask(RunSetLessonCompletionAsync,
+            this.WhenAnyValue(owner => owner.CanSetLessonCompletion));
 
         this.WhenActivated(disposables =>
         {
@@ -76,6 +81,7 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
             this.RaisePropertyChanged(nameof(CanRenameLesson));
             this.RaisePropertyChanged(nameof(CanEditSelectedLessonText));
             this.RaisePropertyChanged(nameof(CanSaveSelectedLessonText));
+            this.RaisePropertyChanged(nameof(CanSetLessonCompletion));
             var activation = Interlocked.Increment(ref _activation);
             SetStatus(LearningPathsPresentationState.Loading);
             ClearLessonSelection();
@@ -101,6 +107,7 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
                 this.RaisePropertyChanged(nameof(CanRenameLesson));
                 this.RaisePropertyChanged(nameof(CanEditSelectedLessonText));
                 this.RaisePropertyChanged(nameof(CanSaveSelectedLessonText));
+                this.RaisePropertyChanged(nameof(CanSetLessonCompletion));
             }).DisposeWith(disposables);
 
             // Each invocation is linked to this activation; deactivation cancels work and the generation guard
@@ -143,6 +150,8 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
     public ReactiveCommand<Unit, LearningLessonWriteResult> RenameLessonCommand { get; }
     /// <summary>Saves text only for the explicitly selected lesson after a separate user action.</summary>
     public ReactiveCommand<Unit, LearningLessonWriteResult> SaveLessonTextCommand { get; }
+    /// <summary>Changes completion only for the explicitly selected lesson after a separate user action.</summary>
+    public ReactiveCommand<Unit, LearningLessonWriteResult> SetLessonCompletionCommand { get; }
     /// <summary>Localized labels and messages for the panel.</summary>
     public LearningPathsCopy Copy => LearningPathsCopy.For(_language);
     /// <summary>Whether the panel's activation is alive.</summary>
@@ -173,6 +182,16 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
     /// <summary>Whether the current selected-lesson text draft is within the model limit and can be saved.</summary>
     public bool CanSaveSelectedLessonText => CanRefreshLessons && SelectedLesson is not null &&
         SelectedLessonText.Length <= WorkspaceLearningLesson.MaximumTextLength;
+    /// <summary>Whether the explicitly selected lesson can have its completion state changed.</summary>
+    public bool CanSetLessonCompletion => CanRefreshLessons && SelectedLesson is not null;
+    /// <summary>Visible non-color completion status of the selected saved lesson.</summary>
+    public string SelectedLessonCompletionStatus => SelectedLesson is null ? string.Empty :
+        SelectedLesson.IsCompleted ? Copy.LessonCompletedStatus : Copy.LessonOpenStatus;
+    /// <summary>Label for the deliberate action that changes the selected lesson's completion state.</summary>
+    public string SetLessonCompletionLabel => SelectedLesson?.IsCompleted == true
+        ? Copy.MarkLessonOpen : Copy.MarkLessonCompleted;
+    /// <summary>Localized outcome of the explicit selected-lesson completion action.</summary>
+    public string LessonCompletionStatus => _lessonCompletionStatus;
     /// <summary>Localized outcome of the explicit selected-lesson rename action.</summary>
     public string LessonRenameStatus => _lessonRenameStatus;
     /// <summary>Localized outcome of the explicit selected-lesson text save action.</summary>
@@ -225,11 +244,16 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
             SelectedLessonText = value?.Text ?? string.Empty;
             SetLessonRenameStatus(string.Empty);
             SetLessonTextSaveStatus(string.Empty);
+            SetLessonCompletionStatus(string.Empty);
+            Interlocked.Increment(ref _lessonTargetSelection);
             this.RaisePropertyChanged(nameof(SelectedLessonContent));
+            this.RaisePropertyChanged(nameof(SelectedLessonCompletionStatus));
+            this.RaisePropertyChanged(nameof(SetLessonCompletionLabel));
             this.RaisePropertyChanged(nameof(CanEditSelectedLessonTitle));
             this.RaisePropertyChanged(nameof(CanRenameLesson));
             this.RaisePropertyChanged(nameof(CanEditSelectedLessonText));
             this.RaisePropertyChanged(nameof(CanSaveSelectedLessonText));
+            this.RaisePropertyChanged(nameof(CanSetLessonCompletion));
         }
     }
     /// <summary>User-authored title for the explicit rename action; editing it never writes.</summary>
@@ -256,6 +280,7 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
             Interlocked.Increment(ref _lessonTextEditorGeneration);
             SetLessonTextSaveStatus(string.Empty);
             this.RaisePropertyChanged(nameof(CanSaveSelectedLessonText));
+            this.RaisePropertyChanged(nameof(CanSetLessonCompletion));
         }
     }
     /// <summary>Displays lesson text literally, without parsing markup or commands.</summary>
@@ -294,6 +319,7 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
             this.RaisePropertyChanged(nameof(CanRename));
             this.RaisePropertyChanged(nameof(CanEditSelectedLessonText));
             this.RaisePropertyChanged(nameof(CanSaveSelectedLessonText));
+            this.RaisePropertyChanged(nameof(CanSetLessonCompletion));
         }
     }
 
@@ -525,6 +551,78 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
         finally { Volatile.Write(ref _lessonTextSaveInFlight, 0); }
     }
 
+    private async Task<LearningLessonWriteResult> RunSetLessonCompletionAsync(CancellationToken commandToken)
+    {
+        if (Interlocked.CompareExchange(ref _lessonCompletionInFlight, 1, 0) != 0)
+            return new LearningLessonWriteResult(LearningLessonOperationStatus.NotFound, null);
+        var generation = Volatile.Read(ref _activation);
+        var pathSelection = Volatile.Read(ref _lessonSelection);
+        var targetSelection = Volatile.Read(ref _lessonTargetSelection);
+        var pathId = SelectedPath?.Id;
+        var selected = SelectedLesson;
+        var isCompleted = selected is not null && !selected.IsCompleted;
+        try
+        {
+            if (_lessonStore is null || pathId is null || selected is null || !CanUseLessons)
+                return new LearningLessonWriteResult(_lessonStore is null || pathId is null || selected is null
+                    ? LearningLessonOperationStatus.NotFound : LearningLessonOperationStatus.WorkspaceMismatch, null);
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(commandToken, ActiveToken);
+            try
+            {
+                return await RunExclusiveAsync(async token =>
+                {
+                    var result = await _lessonOperations.SetCompletionAsync(_workspaceId, _lessonStore,
+                        pathId, selected.Id, isCompleted, token).ConfigureAwait(false);
+                    await DispatchToUiAsync(() =>
+                    {
+                        if (!IsCurrentLessonSelection(generation, pathSelection, pathId)) return;
+                        if (result.Status == LearningLessonOperationStatus.Completed && result.Lesson is not null)
+                        {
+                            var completionTargetWasCurrent = IsCurrentLessonCompletionSelection(generation,
+                                pathSelection, targetSelection, pathId, selected.Id);
+                            var titleDraft = SelectedLessonTitle;
+                            var titleStatus = LessonRenameStatus;
+                            var textDraft = SelectedLessonText;
+                            var textStatus = LessonTextSaveStatus;
+                            UpdateSavedLessonRow(result.Lesson, preserveTitleDraft: true, titleDraft, titleStatus,
+                                preserveTextDraft: true, textDraft, textStatus);
+                            if (completionTargetWasCurrent)
+                                SetLessonCompletionStatus(Copy.LessonCompletionSaved);
+                        }
+                        else if (IsCurrentLessonCompletionSelection(generation, pathSelection, targetSelection,
+                                     pathId, selected.Id))
+                            SetLessonCompletionStatus(result.Status switch
+                        {
+                            LearningLessonOperationStatus.WorkspaceMismatch => Copy.WorkspaceMismatch,
+                            LearningLessonOperationStatus.PathNotFound or LearningLessonOperationStatus.ParentMismatch or LearningLessonOperationStatus.NotFound => Copy.LessonCompletionMissing,
+                            _ => Copy.LessonCompletionFailure
+                            });
+                    }).ConfigureAwait(false);
+                    return result;
+                }, linked.Token, generation).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (linked.IsCancellationRequested)
+            {
+                return new LearningLessonWriteResult(LearningLessonOperationStatus.NotFound, null);
+            }
+            catch (Exception)
+            {
+                try
+                {
+                    await DispatchToUiAsync(() =>
+                    {
+                        if (IsCurrentLessonCompletionSelection(generation, pathSelection, targetSelection,
+                                pathId, selected.Id) && IsActive)
+                            SetLessonCompletionStatus(Copy.LessonCompletionFailure);
+                    }).ConfigureAwait(false);
+                }
+                catch (Exception) { }
+                return new LearningLessonWriteResult(LearningLessonOperationStatus.NotFound, null);
+            }
+        }
+        finally { Volatile.Write(ref _lessonCompletionInFlight, 0); }
+    }
+
     private void UpdateSavedLessonRow(WorkspaceLearningLesson saved, bool preserveTitleDraft, string titleDraft,
         string titleStatus, bool preserveTextDraft, string textDraft, string textStatus)
     {
@@ -569,6 +667,11 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
         editorGeneration == Volatile.Read(ref _lessonTextEditorGeneration) &&
         SelectedPath?.Id == pathId && SelectedLesson?.Id == lessonId;
 
+    private bool IsCurrentLessonCompletionSelection(int generation, int pathSelection, int targetSelection,
+        string pathId, string lessonId) =>
+        IsCurrentLessonSelection(generation, pathSelection, pathId) &&
+        targetSelection == Volatile.Read(ref _lessonTargetSelection) && SelectedLesson?.Id == lessonId;
+
     private void SetLessonRenameStatus(string value)
     {
         if (_lessonRenameStatus == value) return;
@@ -581,6 +684,13 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
         if (_lessonTextSaveStatus == value) return;
         _lessonTextSaveStatus = value;
         this.RaisePropertyChanged(nameof(LessonTextSaveStatus));
+    }
+
+    private void SetLessonCompletionStatus(string value)
+    {
+        if (_lessonCompletionStatus == value) return;
+        _lessonCompletionStatus = value;
+        this.RaisePropertyChanged(nameof(LessonCompletionStatus));
     }
 
     private async Task ReportLessonFailureAsync(int generation, int selection, string pathId)
@@ -663,7 +773,10 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
             this.RaisePropertyChanged(nameof(LessonStatus));
             SetLessonRenameStatus(string.Empty);
             SetLessonTextSaveStatus(string.Empty);
+            SetLessonCompletionStatus(string.Empty);
             this.RaisePropertyChanged(nameof(SelectedLessonContent));
+            this.RaisePropertyChanged(nameof(SelectedLessonCompletionStatus));
+            this.RaisePropertyChanged(nameof(SetLessonCompletionLabel));
         }
     }
 
@@ -850,6 +963,7 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
         this.RaisePropertyChanged(nameof(CanRenameLesson));
         this.RaisePropertyChanged(nameof(CanEditSelectedLessonText));
         this.RaisePropertyChanged(nameof(CanSaveSelectedLessonText));
+        this.RaisePropertyChanged(nameof(CanSetLessonCompletion));
         if (!isBusy && _lessonRefreshPending)
         {
             _lessonRefreshPending = false;
