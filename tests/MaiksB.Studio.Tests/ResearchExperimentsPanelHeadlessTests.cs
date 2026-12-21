@@ -25,6 +25,204 @@ public sealed class ResearchExperimentsPanelHeadlessTests
 {
     [AvaloniaFact]
     [Trait("Suite", "Headless")]
+    public async Task RawObservationDraftCannotOverwriteAValueReturnedByAnotherFieldSave()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var id = WorkspaceId.Create();
+        var store = new WritableResearchStore(id.Value);
+        var created = Create(ResearchExperimentKind.Measurement, "stale raw draft");
+        Assert.True(ResearchExperiment.TryRestore(created.Id, created.Kind, created.Question, created.Setup,
+            created.SoftwareVersion, created.DataVersion, created.ReproductionSteps, created.SourceReferences,
+            created.Measures, "observations A", out var original));
+        await store.CreateResearchExperimentAsync(original!);
+        var vm = new ResearchExperimentsViewModel(id, store, UiLanguage.English);
+        var view = new ResearchExperimentsView { DataContext = vm };
+        var window = new Window { Content = view, Width = 900, Height = 900 };
+        var loaded = WaitForCommandFinish(vm.RefreshCommand); window.Show(); await loaded;
+        try
+        {
+            vm.SelectedItem = vm.Experiments.Single();
+            var rawEditor = view.FindControl<TextBox>("ResearchExperimentRawObservationsDraft")!;
+            rawEditor.Text = "draft X";
+            var setupEditor = view.FindControl<TextBox>("ResearchExperimentSetupDraft")!;
+            setupEditor.Text = "setup changed";
+            var setupSave = view.FindControl<Button>("ResearchExperimentSaveSetupButton")!;
+            store.Update = (experimentId, setup) =>
+            {
+                Assert.Equal(original!.Id, experimentId);
+                Assert.Equal("setup changed", setup);
+                Assert.True(ResearchExperiment.TryRestore(original.Id, original.Kind, original.Question, setup,
+                    original.SoftwareVersion, original.DataVersion, original.ReproductionSteps,
+                    original.SourceReferences, original.Measures, "observations B", out var updated));
+                store.Replace(updated!);
+                return Task.FromResult(updated);
+            };
+            var completed = WaitForCommandFinish(vm.SaveSetupCommand);
+            Click(window, setupSave); await completed;
+
+            Assert.Equal("observations B", vm.SelectedExperiment!.RawObservations);
+            Assert.Equal("draft X", rawEditor.Text);
+            Assert.False(vm.CanSaveRawObservations);
+            Assert.False(view.FindControl<Button>("ResearchExperimentSaveRawObservationsButton")!.IsEnabled);
+            Assert.Equal(vm.Copy.RawObservationsConflict, vm.RawObservationsStatus);
+
+            var refreshDone = WaitForCommandFinish(vm.RefreshCommand);
+            Click(window, view.FindControl<Button>("ResearchExperimentsRefreshButton")!);
+            await refreshDone;
+            Assert.Equal("observations B", vm.SelectedExperiment!.RawObservations);
+            Assert.Equal("observations B", rawEditor.Text);
+            Assert.Equal(string.Empty, vm.RawObservationsStatus);
+            Assert.False(vm.CanSaveRawObservations);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task UnchangedRawObservationBaselineRemainsEditableAfterSetupSave()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var id = WorkspaceId.Create();
+        var store = new WritableResearchStore(id.Value);
+        var created = Create(ResearchExperimentKind.Measurement, "unchanged raw baseline");
+        Assert.True(ResearchExperiment.TryRestore(created.Id, created.Kind, created.Question, created.Setup,
+            created.SoftwareVersion, created.DataVersion, created.ReproductionSteps, created.SourceReferences,
+            created.Measures, "observations A", out var original));
+        await store.CreateResearchExperimentAsync(original!);
+        var vm = new ResearchExperimentsViewModel(id, store, UiLanguage.English);
+        var view = new ResearchExperimentsView { DataContext = vm };
+        var window = new Window { Content = view, Width = 900, Height = 900 };
+        var loaded = WaitForCommandFinish(vm.RefreshCommand); window.Show(); await loaded;
+        try
+        {
+            vm.SelectedItem = vm.Experiments.Single();
+            var rawEditor = view.FindControl<TextBox>("ResearchExperimentRawObservationsDraft")!;
+            rawEditor.Text = "draft X";
+            var setupEditor = view.FindControl<TextBox>("ResearchExperimentSetupDraft")!;
+            setupEditor.Text = "setup changed";
+            store.Update = (_, setup) =>
+            {
+                Assert.True(ResearchExperiment.TryRestore(original!.Id, original.Kind, original.Question, setup,
+                    original.SoftwareVersion, original.DataVersion, original.ReproductionSteps,
+                    original.SourceReferences, original.Measures, "observations A", out var updated));
+                return Task.FromResult(updated);
+            };
+            var setupDone = WaitForCommandFinish(vm.SaveSetupCommand);
+            Click(window, view.FindControl<Button>("ResearchExperimentSaveSetupButton")!); await setupDone;
+
+            Assert.Equal("observations A", vm.SelectedExperiment!.RawObservations);
+            Assert.Equal("draft X", rawEditor.Text);
+            Assert.True(vm.CanSaveRawObservations);
+            string? expectedRaw = null;
+            ResearchExperiment? savedRaw = null;
+            store.RawObservationsUpdate = (experimentId, expected, text) =>
+            {
+                Assert.Equal(original!.Id, experimentId);
+                expectedRaw = expected;
+                Assert.True(ResearchExperiment.TryRestore(original.Id, original.Kind, original.Question,
+                    vm.SelectedExperiment.Setup, original.SoftwareVersion, original.DataVersion,
+                    original.ReproductionSteps, original.SourceReferences, original.Measures, text, out var updated));
+                savedRaw = updated;
+                return Task.FromResult(savedRaw);
+            };
+            var rawDone = WaitForCommandFinish(vm.SaveRawObservationsCommand);
+            Click(window, view.FindControl<Button>("ResearchExperimentSaveRawObservationsButton")!); await rawDone;
+            Assert.Equal("observations A", expectedRaw);
+            Assert.Equal("draft X", savedRaw?.RawObservations);
+            Assert.Equal("draft X", vm.SelectedExperiment?.RawObservations);
+            Assert.Equal(vm.Copy.RawObservationsSaved, vm.RawObservationsStatus);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task LateRawObservationOutcomesAfterAtoBtoASelectionDoNotReplaceDraftOrStatus()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var id = WorkspaceId.Create();
+        var store = new WritableResearchStore(id.Value);
+        var first = Create(ResearchExperimentKind.Example, "roundtrip A");
+        var second = Create(ResearchExperimentKind.Simulation, "roundtrip B");
+        await store.CreateResearchExperimentAsync(first);
+        await store.CreateResearchExperimentAsync(second);
+        var vm = new ResearchExperimentsViewModel(id, store, UiLanguage.English);
+        var view = new ResearchExperimentsView { DataContext = vm };
+        var window = new Window { Content = view, Width = 900, Height = 900 };
+        var loaded = WaitForCommandFinish(vm.RefreshCommand); window.Show(); await loaded;
+        try
+        {
+            var rowA = vm.Experiments.Single(item => item.Experiment.Id == first.Id);
+            var rowB = vm.Experiments.Single(item => item.Experiment.Id == second.Id);
+            vm.SelectedItem = rowA;
+            var editor = view.FindControl<TextBox>("ResearchExperimentRawObservationsDraft")!;
+            var save = view.FindControl<Button>("ResearchExperimentSaveRawObservationsButton")!;
+            var lateSuccess = new TaskCompletionSource<ResearchExperiment?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            store.RawObservationsUpdate = (_, expected, text) =>
+            {
+                Assert.Equal(string.Empty, expected);
+                Assert.Equal("submitted before return", text);
+                return lateSuccess.Task;
+            };
+            editor.Text = "submitted before return";
+            await WaitForAsync(() => save.IsEnabled);
+            var successfulCommand = WaitForCommandFinish(vm.SaveRawObservationsCommand);
+            Click(window, save); await WaitForAsync(() => vm.IsBusy);
+            vm.SelectedItem = rowB;
+            vm.SelectedItem = rowA;
+            editor.Text = "new draft after return";
+            Assert.True(ResearchExperiment.TryRestore(first.Id, first.Kind, first.Question, first.Setup,
+                first.SoftwareVersion, first.DataVersion, first.ReproductionSteps, first.SourceReferences,
+                first.Measures, "submitted before return", out var updated));
+            lateSuccess.TrySetResult(updated);
+            await successfulCommand;
+            Assert.Equal("new draft after return", editor.Text);
+            Assert.Equal(string.Empty, vm.RawObservationsStatus);
+            Assert.Equal(string.Empty, vm.SelectedExperiment!.RawObservations);
+            Assert.True(vm.CanSaveRawObservations);
+
+            var lateFailure = new TaskCompletionSource<ResearchExperiment?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            store.RawObservationsUpdate = (_, _, _) => lateFailure.Task;
+            editor.Text = "submitted before failed return";
+            await WaitForAsync(() => save.IsEnabled);
+            var failedCommand = WaitForCommandFinish(vm.SaveRawObservationsCommand);
+            Click(window, save); await WaitForAsync(() => vm.IsBusy);
+            vm.SelectedItem = rowB;
+            vm.SelectedItem = rowA;
+            editor.Text = "draft after failed return";
+            lateFailure.TrySetException(new InvalidOperationException("synthetic delayed failure"));
+            await failedCommand;
+            Assert.Equal("draft after failed return", editor.Text);
+            Assert.Equal(string.Empty, vm.RawObservationsStatus);
+            Assert.True(vm.CanSaveRawObservations);
+
+            var ownSave = new TaskCompletionSource<ResearchExperiment?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            store.RawObservationsUpdate = (_, expected, text) =>
+            {
+                Assert.Equal(string.Empty, expected);
+                Assert.Equal("own save snapshot", text);
+                return ownSave.Task;
+            };
+            editor.Text = "own save snapshot";
+            await WaitForAsync(() => save.IsEnabled);
+            var ownSaveCommand = WaitForCommandFinish(vm.SaveRawObservationsCommand);
+            Click(window, save); await WaitForAsync(() => vm.IsBusy);
+            editor.Text = "newer input while save is pending";
+            Assert.True(ResearchExperiment.TryRestore(first.Id, first.Kind, first.Question, first.Setup,
+                first.SoftwareVersion, first.DataVersion, first.ReproductionSteps, first.SourceReferences,
+                first.Measures, "own save snapshot", out var ownSaveResult));
+            ownSave.TrySetResult(ownSaveResult);
+            await ownSaveCommand;
+            Assert.Equal("newer input while save is pending", editor.Text);
+            Assert.Equal("own save snapshot", vm.SelectedExperiment!.RawObservations);
+            Assert.Equal(string.Empty, vm.RawObservationsStatus);
+            Assert.True(vm.CanSaveRawObservations);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
     public async Task RawObservationsRoundTripThroughTheExistingResearchPanelAndCanBeExplicitlyCleared()
     {
         WorkspaceWindowSmokeTests.SetupHeadless();
@@ -51,6 +249,7 @@ public sealed class ResearchExperimentsPanelHeadlessTests
                 const string raw = "  first\r\n\tsecond  \n雪だるま ☃ — café 😀  ";
                 editor.Text = raw;
                 Dispatcher.UIThread.RunJobs();
+                Assert.Equal(raw, editor.Text);
                 Assert.True(save.IsEnabled);
                 var completion = WaitForCommandFinish(vm.SaveRawObservationsCommand);
                 Click(window, save); await completion;
@@ -131,13 +330,13 @@ public sealed class ResearchExperimentsPanelHeadlessTests
             Assert.Equal(second.Id, vm.SelectedExperiment!.Id);
             Assert.Equal(string.Empty, editor.Text);
             Assert.Equal(string.Empty, vm.RawObservationsStatus);
-            Assert.Equal("submitted A observations", vm.Experiments.Single(item => item.Experiment.Id == first.Id).Experiment.RawObservations);
+            Assert.Equal(string.Empty, vm.Experiments.Single(item => item.Experiment.Id == first.Id).Experiment.RawObservations);
 
             vm.SelectedItem = vm.Experiments.Single(item => item.Experiment.Id == first.Id);
             var lateRelease = new TaskCompletionSource<ResearchExperiment?>(TaskCreationOptions.RunContinuationsAsynchronously);
             store.RawObservationsUpdate = (_, expected, text) =>
             {
-                Assert.Equal("submitted A observations", expected);
+                Assert.Equal(string.Empty, expected);
                 Assert.Equal("late after deactivation", text);
                 return lateRelease.Task;
             };
@@ -153,7 +352,7 @@ public sealed class ResearchExperimentsPanelHeadlessTests
                 first.Measures, "late after deactivation", out var lateUpdated));
             lateRelease.TrySetResult(lateUpdated);
             await finished;
-            Assert.Equal("submitted A observations", vm.Experiments.Single(item => item.Experiment.Id == first.Id).Experiment.RawObservations);
+            Assert.Equal(string.Empty, vm.Experiments.Single(item => item.Experiment.Id == first.Id).Experiment.RawObservations);
         }
         finally { window.Close(); }
     }
@@ -2146,6 +2345,11 @@ public sealed class ResearchExperimentsPanelHeadlessTests
         public bool FailNextList { get; set; }
         public string WorkspaceId { get; } = workspaceId;
         public int CreateCalls { get; private set; }
+        public void Replace(ResearchExperiment experiment)
+        {
+            var index = _experiments.FindIndex(item => item.Id == experiment.Id);
+            if (index >= 0) _experiments[index] = experiment;
+        }
         public Task CreateResearchExperimentAsync(ResearchExperiment experiment, CancellationToken cancellationToken = default)
         { cancellationToken.ThrowIfCancellationRequested(); CreateCalls++; _experiments.Add(experiment); return Task.CompletedTask; }
         public Func<string, string, Task<ResearchExperiment?>> Update { get; set; } = (_, _) => throw new NotSupportedException();
