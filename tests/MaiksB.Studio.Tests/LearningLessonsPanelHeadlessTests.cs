@@ -950,6 +950,9 @@ public sealed class LearningLessonsPanelHeadlessTests
                 ? DelayedTextUpdateAsync(pathId, lessonId, text)
                 : _inner.UpdateLessonTextAsync(pathId, lessonId, text, cancellationToken);
         }
+        public Task<WorkspaceLearningLesson?> UpdateLessonCompletionAsync(string pathId, string lessonId,
+            bool isCompleted, CancellationToken cancellationToken = default) =>
+            _inner.UpdateLessonCompletionAsync(pathId, lessonId, isCompleted, cancellationToken);
         private async Task<WorkspaceLearningLesson?> DelayedTextUpdateAsync(string pathId, string lessonId, string? text)
         {
             TextUpdateStarted.TrySetResult();

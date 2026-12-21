@@ -9,13 +9,14 @@ public sealed record WorkspaceLearningLesson
     /// <summary>Maximum length of optional manually authored lesson text.</summary>
     public const int MaximumTextLength = 4000;
 
-    private WorkspaceLearningLesson(string id, string pathId, string title, string? text,
+    private WorkspaceLearningLesson(string id, string pathId, string title, string? text, bool isCompleted,
         DateTimeOffset createdAtUtc)
     {
         Id = id;
         PathId = pathId;
         Title = title;
         Text = text;
+        IsCompleted = isCompleted;
         CreatedAtUtc = createdAtUtc;
     }
 
@@ -31,6 +32,9 @@ public sealed record WorkspaceLearningLesson
     /// <summary>Optional user-authored text.</summary>
     public string? Text { get; }
 
+    /// <summary>Whether the user explicitly marked this lesson complete.</summary>
+    public bool IsCompleted { get; }
+
     /// <summary>UTC instant when the lesson was created.</summary>
     public DateTimeOffset CreatedAtUtc { get; }
 
@@ -38,15 +42,19 @@ public sealed record WorkspaceLearningLesson
     public WorkspaceLearningLesson WithTitle(string title)
     {
         ValidateContent(title, Text);
-        return new WorkspaceLearningLesson(Id, PathId, title.Trim(), Text, CreatedAtUtc);
+        return new WorkspaceLearningLesson(Id, PathId, title.Trim(), Text, IsCompleted, CreatedAtUtc);
     }
 
     /// <summary>Creates the same lesson identity with validated replacement text.</summary>
     public WorkspaceLearningLesson WithText(string? text)
     {
         ValidateContent(Title, text);
-        return new WorkspaceLearningLesson(Id, PathId, Title, NormalizeText(text), CreatedAtUtc);
+        return new WorkspaceLearningLesson(Id, PathId, Title, NormalizeText(text), IsCompleted, CreatedAtUtc);
     }
+
+    /// <summary>Creates the same lesson identity with an explicit completion state.</summary>
+    public WorkspaceLearningLesson WithCompletion(bool isCompleted) =>
+        new(Id, PathId, Title, Text, isCompleted, CreatedAtUtc);
 
     /// <summary>Creates a lesson with a fresh identifier after validating its values.</summary>
     public static WorkspaceLearningLesson Create(string pathId, string title, string? text = null)
@@ -54,12 +62,12 @@ public sealed record WorkspaceLearningLesson
         ValidatePathId(pathId);
         ValidateContent(title, text);
         return new WorkspaceLearningLesson(Guid.NewGuid().ToString("N"), pathId, title.Trim(),
-            NormalizeText(text), DateTimeOffset.UtcNow);
+            NormalizeText(text), false, DateTimeOffset.UtcNow);
     }
 
     /// <summary>Validates and reconstructs a persisted lesson.</summary>
     public static bool TryCreateStored(string id, string pathId, string title, string? text,
-        long createdAtUtcTicks, out WorkspaceLearningLesson? lesson)
+        long createdAtUtcTicks, out WorkspaceLearningLesson? lesson, bool isCompleted = false)
     {
         lesson = null;
         if (!IsCanonicalId(id) || !IsCanonicalId(pathId) ||
@@ -71,7 +79,7 @@ public sealed record WorkspaceLearningLesson
             createdAtUtcTicks > DateTimeOffset.MaxValue.UtcTicks)
             return false;
 
-        lesson = new WorkspaceLearningLesson(id, pathId, title, text,
+        lesson = new WorkspaceLearningLesson(id, pathId, title, text, isCompleted,
             new DateTimeOffset(createdAtUtcTicks, TimeSpan.Zero));
         return true;
     }
