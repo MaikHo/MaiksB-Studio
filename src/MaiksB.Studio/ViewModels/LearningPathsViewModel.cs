@@ -16,9 +16,11 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
     private readonly IWorkspaceLearningPathStore _store;
     private readonly IWorkspaceLearningLessonStore? _lessonStore;
     private readonly IWorkspaceLearningExerciseStore? _exerciseStore;
+    private readonly IWorkspaceLearningFlashcardStore? _flashcardStore;
     private readonly LearningPathOperations _operations;
     private readonly LearningLessonOperations _lessonOperations;
     private readonly LearningExerciseOperations _exerciseOperations;
+    private readonly LearningFlashcardOperations _flashcardOperations;
     private readonly SemaphoreSlim _operationGate = new(1, 1);
     private IUiDispatcher? _uiDispatcher;
     private UiLanguage _language;
@@ -34,6 +36,10 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
     private string _exercisePrompt = string.Empty;
     private string _exerciseHint = string.Empty;
     private string _exerciseStatus = string.Empty;
+    private string _flashcardFront = string.Empty;
+    private string _flashcardBack = string.Empty;
+    private string _flashcardStatus = string.Empty;
+    private bool _flashcardDraftTouched;
     private WorkspaceLearningExercise? _selectedExercise;
     private LearningExerciseEditBaseline? _exerciseEditBaseline;
     private string _exerciseEditPrompt = string.Empty;
@@ -60,6 +66,9 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
     private int _lessonTargetSelection;
     private int _lessonCompletionInFlight;
     private int _exerciseSelection;
+    private int _flashcardSelection;
+    private int _flashcardDraftGeneration;
+    private int _flashcardCreateInFlight;
     private int _exerciseEditSelection;
     private int _exerciseDraftGeneration;
     private int _exerciseCreateInFlight;
@@ -73,7 +82,8 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
     public LearningPathsViewModel(WorkspaceId workspaceId, IWorkspaceLearningPathStore store,
         UiLanguage language = UiLanguage.Deutsch, LearningPathOperations? operations = null,
         IWorkspaceLearningLessonStore? lessonStore = null, LearningLessonOperations? lessonOperations = null,
-        IWorkspaceLearningExerciseStore? exerciseStore = null, LearningExerciseOperations? exerciseOperations = null)
+        IWorkspaceLearningExerciseStore? exerciseStore = null, LearningExerciseOperations? exerciseOperations = null,
+        IWorkspaceLearningFlashcardStore? flashcardStore = null, LearningFlashcardOperations? flashcardOperations = null)
     {
         if (string.IsNullOrWhiteSpace(workspaceId.Value)) throw new ArgumentException("A workspace identity is required.", nameof(workspaceId));
         _workspaceId = workspaceId;
@@ -83,8 +93,11 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
         _lessonOperations = lessonOperations ?? new LearningLessonOperations();
         _exerciseStore = exerciseStore;
         _exerciseOperations = exerciseOperations ?? new LearningExerciseOperations();
+        _flashcardStore = flashcardStore;
+        _flashcardOperations = flashcardOperations ?? new LearningFlashcardOperations();
         _language = language;
         SetExerciseStatus(_exerciseStore is null ? Copy.ExercisesUnavailable : Copy.ExercisesInactive);
+        SetFlashcardStatus(_flashcardStore is null || !CanUseFlashcards ? Copy.FlashcardsUnavailable : Copy.FlashcardsInactive);
         RefreshCommand = ReactiveCommand.CreateFromTask(RunRefreshAsync, this.WhenAnyValue(owner => owner.CanRefresh));
         CreateCommand = ReactiveCommand.CreateFromTask(RunCreateAsync, this.WhenAnyValue(owner => owner.CanCreate));
         RenameCommand = ReactiveCommand.CreateFromTask(RunRenameAsync, this.WhenAnyValue(owner => owner.CanRename));
@@ -98,6 +111,10 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
             this.WhenAnyValue(owner => owner.CanRefreshExercises));
         CreateExerciseCommand = ReactiveCommand.CreateFromTask(RunCreateExerciseAsync,
             this.WhenAnyValue(owner => owner.CanCreateExercise));
+        RefreshFlashcardsCommand = ReactiveCommand.CreateFromTask(RunRefreshFlashcardsAsync,
+            this.WhenAnyValue(owner => owner.CanRefreshFlashcards));
+        CreateFlashcardCommand = ReactiveCommand.CreateFromTask(RunCreateFlashcardAsync,
+            this.WhenAnyValue(owner => owner.CanCreateFlashcard));
         SaveExerciseEditCommand = ReactiveCommand.CreateFromTask(RunSaveExerciseEditAsync,
             this.WhenAnyValue(owner => owner.CanSaveExerciseEdit));
 
@@ -120,6 +137,9 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
             this.RaisePropertyChanged(nameof(CanCreateExercise));
             this.RaisePropertyChanged(nameof(CanEditSelectedExercise));
             this.RaisePropertyChanged(nameof(CanSaveExerciseEdit));
+            this.RaisePropertyChanged(nameof(CanRefreshFlashcards));
+            this.RaisePropertyChanged(nameof(CanEditFlashcardDraft));
+            this.RaisePropertyChanged(nameof(CanCreateFlashcard));
             var activation = Interlocked.Increment(ref _activation);
             SetStatus(LearningPathsPresentationState.Loading);
             ClearLessonSelection();
@@ -134,6 +154,8 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
                 _exerciseRefreshPending = false;
                 ClearLessonSelection();
                 ClearExercises();
+                Interlocked.Increment(ref _flashcardSelection);
+                ClearFlashcards();
                 SetLessonStatus(_lessonStore is null ? LearningLessonsPresentationState.Unavailable : LearningLessonsPresentationState.Inactive);
                 SetBusy(false);
                 lifetime.Cancel();
@@ -154,6 +176,9 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
                 this.RaisePropertyChanged(nameof(CanCreateExercise));
                 this.RaisePropertyChanged(nameof(CanEditSelectedExercise));
                 this.RaisePropertyChanged(nameof(CanSaveExerciseEdit));
+                this.RaisePropertyChanged(nameof(CanRefreshFlashcards));
+                this.RaisePropertyChanged(nameof(CanEditFlashcardDraft));
+                this.RaisePropertyChanged(nameof(CanCreateFlashcard));
             }).DisposeWith(disposables);
 
             // Each invocation is linked to this activation; deactivation cancels work and the generation guard
@@ -204,6 +229,10 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
     public ReactiveCommand<Unit, LearningExerciseListResult> RefreshExercisesCommand { get; }
     /// <summary>Creates one exercise only after the user activates the separate create action.</summary>
     public ReactiveCommand<Unit, LearningExerciseWriteResult> CreateExerciseCommand { get; }
+    /// <summary>Reads manually authored cards for the selected lesson.</summary>
+    public ReactiveCommand<Unit, LearningFlashcardListResult> RefreshFlashcardsCommand { get; }
+    /// <summary>Creates one manually authored card after explicit activation.</summary>
+    public ReactiveCommand<Unit, LearningFlashcardWriteResult> CreateFlashcardCommand { get; }
     /// <summary>Saves prompt and optional hint only for the explicitly selected saved exercise.</summary>
     public ReactiveCommand<Unit, LearningExerciseEditResult> SaveExerciseEditCommand { get; }
     /// <summary>Localized labels and messages for the panel.</summary>
@@ -248,6 +277,51 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
     /// <summary>Whether the separate plain-text exercise draft is valid for explicit creation.</summary>
     public bool CanCreateExercise => CanRefreshExercises && IsValidExerciseText(ExercisePrompt, required: true) &&
         IsValidExerciseText(ExerciseHint, required: false);
+    /// <summary>Whether the explicitly supplied flashcard capability matches the selected workspace.</summary>
+    public bool CanUseFlashcards => _flashcardStore is not null && CanUseLessons &&
+        string.Equals(_workspaceId.Value, _flashcardStore.WorkspaceId, StringComparison.Ordinal);
+    /// <summary>Whether cards can be loaded for the current lesson.</summary>
+    public bool CanRefreshFlashcards => CanRefresh && CanUseFlashcards && SelectedPath is not null && SelectedLesson is not null;
+    /// <summary>Whether the card draft is available for the active matching workspace and lesson.</summary>
+    public bool CanEditFlashcardDraft => IsActive && CanUseFlashcards && SelectedPath is not null && SelectedLesson is not null;
+    /// <summary>Whether the current front/back draft can be explicitly saved.</summary>
+    public bool CanCreateFlashcard => CanRefreshFlashcards && IsValidFlashcardSide(FlashcardFront) && IsValidFlashcardSide(FlashcardBack);
+    /// <summary>Cards for only the currently selected saved lesson.</summary>
+    public ObservableCollection<WorkspaceLearningFlashcard> Flashcards { get; } = [];
+    /// <summary>Localized status for the current lesson's cards.</summary>
+    public string FlashcardStatus => _flashcardStatus;
+    /// <summary>Required user-authored front side; editing never writes.</summary>
+    public string FlashcardFront
+    {
+        get => _flashcardFront;
+        set
+        {
+            if (_flashcardFront == value) return;
+            this.RaiseAndSetIfChanged(ref _flashcardFront, value ?? string.Empty);
+            Interlocked.Increment(ref _flashcardDraftGeneration);
+            _flashcardDraftTouched = true;
+            this.RaisePropertyChanged(nameof(CanCreateFlashcard));
+            this.RaisePropertyChanged(nameof(CanEditFlashcardDraft));
+            this.RaisePropertyChanged(nameof(FlashcardValidationStatus));
+        }
+    }
+    /// <summary>Required user-authored back side; editing never writes.</summary>
+    public string FlashcardBack
+    {
+        get => _flashcardBack;
+        set
+        {
+            if (_flashcardBack == value) return;
+            this.RaiseAndSetIfChanged(ref _flashcardBack, value ?? string.Empty);
+            Interlocked.Increment(ref _flashcardDraftGeneration);
+            _flashcardDraftTouched = true;
+            this.RaisePropertyChanged(nameof(CanCreateFlashcard));
+            this.RaisePropertyChanged(nameof(FlashcardValidationStatus));
+        }
+    }
+    /// <summary>Shows invalid manually entered card sides after editing.</summary>
+    public string FlashcardValidationStatus => _flashcardDraftTouched && CanUseFlashcards && SelectedLesson is not null &&
+        (!IsValidFlashcardSide(FlashcardFront) || !IsValidFlashcardSide(FlashcardBack)) ? Copy.InvalidFlashcard : string.Empty;
     /// <summary>Whether a saved exercise can be explicitly selected for editing.</summary>
     public bool CanEditSelectedExercise => IsActive && CanUseExercises && SelectedPath is not null &&
         SelectedLesson is not null && SelectedExercise is not null;
@@ -426,6 +500,8 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
                 this.RaisePropertyChanged(nameof(CanEditSelectedLessonText));
                 this.RaisePropertyChanged(nameof(CanSaveSelectedLessonText));
                 this.RaisePropertyChanged(nameof(CanSetLessonCompletion));
+                this.RaisePropertyChanged(nameof(CanRefreshFlashcards));
+                this.RaisePropertyChanged(nameof(CanCreateFlashcard));
                 return;
             }
             this.RaiseAndSetIfChanged(ref _selectedLesson, value);
@@ -437,13 +513,22 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
             SetLessonCompletionStatus(string.Empty);
             Interlocked.Increment(ref _lessonTargetSelection);
             Interlocked.Increment(ref _exerciseSelection);
+            Interlocked.Increment(ref _flashcardSelection);
             ClearExercises();
+            ClearFlashcards();
             if (value is not null && CanUseExercises)
             {
                 SetExerciseStatus(Copy.ExercisesLoading);
                 RequestExerciseRefresh();
             }
             else SetExerciseStatus(_exerciseStore is null ? Copy.ExercisesUnavailable : Copy.ExercisesInactive);
+            if (value is not null && CanUseFlashcards)
+            {
+                SetFlashcardStatus(Copy.FlashcardsLoading);
+                RefreshFlashcardsCommand.Execute(Unit.Default).Subscribe();
+            }
+            else SetFlashcardStatus(_flashcardStore is null || !CanUseFlashcards
+                ? Copy.FlashcardsUnavailable : Copy.FlashcardsInactive);
             this.RaisePropertyChanged(nameof(SelectedLessonContent));
             this.RaisePropertyChanged(nameof(SelectedLessonCompletionStatus));
             this.RaisePropertyChanged(nameof(SetLessonCompletionLabel));
@@ -458,6 +543,9 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
             this.RaisePropertyChanged(nameof(CanCreateExercise));
             this.RaisePropertyChanged(nameof(ExerciseStatus));
             this.RaisePropertyChanged(nameof(ExerciseValidationStatus));
+            this.RaisePropertyChanged(nameof(CanRefreshFlashcards));
+            this.RaisePropertyChanged(nameof(CanCreateFlashcard));
+            this.RaisePropertyChanged(nameof(FlashcardValidationStatus));
         }
     }
     /// <summary>User-authored title for the explicit rename action; editing it never writes.</summary>
@@ -831,6 +919,118 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
         finally { Volatile.Write(ref _lessonCompletionInFlight, 0); }
     }
 
+    private async Task<LearningFlashcardListResult> RunRefreshFlashcardsAsync(CancellationToken commandToken)
+    {
+        var activation = Volatile.Read(ref _activation);
+        var selection = Volatile.Read(ref _flashcardSelection);
+        var pathId = SelectedPath?.Id;
+        var lessonId = SelectedLesson?.Id;
+        var store = _flashcardStore;
+        if (store is null || pathId is null || lessonId is null || !CanUseFlashcards)
+            return new LearningFlashcardListResult(store is null || lessonId is null
+                ? LearningFlashcardOperationStatus.LessonNotFound : LearningFlashcardOperationStatus.WorkspaceMismatch, []);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(commandToken, ActiveToken);
+        try
+        {
+            return await RunExclusiveAsync(async token =>
+            {
+                var result = await _flashcardOperations.ListAsync(_workspaceId, store, lessonId, token).ConfigureAwait(false);
+                await DispatchToUiAsync(() =>
+                {
+                    if (!IsCurrentFlashcardTarget(activation, selection, pathId, lessonId, store)) return;
+                    if (result.Status == LearningFlashcardOperationStatus.Completed)
+                    {
+                        Flashcards.Clear();
+                        foreach (var card in result.Flashcards) Flashcards.Add(card);
+                        SetFlashcardStatus(Flashcards.Count == 0 ? Copy.FlashcardsEmpty : Copy.FlashcardsReady);
+                    }
+                    else SetFlashcardStatus(result.Status == LearningFlashcardOperationStatus.WorkspaceMismatch
+                        ? Copy.WorkspaceMismatch : Copy.FlashcardLessonMissing);
+                }).ConfigureAwait(false);
+                return result;
+            }, linked.Token, activation).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (linked.IsCancellationRequested)
+        {
+            await SetFlashcardStatusIfCurrentAsync(activation, selection, pathId, lessonId, store, Copy.FlashcardCancelled).ConfigureAwait(false);
+            return new LearningFlashcardListResult(LearningFlashcardOperationStatus.LessonNotFound, []);
+        }
+        catch (Exception)
+        {
+            await SetFlashcardStatusIfCurrentAsync(activation, selection, pathId, lessonId, store, Copy.FlashcardFailure).ConfigureAwait(false);
+            return new LearningFlashcardListResult(LearningFlashcardOperationStatus.LessonNotFound, []);
+        }
+    }
+
+    private async Task<LearningFlashcardWriteResult> RunCreateFlashcardAsync(CancellationToken commandToken)
+    {
+        if (Interlocked.CompareExchange(ref _flashcardCreateInFlight, 1, 0) != 0)
+            return new LearningFlashcardWriteResult(LearningFlashcardOperationStatus.LessonNotFound, null);
+        var activation = Volatile.Read(ref _activation);
+        var selection = Volatile.Read(ref _flashcardSelection);
+        var draftGeneration = Volatile.Read(ref _flashcardDraftGeneration);
+        var pathId = SelectedPath?.Id;
+        var lessonId = SelectedLesson?.Id;
+        var front = FlashcardFront;
+        var back = FlashcardBack;
+        var store = _flashcardStore;
+        try
+        {
+            if (store is null || pathId is null || lessonId is null || !CanUseFlashcards)
+                return new LearningFlashcardWriteResult(store is null || lessonId is null
+                    ? LearningFlashcardOperationStatus.LessonNotFound : LearningFlashcardOperationStatus.WorkspaceMismatch, null);
+            if (!IsValidFlashcardSide(front) || !IsValidFlashcardSide(back))
+            {
+                await SetFlashcardStatusIfCurrentAsync(activation, selection, pathId, lessonId, store, Copy.InvalidFlashcard).ConfigureAwait(false);
+                return new LearningFlashcardWriteResult(LearningFlashcardOperationStatus.InvalidFlashcard, null);
+            }
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(commandToken, ActiveToken);
+            try
+            {
+                return await RunExclusiveAsync(async token =>
+                {
+                    var result = await _flashcardOperations.CreateAsync(_workspaceId, store, lessonId, front, back, token).ConfigureAwait(false);
+                    await DispatchToUiAsync(() =>
+                    {
+                        if (!IsCurrentFlashcardTarget(activation, selection, pathId, lessonId, store)) return;
+                        if (result.Status == LearningFlashcardOperationStatus.Completed && result.Flashcard is not null)
+                        {
+                            Flashcards.Add(result.Flashcard);
+                            if (draftGeneration == Volatile.Read(ref _flashcardDraftGeneration))
+                            {
+                                FlashcardFront = string.Empty;
+                                FlashcardBack = string.Empty;
+                                _flashcardDraftTouched = false;
+                                this.RaisePropertyChanged(nameof(FlashcardValidationStatus));
+                            }
+                            SetFlashcardStatus(Copy.FlashcardCreated);
+                        }
+                        else SetFlashcardStatus(result.Status switch
+                        {
+                            LearningFlashcardOperationStatus.InvalidFlashcard => Copy.InvalidFlashcard,
+                            LearningFlashcardOperationStatus.LessonLimitReached => Copy.FlashcardLimitReached,
+                            LearningFlashcardOperationStatus.WorkspaceMismatch => Copy.WorkspaceMismatch,
+                            LearningFlashcardOperationStatus.LessonNotFound => Copy.FlashcardLessonMissing,
+                            _ => Copy.FlashcardFailure
+                        });
+                    }).ConfigureAwait(false);
+                    return result;
+                }, linked.Token, activation).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (linked.IsCancellationRequested)
+            {
+                await SetFlashcardStatusIfCurrentAsync(activation, selection, pathId, lessonId, store, Copy.FlashcardCancelled).ConfigureAwait(false);
+                return new LearningFlashcardWriteResult(LearningFlashcardOperationStatus.LessonNotFound, null);
+            }
+            catch (Exception)
+            {
+                await SetFlashcardStatusIfCurrentAsync(activation, selection, pathId, lessonId, store, Copy.FlashcardFailure).ConfigureAwait(false);
+                return new LearningFlashcardWriteResult(LearningFlashcardOperationStatus.LessonNotFound, null);
+            }
+        }
+        finally { Volatile.Write(ref _flashcardCreateInFlight, 0); }
+    }
+
     private async Task<LearningExerciseListResult> RunRefreshExercisesAsync(CancellationToken commandToken)
     {
         // A refresh is an explicit reload boundary. A previous edit baseline cannot silently
@@ -1129,6 +1329,45 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
         string.Equals(SelectedPath?.Id, pathId, StringComparison.Ordinal) &&
         string.Equals(SelectedLesson?.Id, lessonId, StringComparison.Ordinal);
 
+    private async Task SetFlashcardStatusIfCurrentAsync(int activation, int selection, string? pathId,
+        string? lessonId, IWorkspaceLearningFlashcardStore? store, string status)
+    {
+        if (pathId is null || lessonId is null || store is null) return;
+        try
+        {
+            await DispatchToUiAsync(() =>
+            {
+                if (IsCurrentFlashcardTarget(activation, selection, pathId, lessonId, store)) SetFlashcardStatus(status);
+            }).ConfigureAwait(false);
+        }
+        catch (Exception) { }
+    }
+
+    private bool IsCurrentFlashcardTarget(int activation, int selection, string pathId, string lessonId,
+        IWorkspaceLearningFlashcardStore store) => IsCurrent(activation) &&
+        selection == Volatile.Read(ref _flashcardSelection) && ReferenceEquals(store, _flashcardStore) &&
+        string.Equals(store.WorkspaceId, _workspaceId.Value, StringComparison.Ordinal) &&
+        string.Equals(SelectedPath?.Id, pathId, StringComparison.Ordinal) &&
+        string.Equals(SelectedLesson?.Id, lessonId, StringComparison.Ordinal);
+
+    private void ClearFlashcards()
+    {
+        Flashcards.Clear();
+        FlashcardFront = string.Empty;
+        FlashcardBack = string.Empty;
+        _flashcardDraftTouched = false;
+        this.RaisePropertyChanged(nameof(FlashcardValidationStatus));
+        SetFlashcardStatus(_flashcardStore is null || !CanUseFlashcards ? Copy.FlashcardsUnavailable :
+            SelectedLesson is null ? Copy.FlashcardsInactive : Copy.FlashcardsLoading);
+    }
+
+    private void SetFlashcardStatus(string value)
+    {
+        if (_flashcardStatus == value) return;
+        _flashcardStatus = value;
+        this.RaisePropertyChanged(nameof(FlashcardStatus));
+    }
+
     private void RequestExerciseRefresh()
     {
         if (!IsActive || !CanUseExercises || SelectedPath is null || SelectedLesson is null) return;
@@ -1310,6 +1549,7 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
             var previousCopy = Copy;
             this.RaiseAndSetIfChanged(ref _language, value);
             _exerciseStatus = ReprojectExerciseStatus(_exerciseStatus, previousCopy, Copy);
+            _flashcardStatus = ReprojectFlashcardStatus(_flashcardStatus, previousCopy, Copy);
             _exerciseEditStatus = ReprojectExerciseEditStatus(_exerciseEditStatus, previousCopy, Copy);
             this.RaisePropertyChanged(nameof(Copy));
             this.RaisePropertyChanged(nameof(Status));
@@ -1318,6 +1558,8 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
             this.RaisePropertyChanged(nameof(ExerciseEditStatus));
             this.RaisePropertyChanged(nameof(ExerciseValidationStatus));
             this.RaisePropertyChanged(nameof(ExerciseEditValidationStatus));
+            this.RaisePropertyChanged(nameof(FlashcardStatus));
+            this.RaisePropertyChanged(nameof(FlashcardValidationStatus));
             SetLessonRenameStatus(string.Empty);
             SetLessonTextSaveStatus(string.Empty);
             SetLessonCompletionStatus(string.Empty);
@@ -1515,6 +1757,9 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
         this.RaisePropertyChanged(nameof(CanEditExerciseDraft));
         this.RaisePropertyChanged(nameof(CanCreateExercise));
         this.RaisePropertyChanged(nameof(CanSaveExerciseEdit));
+        this.RaisePropertyChanged(nameof(CanRefreshFlashcards));
+        this.RaisePropertyChanged(nameof(CanEditFlashcardDraft));
+        this.RaisePropertyChanged(nameof(CanCreateFlashcard));
         if (!isBusy && _lessonRefreshPending)
         {
             _lessonRefreshPending = false;
@@ -1531,6 +1776,39 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
     private static bool IsValidLessonTitle(string? title) => !string.IsNullOrWhiteSpace(title) && title.Trim().Length <= WorkspaceLearningLesson.MaximumTitleLength;
     private static bool IsValidExerciseText(string? text, bool required) =>
         (!required || !string.IsNullOrWhiteSpace(text)) && text is not null && text.Length <= WorkspaceLearningExercise.MaximumTextLength;
+    private static bool IsValidFlashcardSide(string? text) => !string.IsNullOrWhiteSpace(text) &&
+        text.Length <= WorkspaceLearningFlashcard.MaximumSideLength && HasValidUtf16(text);
+
+    private static bool HasValidUtf16(string text)
+    {
+        for (var index = 0; index < text.Length; index++)
+        {
+            if (char.IsHighSurrogate(text[index]))
+            {
+                if (index + 1 >= text.Length || !char.IsLowSurrogate(text[index + 1])) return false;
+                index++;
+            }
+            else if (char.IsLowSurrogate(text[index])) return false;
+        }
+        return true;
+    }
+
+    private static string ReprojectFlashcardStatus(string status, LearningPathsCopy previous, LearningPathsCopy current) => status switch
+    {
+        var value when value == previous.FlashcardsUnavailable => current.FlashcardsUnavailable,
+        var value when value == previous.FlashcardsInactive => current.FlashcardsInactive,
+        var value when value == previous.FlashcardsLoading => current.FlashcardsLoading,
+        var value when value == previous.FlashcardsEmpty => current.FlashcardsEmpty,
+        var value when value == previous.FlashcardsReady => current.FlashcardsReady,
+        var value when value == previous.FlashcardCreated => current.FlashcardCreated,
+        var value when value == previous.InvalidFlashcard => current.InvalidFlashcard,
+        var value when value == previous.FlashcardLimitReached => current.FlashcardLimitReached,
+        var value when value == previous.FlashcardLessonMissing => current.FlashcardLessonMissing,
+        var value when value == previous.FlashcardFailure => current.FlashcardFailure,
+        var value when value == previous.FlashcardCancelled => current.FlashcardCancelled,
+        var value when value == previous.WorkspaceMismatch => current.WorkspaceMismatch,
+        _ => string.Empty
+    };
 
     private static string ReprojectExerciseStatus(string status, LearningPathsCopy previous, LearningPathsCopy current) => status switch
     {
