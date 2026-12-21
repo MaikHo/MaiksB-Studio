@@ -42,6 +42,10 @@
           </ListBox.ItemTemplate>
         </ListBox>
         <TextBlock x:Name="LearningLessonTitle" Text="{Binding SelectedLesson.Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
+        <TextBlock x:Name="LearningLessonCompletionStatus" Text="{Binding SelectedLessonCompletionStatus}" TextWrapping="Wrap" />
+        <Button x:Name="LearningLessonCompletionButton" Content="{Binding SetLessonCompletionLabel}"
+                Command="{Binding SetLessonCompletionCommand}" IsEnabled="{Binding CanSetLessonCompletion}" />
+        <TextBlock x:Name="LearningLessonCompletionActionStatus" Text="{Binding LessonCompletionStatus}" TextWrapping="Wrap" />
         <TextBlock x:Name="LearningLessonText" Text="{Binding SelectedLessonContent}" TextWrapping="Wrap" />
         <TextBox x:Name="LearningSelectedLessonTitleInput" Text="{Binding SelectedLessonTitle, Mode=TwoWay}"
                  Watermark="{Binding Copy.SelectedLessonTitlePlaceholder}" MaxLength="120"
