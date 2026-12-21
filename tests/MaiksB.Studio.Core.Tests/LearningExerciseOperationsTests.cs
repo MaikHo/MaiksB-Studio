@@ -41,6 +41,27 @@ public sealed class LearningExerciseOperationsTests
     }
 
     [Fact]
+    public async Task CreateRejectsUnpairedSurrogatesInPromptAndHintBeforeCallingStore()
+    {
+        var workspace = WorkspaceId.Create();
+        var lessonId = Guid.NewGuid().ToString("N");
+        var store = new MemoryExerciseStore(workspace.Value) { LessonId = lessonId };
+        var operations = new LearningExerciseOperations();
+        var invalidValues = new[] { string.Concat("A", '\uD800', "Z"), string.Concat("A", '\uDC00', "Z") };
+
+        foreach (var invalid in invalidValues)
+        {
+            Assert.Equal(LearningExerciseOperationStatus.InvalidExercise,
+                (await operations.CreateAsync(workspace, store, lessonId, invalid)).Status);
+            Assert.Equal(LearningExerciseOperationStatus.InvalidExercise,
+                (await operations.CreateAsync(workspace, store, lessonId, "Valid prompt", invalid)).Status);
+        }
+
+        Assert.Equal(0, store.CreateCalls);
+        Assert.Empty(store.Exercises);
+    }
+
+    [Fact]
     public async Task CancellationBeforeStoreCallHasNoSideEffect()
     {
         var workspace = WorkspaceId.Create();
@@ -139,11 +160,13 @@ public sealed class LearningExerciseOperationsTests
         public string LessonId { get; set; } = string.Empty;
         public bool LimitReached { get; set; }
         public int EditCalls { get; private set; }
+        public int CreateCalls { get; private set; }
         public List<WorkspaceLearningExercise> Exercises { get; } = [];
 
         public Task CreateExerciseAsync(WorkspaceLearningExercise exercise, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            CreateCalls++;
             if (exercise.LessonId != LessonId) throw new LearningLessonNotFoundException();
             if (LimitReached) throw new LearningExerciseLimitReachedException();
             if (Exercises.Any(item => item.Id == exercise.Id)) throw new InvalidOperationException("Duplicate ID");

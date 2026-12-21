@@ -9,6 +9,55 @@ public sealed class LearningExercisePersistenceTests
 {
     [Fact]
     [Trait("Suite", "Integration")]
+    public async Task CreateRejectsUnpairedSurrogatesAndRoundTripsValidScalarsWithoutChangingNeighbors()
+    {
+        var root = NewRoot();
+        try
+        {
+            var workspace = WorkspaceId.Create();
+            var store = await WorkspaceStore.OpenAsync(root, workspace);
+            var path = WorkspaceLearningPath.Create("Path");
+            await store.CreateLearningPathAsync(path);
+            var lesson = WorkspaceLearningLesson.Create(path.Id, "Lesson");
+            await store.CreateLessonAsync(lesson);
+            var exercises = (IWorkspaceLearningExerciseStore)store;
+            var operations = new LearningExerciseOperations();
+            var neighbor = WorkspaceLearningExercise.Create(lesson.Id, "Neighbor stays", "Neighbor hint");
+            await exercises.CreateExerciseAsync(neighbor);
+            var initialRows = await exercises.ListExercisesAsync(lesson.Id);
+
+            foreach (var invalid in new[] { string.Concat("A", '\uD800', "Z"), string.Concat("A", '\uDC00', "Z") })
+            {
+                Assert.Equal(LearningExerciseOperationStatus.InvalidExercise,
+                    (await operations.CreateAsync(workspace, exercises, lesson.Id, invalid)).Status);
+                Assert.Equal(LearningExerciseOperationStatus.InvalidExercise,
+                    (await operations.CreateAsync(workspace, exercises, lesson.Id, "Valid prompt", invalid)).Status);
+            }
+            Assert.Equal(initialRows, await exercises.ListExercisesAsync(lesson.Id));
+
+            Assert.True(WorkspaceLearningExercise.TryCreateStored(Guid.NewGuid().ToString("N"), lesson.Id,
+                string.Concat("direct ", '\uD800'), null, DateTimeOffset.UtcNow.UtcTicks, out var synthetic));
+            await Assert.ThrowsAsync<ArgumentException>(() => exercises.CreateExerciseAsync(synthetic!));
+            Assert.Equal(initialRows, await exercises.ListExercisesAsync(lesson.Id));
+
+            const string validPrompt = "  Pair 😀 and literal �  ";
+            const string validHint = "  hint 😀 and literal �  ";
+            var created = Assert.IsType<WorkspaceLearningExercise>((await operations.CreateAsync(workspace,
+                exercises, lesson.Id, validPrompt, validHint)).Exercise);
+            Assert.Equal("Pair 😀 and literal �", created.Prompt);
+            Assert.Equal("hint 😀 and literal �", created.SolutionHint);
+
+            var reopened = await WorkspaceStore.OpenAsync(root, workspace);
+            var reopenedExercises = (IWorkspaceLearningExerciseStore)reopened;
+            Assert.Equal(created, await reopenedExercises.GetExerciseAsync(created.Id));
+            Assert.Equal(neighbor, await reopenedExercises.GetExerciseAsync(neighbor.Id));
+            Assert.Collection(await reopenedExercises.ListExercisesAsync(lesson.Id), _ => { }, _ => { });
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
+    [Fact]
+    [Trait("Suite", "Integration")]
     public async Task ExercisesAreWorkspaceBoundDurableOrderedAndLeaveLessonStateUntouched()
     {
         var root = NewRoot();
