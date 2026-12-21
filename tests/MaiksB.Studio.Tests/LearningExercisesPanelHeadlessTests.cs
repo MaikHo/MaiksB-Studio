@@ -424,6 +424,8 @@ public sealed class LearningExercisesPanelHeadlessTests
             await WaitForAsync(vm.WhenAnyValue(owner => owner.Lessons.Count).FirstAsync(count => count == 1).ToTask());
             view.FindControl<ListBox>("LearningLessonsList")!.SelectedItem = vm.Lessons.Single();
             Dispatcher.UIThread.RunJobs();
+            await vm.WhenAnyValue(owner => owner.IsBusy).FirstAsync(isBusy => !isBusy).ToTask()
+                .WaitAsync(TimeSpan.FromSeconds(5));
 
             Assert.True(vm.CanUseLessons);
             Assert.False(vm.CanUseExercises);

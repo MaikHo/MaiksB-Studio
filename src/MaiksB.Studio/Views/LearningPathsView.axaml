@@ -73,8 +73,9 @@
             <TextBlock Text="{Binding Copy.ExercisesHeading}" FontSize="16" FontWeight="SemiBold" />
             <Button x:Name="LearningExercisesRefreshButton" Content="{Binding Copy.RefreshExercises}"
                     Command="{Binding RefreshExercisesCommand}" IsEnabled="{Binding CanRefreshExercises}" />
-            <ItemsControl x:CompileBindings="False" x:Name="LearningExercisesList" ItemsSource="{Binding Exercises}">
-              <ItemsControl.ItemTemplate>
+            <ListBox x:CompileBindings="False" x:Name="LearningExercisesList" ItemsSource="{Binding Exercises}"
+                     SelectedItem="{Binding SelectedExercise, Mode=TwoWay}" MinHeight="64" MaxHeight="180">
+              <ListBox.ItemTemplate>
                 <DataTemplate x:DataType="paths:WorkspaceLearningExercise">
                   <Border BorderThickness="0,0,0,1" BorderBrush="#808080" Padding="4">
                     <StackPanel Spacing="3">
@@ -83,8 +84,20 @@
                     </StackPanel>
                   </Border>
                 </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
+              </ListBox.ItemTemplate>
+            </ListBox>
+            <TextBlock x:Name="LearningExerciseEditPromptLabel" Text="{Binding Copy.SelectedExercisePromptPlaceholder}" />
+            <TextBox x:Name="LearningSelectedExercisePromptInput" Text="{Binding ExerciseEditPrompt, Mode=TwoWay}"
+                     Watermark="{Binding Copy.SelectedExercisePromptPlaceholder}" AcceptsReturn="True" TextWrapping="Wrap"
+                     MaxLength="4000" MinHeight="72" IsEnabled="{Binding CanEditSelectedExercise}" />
+            <TextBlock x:Name="LearningExerciseEditHintLabel" Text="{Binding Copy.SelectedExerciseHintPlaceholder}" />
+            <TextBox x:Name="LearningSelectedExerciseHintInput" Text="{Binding ExerciseEditHint, Mode=TwoWay}"
+                     Watermark="{Binding Copy.SelectedExerciseHintPlaceholder}" AcceptsReturn="True" TextWrapping="Wrap"
+                     MaxLength="4000" MinHeight="56" IsEnabled="{Binding CanEditSelectedExercise}" />
+            <TextBlock x:Name="LearningExerciseEditValidation" Text="{Binding ExerciseEditValidationStatus}" TextWrapping="Wrap" />
+            <Button x:Name="LearningExerciseEditSaveButton" Content="{Binding Copy.SaveExerciseEdit}"
+                    Command="{Binding SaveExerciseEditCommand}" IsEnabled="{Binding CanSaveExerciseEdit}" />
+            <TextBlock x:Name="LearningExerciseEditStatus" Text="{Binding ExerciseEditStatus}" TextWrapping="Wrap" />
             <TextBlock x:Name="LearningExercisesStatus" Text="{Binding ExerciseStatus}" TextWrapping="Wrap" />
             <TextBlock x:Name="LearningExerciseValidation" Text="{Binding ExerciseValidationStatus}" TextWrapping="Wrap" />
             <TextBox x:Name="LearningExercisePromptInput" Text="{Binding ExercisePrompt, Mode=TwoWay}"

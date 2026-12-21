@@ -34,6 +34,14 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
     private string _exercisePrompt = string.Empty;
     private string _exerciseHint = string.Empty;
     private string _exerciseStatus = string.Empty;
+    private WorkspaceLearningExercise? _selectedExercise;
+    private LearningExerciseEditBaseline? _exerciseEditBaseline;
+    private string _exerciseEditPrompt = string.Empty;
+    private string _exerciseEditHint = string.Empty;
+    private string _exerciseEditStatus = string.Empty;
+    private bool _exerciseEditConflictRequiresReload;
+    private string? _exerciseEditConflictNeedsRefreshForId;
+    private string? _replacingSelectedExerciseId;
     private bool _exerciseDraftTouched;
     private string? _replacingSelectedLessonId;
     private LearningLessonsPresentationState _lessonStatus = LearningLessonsPresentationState.Unavailable;
@@ -51,8 +59,11 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
     private int _lessonTargetSelection;
     private int _lessonCompletionInFlight;
     private int _exerciseSelection;
+    private int _exerciseEditSelection;
     private int _exerciseDraftGeneration;
     private int _exerciseCreateInFlight;
+    private int _exerciseEditInFlight;
+    private int _exerciseEditGeneration;
     private bool _exerciseRefreshPending;
     // Collapses any number of path changes while the serial operation gate is occupied into one current-path refresh.
     private bool _lessonRefreshPending;
@@ -86,6 +97,8 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
             this.WhenAnyValue(owner => owner.CanRefreshExercises));
         CreateExerciseCommand = ReactiveCommand.CreateFromTask(RunCreateExerciseAsync,
             this.WhenAnyValue(owner => owner.CanCreateExercise));
+        SaveExerciseEditCommand = ReactiveCommand.CreateFromTask(RunSaveExerciseEditAsync,
+            this.WhenAnyValue(owner => owner.CanSaveExerciseEdit));
 
         this.WhenActivated(disposables =>
         {
@@ -104,6 +117,8 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
             this.RaisePropertyChanged(nameof(CanRefreshExercises));
             this.RaisePropertyChanged(nameof(CanEditExerciseDraft));
             this.RaisePropertyChanged(nameof(CanCreateExercise));
+            this.RaisePropertyChanged(nameof(CanEditSelectedExercise));
+            this.RaisePropertyChanged(nameof(CanSaveExerciseEdit));
             var activation = Interlocked.Increment(ref _activation);
             SetStatus(LearningPathsPresentationState.Loading);
             ClearLessonSelection();
@@ -118,6 +133,7 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
                 _exerciseRefreshPending = false;
                 ClearLessonSelection();
                 ClearExercises();
+                ClearSelectedExercise();
                 SetLessonStatus(_lessonStore is null ? LearningLessonsPresentationState.Unavailable : LearningLessonsPresentationState.Inactive);
                 SetBusy(false);
                 lifetime.Cancel();
@@ -136,6 +152,8 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
                 this.RaisePropertyChanged(nameof(CanRefreshExercises));
                 this.RaisePropertyChanged(nameof(CanEditExerciseDraft));
                 this.RaisePropertyChanged(nameof(CanCreateExercise));
+                this.RaisePropertyChanged(nameof(CanEditSelectedExercise));
+                this.RaisePropertyChanged(nameof(CanSaveExerciseEdit));
             }).DisposeWith(disposables);
 
             // Each invocation is linked to this activation; deactivation cancels work and the generation guard
@@ -186,6 +204,8 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
     public ReactiveCommand<Unit, LearningExerciseListResult> RefreshExercisesCommand { get; }
     /// <summary>Creates one exercise only after the user activates the separate create action.</summary>
     public ReactiveCommand<Unit, LearningExerciseWriteResult> CreateExerciseCommand { get; }
+    /// <summary>Saves prompt and optional hint only for the explicitly selected saved exercise.</summary>
+    public ReactiveCommand<Unit, LearningExerciseEditResult> SaveExerciseEditCommand { get; }
     /// <summary>Localized labels and messages for the panel.</summary>
     public LearningPathsCopy Copy => LearningPathsCopy.For(_language);
     /// <summary>Whether the panel's activation is alive.</summary>
@@ -228,6 +248,81 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
     /// <summary>Whether the separate plain-text exercise draft is valid for explicit creation.</summary>
     public bool CanCreateExercise => CanRefreshExercises && IsValidExerciseText(ExercisePrompt, required: true) &&
         IsValidExerciseText(ExerciseHint, required: false);
+    /// <summary>Whether a saved exercise can be explicitly selected for editing.</summary>
+    public bool CanEditSelectedExercise => IsActive && CanUseExercises && SelectedPath is not null &&
+        SelectedLesson is not null && SelectedExercise is not null;
+    /// <summary>Whether the selected saved exercise draft passes the same rules as creation.</summary>
+    public bool CanSaveExerciseEdit => CanRefresh && CanEditSelectedExercise && _exerciseEditBaseline is not null &&
+        !_exerciseEditConflictRequiresReload &&
+        IsValidExerciseText(ExerciseEditPrompt, required: true) && IsValidExerciseText(ExerciseEditHint, required: false);
+    /// <summary>The saved row chosen for deliberate editing; selection never writes.</summary>
+    public WorkspaceLearningExercise? SelectedExercise
+    {
+        get => _selectedExercise;
+        set
+        {
+            if (ReferenceEquals(_selectedExercise, value)) return;
+            if (_replacingSelectedExerciseId is not null && value is null) return;
+            if (_replacingSelectedExerciseId is { } sameExerciseId && value?.Id == sameExerciseId)
+            {
+                this.RaiseAndSetIfChanged(ref _selectedExercise, value);
+                return;
+            }
+            this.RaiseAndSetIfChanged(ref _selectedExercise, value);
+            Interlocked.Increment(ref _exerciseEditSelection);
+            Interlocked.Increment(ref _exerciseEditGeneration);
+            if (value is not null && string.Equals(value.Id, _exerciseEditConflictNeedsRefreshForId, StringComparison.Ordinal))
+            {
+                _exerciseEditBaseline = null;
+                _exerciseEditConflictRequiresReload = true;
+                ExerciseEditPrompt = string.Empty;
+                ExerciseEditHint = string.Empty;
+                SetExerciseEditStatus(Copy.ExerciseEditConflict);
+                RaiseExerciseEditCanExecute();
+                return;
+            }
+            _exerciseEditBaseline = value is not null && SelectedLesson is not null &&
+                string.Equals(value.LessonId, SelectedLesson.Id, StringComparison.Ordinal)
+                    ? LearningExerciseEditBaseline.Capture(_workspaceId, value) : null;
+            _exerciseEditConflictRequiresReload = false;
+            ExerciseEditPrompt = value?.Prompt ?? string.Empty;
+            ExerciseEditHint = value?.SolutionHint ?? string.Empty;
+            SetExerciseEditStatus(string.Empty);
+            RaiseExerciseEditCanExecute();
+        }
+    }
+    /// <summary>Current prompt draft for the selected saved exercise; editing never writes.</summary>
+    public string ExerciseEditPrompt
+    {
+        get => _exerciseEditPrompt;
+        set
+        {
+            if (_exerciseEditPrompt == value) return;
+            this.RaiseAndSetIfChanged(ref _exerciseEditPrompt, value ?? string.Empty);
+            Interlocked.Increment(ref _exerciseEditGeneration);
+            SetExerciseEditStatus(string.Empty);
+            RaiseExerciseEditCanExecute();
+        }
+    }
+    /// <summary>Current optional hint draft for the selected saved exercise; editing never writes.</summary>
+    public string ExerciseEditHint
+    {
+        get => _exerciseEditHint;
+        set
+        {
+            if (_exerciseEditHint == value) return;
+            this.RaiseAndSetIfChanged(ref _exerciseEditHint, value ?? string.Empty);
+            Interlocked.Increment(ref _exerciseEditGeneration);
+            SetExerciseEditStatus(string.Empty);
+            RaiseExerciseEditCanExecute();
+        }
+    }
+    /// <summary>Localized outcome of the explicit selected-exercise save action.</summary>
+    public string ExerciseEditStatus => _exerciseEditStatus;
+    /// <summary>Field validation feedback for the selected saved exercise draft.</summary>
+    public string ExerciseEditValidationStatus => CanEditSelectedExercise && _exerciseEditBaseline is not null &&
+        (!IsValidExerciseText(ExerciseEditPrompt, required: true) || !IsValidExerciseText(ExerciseEditHint, required: false))
+            ? Copy.InvalidExercise : string.Empty;
     /// <summary>Current required task draft; editing it never persists.</summary>
     public string ExercisePrompt
     {
@@ -740,6 +835,9 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
 
     private async Task<LearningExerciseListResult> RunRefreshExercisesAsync(CancellationToken commandToken)
     {
+        // A refresh is an explicit reload boundary. A previous edit baseline cannot silently
+        // survive it, even if a reloaded row happens to have the same editable values.
+        ClearSelectedExercise();
         var generation = Volatile.Read(ref _activation);
         var selection = Volatile.Read(ref _exerciseSelection);
         var pathId = SelectedPath?.Id;
@@ -851,6 +949,165 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
         finally { Volatile.Write(ref _exerciseCreateInFlight, 0); }
     }
 
+    private async Task<LearningExerciseEditResult> RunSaveExerciseEditAsync(CancellationToken commandToken)
+    {
+        if (Interlocked.CompareExchange(ref _exerciseEditInFlight, 1, 0) != 0)
+            return new LearningExerciseEditResult(LearningExerciseOperationStatus.NotFound, null);
+        var generation = Volatile.Read(ref _activation);
+        var lessonSelection = Volatile.Read(ref _exerciseSelection);
+        var editSelection = Volatile.Read(ref _exerciseEditSelection);
+        var draftGeneration = Volatile.Read(ref _exerciseEditGeneration);
+        var pathId = SelectedPath?.Id;
+        var lessonId = SelectedLesson?.Id;
+        var selected = SelectedExercise;
+        var baseline = _exerciseEditBaseline;
+        var prompt = ExerciseEditPrompt;
+        var hint = ExerciseEditHint;
+        var store = _exerciseStore;
+        try
+        {
+            if (store is null || pathId is null || lessonId is null || selected is null || baseline is null ||
+                !CanUseExercises || !string.Equals(selected.LessonId, lessonId, StringComparison.Ordinal))
+                return new LearningExerciseEditResult(store is null ? LearningExerciseOperationStatus.NotFound :
+                    LearningExerciseOperationStatus.WorkspaceMismatch, null);
+            if (!IsValidExerciseText(prompt, required: true) || !IsValidExerciseText(hint, required: false))
+            {
+                await SetExerciseEditStatusIfCurrentAsync(generation, lessonSelection, editSelection, draftGeneration,
+                    pathId, lessonId, selected.Id, store, Copy.InvalidExercise).ConfigureAwait(false);
+                return new LearningExerciseEditResult(LearningExerciseOperationStatus.InvalidExercise, null);
+            }
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(commandToken, ActiveToken);
+            try
+            {
+                return await RunExclusiveAsync(async token =>
+                {
+                    var targetStillCurrent = false;
+                    await DispatchToUiAsync(() =>
+                    {
+                        targetStillCurrent = IsCurrentExerciseEditTarget(generation, lessonSelection, editSelection,
+                            draftGeneration, pathId, lessonId, selected.Id, store, baseline);
+                    }).ConfigureAwait(false);
+                    if (!targetStillCurrent)
+                        return new LearningExerciseEditResult(LearningExerciseOperationStatus.NotFound, null);
+                    var result = await _exerciseOperations.UpdateAsync(_workspaceId, store, baseline, prompt, hint, token)
+                        .ConfigureAwait(false);
+                    await DispatchToUiAsync(() =>
+                    {
+                        if (!IsCurrentExerciseEditTarget(generation, lessonSelection, editSelection, draftGeneration,
+                                pathId, lessonId, selected.Id, store, baseline)) return;
+                        if (result.Status == LearningExerciseOperationStatus.Completed && result.Exercise is not null &&
+                            string.Equals(result.Exercise.Id, selected.Id, StringComparison.Ordinal) &&
+                            string.Equals(result.Exercise.LessonId, lessonId, StringComparison.Ordinal))
+                        {
+                            var index = -1;
+                            for (var itemIndex = 0; itemIndex < Exercises.Count; itemIndex++)
+                                if (Exercises[itemIndex].Id == selected.Id) { index = itemIndex; break; }
+                            if (index >= 0)
+                            {
+                                _replacingSelectedExerciseId = selected.Id;
+                                try { Exercises[index] = result.Exercise; }
+                                finally { _replacingSelectedExerciseId = null; }
+                                _selectedExercise = result.Exercise;
+                                _exerciseEditBaseline = LearningExerciseEditBaseline.Capture(_workspaceId, result.Exercise);
+                                this.RaisePropertyChanged(nameof(SelectedExercise));
+                            }
+                            ExerciseEditPrompt = result.Exercise.Prompt;
+                            ExerciseEditHint = result.Exercise.SolutionHint ?? string.Empty;
+                            SetExerciseEditStatus(Copy.ExerciseEditSaved);
+                        }
+                        else
+                        {
+                            if (result.Status == LearningExerciseOperationStatus.Stale)
+                            {
+                                _exerciseEditConflictNeedsRefreshForId = selected.Id;
+                                _exerciseEditConflictRequiresReload = true;
+                            }
+                            SetExerciseEditStatus(result.Status switch
+                            {
+                                LearningExerciseOperationStatus.InvalidExercise => Copy.InvalidExercise,
+                                LearningExerciseOperationStatus.Stale => Copy.ExerciseEditConflict,
+                                LearningExerciseOperationStatus.WorkspaceMismatch => Copy.WorkspaceMismatch,
+                                LearningExerciseOperationStatus.LessonMismatch or LearningExerciseOperationStatus.LessonNotFound => Copy.ExerciseLessonMissing,
+                                LearningExerciseOperationStatus.NotFound => Copy.ExerciseEditMissing,
+                                _ => Copy.ExerciseEditFailure
+                            });
+                            RaiseExerciseEditCanExecute();
+                        }
+                    }).ConfigureAwait(false);
+                    return result;
+                }, linked.Token, generation).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (linked.IsCancellationRequested)
+            {
+                await SetExerciseEditStatusIfCurrentAsync(generation, lessonSelection, editSelection, draftGeneration,
+                    pathId, lessonId, selected.Id, store, Copy.ExerciseEditCancelled).ConfigureAwait(false);
+                return new LearningExerciseEditResult(LearningExerciseOperationStatus.NotFound, null);
+            }
+            catch (Exception)
+            {
+                await SetExerciseEditStatusIfCurrentAsync(generation, lessonSelection, editSelection, draftGeneration,
+                    pathId, lessonId, selected.Id, store, Copy.ExerciseEditFailure).ConfigureAwait(false);
+                return new LearningExerciseEditResult(LearningExerciseOperationStatus.NotFound, null);
+            }
+        }
+        finally { Volatile.Write(ref _exerciseEditInFlight, 0); }
+    }
+
+    private async Task SetExerciseEditStatusIfCurrentAsync(int generation, int lessonSelection, int editSelection,
+        int draftGeneration, string? pathId, string? lessonId, string exerciseId,
+        IWorkspaceLearningExerciseStore? store, string status)
+    {
+        if (pathId is null || lessonId is null || store is null) return;
+        try
+        {
+            await DispatchToUiAsync(() =>
+            {
+                if (IsCurrentExerciseEditTarget(generation, lessonSelection, editSelection, draftGeneration,
+                        pathId, lessonId, exerciseId, store, _exerciseEditBaseline)) SetExerciseEditStatus(status);
+            }).ConfigureAwait(false);
+        }
+        catch (Exception) { }
+    }
+
+    private bool IsCurrentExerciseEditTarget(int generation, int lessonSelection, int editSelection, int draftGeneration,
+        string pathId, string lessonId, string exerciseId, IWorkspaceLearningExerciseStore store,
+        LearningExerciseEditBaseline? baseline) => IsCurrentExerciseTarget(generation, lessonSelection, pathId, lessonId, store) &&
+        editSelection == Volatile.Read(ref _exerciseEditSelection) && draftGeneration == Volatile.Read(ref _exerciseEditGeneration) &&
+        SelectedExercise?.Id == exerciseId && baseline is not null && ReferenceEquals(baseline, _exerciseEditBaseline);
+
+    private void ClearSelectedExercise()
+    {
+        _selectedExercise = null;
+        _exerciseEditBaseline = null;
+        _exerciseEditConflictRequiresReload = false;
+        _exerciseEditConflictNeedsRefreshForId = null;
+        Interlocked.Increment(ref _exerciseEditSelection);
+        Interlocked.Increment(ref _exerciseEditGeneration);
+        _exerciseEditPrompt = string.Empty;
+        _exerciseEditHint = string.Empty;
+        _exerciseEditStatus = string.Empty;
+        this.RaisePropertyChanged(nameof(SelectedExercise));
+        this.RaisePropertyChanged(nameof(ExerciseEditPrompt));
+        this.RaisePropertyChanged(nameof(ExerciseEditHint));
+        this.RaisePropertyChanged(nameof(ExerciseEditStatus));
+        this.RaisePropertyChanged(nameof(ExerciseEditValidationStatus));
+        RaiseExerciseEditCanExecute();
+    }
+
+    private void SetExerciseEditStatus(string value)
+    {
+        if (_exerciseEditStatus == value) return;
+        _exerciseEditStatus = value;
+        this.RaisePropertyChanged(nameof(ExerciseEditStatus));
+    }
+
+    private void RaiseExerciseEditCanExecute()
+    {
+        this.RaisePropertyChanged(nameof(CanEditSelectedExercise));
+        this.RaisePropertyChanged(nameof(CanSaveExerciseEdit));
+        this.RaisePropertyChanged(nameof(ExerciseEditValidationStatus));
+    }
+
     private async Task SetExerciseStatusIfCurrentAsync(int generation, int selection, string? pathId,
         string? lessonId, IWorkspaceLearningExerciseStore? store, string status)
     {
@@ -887,6 +1144,7 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
     private void ClearExercises()
     {
         Exercises.Clear();
+        ClearSelectedExercise();
         ExercisePrompt = string.Empty;
         ExerciseHint = string.Empty;
         _exerciseDraftTouched = false;
@@ -1052,10 +1310,12 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
             var previousCopy = Copy;
             this.RaiseAndSetIfChanged(ref _language, value);
             _exerciseStatus = ReprojectExerciseStatus(_exerciseStatus, previousCopy, Copy);
+            _exerciseEditStatus = ReprojectExerciseEditStatus(_exerciseEditStatus, previousCopy, Copy);
             this.RaisePropertyChanged(nameof(Copy));
             this.RaisePropertyChanged(nameof(Status));
             this.RaisePropertyChanged(nameof(LessonStatus));
             this.RaisePropertyChanged(nameof(ExerciseStatus));
+            this.RaisePropertyChanged(nameof(ExerciseEditStatus));
             this.RaisePropertyChanged(nameof(ExerciseValidationStatus));
             SetLessonRenameStatus(string.Empty);
             SetLessonTextSaveStatus(string.Empty);
@@ -1253,6 +1513,7 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
         this.RaisePropertyChanged(nameof(CanRefreshExercises));
         this.RaisePropertyChanged(nameof(CanEditExerciseDraft));
         this.RaisePropertyChanged(nameof(CanCreateExercise));
+        this.RaisePropertyChanged(nameof(CanSaveExerciseEdit));
         if (!isBusy && _lessonRefreshPending)
         {
             _lessonRefreshPending = false;
@@ -1283,6 +1544,18 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
         var value when value == previous.ExerciseLessonMissing => current.ExerciseLessonMissing,
         var value when value == previous.ExerciseFailure => current.ExerciseFailure,
         var value when value == previous.ExerciseCancelled => current.ExerciseCancelled,
+        var value when value == previous.WorkspaceMismatch => current.WorkspaceMismatch,
+        _ => string.Empty
+    };
+
+    private static string ReprojectExerciseEditStatus(string status, LearningPathsCopy previous, LearningPathsCopy current) => status switch
+    {
+        var value when value == previous.ExerciseEditSaved => current.ExerciseEditSaved,
+        var value when value == previous.ExerciseEditConflict => current.ExerciseEditConflict,
+        var value when value == previous.ExerciseEditMissing => current.ExerciseEditMissing,
+        var value when value == previous.ExerciseEditFailure => current.ExerciseEditFailure,
+        var value when value == previous.ExerciseEditCancelled => current.ExerciseEditCancelled,
+        var value when value == previous.InvalidExercise => current.InvalidExercise,
         var value when value == previous.WorkspaceMismatch => current.WorkspaceMismatch,
         _ => string.Empty
     };
