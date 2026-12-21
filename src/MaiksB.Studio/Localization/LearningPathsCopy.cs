@@ -16,7 +16,10 @@ public sealed record LearningPathsCopy(string Heading, string Refresh, string Ne
     string ExercisesHeading, string RefreshExercises, string ExercisePromptPlaceholder, string ExerciseHintPlaceholder,
     string CreateExercise, string ExercisesUnavailable, string ExercisesInactive, string ExercisesLoading,
     string ExercisesEmpty, string ExercisesReady, string ExerciseCreated, string InvalidExercise,
-    string ExerciseLimitReached, string ExerciseLessonMissing, string ExerciseFailure, string ExerciseCancelled)
+    string ExerciseLimitReached, string ExerciseLessonMissing, string ExerciseFailure, string ExerciseCancelled,
+    string SelectedExercisePromptPlaceholder, string SelectedExerciseHintPlaceholder, string SaveExerciseEdit,
+    string ExerciseEditSaved, string ExerciseEditConflict, string ExerciseEditMissing, string ExerciseEditFailure,
+    string ExerciseEditCancelled)
 {
     /// <summary>Returns display text for the selected interface language.</summary>
     public static LearningPathsCopy For(UiLanguage language) => language switch
@@ -42,7 +45,10 @@ public sealed record LearningPathsCopy(string Heading, string Refresh, string Ne
             "Für diese Lektion gibt es noch keine Übungen.", "Übungen bereit.", "Übung angelegt.",
             "Die Aufgabenstellung ist erforderlich; Aufgabenstellung und Hinweis dürfen jeweils höchstens 4000 Zeichen enthalten.",
             "Diese Lektion hat bereits 200 Übungen.", "Die ausgewählte Lektion ist nicht mehr vorhanden.",
-            "Die Übung konnte nicht geladen oder gespeichert werden.", "Übungsvorgang abgebrochen."),
+            "Die Übung konnte nicht geladen oder gespeichert werden.", "Übungsvorgang abgebrochen.",
+            "Aufgabenstellung der ausgewählten Übung", "Optionaler Hinweis der ausgewählten Übung", "Übung speichern",
+            "Übung gespeichert.", "Die Übung wurde zwischenzeitlich geändert. Aktualisiere die Übungen und wähle sie erneut aus, um den gespeicherten Stand zu laden.",
+            "Die ausgewählte Übung ist nicht mehr vorhanden.", "Die Übung konnte nicht gespeichert werden.", "Speichern der Übung abgebrochen."),
         UiLanguage.English => new("Learning paths", "Refresh", "Create path", "Rename",
             "Learning path name", "Loading learning paths.",
             "There are no learning paths yet.", "Learning paths are ready.", "Learning path created.",
@@ -65,7 +71,10 @@ public sealed record LearningPathsCopy(string Heading, string Refresh, string Ne
             "There are no exercises for this lesson yet.", "Exercises are ready.", "Exercise created.",
             "The task is required; the task and hint can each contain at most 4000 characters.",
             "This lesson already has 200 exercises.", "The selected lesson no longer exists.",
-            "The exercise could not be loaded or saved.", "Exercise operation cancelled."),
+            "The exercise could not be loaded or saved.", "Exercise operation cancelled.",
+            "Task for the selected exercise", "Optional hint for the selected exercise", "Save exercise",
+            "Exercise saved.", "The exercise changed since it was selected. Refresh exercises, then select it again to load the saved version.",
+            "The selected exercise no longer exists.", "The exercise could not be saved.", "Saving the exercise was cancelled."),
         _ => throw new ArgumentOutOfRangeException(nameof(language), language, "Unknown interface language.")
     };
 }
