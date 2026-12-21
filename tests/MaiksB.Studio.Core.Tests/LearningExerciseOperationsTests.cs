@@ -53,6 +53,23 @@ public sealed class LearningExerciseOperationsTests
     }
 
     [Fact]
+    public async Task CreateReturnsTypedLessonLimitResultFromWorkspacePort()
+    {
+        var workspace = WorkspaceId.Create();
+        var store = new MemoryExerciseStore(workspace.Value)
+        {
+            LessonId = Guid.NewGuid().ToString("N"),
+            LimitReached = true
+        };
+
+        var result = await new LearningExerciseOperations().CreateAsync(workspace, store, store.LessonId, "Task");
+
+        Assert.Equal(LearningExerciseOperationStatus.LessonLimitReached, result.Status);
+        Assert.Null(result.Exercise);
+        Assert.Empty(store.Exercises);
+    }
+
+    [Fact]
     public void StoredExerciseRejectsInvalidIdsAndBoundsButRetainsText()
     {
         var lessonId = Guid.NewGuid().ToString("N");
@@ -71,12 +88,14 @@ public sealed class LearningExerciseOperationsTests
     {
         public string WorkspaceId => workspaceId;
         public string LessonId { get; set; } = string.Empty;
+        public bool LimitReached { get; set; }
         public List<WorkspaceLearningExercise> Exercises { get; } = [];
 
         public Task CreateExerciseAsync(WorkspaceLearningExercise exercise, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (exercise.LessonId != LessonId) throw new LearningLessonNotFoundException();
+            if (LimitReached) throw new LearningExerciseLimitReachedException();
             if (Exercises.Any(item => item.Id == exercise.Id)) throw new InvalidOperationException("Duplicate ID");
             Exercises.Add(exercise);
             return Task.CompletedTask;

@@ -280,7 +280,7 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IWorkspaceNoteStore, I
         catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
     }, cancellationToken);
 
-    /// <summary>Lists at most 200 exercises for one existing lesson in this workspace.</summary>
+    /// <summary>Lists every permitted exercise for one existing lesson in this workspace.</summary>
     public Task<IReadOnlyList<WorkspaceLearningExercise>> ListExercisesAsync(string lessonId, CancellationToken cancellationToken = default) => Task.Run<IReadOnlyList<WorkspaceLearningExercise>>(() =>
     {
         try { return _values.ListExercises(lessonId, cancellationToken); }

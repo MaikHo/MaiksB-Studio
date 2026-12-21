@@ -12,6 +12,6 @@ public interface IWorkspaceLearningExerciseStore
     /// <summary>Reads one exercise by its independent identifier; returns null when absent.</summary>
     Task<WorkspaceLearningExercise?> GetExerciseAsync(string exerciseId, CancellationToken cancellationToken = default);
 
-    /// <summary>Lists at most 200 exercises for one existing lesson in stable creation and identifier order.</summary>
+    /// <summary>Lists all exercises for one existing lesson in stable creation and identifier order.</summary>
     Task<IReadOnlyList<WorkspaceLearningExercise>> ListExercisesAsync(string lessonId, CancellationToken cancellationToken = default);
 }

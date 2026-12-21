@@ -22,7 +22,6 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
     private const string ResearchExperimentKeyPrefix = "research.experiment.v1:";
     private const string LearningLessonKeyPrefix = "learning.lesson.v1:";
     private const string LearningExerciseKeyPrefix = "learning.exercise.v1:";
-    private const int MaximumExercisesPerLesson = 200;
     private static readonly JsonSerializerOptions ResearchJsonOptions = new(JsonSerializerDefaults.General);
 
     internal Task CreateExerciseAsync(WorkspaceLearningExercise exercise, CancellationToken cancellationToken) => Task.Run(() =>
@@ -45,6 +44,9 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
                 if (parentJson is null) throw new LearningLessonNotFoundException();
                 _ = RestoreLesson(LearningLessonKey(exercise.LessonId), parentJson);
             }
+            if (CountExercisesForLesson(connection, transaction, exercise.LessonId, cancellationToken) >=
+                WorkspaceLearningExercise.MaximumPerLesson)
+                throw new LearningExerciseLimitReachedException();
             using var command = connection.CreateCommand(); command.Transaction = transaction;
             command.CommandText = "INSERT INTO workspace_values(key,value) VALUES($key,$value);";
             command.Parameters.AddWithValue("$key", LearningExerciseKey(exercise.Id));
@@ -91,7 +93,7 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
         command.CommandText = "SELECT key,value FROM workspace_values WHERE substr(key,1,length($prefix))=$prefix AND json_extract(value,'$.LessonId')=$lesson ORDER BY json_extract(value,'$.CreatedAtUtcTicks'),key LIMIT $limit;";
         command.Parameters.AddWithValue("$prefix", LearningExerciseKeyPrefix);
         command.Parameters.AddWithValue("$lesson", lessonId);
-        command.Parameters.AddWithValue("$limit", MaximumExercisesPerLesson);
+        command.Parameters.AddWithValue("$limit", WorkspaceLearningExercise.MaximumPerLesson);
         using var reader = command.ExecuteReader();
         var exercises = new List<WorkspaceLearningExercise>();
         while (reader.Read())
@@ -103,6 +105,24 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
             exercises.Add(exercise);
         }
         return exercises;
+    }
+
+    private static int CountExercisesForLesson(SqliteConnection connection, SqliteTransaction transaction,
+        string lessonId, CancellationToken cancellationToken)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT key,value FROM workspace_values WHERE substr(key,1,length($prefix))=$prefix ORDER BY key;";
+        command.Parameters.AddWithValue("$prefix", LearningExerciseKeyPrefix);
+        using var reader = command.ExecuteReader();
+        var count = 0;
+        while (reader.Read())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var exercise = RestoreExercise(reader.GetString(0), reader.GetString(1));
+            if (string.Equals(exercise.LessonId, lessonId, StringComparison.Ordinal)) count++;
+        }
+        return count;
     }
 
     private static string LearningExerciseKey(string exerciseId) => LearningExerciseKeyPrefix + exerciseId;

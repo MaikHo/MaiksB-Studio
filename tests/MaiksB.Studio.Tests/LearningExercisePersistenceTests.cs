@@ -134,6 +134,70 @@ public sealed class LearningExercisePersistenceTests
         finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
     }
 
+    [Fact]
+    [Trait("Suite", "Integration")]
+    public async Task LessonExerciseLimitIsAtomicPerLessonAndKeepsAllTwoHundredReadable()
+    {
+        var root = NewRoot();
+        try
+        {
+            var firstWorkspace = WorkspaceId.Create();
+            var secondWorkspace = WorkspaceId.Create();
+            var first = await WorkspaceStore.OpenAsync(root, firstWorkspace);
+            var second = await WorkspaceStore.OpenAsync(root, secondWorkspace);
+            var path = WorkspaceLearningPath.Create("Path");
+            await first.CreateLearningPathAsync(path);
+            await second.CreateLearningPathAsync(path);
+            var targetLesson = WorkspaceLearningLesson.Create(path.Id, "Target");
+            var otherLesson = WorkspaceLearningLesson.Create(path.Id, "Other");
+            await first.CreateLessonAsync(targetLesson);
+            await first.CreateLessonAsync(otherLesson);
+            Assert.True(WorkspaceLearningLesson.TryCreateStored(targetLesson.Id, targetLesson.PathId, "Separate workspace",
+                null, targetLesson.CreatedAtUtc.UtcTicks, out var secondTarget));
+            await second.CreateLessonAsync(secondTarget!);
+
+            var firstExercises = (IWorkspaceLearningExerciseStore)first;
+            var secondExercises = (IWorkspaceLearningExerciseStore)second;
+            var operations = new LearningExerciseOperations();
+            var expected = new List<WorkspaceLearningExercise>();
+            for (var index = 0; index < WorkspaceLearningExercise.MaximumPerLesson - 1; index++)
+            {
+                var result = await operations.CreateAsync(firstWorkspace, firstExercises, targetLesson.Id, $"Task {index}");
+                Assert.Equal(LearningExerciseOperationStatus.Completed, result.Status);
+                expected.Add(Assert.IsType<WorkspaceLearningExercise>(result.Exercise));
+            }
+
+            // Entries attached to another lesson or the same local lesson ID in another workspace do not count.
+            await firstExercises.CreateExerciseAsync(WorkspaceLearningExercise.Create(otherLesson.Id, "Other lesson task"));
+            Assert.Equal(LearningExerciseOperationStatus.Completed,
+                (await operations.CreateAsync(secondWorkspace, secondExercises, targetLesson.Id, "Other workspace task")).Status);
+
+            var contenders = await Task.WhenAll(
+                operations.CreateAsync(firstWorkspace, firstExercises, targetLesson.Id, "Final slot A"),
+                operations.CreateAsync(firstWorkspace, firstExercises, targetLesson.Id, "Final slot B"));
+            Assert.Single(contenders, item => item.Status == LearningExerciseOperationStatus.Completed);
+            Assert.Single(contenders, item => item.Status == LearningExerciseOperationStatus.LessonLimitReached);
+            expected.Add(Assert.IsType<WorkspaceLearningExercise>(Assert.Single(contenders,
+                item => item.Status == LearningExerciseOperationStatus.Completed).Exercise));
+
+            Assert.Equal(LearningExerciseOperationStatus.LessonLimitReached,
+                (await operations.CreateAsync(firstWorkspace, firstExercises, targetLesson.Id, "Rejected 201st task")).Status);
+            var expectedIds = expected.OrderBy(item => item.CreatedAtUtc.UtcTicks)
+                .ThenBy(item => item.Id, StringComparer.Ordinal).Select(item => item.Id).ToArray();
+            Assert.Equal(expectedIds, (await firstExercises.ListExercisesAsync(targetLesson.Id)).Select(item => item.Id));
+            Assert.Equal("Other workspace task", Assert.Single(await secondExercises.ListExercisesAsync(targetLesson.Id)).Prompt);
+            Assert.Equal("Other lesson task", Assert.Single(await firstExercises.ListExercisesAsync(otherLesson.Id)).Prompt);
+
+            var reopened = await WorkspaceStore.OpenAsync(root, firstWorkspace);
+            var reopenedExercises = (IWorkspaceLearningExerciseStore)reopened;
+            var afterReopen = await reopenedExercises.ListExercisesAsync(targetLesson.Id);
+            Assert.Equal(expectedIds, afterReopen.Select(item => item.Id));
+            foreach (var item in afterReopen)
+                Assert.Equal(item, await reopenedExercises.GetExerciseAsync(item.Id));
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
     private static void SetExerciseJson(string databasePath, string exerciseId, string json)
     {
         using var connection = SqliteTestConnectionFactory.Open(databasePath, SqliteOpenMode.ReadWrite);

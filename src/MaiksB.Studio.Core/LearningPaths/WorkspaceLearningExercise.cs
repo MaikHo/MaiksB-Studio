@@ -6,6 +6,9 @@ public sealed record WorkspaceLearningExercise
     /// <summary>Maximum length of the required exercise prompt and optional hint.</summary>
     public const int MaximumTextLength = 4000;
 
+    /// <summary>Maximum number of exercises that may belong to one lesson.</summary>
+    public const int MaximumPerLesson = 200;
+
     private WorkspaceLearningExercise(string id, string lessonId, string prompt, string? solutionHint,
         DateTimeOffset createdAtUtc)
     {

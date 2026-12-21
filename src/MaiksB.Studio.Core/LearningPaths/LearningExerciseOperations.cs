@@ -19,6 +19,7 @@ public sealed class LearningExerciseOperations
         cancellationToken.ThrowIfCancellationRequested();
         try { await store.CreateExerciseAsync(exercise, cancellationToken).ConfigureAwait(false); }
         catch (LearningLessonNotFoundException) { return new LearningExerciseWriteResult(LearningExerciseOperationStatus.LessonNotFound, null); }
+        catch (LearningExerciseLimitReachedException) { return new LearningExerciseWriteResult(LearningExerciseOperationStatus.LessonLimitReached, null); }
         return new LearningExerciseWriteResult(LearningExerciseOperationStatus.Completed, exercise);
     }
 
@@ -71,11 +72,16 @@ public enum LearningExerciseOperationStatus
     /// <summary>The exercise values or lesson identifier were invalid.</summary>
     InvalidExercise,
     /// <summary>The requested parent lesson was absent from this workspace.</summary>
-    LessonNotFound
+    LessonNotFound,
+    /// <summary>The parent lesson already contains the maximum number of exercises.</summary>
+    LessonLimitReached
 }
 
 /// <summary>Signals that an exercise's parent lesson does not exist in the bound workspace.</summary>
 public sealed class LearningLessonNotFoundException : Exception { }
+
+/// <summary>Signals that the parent lesson has reached its exercise-count limit.</summary>
+public sealed class LearningExerciseLimitReachedException : Exception { }
 
 /// <summary>Outcome for an exercise write request.</summary>
 public sealed record LearningExerciseWriteResult(LearningExerciseOperationStatus Status, WorkspaceLearningExercise? Exercise);
