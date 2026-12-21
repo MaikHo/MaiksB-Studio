@@ -38,9 +38,8 @@ public sealed record WorkspaceLearningExercise
     public static WorkspaceLearningExercise Create(string lessonId, string prompt, string? solutionHint = null)
     {
         ValidateLessonId(lessonId);
-        ValidateText(prompt, nameof(prompt), required: true);
-        ValidateText(solutionHint, nameof(solutionHint), required: false);
-        _ = TryNormalizeEditableText(prompt, solutionHint, out var normalizedPrompt, out var normalizedHint);
+        if (!TryNormalizeEditText(prompt, solutionHint, out var normalizedPrompt, out var normalizedHint))
+            throw new ArgumentException("Ungültiger Übungstext.", nameof(prompt));
         return new WorkspaceLearningExercise(Guid.NewGuid().ToString("N"), lessonId, normalizedPrompt!,
             normalizedHint, DateTimeOffset.UtcNow);
     }
@@ -120,14 +119,6 @@ public sealed record WorkspaceLearningExercise
     {
         ArgumentNullException.ThrowIfNull(lessonId);
         if (!IsCanonicalId(lessonId)) throw new ArgumentException("Ungültige Lektion-ID.", nameof(lessonId));
-    }
-
-    private static void ValidateText(string? value, string parameter, bool required)
-    {
-        if (required && string.IsNullOrWhiteSpace(value))
-            throw new ArgumentException("Die Aufgabenstellung darf nicht leer sein.", parameter);
-        if (value is { Length: > MaximumTextLength })
-            throw new ArgumentException("Der Übungstext darf höchstens 4000 Zeichen enthalten.", parameter);
     }
 
     private static string? NormalizeOptional(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();

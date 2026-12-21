@@ -27,7 +27,11 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
     internal Task CreateExerciseAsync(WorkspaceLearningExercise exercise, CancellationToken cancellationToken) => Task.Run(() =>
     {
         ArgumentNullException.ThrowIfNull(exercise);
-        if (!WorkspaceLearningExercise.TryCreateStored(exercise.Id, exercise.LessonId, exercise.Prompt,
+        if (!WorkspaceLearningExercise.TryNormalizeEditText(exercise.Prompt, exercise.SolutionHint,
+                out var normalizedPrompt, out var normalizedHint) ||
+            !string.Equals(normalizedPrompt, exercise.Prompt, StringComparison.Ordinal) ||
+            !string.Equals(normalizedHint, exercise.SolutionHint, StringComparison.Ordinal) ||
+            !WorkspaceLearningExercise.TryCreateStored(exercise.Id, exercise.LessonId, exercise.Prompt,
                 exercise.SolutionHint, exercise.CreatedAtUtc.UtcTicks, out _))
             throw new ArgumentException("Ungültige Übung.", nameof(exercise));
         cancellationToken.ThrowIfCancellationRequested();
