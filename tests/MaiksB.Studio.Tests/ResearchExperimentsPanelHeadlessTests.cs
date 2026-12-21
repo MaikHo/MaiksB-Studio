@@ -244,7 +244,7 @@ public sealed class ResearchExperimentsPanelHeadlessTests
                 Click(window, await FindListItemAsync(window, view.FindControl<ListBox>("ResearchExperimentsList")!, 0));
                 var editor = view.FindControl<TextBox>("ResearchExperimentRawObservationsDraft")!;
                 var save = view.FindControl<Button>("ResearchExperimentSaveRawObservationsButton")!;
-                Assert.Contains("not included", vm.Copy.RawObservationsExportNotice, StringComparison.OrdinalIgnoreCase);
+                Assert.Contains("JSON (v1)", vm.Copy.RawObservationsExportNotice, StringComparison.Ordinal);
                 Assert.False(save.IsEnabled);
                 const string raw = "  first\r\n\tsecond  \n雪だるま ☃ — café 😀  ";
                 editor.Text = raw;
@@ -1472,7 +1472,8 @@ public sealed class ResearchExperimentsPanelHeadlessTests
     {
         WorkspaceWindowSmokeTests.SetupHeadless();
         var id = WorkspaceId.Create();
-        var first = Create(ResearchExperimentKind.Measurement, "synthetic <question>", "synthetic setup");
+        var first = Create(ResearchExperimentKind.Measurement, "synthetic <question>", "synthetic setup",
+            "  beobachtung 🧪\r\nzweite Zeile\nende  ");
         var second = Create(ResearchExperimentKind.Example, "another experiment", "other setup");
         var store = new WritableResearchStore(id.Value);
         await store.CreateResearchExperimentAsync(first);
@@ -1497,7 +1498,14 @@ public sealed class ResearchExperimentsPanelHeadlessTests
         Assert.Empty(vm.ExportText); // Actual item clicks exercise A→B→A without closing the panel.
         var explicitlySelected = vm.SelectedExperiment!;
         var formatSelector = view.FindControl<ComboBox>("ResearchExperimentExportFormatInput")!;
-        var formats = new[] { ResearchExperimentExportFormat.Markdown, ResearchExperimentExportFormat.Json, ResearchExperimentExportFormat.Csv };
+        Assert.Equal(4, formatSelector.ItemCount);
+        Assert.Contains(vm.AvailableExportFormats,
+            option => option.Format == ResearchExperimentExportFormat.JsonWithRawObservations &&
+                option.Text == "JSON with raw observations (v2)");
+        view.FindControl<TextBox>("ResearchExperimentRawObservationsDraft")!.Text = "unsaved editor draft";
+        Dispatcher.UIThread.RunJobs();
+        var formats = new[] { ResearchExperimentExportFormat.Markdown, ResearchExperimentExportFormat.Json,
+            ResearchExperimentExportFormat.Csv, ResearchExperimentExportFormat.JsonWithRawObservations };
         for (var formatIndex = 0; formatIndex < formats.Length; formatIndex++)
         {
             var format = formats[formatIndex];
@@ -1515,9 +1523,18 @@ public sealed class ResearchExperimentsPanelHeadlessTests
             {
                 ResearchExperimentExportFormat.Markdown => ResearchExperimentMarkdown.Render(explicitlySelected),
                 ResearchExperimentExportFormat.Json => ResearchExperimentJson.Export([explicitlySelected]),
+                ResearchExperimentExportFormat.JsonWithRawObservations =>
+                    ResearchExperimentJson.ExportWithRawObservations([explicitlySelected]),
                 _ => ResearchExperimentCsv.Export([explicitlySelected])
             };
             Assert.Equal(expected, vm.ExportText);
+            if (format == ResearchExperimentExportFormat.JsonWithRawObservations)
+            {
+                using var preview = System.Text.Json.JsonDocument.Parse(vm.ExportText);
+                Assert.Equal("  beobachtung 🧪\r\nzweite Zeile\nende  ", preview.RootElement
+                    .GetProperty("experiments")[0].GetProperty("rawObservations").GetString());
+                Assert.DoesNotContain("unsaved editor draft", vm.ExportText, StringComparison.Ordinal);
+            }
             Assert.Equal(expected, view.FindControl<TextBox>("ResearchExperimentExportPreview")!.Text);
             Assert.Empty(copied);
             Assert.True(copy.IsEnabled);
@@ -1540,6 +1557,12 @@ public sealed class ResearchExperimentsPanelHeadlessTests
         await failedCopy;
         Assert.Equal(vm.Copy.ClipboardUnavailable, vm.ExportStatus);
 
+        Click(window, await FindListItemAsync(window, list, 1));
+        Assert.Empty(vm.ExportText);
+        Assert.False(copy.IsEnabled);
+        Assert.False(vm.CanCopyExport);
+        Assert.Empty(copied);
+
         store.FailNextList = true;
         var refreshFinished = WaitForCommandFinish(vm.RefreshCommand);
         Click(window, view.FindControl<Button>("ResearchExperimentsRefreshButton")!);
@@ -1551,6 +1574,76 @@ public sealed class ResearchExperimentsPanelHeadlessTests
         Dispatcher.UIThread.RunJobs();
         Assert.Empty(vm.ExportText);
         Assert.False(copy.IsEnabled);
+        window.Close();
+    }
+
+    [Fact]
+    public void ResearchExperimentExportFormatKeepsExistingNumericValues()
+    {
+        Assert.Equal(0, (int)ResearchExperimentExportFormat.Markdown);
+        Assert.Equal(1, (int)ResearchExperimentExportFormat.Json);
+        Assert.Equal(2, (int)ResearchExperimentExportFormat.Csv);
+        Assert.Equal(3, (int)ResearchExperimentExportFormat.JsonWithRawObservations);
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task RawObservationsExportPreviewIsClearedOnDeactivationAndRequiresExplicitPreparationAgain()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var id = WorkspaceId.Create();
+        var experiment = Create(ResearchExperimentKind.Measurement, "saved question", "saved setup", "stored raw 🧪\r\nline two");
+        var store = new WritableResearchStore(id.Value);
+        await store.CreateResearchExperimentAsync(experiment);
+        var vm = new ResearchExperimentsViewModel(id, store, UiLanguage.English);
+        var copied = new List<string>();
+        var view = new ResearchExperimentsView
+        {
+            DataContext = vm,
+            ClipboardWriter = text => { copied.Add(text); return Task.FromResult(true); }
+        };
+        var window = new Window { Content = view, Width = 900, Height = 900 };
+        window.Show();
+        await WaitForAsync(() => vm.Experiments.Count == 1 && !vm.IsBusy);
+
+        var list = view.FindControl<ListBox>("ResearchExperimentsList")!;
+        var selector = view.FindControl<ComboBox>("ResearchExperimentExportFormatInput")!;
+        var prepare = view.FindControl<Button>("ResearchExperimentPrepareExportButton")!;
+        var copy = view.FindControl<Button>("ResearchExperimentCopyExportButton")!;
+        Click(window, await FindListItemAsync(window, list, 0));
+        selector.SelectedIndex = 3;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(ResearchExperimentExportFormat.JsonWithRawObservations, vm.ExportFormat);
+        var prepared = WaitForCommandFinish(vm.PrepareExportCommand);
+        Click(window, prepare);
+        await prepared;
+        Assert.True(vm.CanCopyExport);
+        Assert.Contains("rawObservations", vm.ExportText, StringComparison.Ordinal);
+
+        window.Content = null;
+        await WaitForAsync(() => !vm.IsActive);
+        Assert.Empty(vm.ExportText);
+        Assert.False(vm.CanCopyExport);
+
+        window.Content = view;
+        await WaitForAsync(() => vm.IsActive && !vm.IsBusy && vm.Experiments.Count == 1);
+        Assert.Empty(vm.ExportText);
+        Assert.False(vm.CanCopyExport);
+        Assert.False(copy.IsEnabled);
+        Assert.Empty(copied);
+
+        Click(window, await FindListItemAsync(window, list, 0));
+        await WaitForAsync(() => vm.CanPrepareExport && prepare.IsEnabled);
+        Assert.Empty(vm.ExportText);
+        var explicitlyPrepared = WaitForCommandFinish(vm.PrepareExportCommand);
+        Click(window, prepare);
+        await explicitlyPrepared;
+        Assert.True(vm.CanCopyExport);
+        Assert.Contains("rawObservations", vm.ExportText, StringComparison.Ordinal);
+        var explicitlyCopied = WaitForCommandFinish(vm.CopyExportCommand);
+        Click(window, copy);
+        await explicitlyCopied;
+        Assert.Equal(vm.ExportText, Assert.Single(copied));
         window.Close();
     }
 
@@ -2233,10 +2326,17 @@ public sealed class ResearchExperimentsPanelHeadlessTests
         }
     }
 
-    private static ResearchExperiment Create(ResearchExperimentKind kind, string question, string? setup = null)
+    private static ResearchExperiment Create(ResearchExperimentKind kind, string question, string? setup = null,
+        string rawObservations = "")
     {
         Assert.True(ResearchExperiment.TryCreate(kind, question, setup ?? "synthetic setup", "tool 1", "data 1",
             ["step one", "step <two>"], ["source:reference"], [new ResearchExperimentMeasure("duration", "12", "ms")], out var experiment));
+        if (rawObservations.Length > 0)
+        {
+            Assert.True(ResearchExperiment.TryRestore(experiment!.Id, experiment.Kind, experiment.Question,
+                experiment.Setup, experiment.SoftwareVersion, experiment.DataVersion, experiment.ReproductionSteps,
+                experiment.SourceReferences, experiment.Measures, rawObservations, out experiment));
+        }
         return experiment!;
     }
 
