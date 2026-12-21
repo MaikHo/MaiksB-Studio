@@ -10,7 +10,7 @@ using MaiksB.Studio.Core.Research;
 namespace MaiksB.Studio.Persistence;
 
 /// <summary>Small local store with separate authoritative workspace and rebuildable index files.</summary>
-internal sealed class WorkspaceStore : IWorkspaceSession, IWorkspaceNoteStore, IWorkspaceNoteMarkdownExportStore, IWorkspaceSnapshotStore, IWorkspaceLearningPathStore, IWorkspaceLearningLessonStore, IWorkspaceResearchExperimentStore, IWorkspaceIndexWriteRetirement
+internal sealed class WorkspaceStore : IWorkspaceSession, IWorkspaceNoteStore, IWorkspaceNoteMarkdownExportStore, IWorkspaceSnapshotStore, IWorkspaceLearningPathStore, IWorkspaceLearningLessonStore, IWorkspaceLearningExerciseStore, IWorkspaceResearchExperimentStore, IWorkspaceIndexWriteRetirement
 {
     private const int MaxSourcesPerWorkspace = 512;
     private readonly WorkspaceDatabaseFiles _databases;
@@ -259,6 +259,32 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IWorkspaceNoteStore, I
     {
         try { return _values.ListLessons(pathId, cancellationToken); }
         catch (LearningPathNotFoundException) { throw; }
+        catch (WorkspaceDatabaseException) { throw; }
+        catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
+    }, cancellationToken);
+
+    /// <summary>Creates one exercise in this explicitly opened workspace.</summary>
+    public async Task CreateExerciseAsync(WorkspaceLearningExercise exercise, CancellationToken cancellationToken = default)
+    {
+        try { await _values.CreateExerciseAsync(exercise, cancellationToken).ConfigureAwait(false); }
+        catch (LearningLessonNotFoundException) { throw; }
+        catch (WorkspaceDatabaseException) { throw; }
+        catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
+    }
+
+    /// <summary>Reads one exercise from this explicitly opened workspace.</summary>
+    public Task<WorkspaceLearningExercise?> GetExerciseAsync(string exerciseId, CancellationToken cancellationToken = default) => Task.Run(() =>
+    {
+        try { return _values.GetExercise(exerciseId, cancellationToken); }
+        catch (WorkspaceDatabaseException) { throw; }
+        catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
+    }, cancellationToken);
+
+    /// <summary>Lists every permitted exercise for one existing lesson in this workspace.</summary>
+    public Task<IReadOnlyList<WorkspaceLearningExercise>> ListExercisesAsync(string lessonId, CancellationToken cancellationToken = default) => Task.Run<IReadOnlyList<WorkspaceLearningExercise>>(() =>
+    {
+        try { return _values.ListExercises(lessonId, cancellationToken); }
+        catch (LearningLessonNotFoundException) { throw; }
         catch (WorkspaceDatabaseException) { throw; }
         catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
     }, cancellationToken);
