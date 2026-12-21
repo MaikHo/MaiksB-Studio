@@ -114,10 +114,8 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
             _ = RestoreLesson(LearningLessonKey(lessonId), parentJson);
         }
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT key,value FROM workspace_values WHERE substr(key,1,length($prefix))=$prefix AND json_extract(value,'$.LessonId')=$lesson ORDER BY json_extract(value,'$.CreatedAtUtcTicks'),key LIMIT $limit;";
+        command.CommandText = "SELECT key,value FROM workspace_values WHERE substr(key,1,length($prefix))=$prefix ORDER BY key;";
         command.Parameters.AddWithValue("$prefix", LearningFlashcardKeyPrefix);
-        command.Parameters.AddWithValue("$lesson", lessonId);
-        command.Parameters.AddWithValue("$limit", WorkspaceLearningFlashcard.MaximumPerLesson);
         using var reader = command.ExecuteReader();
         var flashcards = new List<WorkspaceLearningFlashcard>();
         while (reader.Read())
@@ -125,9 +123,19 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
             cancellationToken.ThrowIfCancellationRequested();
             var flashcard = RestoreFlashcard(reader.GetString(0), reader.GetString(1));
             if (!string.Equals(flashcard.LessonId, lessonId, StringComparison.Ordinal))
-                throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält eine ungültige Karteikartenzuordnung.");
+            {
+                // A different, valid lesson remains outside this list's result.
+                continue;
+            }
+            if (flashcards.Count == WorkspaceLearningFlashcard.MaximumPerLesson)
+                throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält zu viele Karteikarten für eine Lektion.");
             flashcards.Add(flashcard);
         }
+        flashcards.Sort(static (left, right) =>
+        {
+            var byCreated = left.CreatedAtUtc.UtcTicks.CompareTo(right.CreatedAtUtc.UtcTicks);
+            return byCreated != 0 ? byCreated : string.CompareOrdinal(left.Id, right.Id);
+        });
         return flashcards;
     }
 
@@ -165,6 +173,18 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
                 !root.TryGetProperty(nameof(StoredLearningFlashcard.CreatedAtUtcTicks), out var ticksElement) ||
                 ticksElement.ValueKind != JsonValueKind.Number || !ticksElement.TryGetInt64(out _))
                 throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält eine ungültige Karteikarte.");
+            var knownNames = new HashSet<string>(StringComparer.Ordinal)
+            {
+                nameof(StoredLearningFlashcard.Id), nameof(StoredLearningFlashcard.LessonId),
+                nameof(StoredLearningFlashcard.Front), nameof(StoredLearningFlashcard.Back),
+                nameof(StoredLearningFlashcard.CreatedAtUtcTicks)
+            };
+            var seenKnownNames = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var property in root.EnumerateObject())
+            {
+                if (knownNames.Contains(property.Name) && !seenKnownNames.Add(property.Name))
+                    throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält eine mehrdeutige Karteikarte.");
+            }
             var stored = JsonSerializer.Deserialize<StoredLearningFlashcard>(json);
             if (stored is null || !string.Equals(key, LearningFlashcardKey(stored.Id ?? ""), StringComparison.Ordinal) ||
                 !WorkspaceLearningFlashcard.TryCreateStored(stored.Id ?? "", stored.LessonId ?? "", stored.Front ?? "",

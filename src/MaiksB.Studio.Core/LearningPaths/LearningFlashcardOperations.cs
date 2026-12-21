@@ -33,6 +33,9 @@ public sealed class LearningFlashcardOperations
         if (!Matches(selectedWorkspace, store))
             return new LearningFlashcardListResult(LearningFlashcardOperationStatus.WorkspaceMismatch,
                 Array.Empty<WorkspaceLearningFlashcard>());
+        if (!WorkspaceLearningFlashcard.IsCanonicalIdentity(lessonId))
+            return new LearningFlashcardListResult(LearningFlashcardOperationStatus.InvalidFlashcard,
+                Array.Empty<WorkspaceLearningFlashcard>());
         try
         {
             return new LearningFlashcardListResult(LearningFlashcardOperationStatus.Completed,

@@ -83,4 +83,6 @@ public sealed record WorkspaceLearningFlashcard
     private static bool IsCanonicalId(string? value) => value is not null &&
         Guid.TryParseExact(value, "N", out var parsed) &&
         string.Equals(parsed.ToString("N"), value, StringComparison.Ordinal);
+
+    internal static bool IsCanonicalIdentity(string? value) => IsCanonicalId(value);
 }
