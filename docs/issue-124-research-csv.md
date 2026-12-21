@@ -13,4 +13,8 @@
 
 CSV ist eine flache Messwertansicht, kein Round-trip-Format. Es enthält keine `schemaVersion`; Schritt- und Quellenlisten werden zu einer Zeilenzelle verbunden und damit nicht als typisierte, getrennte JSON-Arrays repräsentiert. Die Wiederholung der Experimentmetadaten pro Messgröße dient dem Filtern und Sortieren in Tabellenprogrammen. JSON bleibt die strukturierte Projektion mit eigenen Arrays und Schema-Version.
 
+## Offene Teilanforderung: manuelle Rohbeobachtungen
+
+Das Research-Panel speichert optionale, manuell erfasste Rohbeobachtungen inzwischen getrennt von Messgrößen. Diese Klartextnotizen bleiben im Workspace-Datensatz; die hier beschriebenen Markdown-, JSON- und CSV-Verträge geben sie weiterhin nicht aus. Eine spätere Exportänderung braucht einen eigenen expliziten Vertragsschnitt mit Tests für alle drei Formate und Versions-/Kompatibilitätsentscheidung. Bis dahin darf die Oberfläche keinen Export der Rohbeobachtungen suggerieren.
+
 Freie Textfelder, die nach optionalem führendem Whitespace mit `=`, `+`, `-` oder `@` beginnen, erhalten zur Abwehr geläufiger Tabellenformeln ein führendes Apostroph. Vollständig als invariant parsebare Dezimalwerte bleiben unverändert, damit negative und positive Messzahlen ihre Schreibweise behalten. Das ist eine defensive Maßnahme, keine Garantie für alle Tabellenprogramme oder Importwege. CSV sollte aus nicht vertrauenswürdigen Quellen nicht als ausführbarer oder sicherer Inhalt behandelt werden.

@@ -14,6 +14,11 @@ public interface IWorkspaceResearchExperimentStore
     Task<ResearchExperiment?> UpdateResearchExperimentQuestionAsync(string experimentId, string question,
         CancellationToken cancellationToken = default);
 
+    /// <summary>Changes only the optional raw observation text of one existing experiment; empty text clears it.</summary>
+    Task<ResearchExperiment?> UpdateResearchExperimentRawObservationsAsync(string experimentId, string expectedRawObservations,
+        string rawObservations,
+        CancellationToken cancellationToken = default) => throw new NotSupportedException("This research store does not support raw observation editing.");
+
     /// <summary>Changes only the setup of one existing validated experiment and returns its stored value.</summary>
     Task<ResearchExperiment?> UpdateResearchExperimentSetupAsync(string experimentId, string setup,
         CancellationToken cancellationToken = default);

@@ -276,6 +276,58 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
         CancellationToken cancellationToken) =>
         UpdateExperimentAsync(experimentId, record => record[nameof(ResearchExperiment.Question)] = question, cancellationToken);
 
+    internal Task<ResearchExperiment?> UpdateResearchExperimentRawObservationsAsync(string experimentId,
+        string expectedRawObservations, string rawObservations,
+        CancellationToken cancellationToken)
+    {
+        if (expectedRawObservations is null || rawObservations is null ||
+            rawObservations.Length > ResearchExperiment.MaximumRawObservationsLength)
+            throw new ArgumentException("Ungültige Rohbeobachtungen.", nameof(rawObservations));
+        return Task.Run(() =>
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            using var connection = database.Open();
+            using var transaction = connection.BeginTransaction(deferred: false);
+            try
+            {
+                var key = ResearchExperimentKeyPrefix + experimentId;
+                string? json;
+                using (var read = connection.CreateCommand())
+                {
+                    read.Transaction = transaction;
+                    read.CommandText = "SELECT value FROM workspace_values WHERE key=$key;";
+                    read.Parameters.AddWithValue("$key", key);
+                    json = read.ExecuteScalar() as string;
+                }
+                if (json is null) { transaction.Commit(); return null; }
+                var original = RestoreResearchExperiment(experimentId, json);
+                if (!string.Equals(original.RawObservations, expectedRawObservations, StringComparison.Ordinal))
+                { transaction.Commit(); return null; }
+                var record = JsonNode.Parse(json) as JsonObject ??
+                    throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält ein ungültiges Forschungsexperiment.");
+                if (rawObservations.Length == 0)
+                    record.Remove(nameof(ResearchExperiment.RawObservations));
+                else
+                    record[nameof(ResearchExperiment.RawObservations)] = rawObservations;
+                var updatedJson = record.ToJsonString(ResearchJsonOptions);
+                var updated = RestoreResearchExperiment(experimentId, updatedJson);
+                cancellationToken.ThrowIfCancellationRequested();
+                using (var write = connection.CreateCommand())
+                {
+                    write.Transaction = transaction;
+                    write.CommandText = "UPDATE workspace_values SET value=$value WHERE key=$key;";
+                    write.Parameters.AddWithValue("$key", key);
+                    write.Parameters.AddWithValue("$value", updatedJson);
+                    if (write.ExecuteNonQuery() != 1) { transaction.Commit(); return null; }
+                }
+                cancellationToken.ThrowIfCancellationRequested();
+                transaction.Commit();
+                return updated;
+            }
+            catch { transaction.Rollback(); throw; }
+        }, cancellationToken);
+    }
+
     internal Task<ResearchExperiment?> UpdateResearchExperimentSetupAsync(string experimentId, string setup,
         CancellationToken cancellationToken) =>
         UpdateExperimentAsync(experimentId, record => record[nameof(ResearchExperiment.Setup)] = setup, cancellationToken);
@@ -490,11 +542,19 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
                 !Enum.IsDefined((ResearchExperimentKind)kindValue))
                 throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält ein ungültiges Forschungsexperiment.");
 
+            var rawObservations = string.Empty;
+            if (document.RootElement.TryGetProperty(nameof(ResearchExperiment.RawObservations), out var observationsElement))
+            {
+                if (observationsElement.ValueKind != JsonValueKind.String)
+                    throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält ungültige Rohbeobachtungen.");
+                rawObservations = observationsElement.GetString()!;
+            }
+
             var stored = JsonSerializer.Deserialize<StoredResearchExperiment>(json, ResearchJsonOptions);
             if (stored is null || !string.Equals(stored.Id, expectedId, StringComparison.Ordinal) ||
                 !ResearchExperiment.TryRestore(stored.Id, stored.Kind, stored.Question, stored.Setup,
                     stored.SoftwareVersion, stored.DataVersion, stored.ReproductionSteps,
-                    stored.SourceReferences, stored.Measures, out var experiment))
+                    stored.SourceReferences, stored.Measures, rawObservations, out var experiment))
                 throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält ein ungültiges Forschungsexperiment.");
             return experiment!;
         }

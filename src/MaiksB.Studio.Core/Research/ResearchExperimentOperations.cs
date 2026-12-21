@@ -5,6 +5,8 @@ namespace MaiksB.Studio.Core.Research;
 /// <summary>Coordinates manual experiment creation and reading through an explicitly selected workspace capability.</summary>
 public sealed class ResearchExperimentOperations
 {
+    /// <summary>Maximum UTF-16 code units for manually entered raw observations.</summary>
+    public const int MaximumRawObservationsLength = ResearchExperiment.MaximumRawObservationsLength;
     /// <summary>Creates a previously validated experiment only in the capability bound to the selected workspace.</summary>
     public async Task<ResearchExperimentWriteResult> CreateAsync(WorkspaceId selectedWorkspace,
         IWorkspaceResearchExperimentStore store, ResearchExperiment experiment,
@@ -63,6 +65,28 @@ public sealed class ResearchExperimentOperations
             return new ResearchExperimentWriteResult(ResearchExperimentOperationStatus.InvalidQuestion, null);
         cancellationToken.ThrowIfCancellationRequested();
         var experiment = await store.UpdateResearchExperimentQuestionAsync(experimentId, question, cancellationToken)
+            .ConfigureAwait(false);
+        return new ResearchExperimentWriteResult(experiment is null
+            ? ResearchExperimentOperationStatus.NotFound
+            : ResearchExperimentOperationStatus.Completed, experiment);
+    }
+
+    /// <summary>Replaces or explicitly clears one experiment's raw observations through its selected workspace capability.</summary>
+    public async Task<ResearchExperimentWriteResult> UpdateRawObservationsAsync(WorkspaceId selectedWorkspace,
+        IWorkspaceResearchExperimentStore store, string experimentId, string expectedRawObservations,
+        string rawObservations,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        ArgumentNullException.ThrowIfNull(store);
+        if (!Matches(selectedWorkspace, store))
+            return new ResearchExperimentWriteResult(ResearchExperimentOperationStatus.WorkspaceMismatch, null);
+        if (expectedRawObservations is null || rawObservations is null ||
+            rawObservations.Length > MaximumRawObservationsLength)
+            return new ResearchExperimentWriteResult(ResearchExperimentOperationStatus.InvalidRawObservations, null);
+        cancellationToken.ThrowIfCancellationRequested();
+        var experiment = await store.UpdateResearchExperimentRawObservationsAsync(experimentId, expectedRawObservations,
+                rawObservations, cancellationToken)
             .ConfigureAwait(false);
         return new ResearchExperimentWriteResult(experiment is null
             ? ResearchExperimentOperationStatus.NotFound
@@ -236,5 +260,7 @@ public enum ResearchExperimentOperationStatus
     /// <summary>The selected measure or replacement is invalid.</summary>
     InvalidMeasure,
     /// <summary>The requested experiment identity is empty or whitespace.</summary>
-    InvalidExperimentId
+    InvalidExperimentId,
+    /// <summary>Raw observations exceed the UTF-16 length limit or are null.</summary>
+    InvalidRawObservations
 }

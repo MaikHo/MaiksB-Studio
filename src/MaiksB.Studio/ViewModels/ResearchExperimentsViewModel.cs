@@ -85,6 +85,12 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
     private string _questionStatus = string.Empty;
     private int _editVersion;
     private bool _questionEditedSinceSelection;
+    private string _rawObservationsDraft = string.Empty;
+    private string _rawObservationsBaseline = string.Empty;
+    private string _rawObservationsStatus = string.Empty;
+    private int _rawObservationsVersion;
+    private int _rawObservationsSelectionGeneration;
+    private bool _rawObservationsEditedSinceSelection;
     private string _setupDraft = string.Empty;
     private string _setupStatus = string.Empty;
     private int _setupVersion;
@@ -131,6 +137,7 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
         _operations = operations ?? new ResearchExperimentOperations();
         RefreshCommand = ReactiveCommand.CreateFromTask(RunRefreshAsync, this.WhenAnyValue(owner => owner.CanRefresh));
         SaveQuestionCommand = ReactiveCommand.CreateFromTask(RunSaveQuestionAsync, this.WhenAnyValue(owner => owner.CanSaveQuestion));
+        SaveRawObservationsCommand = ReactiveCommand.CreateFromTask(RunSaveRawObservationsAsync, this.WhenAnyValue(owner => owner.CanSaveRawObservations));
         SaveSetupCommand = ReactiveCommand.CreateFromTask(RunSaveSetupAsync, this.WhenAnyValue(owner => owner.CanSaveSetup));
         SaveReproductionStepsCommand = ReactiveCommand.CreateFromTask(RunSaveReproductionStepsAsync, this.WhenAnyValue(owner => owner.CanSaveReproductionSteps));
         SaveSourceReferencesCommand = ReactiveCommand.CreateFromTask(RunSaveSourceReferencesAsync, this.WhenAnyValue(owner => owner.CanSaveSourceReferences));
@@ -149,6 +156,7 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
             Interlocked.Increment(ref _activation);
             this.RaisePropertyChanged(nameof(IsActive));
             this.RaisePropertyChanged(nameof(CanSaveQuestion));
+            this.RaisePropertyChanged(nameof(CanSaveRawObservations));
             this.RaisePropertyChanged(nameof(CanSaveSetup));
             this.RaisePropertyChanged(nameof(CanSaveReproductionSteps));
             this.RaisePropertyChanged(nameof(CanSaveSourceReferences));
@@ -173,6 +181,7 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
                 lifetime.Dispose();
                 this.RaisePropertyChanged(nameof(IsActive));
                 this.RaisePropertyChanged(nameof(CanSaveQuestion));
+                this.RaisePropertyChanged(nameof(CanSaveRawObservations));
                 this.RaisePropertyChanged(nameof(CanSaveSetup));
                 this.RaisePropertyChanged(nameof(CanSaveReproductionSteps));
                 this.RaisePropertyChanged(nameof(CanSaveSourceReferences));
@@ -407,6 +416,30 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
     /// <summary>Submits the selected question explicitly within the current activation.</summary>
     public ReactiveCommand<Unit, Unit> SaveQuestionCommand { get; }
 
+    /// <summary>Unsaved exact raw-observation text for the selected experiment.</summary>
+    public string RawObservationsDraft
+    {
+        get => _rawObservationsDraft;
+        set
+        {
+            if (_rawObservationsDraft == value) return;
+            _rawObservationsEditedSinceSelection = true;
+            this.RaiseAndSetIfChanged(ref _rawObservationsDraft, value);
+            _rawObservationsVersion++;
+            RawObservationsStatus = string.Empty;
+            this.RaisePropertyChanged(nameof(CanSaveRawObservations));
+        }
+    }
+    /// <summary>Localized save feedback for raw observations.</summary>
+    public string RawObservationsStatus { get => _rawObservationsStatus; private set => this.RaiseAndSetIfChanged(ref _rawObservationsStatus, value); }
+    /// <summary>Whether the exact changed observation draft may be saved or cleared.</summary>
+    public bool CanSaveRawObservations => IsActive && !IsBusy && HasMatchingWorkspace && SelectedExperiment is { } selected &&
+        RawObservationsDraft.Length <= ResearchExperiment.MaximumRawObservationsLength &&
+        string.Equals(_rawObservationsBaseline, selected.RawObservations, StringComparison.Ordinal) &&
+        !string.Equals(RawObservationsDraft, _rawObservationsBaseline, StringComparison.Ordinal);
+    /// <summary>Saves or explicitly clears raw observation text for the selected experiment.</summary>
+    public ReactiveCommand<Unit, Unit> SaveRawObservationsCommand { get; }
+
     private void ResetQuestionFeedback()
     {
         _editVersion++;
@@ -622,6 +655,13 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
             _questionDraft = value?.Question ?? string.Empty;
             this.RaisePropertyChanged(nameof(QuestionDraft));
             ResetQuestionFeedback();
+            _rawObservationsEditedSinceSelection = false;
+            _rawObservationsSelectionGeneration++;
+            _rawObservationsBaseline = _rawObservationsDraft = value?.Experiment.RawObservations ?? string.Empty;
+            this.RaisePropertyChanged(nameof(RawObservationsDraft));
+            _rawObservationsVersion++;
+            RawObservationsStatus = string.Empty;
+            this.RaisePropertyChanged(nameof(CanSaveRawObservations));
             _setupEditedSinceSelection = false;
             _setupDraft = value?.Experiment.Setup ?? string.Empty;
             this.RaisePropertyChanged(nameof(SetupDraft));
@@ -750,6 +790,34 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
             {
                 if (revision == _editVersion)
                     QuestionStatus = success switch { true => Copy.QuestionSaved, false => Copy.QuestionFailure, null => string.Empty };
+            });
+    }
+
+    private Task RunSaveRawObservationsAsync(CancellationToken token)
+    {
+        if (!CanSaveRawObservations || SelectedExperiment is not { } selected) return Task.CompletedTask;
+        var draft = RawObservationsDraft;
+        var expected = _rawObservationsBaseline;
+        var revision = _rawObservationsVersion;
+        var selectionGeneration = _rawObservationsSelectionGeneration;
+        var selectedItem = SelectedItem;
+        return RunSaveAsync(token,
+            (id, ct) => _operations.UpdateRawObservationsAsync(_workspaceId, _store, id, expected, draft, ct),
+            updated => updated.RawObservations == draft,
+            success =>
+            {
+                if (revision == _rawObservationsVersion)
+                    RawObservationsStatus = success switch { true => Copy.RawObservationsSaved, false => Copy.RawObservationsFailure, null => string.Empty };
+            },
+            canApplyOutcome: () => selectionGeneration == _rawObservationsSelectionGeneration &&
+                ReferenceEquals(SelectedItem, selectedItem),
+            afterApply: updated =>
+            {
+                if (selectionGeneration != _rawObservationsSelectionGeneration || !ReferenceEquals(SelectedItem, selectedItem))
+                    return;
+                _rawObservationsBaseline = updated.RawObservations;
+                if (revision == _rawObservationsVersion && _rawObservationsDraft == updated.RawObservations)
+                    _rawObservationsEditedSinceSelection = false;
             });
     }
 
@@ -882,7 +950,8 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
     private async Task RunSaveAsync(CancellationToken commandToken,
         Func<string, CancellationToken, Task<ResearchExperimentWriteResult>> save,
         Func<ResearchExperiment, bool> confirmsDraft, Action<bool?> feedback,
-        Func<bool>? preserveMeasureSelection = null)
+        Func<bool>? preserveMeasureSelection = null, Func<bool>? canApplyOutcome = null,
+        Action<ResearchExperiment>? afterApply = null)
     {
         var generation = Volatile.Read(ref _activation);
         if (SelectedItem is not { } row) return;
@@ -897,6 +966,7 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
             await DispatchAsync(() =>
             {
                 if (!IsCurrent(generation) || linked.IsCancellationRequested) return;
+                if (canApplyOutcome is not null && !canApplyOutcome()) return;
                 if (!HasMatchingWorkspace || result.Status != ResearchExperimentOperationStatus.Completed ||
                     result.Experiment is not { } updated || updated.Id != row.Experiment.Id || !confirmsDraft(updated))
                 {
@@ -906,6 +976,7 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
 
                 row.Apply(updated);
                 if (!ReferenceEquals(SelectedItem, row)) return;
+                afterApply?.Invoke(updated);
                 if (!(preserveMeasureSelection?.Invoke() ?? false) && _measureBaseline is not null && _measureBaselineExperimentId == updated.Id &&
                     !_measureBaseline.SequenceEqual(updated.Measures))
                     MarkMeasureConflict();
@@ -925,6 +996,17 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
                     this.RaiseAndSetIfChanged(ref _sourceReferencesDraft, string.Join("\n", updated.SourceReferences), nameof(SourceReferencesDraft));
                 if (!_questionEditedSinceSelection)
                     this.RaiseAndSetIfChanged(ref _questionDraft, updated.Question, nameof(QuestionDraft));
+                if (!_rawObservationsEditedSinceSelection)
+                {
+                    _rawObservationsBaseline = updated.RawObservations;
+                    this.RaiseAndSetIfChanged(ref _rawObservationsDraft, updated.RawObservations, nameof(RawObservationsDraft));
+                    RawObservationsStatus = string.Empty;
+                }
+                else if (!string.Equals(updated.RawObservations, _rawObservationsBaseline, StringComparison.Ordinal))
+                {
+                    RawObservationsStatus = Copy.RawObservationsConflict;
+                }
+                this.RaisePropertyChanged(nameof(CanSaveRawObservations));
                 if (!_softwareEditedSinceSelection)
                     this.RaiseAndSetIfChanged(ref _softwareVersionDraft, updated.SoftwareVersion, nameof(SoftwareVersionDraft));
                 if (!_dataEditedSinceSelection)
@@ -1220,6 +1302,7 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
         _isBusy = value;
         this.RaisePropertyChanged(nameof(IsBusy));
         this.RaisePropertyChanged(nameof(CanSaveQuestion));
+        this.RaisePropertyChanged(nameof(CanSaveRawObservations));
         this.RaisePropertyChanged(nameof(CanSaveSetup));
         this.RaisePropertyChanged(nameof(CanSaveReproductionSteps));
         this.RaisePropertyChanged(nameof(CanSaveSourceReferences));
