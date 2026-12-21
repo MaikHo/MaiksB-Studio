@@ -20,10 +20,14 @@ public sealed record ResearchExperimentMeasure(string Name, string Value, string
 /// <summary>Manual, descriptive experiment data with no execution or persistence behavior.</summary>
 public sealed class ResearchExperiment
 {
-    private ResearchExperiment(ResearchExperimentKind kind, string question, string setup,
+    /// <summary>Maximum UTF-16 code units accepted for one manually entered raw observation field.</summary>
+    public const int MaximumRawObservationsLength = 4096;
+    private ResearchExperiment(string id, ResearchExperimentKind kind, string question, string setup,
         string softwareVersion, string dataVersion, IReadOnlyList<string> reproductionSteps,
-        IReadOnlyList<string> sourceReferences, IReadOnlyList<ResearchExperimentMeasure> measures)
+        IReadOnlyList<string> sourceReferences, IReadOnlyList<ResearchExperimentMeasure> measures,
+        string rawObservations)
     {
+        Id = id;
         Kind = kind;
         Question = question;
         Setup = setup;
@@ -32,7 +36,11 @@ public sealed class ResearchExperiment
         ReproductionSteps = reproductionSteps;
         SourceReferences = sourceReferences;
         Measures = measures;
+        RawObservations = rawObservations;
     }
+
+    /// <summary>Stable opaque identifier for this validated manual entry.</summary>
+    public string Id { get; }
 
     /// <summary>The explicitly selected example, simulation, or measurement kind.</summary>
     public ResearchExperimentKind Kind { get; }
@@ -58,6 +66,9 @@ public sealed class ResearchExperiment
     /// <summary>Ordered, manually recorded measures.</summary>
     public IReadOnlyList<ResearchExperimentMeasure> Measures { get; }
 
+    /// <summary>Optional manually recorded plain-text observations, kept separate from measurements.</summary>
+    public string RawObservations { get; }
+
     /// <summary>
     /// Creates a record only when its required text and collections are present. Input order and text are retained;
     /// collection inputs are copied so later caller mutations do not change the record.
@@ -75,8 +86,37 @@ public sealed class ResearchExperiment
             !TryCopyMeasures(measures, out var copiedMeasures))
             return false;
 
-        experiment = new ResearchExperiment(kind, question!, setup!, softwareVersion!, dataVersion!,
-            Array.AsReadOnly(steps), Array.AsReadOnly(sources), Array.AsReadOnly(copiedMeasures));
+        experiment = new ResearchExperiment(Guid.NewGuid().ToString("N"), kind, question!, setup!, softwareVersion!, dataVersion!,
+            Array.AsReadOnly(steps), Array.AsReadOnly(sources), Array.AsReadOnly(copiedMeasures), string.Empty);
+        return true;
+    }
+
+    /// <summary>Rehydrates a validated stored record while preserving its original stable identifier.</summary>
+    /// <remarks>This never creates a replacement identifier. Invalid or missing stored identifiers fail.</remarks>
+    public static bool TryRestore(string? id, ResearchExperimentKind kind, string? question, string? setup,
+        string? softwareVersion, string? dataVersion, IEnumerable<string>? reproductionSteps,
+        IEnumerable<string>? sourceReferences, IEnumerable<ResearchExperimentMeasure>? measures,
+        out ResearchExperiment? experiment) => TryRestore(id, kind, question, setup, softwareVersion, dataVersion,
+            reproductionSteps, sourceReferences, measures, string.Empty, out experiment);
+
+    /// <summary>Rehydrates a validated stored record while preserving its identifier and optional observations.</summary>
+    public static bool TryRestore(string? id, ResearchExperimentKind kind, string? question, string? setup,
+        string? softwareVersion, string? dataVersion, IEnumerable<string>? reproductionSteps,
+        IEnumerable<string>? sourceReferences, IEnumerable<ResearchExperimentMeasure>? measures,
+        string? rawObservations, out ResearchExperiment? experiment)
+    {
+        experiment = null;
+        if (!Guid.TryParseExact(id, "N", out var parsedId) ||
+            !string.Equals(parsedId.ToString("N"), id, StringComparison.Ordinal) || !Enum.IsDefined(kind) ||
+            !HasText(question) || !HasText(setup) || !HasText(softwareVersion) || !HasText(dataVersion) ||
+            !TryCopyText(reproductionSteps, out var steps) ||
+            !TryCopyText(sourceReferences, out var sources) ||
+            !TryCopyMeasures(measures, out var copiedMeasures) || rawObservations is null ||
+            rawObservations.Length > MaximumRawObservationsLength)
+            return false;
+
+        experiment = new ResearchExperiment(id!, kind, question!, setup!, softwareVersion!, dataVersion!,
+            Array.AsReadOnly(steps), Array.AsReadOnly(sources), Array.AsReadOnly(copiedMeasures), rawObservations);
         return true;
     }
 

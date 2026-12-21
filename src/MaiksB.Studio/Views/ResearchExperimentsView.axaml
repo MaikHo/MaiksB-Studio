@@ -1,0 +1,210 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:MaiksB.Studio.ViewModels"
+             xmlns:research="using:MaiksB.Studio.Core.Research"
+             xmlns:converters="using:Avalonia.Data.Converters"
+             x:Class="MaiksB.Studio.Views.ResearchExperimentsView"
+             x:Name="ResearchExperimentsRoot"
+             x:DataType="vm:ResearchExperimentsViewModel">
+  <Grid ColumnDefinitions="280,*" RowDefinitions="Auto,*" ColumnSpacing="12" RowSpacing="8" Margin="12">
+    <TextBlock Grid.ColumnSpan="2" Text="{Binding Copy.Heading}" FontSize="20" FontWeight="SemiBold" />
+    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+    <StackPanel Spacing="8">
+      <Button x:Name="ResearchExperimentsRefreshButton" Content="{Binding Copy.Refresh}"
+              Command="{Binding RefreshCommand}" IsEnabled="{Binding CanRefresh}" HorizontalAlignment="Left" />
+      <ListBox x:CompileBindings="False" x:Name="ResearchExperimentsList" ItemsSource="{Binding Experiments}"
+               SelectedItem="{Binding SelectedItem, Mode=TwoWay}" MinHeight="100">
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="vm:ResearchExperimentListItem">
+            <StackPanel Spacing="2" Margin="4">
+              <TextBlock Text="{Binding Question}" TextWrapping="Wrap" />
+              <TextBlock Text="{Binding KindText}" FontSize="12" Opacity="0.75" />
+            </StackPanel>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+      <TextBlock x:Name="ResearchExperimentsStatus" Text="{Binding Status}" TextWrapping="Wrap" />
+      <TextBlock Text="{Binding Copy.ExportFormat}" FontWeight="SemiBold" Margin="0,12,0,0" />
+      <ComboBox x:Name="ResearchExperimentExportFormatInput" ItemsSource="{Binding AvailableExportFormats}"
+                SelectedItem="{Binding SelectedExportFormat, Mode=TwoWay}"
+                AutomationProperties.Name="{Binding Copy.ExportFormat}">
+        <ComboBox.ItemTemplate><DataTemplate x:DataType="vm:ResearchExperimentExportOption"><TextBlock Text="{Binding Text}" /></DataTemplate></ComboBox.ItemTemplate>
+      </ComboBox>
+      <Button x:Name="ResearchExperimentPrepareExportButton" Content="{Binding Copy.PrepareExport}"
+              Command="{Binding PrepareExportCommand}" IsEnabled="{Binding CanPrepareExport}"
+              AutomationProperties.Name="{Binding Copy.PrepareExport}" />
+      <TextBox x:Name="ResearchExperimentExportPreview" Text="{Binding ExportText}" IsReadOnly="True"
+               AcceptsReturn="True" TextWrapping="Wrap" MinHeight="80" AutomationProperties.Name="{Binding Copy.ExportFormat}" />
+      <Button x:Name="ResearchExperimentCopyExportButton" Content="{Binding Copy.CopyExport}"
+              Command="{Binding CopyExportCommand}" IsEnabled="{Binding CanCopyExport}"
+              AutomationProperties.Name="{Binding Copy.CopyExport}" />
+      <TextBlock x:Name="ResearchExperimentExportStatus" Text="{Binding ExportStatus}" TextWrapping="Wrap" />
+      <TextBlock Text="{Binding Copy.CreateHeading}" FontWeight="SemiBold" Margin="0,12,0,0" />
+      <TextBlock Text="{Binding Copy.Kind}" />
+      <ComboBox x:Name="ResearchExperimentKindInput" ItemsSource="{Binding AvailableKinds}"
+                SelectedItem="{Binding SelectedKindOption, Mode=TwoWay}"
+                PlaceholderText="{Binding Copy.SelectKind}" AutomationProperties.Name="{Binding Copy.Kind}">
+        <ComboBox.ItemTemplate><DataTemplate x:DataType="vm:ResearchExperimentKindOption"><TextBlock Text="{Binding Text}" /></DataTemplate></ComboBox.ItemTemplate>
+      </ComboBox>
+      <TextBlock Text="{Binding Copy.Question}" />
+      <TextBox x:Name="ResearchExperimentQuestionInput" Watermark="{Binding Copy.Question}"
+               Text="{Binding NewQuestion, Mode=TwoWay}" AcceptsReturn="True" AutomationProperties.Name="{Binding Copy.Question}" />
+      <TextBlock Text="{Binding Copy.Setup}" />
+      <TextBox x:Name="ResearchExperimentSetupInput" Watermark="{Binding Copy.Setup}"
+               Text="{Binding NewSetup, Mode=TwoWay}" AcceptsReturn="True" AutomationProperties.Name="{Binding Copy.Setup}" />
+      <TextBlock Text="{Binding Copy.SoftwareVersion}" />
+      <TextBox x:Name="ResearchExperimentSoftwareInput" Watermark="{Binding Copy.SoftwareVersion}"
+               Text="{Binding NewSoftwareVersion, Mode=TwoWay}" AutomationProperties.Name="{Binding Copy.SoftwareVersion}" />
+      <TextBlock Text="{Binding Copy.DataVersion}" />
+      <TextBox x:Name="ResearchExperimentDataInput" Watermark="{Binding Copy.DataVersion}"
+               Text="{Binding NewDataVersion, Mode=TwoWay}" AutomationProperties.Name="{Binding Copy.DataVersion}" />
+      <TextBlock Text="{Binding Copy.OnePerLine}" FontSize="12" Opacity="0.75" />
+      <TextBlock Text="{Binding Copy.ReproductionSteps}" />
+      <TextBox x:Name="ResearchExperimentStepsInput" Watermark="{Binding Copy.ReproductionSteps}"
+               Text="{Binding NewReproductionSteps, Mode=TwoWay}" AcceptsReturn="True" MinHeight="54"
+               AutomationProperties.Name="{Binding Copy.ReproductionSteps}" />
+      <TextBlock Text="{Binding Copy.Sources}" />
+      <TextBox x:Name="ResearchExperimentSourcesInput" Watermark="{Binding Copy.Sources}"
+               Text="{Binding NewSourceReferences, Mode=TwoWay}" AcceptsReturn="True" MinHeight="54"
+               AutomationProperties.Name="{Binding Copy.Sources}" />
+      <TextBlock Text="{Binding Copy.MeasureName}" />
+      <TextBox x:Name="ResearchExperimentMeasureNameInput" Watermark="{Binding Copy.MeasureName}"
+               Text="{Binding NewMeasureName, Mode=TwoWay}" AutomationProperties.Name="{Binding Copy.MeasureName}" />
+      <TextBlock Text="{Binding Copy.MeasureValue}" />
+      <TextBox x:Name="ResearchExperimentMeasureValueInput" Watermark="{Binding Copy.MeasureValue}"
+               Text="{Binding NewMeasureValue, Mode=TwoWay}" AutomationProperties.Name="{Binding Copy.MeasureValue}" />
+      <TextBlock Text="{Binding Copy.MeasureUnit}" />
+      <TextBox x:Name="ResearchExperimentMeasureUnitInput" Watermark="{Binding Copy.MeasureUnit}"
+               Text="{Binding NewMeasureUnit, Mode=TwoWay}" AutomationProperties.Name="{Binding Copy.MeasureUnit}" />
+      <Button x:Name="ResearchExperimentCreateButton" Content="{Binding Copy.Create}"
+              Command="{Binding CreateCommand}" IsEnabled="{Binding CanCreate}" HorizontalAlignment="Left"
+              AutomationProperties.Name="{Binding Copy.Create}" />
+      <Button x:Name="ResearchExperimentUseDraftButton" Content="{Binding Copy.UseCurrentDraft}"
+              Command="{Binding UseCurrentDraftCommand}" IsEnabled="{Binding CanUseCurrentDraft}"
+              IsVisible="{Binding CanUseCurrentDraft}" HorizontalAlignment="Left"
+              AutomationProperties.Name="{Binding Copy.UseCurrentDraft}" />
+    </StackPanel>
+    </ScrollViewer>
+    <ScrollViewer Grid.Column="1" Grid.Row="1" VerticalScrollBarVisibility="Auto">
+      <StackPanel Spacing="8" IsVisible="{Binding SelectedExperiment, Converter={x:Static converters:ObjectConverters.IsNotNull}}">
+        <TextBlock Text="{Binding Copy.Kind}" FontWeight="Bold" />
+        <TextBlock x:Name="ResearchExperimentKind" Text="{Binding SelectedKindText}" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding Copy.Question}" FontWeight="Bold" />
+        <TextBlock x:Name="ResearchExperimentQuestion" Text="{Binding SelectedExperiment.Question}" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding Copy.EditQuestion}" FontWeight="Bold" />
+        <TextBox x:Name="ResearchExperimentQuestionDraft" Text="{Binding QuestionDraft, Mode=TwoWay}"
+                 AcceptsReturn="True" TextWrapping="Wrap" AutomationProperties.Name="{Binding Copy.EditQuestion}" />
+        <Button x:Name="ResearchExperimentSaveQuestionButton" Content="{Binding Copy.SaveQuestion}"
+                Command="{Binding SaveQuestionCommand}" IsEnabled="{Binding CanSaveQuestion}"
+                AutomationProperties.Name="{Binding Copy.SaveQuestion}" />
+        <TextBlock x:Name="ResearchExperimentQuestionStatus" Text="{Binding QuestionStatus}" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding Copy.Setup}" FontWeight="Bold" />
+        <TextBlock x:Name="ResearchExperimentSetup" Text="{Binding SelectedExperiment.Setup}" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding Copy.EditSetup}" FontWeight="Bold" />
+        <TextBox x:Name="ResearchExperimentSetupDraft" Text="{Binding SetupDraft, Mode=TwoWay}"
+                 AcceptsReturn="True" TextWrapping="Wrap" AutomationProperties.Name="{Binding Copy.EditSetup}" />
+        <Button x:Name="ResearchExperimentSaveSetupButton" Content="{Binding Copy.SaveSetup}"
+                Command="{Binding SaveSetupCommand}" IsEnabled="{Binding CanSaveSetup}"
+                AutomationProperties.Name="{Binding Copy.SaveSetup}" />
+        <TextBlock x:Name="ResearchExperimentSetupStatus" Text="{Binding SetupStatus}" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding Copy.RawObservations}" FontWeight="Bold" Margin="0,12,0,0" />
+        <TextBlock Text="{Binding Copy.RawObservationsExportNotice}" TextWrapping="Wrap" FontSize="12" Opacity="0.75" />
+        <TextBox x:Name="ResearchExperimentRawObservationsDraft" Text="{Binding RawObservationsDraft, Mode=TwoWay}"
+                 AcceptsReturn="True" TextWrapping="Wrap" MinHeight="100"
+                 AutomationProperties.Name="{Binding Copy.EditRawObservations}" />
+        <Button x:Name="ResearchExperimentSaveRawObservationsButton" Content="{Binding Copy.SaveRawObservations}"
+                Command="{Binding SaveRawObservationsCommand}" IsEnabled="{Binding CanSaveRawObservations}"
+                AutomationProperties.Name="{Binding Copy.SaveRawObservations}" />
+        <TextBlock x:Name="ResearchExperimentRawObservationsStatus" Text="{Binding RawObservationsStatus}" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding Copy.EditReproductionSteps}" FontWeight="Bold" />
+        <TextBlock x:Name="ResearchExperimentReproductionStepsEditNotice" Text="{Binding ReproductionStepsEditNotice}"
+                   TextWrapping="Wrap" />
+        <TextBox x:Name="ResearchExperimentReproductionStepsDraft" Text="{Binding ReproductionStepsDraft, Mode=TwoWay}"
+                 AcceptsReturn="True" TextWrapping="Wrap" AutomationProperties.Name="{Binding Copy.EditReproductionSteps}" />
+        <Button x:Name="ResearchExperimentSaveReproductionStepsButton" Content="{Binding Copy.SaveReproductionSteps}"
+                Command="{Binding SaveReproductionStepsCommand}" IsEnabled="{Binding CanSaveReproductionSteps}"
+                AutomationProperties.Name="{Binding Copy.SaveReproductionSteps}" />
+        <TextBlock x:Name="ResearchExperimentReproductionStepsStatus" Text="{Binding ReproductionStepsStatus}" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding Copy.SoftwareVersion}" FontWeight="Bold" />
+        <TextBlock x:Name="ResearchExperimentSoftwareVersion" Text="{Binding SelectedExperiment.SoftwareVersion}" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding Copy.DataVersion}" FontWeight="Bold" />
+        <TextBlock x:Name="ResearchExperimentDataVersion" Text="{Binding SelectedExperiment.DataVersion}" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding Copy.EditVersions}" FontWeight="Bold" />
+        <TextBlock Text="{Binding Copy.SoftwareVersion}" />
+        <TextBox x:Name="ResearchExperimentSoftwareVersionDraft" Text="{Binding SoftwareVersionDraft, Mode=TwoWay}"
+                 AutomationProperties.Name="{Binding Copy.SoftwareVersion}" />
+        <TextBlock Text="{Binding Copy.DataVersion}" />
+        <TextBox x:Name="ResearchExperimentDataVersionDraft" Text="{Binding DataVersionDraft, Mode=TwoWay}"
+                 AutomationProperties.Name="{Binding Copy.DataVersion}" />
+        <Button x:Name="ResearchExperimentSaveVersionsButton" Content="{Binding Copy.SaveVersions}"
+                Command="{Binding SaveVersionsCommand}" IsEnabled="{Binding CanSaveVersions}"
+                AutomationProperties.Name="{Binding Copy.SaveVersions}" />
+        <TextBlock x:Name="ResearchExperimentVersionsStatus" Text="{Binding VersionsStatus}" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding Copy.Measures}" FontWeight="Bold" />
+        <ItemsControl ItemsSource="{Binding SelectedExperiment.Measures}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="research:ResearchExperimentMeasure">
+              <StackPanel Orientation="Horizontal" Spacing="4">
+                <TextBlock Text="{Binding Name}" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding Value}" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding Unit}" TextWrapping="Wrap" />
+              </StackPanel>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <TextBlock Text="{Binding Copy.EditMeasure}" FontWeight="Bold" />
+        <ComboBox x:Name="ResearchExperimentMeasureSelector" ItemsSource="{Binding MeasureChoices}"
+                  SelectedIndex="{Binding SelectedMeasureIndex, Mode=TwoWay}"
+                  AutomationProperties.Name="{Binding Copy.EditMeasure}">
+          <ComboBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:ResearchExperimentMeasureChoice">
+              <TextBlock Text="{Binding Label}" />
+            </DataTemplate>
+          </ComboBox.ItemTemplate>
+        </ComboBox>
+        <TextBlock Text="{Binding Copy.MeasureName}" />
+        <TextBox x:Name="ResearchExperimentMeasureNameDraft" Text="{Binding MeasureNameDraft, Mode=TwoWay}"
+                 AcceptsReturn="True" TextWrapping="Wrap" AutomationProperties.Name="{Binding Copy.MeasureName}" />
+        <TextBlock Text="{Binding Copy.MeasureValue}" />
+        <TextBox x:Name="ResearchExperimentMeasureValueDraft" Text="{Binding MeasureValueDraft, Mode=TwoWay}"
+                 AcceptsReturn="True" TextWrapping="Wrap" AutomationProperties.Name="{Binding Copy.MeasureValue}" />
+        <TextBlock Text="{Binding Copy.MeasureUnit}" />
+        <TextBox x:Name="ResearchExperimentMeasureUnitDraft" Text="{Binding MeasureUnitDraft, Mode=TwoWay}"
+                 AcceptsReturn="True" TextWrapping="Wrap" AutomationProperties.Name="{Binding Copy.MeasureUnit}" />
+        <Button x:Name="ResearchExperimentSaveMeasureButton" Content="{Binding Copy.SaveMeasure}"
+                Command="{Binding SaveMeasureCommand}" IsEnabled="{Binding CanSaveMeasure}" />
+        <TextBlock x:Name="ResearchExperimentMeasureStatus" Text="{Binding MeasureStatus}" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding Copy.AppendMeasure}" FontWeight="Bold" />
+        <TextBlock Text="{Binding Copy.MeasureName}" />
+        <TextBox x:Name="ResearchExperimentAppendMeasureNameDraft" Text="{Binding AppendMeasureNameDraft, Mode=TwoWay}"
+                 AutomationProperties.Name="{Binding Copy.MeasureName}" />
+        <TextBlock Text="{Binding Copy.MeasureValue}" />
+        <TextBox x:Name="ResearchExperimentAppendMeasureValueDraft" Text="{Binding AppendMeasureValueDraft, Mode=TwoWay}"
+                 AutomationProperties.Name="{Binding Copy.MeasureValue}" />
+        <TextBlock Text="{Binding Copy.MeasureUnit}" />
+        <TextBox x:Name="ResearchExperimentAppendMeasureUnitDraft" Text="{Binding AppendMeasureUnitDraft, Mode=TwoWay}"
+                 AutomationProperties.Name="{Binding Copy.MeasureUnit}" />
+        <Button x:Name="ResearchExperimentAppendMeasureButton" Content="{Binding Copy.AppendMeasureAction}"
+                Command="{Binding AppendMeasureCommand}" IsEnabled="{Binding CanAppendMeasure}"
+                AutomationProperties.Name="{Binding Copy.AppendMeasureAction}" />
+        <TextBlock x:Name="ResearchExperimentAppendMeasureStatus" Text="{Binding AppendMeasureStatus}" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding Copy.Sources}" FontWeight="Bold" />
+        <TextBlock Text="{Binding Copy.EditSourceReferences}" FontWeight="Bold" />
+        <TextBlock x:Name="ResearchExperimentSourceReferencesEditNotice" Text="{Binding SourceReferencesEditNotice}" TextWrapping="Wrap" />
+        <TextBox x:Name="ResearchExperimentSourceReferencesDraft" Text="{Binding SourceReferencesDraft, Mode=TwoWay}"
+                 AcceptsReturn="True" TextWrapping="Wrap" AutomationProperties.Name="{Binding Copy.EditSourceReferences}" />
+        <Button x:Name="ResearchExperimentSaveSourceReferencesButton" Content="{Binding Copy.SaveSourceReferences}"
+                Command="{Binding SaveSourceReferencesCommand}" IsEnabled="{Binding CanSaveSourceReferences}"
+                AutomationProperties.Name="{Binding Copy.SaveSourceReferences}" />
+        <TextBlock x:Name="ResearchExperimentSourceReferencesStatus" Text="{Binding SourceReferencesStatus}" TextWrapping="Wrap" />
+        <ItemsControl ItemsSource="{Binding SelectedExperiment.SourceReferences}">
+          <ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding .}" TextWrapping="Wrap" /></DataTemplate></ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <TextBlock Text="{Binding Copy.ReproductionSteps}" FontWeight="Bold" />
+        <ItemsControl ItemsSource="{Binding SelectedExperiment.ReproductionSteps}">
+          <ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding .}" TextWrapping="Wrap" /></DataTemplate></ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+    </ScrollViewer>
+  </Grid>
+</UserControl>

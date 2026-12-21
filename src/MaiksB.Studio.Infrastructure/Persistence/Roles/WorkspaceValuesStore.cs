@@ -2,8 +2,11 @@ using Microsoft.Data.Sqlite;
 using MaiksB.Studio.Core.Bookmarks;
 using MaiksB.Studio.Core.Notes;
 using MaiksB.Studio.Core.Sources;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using MaiksB.Studio.Core.Workspaces;
 using MaiksB.Studio.Core.LearningPaths;
+using MaiksB.Studio.Core.Research;
 
 namespace MaiksB.Studio.Persistence;
 
@@ -16,6 +19,1036 @@ internal sealed class WorkspaceWriteSession(Action<string, string> set)
 /// <summary>SQL access restricted to authoritative workspace values.</summary>
 internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
 {
+    private const string ResearchExperimentKeyPrefix = "research.experiment.v1:";
+    private const string LearningLessonKeyPrefix = "learning.lesson.v1:";
+    private const string LearningExerciseKeyPrefix = "learning.exercise.v1:";
+    private const string LearningFlashcardKeyPrefix = "learning.flashcard.v1:";
+    private static readonly JsonSerializerOptions ResearchJsonOptions = new(JsonSerializerDefaults.General);
+
+    internal Task CreateExerciseAsync(WorkspaceLearningExercise exercise, CancellationToken cancellationToken) => Task.Run(() =>
+    {
+        ArgumentNullException.ThrowIfNull(exercise);
+        if (!WorkspaceLearningExercise.TryNormalizeEditText(exercise.Prompt, exercise.SolutionHint,
+                out var normalizedPrompt, out var normalizedHint) ||
+            !string.Equals(normalizedPrompt, exercise.Prompt, StringComparison.Ordinal) ||
+            !string.Equals(normalizedHint, exercise.SolutionHint, StringComparison.Ordinal) ||
+            !WorkspaceLearningExercise.TryCreateStored(exercise.Id, exercise.LessonId, exercise.Prompt,
+                exercise.SolutionHint, exercise.CreatedAtUtc.UtcTicks, out _))
+            throw new ArgumentException("Ungültige Übung.", nameof(exercise));
+        cancellationToken.ThrowIfCancellationRequested();
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        try
+        {
+            using (var parent = connection.CreateCommand())
+            {
+                parent.Transaction = transaction;
+                parent.CommandText = "SELECT value FROM workspace_values WHERE key=$key LIMIT 1;";
+                parent.Parameters.AddWithValue("$key", LearningLessonKey(exercise.LessonId));
+                var parentJson = parent.ExecuteScalar() as string;
+                if (parentJson is null) throw new LearningLessonNotFoundException();
+                _ = RestoreLesson(LearningLessonKey(exercise.LessonId), parentJson);
+            }
+            if (CountExercisesForLesson(connection, transaction, exercise.LessonId, cancellationToken) >=
+                WorkspaceLearningExercise.MaximumPerLesson)
+                throw new LearningExerciseLimitReachedException();
+            using var command = connection.CreateCommand(); command.Transaction = transaction;
+            command.CommandText = "INSERT INTO workspace_values(key,value) VALUES($key,$value);";
+            command.Parameters.AddWithValue("$key", LearningExerciseKey(exercise.Id));
+            command.Parameters.AddWithValue("$value", JsonSerializer.Serialize(StoredLearningExercise.From(exercise)));
+            command.ExecuteNonQuery();
+            cancellationToken.ThrowIfCancellationRequested();
+            transaction.Commit();
+        }
+        catch { transaction.Rollback(); throw; }
+    }, cancellationToken);
+
+    internal Task CreateFlashcardAsync(WorkspaceLearningFlashcard flashcard, CancellationToken cancellationToken) => Task.Run(() =>
+    {
+        ArgumentNullException.ThrowIfNull(flashcard);
+        if (!WorkspaceLearningFlashcard.TryCreateStored(flashcard.Id, flashcard.LessonId, flashcard.Front,
+                flashcard.Back, flashcard.CreatedAtUtc.UtcTicks, out _))
+            throw new ArgumentException("Ungültige Karteikarte.", nameof(flashcard));
+        cancellationToken.ThrowIfCancellationRequested();
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        try
+        {
+            using (var parent = connection.CreateCommand())
+            {
+                parent.Transaction = transaction;
+                parent.CommandText = "SELECT value FROM workspace_values WHERE key=$key LIMIT 1;";
+                parent.Parameters.AddWithValue("$key", LearningLessonKey(flashcard.LessonId));
+                var parentJson = parent.ExecuteScalar() as string;
+                if (parentJson is null) throw new LearningLessonNotFoundException();
+                _ = RestoreLesson(LearningLessonKey(flashcard.LessonId), parentJson);
+            }
+            if (CountFlashcardsForLesson(connection, transaction, flashcard.LessonId, cancellationToken) >=
+                WorkspaceLearningFlashcard.MaximumPerLesson)
+                throw new LearningFlashcardLimitReachedException();
+            using var command = connection.CreateCommand(); command.Transaction = transaction;
+            command.CommandText = "INSERT INTO workspace_values(key,value) VALUES($key,$value);";
+            command.Parameters.AddWithValue("$key", LearningFlashcardKey(flashcard.Id));
+            command.Parameters.AddWithValue("$value", JsonSerializer.Serialize(StoredLearningFlashcard.From(flashcard)));
+            command.ExecuteNonQuery();
+            cancellationToken.ThrowIfCancellationRequested();
+            transaction.Commit();
+        }
+        catch { transaction.Rollback(); throw; }
+    }, cancellationToken);
+
+    internal IReadOnlyList<WorkspaceLearningFlashcard> ListFlashcards(string lessonId,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!Guid.TryParseExact(lessonId, "N", out var parsedLessonId) ||
+            !string.Equals(parsedLessonId.ToString("N"), lessonId, StringComparison.Ordinal))
+            throw new ArgumentException("Ungültige Lektion-ID.", nameof(lessonId));
+        using var connection = database.Open();
+        using (var parent = connection.CreateCommand())
+        {
+            parent.CommandText = "SELECT value FROM workspace_values WHERE key=$key LIMIT 1;";
+            parent.Parameters.AddWithValue("$key", LearningLessonKey(lessonId));
+            var parentJson = parent.ExecuteScalar() as string;
+            if (parentJson is null) throw new LearningLessonNotFoundException();
+            _ = RestoreLesson(LearningLessonKey(lessonId), parentJson);
+        }
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT key,value FROM workspace_values WHERE substr(key,1,length($prefix))=$prefix ORDER BY key;";
+        command.Parameters.AddWithValue("$prefix", LearningFlashcardKeyPrefix);
+        using var reader = command.ExecuteReader();
+        var flashcards = new List<WorkspaceLearningFlashcard>();
+        while (reader.Read())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var flashcard = RestoreFlashcard(reader.GetString(0), reader.GetString(1));
+            if (!string.Equals(flashcard.LessonId, lessonId, StringComparison.Ordinal))
+            {
+                // A different, valid lesson remains outside this list's result.
+                continue;
+            }
+            if (flashcards.Count == WorkspaceLearningFlashcard.MaximumPerLesson)
+                throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält zu viele Karteikarten für eine Lektion.");
+            flashcards.Add(flashcard);
+        }
+        flashcards.Sort(static (left, right) =>
+        {
+            var byCreated = left.CreatedAtUtc.UtcTicks.CompareTo(right.CreatedAtUtc.UtcTicks);
+            return byCreated != 0 ? byCreated : string.CompareOrdinal(left.Id, right.Id);
+        });
+        return flashcards;
+    }
+
+    private static int CountFlashcardsForLesson(SqliteConnection connection, SqliteTransaction transaction,
+        string lessonId, CancellationToken cancellationToken)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT key,value FROM workspace_values WHERE substr(key,1,length($prefix))=$prefix ORDER BY key;";
+        command.Parameters.AddWithValue("$prefix", LearningFlashcardKeyPrefix);
+        using var reader = command.ExecuteReader();
+        var count = 0;
+        while (reader.Read())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var card = RestoreFlashcard(reader.GetString(0), reader.GetString(1));
+            if (string.Equals(card.LessonId, lessonId, StringComparison.Ordinal)) count++;
+        }
+        return count;
+    }
+
+    private static string LearningFlashcardKey(string id) => LearningFlashcardKeyPrefix + id;
+
+    private static WorkspaceLearningFlashcard RestoreFlashcard(string key, string json)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object ||
+                !root.TryGetProperty(nameof(StoredLearningFlashcard.Id), out var idElement) || idElement.ValueKind != JsonValueKind.String ||
+                !root.TryGetProperty(nameof(StoredLearningFlashcard.LessonId), out var lessonElement) || lessonElement.ValueKind != JsonValueKind.String ||
+                !root.TryGetProperty(nameof(StoredLearningFlashcard.Front), out var frontElement) || frontElement.ValueKind != JsonValueKind.String ||
+                !root.TryGetProperty(nameof(StoredLearningFlashcard.Back), out var backElement) || backElement.ValueKind != JsonValueKind.String ||
+                !root.TryGetProperty(nameof(StoredLearningFlashcard.CreatedAtUtcTicks), out var ticksElement) ||
+                ticksElement.ValueKind != JsonValueKind.Number || !ticksElement.TryGetInt64(out _))
+                throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält eine ungültige Karteikarte.");
+            var knownNames = new HashSet<string>(StringComparer.Ordinal)
+            {
+                nameof(StoredLearningFlashcard.Id), nameof(StoredLearningFlashcard.LessonId),
+                nameof(StoredLearningFlashcard.Front), nameof(StoredLearningFlashcard.Back),
+                nameof(StoredLearningFlashcard.CreatedAtUtcTicks)
+            };
+            var seenKnownNames = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var property in root.EnumerateObject())
+            {
+                if (knownNames.Contains(property.Name) && !seenKnownNames.Add(property.Name))
+                    throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält eine mehrdeutige Karteikarte.");
+            }
+            var stored = JsonSerializer.Deserialize<StoredLearningFlashcard>(json);
+            if (stored is null || !string.Equals(key, LearningFlashcardKey(stored.Id ?? ""), StringComparison.Ordinal) ||
+                !WorkspaceLearningFlashcard.TryCreateStored(stored.Id ?? "", stored.LessonId ?? "", stored.Front ?? "",
+                    stored.Back ?? "", stored.CreatedAtUtcTicks, out var card))
+                throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält eine ungültige Karteikarte.");
+            return card!;
+        }
+        catch (JsonException exception)
+        {
+            throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält eine ungültige Karteikarte.", exception);
+        }
+    }
+
+    private sealed class StoredLearningFlashcard
+    {
+        public string? Id { get; set; }
+        public string? LessonId { get; set; }
+        public string? Front { get; set; }
+        public string? Back { get; set; }
+        public long CreatedAtUtcTicks { get; set; }
+        internal static StoredLearningFlashcard From(WorkspaceLearningFlashcard card) => new()
+        { Id = card.Id, LessonId = card.LessonId, Front = card.Front, Back = card.Back, CreatedAtUtcTicks = card.CreatedAtUtc.UtcTicks };
+    }
+
+    internal WorkspaceLearningExercise? GetExercise(string exerciseId, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        using var connection = database.Open(); using var command = connection.CreateCommand();
+        command.CommandText = "SELECT value FROM workspace_values WHERE key=$key;";
+        command.Parameters.AddWithValue("$key", LearningExerciseKey(exerciseId));
+        var json = command.ExecuteScalar() as string;
+        if (json is null) return null;
+        var exercise = RestoreExercise(LearningExerciseKey(exerciseId), json);
+        using var parent = connection.CreateCommand();
+        parent.CommandText = "SELECT value FROM workspace_values WHERE key=$key;";
+        parent.Parameters.AddWithValue("$key", LearningLessonKey(exercise.LessonId));
+        var parentJson = parent.ExecuteScalar() as string;
+        if (parentJson is null) throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält eine verwaiste Übung.");
+        _ = RestoreLesson(LearningLessonKey(exercise.LessonId), parentJson);
+        return exercise;
+    }
+
+    internal IReadOnlyList<WorkspaceLearningExercise> ListExercises(string lessonId,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        using var connection = database.Open();
+        using (var parent = connection.CreateCommand())
+        {
+            parent.CommandText = "SELECT value FROM workspace_values WHERE key=$key LIMIT 1;";
+            parent.Parameters.AddWithValue("$key", LearningLessonKey(lessonId));
+            var parentJson = parent.ExecuteScalar() as string;
+            if (parentJson is null) throw new LearningLessonNotFoundException();
+            _ = RestoreLesson(LearningLessonKey(lessonId), parentJson);
+        }
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT key,value FROM workspace_values WHERE substr(key,1,length($prefix))=$prefix AND json_extract(value,'$.LessonId')=$lesson ORDER BY json_extract(value,'$.CreatedAtUtcTicks'),key LIMIT $limit;";
+        command.Parameters.AddWithValue("$prefix", LearningExerciseKeyPrefix);
+        command.Parameters.AddWithValue("$lesson", lessonId);
+        command.Parameters.AddWithValue("$limit", WorkspaceLearningExercise.MaximumPerLesson);
+        using var reader = command.ExecuteReader();
+        var exercises = new List<WorkspaceLearningExercise>();
+        while (reader.Read())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var exercise = RestoreExercise(reader.GetString(0), reader.GetString(1));
+            if (!string.Equals(exercise.LessonId, lessonId, StringComparison.Ordinal))
+                throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält eine ungültige Übungszuordnung.");
+            exercises.Add(exercise);
+        }
+        return exercises;
+    }
+
+    internal Task<LearningExerciseEditStoreResult> UpdateExerciseAsync(string workspaceId,
+        LearningExerciseEditBaseline baseline, string prompt, string? solutionHint,
+        CancellationToken cancellationToken) => Task.Run(() =>
+    {
+        ArgumentNullException.ThrowIfNull(baseline);
+        if (!string.Equals(workspaceId, baseline.WorkspaceId, StringComparison.Ordinal))
+            return new LearningExerciseEditStoreResult(LearningExerciseOperationStatus.WorkspaceMismatch, null);
+        if (!WorkspaceLearningExercise.TryNormalizeEditText(prompt, solutionHint, out var normalizedPrompt,
+                out var normalizedHint) ||
+            !string.Equals(normalizedPrompt, prompt, StringComparison.Ordinal) ||
+            !string.Equals(normalizedHint, solutionHint, StringComparison.Ordinal))
+            return new LearningExerciseEditStoreResult(LearningExerciseOperationStatus.InvalidExercise, null);
+        cancellationToken.ThrowIfCancellationRequested();
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        try
+        {
+            var key = LearningExerciseKey(baseline.ExerciseId);
+            string? json;
+            using (var read = connection.CreateCommand())
+            {
+                read.Transaction = transaction;
+                read.CommandText = "SELECT value FROM workspace_values WHERE key=$key;";
+                read.Parameters.AddWithValue("$key", key);
+                json = read.ExecuteScalar() as string;
+            }
+            if (json is null)
+            {
+                transaction.Commit();
+                return new LearningExerciseEditStoreResult(LearningExerciseOperationStatus.NotFound, null);
+            }
+            var current = RestoreExercise(key, json);
+            if (!string.Equals(current.LessonId, baseline.LessonId, StringComparison.Ordinal))
+            {
+                transaction.Commit();
+                return new LearningExerciseEditStoreResult(LearningExerciseOperationStatus.LessonMismatch, null);
+            }
+            using (var parent = connection.CreateCommand())
+            {
+                parent.Transaction = transaction;
+                parent.CommandText = "SELECT value FROM workspace_values WHERE key=$key;";
+                parent.Parameters.AddWithValue("$key", LearningLessonKey(current.LessonId));
+                var parentJson = parent.ExecuteScalar() as string;
+                if (parentJson is null)
+                {
+                    transaction.Commit();
+                    return new LearningExerciseEditStoreResult(LearningExerciseOperationStatus.LessonNotFound, null);
+                }
+                _ = RestoreLesson(LearningLessonKey(current.LessonId), parentJson);
+            }
+            if (!string.Equals(current.Prompt, baseline.Prompt, StringComparison.Ordinal) ||
+                !string.Equals(current.SolutionHint, baseline.SolutionHint, StringComparison.Ordinal))
+            {
+                transaction.Commit();
+                return new LearningExerciseEditStoreResult(LearningExerciseOperationStatus.Stale, null);
+            }
+            var updated = current.WithEditableText(normalizedPrompt!, normalizedHint);
+            var record = ParseExerciseObjectForEdit(json);
+            record[nameof(WorkspaceLearningExercise.Prompt)] = updated.Prompt;
+            record[nameof(WorkspaceLearningExercise.SolutionHint)] = updated.SolutionHint;
+            var updatedJson = record.ToJsonString();
+            _ = RestoreExercise(key, updatedJson);
+            cancellationToken.ThrowIfCancellationRequested();
+            using (var write = connection.CreateCommand())
+            {
+                write.Transaction = transaction;
+                write.CommandText = "UPDATE workspace_values SET value=$value WHERE key=$key;";
+                write.Parameters.AddWithValue("$key", key);
+                write.Parameters.AddWithValue("$value", updatedJson);
+                if (write.ExecuteNonQuery() != 1)
+                {
+                    transaction.Commit();
+                    return new LearningExerciseEditStoreResult(LearningExerciseOperationStatus.NotFound, null);
+                }
+            }
+            cancellationToken.ThrowIfCancellationRequested();
+            transaction.Commit();
+            return new LearningExerciseEditStoreResult(LearningExerciseOperationStatus.Completed, updated);
+        }
+        catch { transaction.Rollback(); throw; }
+    }, cancellationToken);
+
+    private static JsonObject ParseExerciseObjectForEdit(string json)
+    {
+        try
+        {
+            var record = JsonNode.Parse(json) as JsonObject ??
+                throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält eine ungültige Übung.");
+            // JsonObject parses lazily; Count materializes its dictionary and detects duplicate member names here.
+            _ = record.Count;
+            return record;
+        }
+        catch (ArgumentException)
+        {
+            // JsonObject rejects duplicate property names. Do not expose the stored property name or JSON text.
+            throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält eine ungültige Übung.");
+        }
+        catch (JsonException)
+        {
+            throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält eine ungültige Übung.");
+        }
+    }
+
+    private static int CountExercisesForLesson(SqliteConnection connection, SqliteTransaction transaction,
+        string lessonId, CancellationToken cancellationToken)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT key,value FROM workspace_values WHERE substr(key,1,length($prefix))=$prefix ORDER BY key;";
+        command.Parameters.AddWithValue("$prefix", LearningExerciseKeyPrefix);
+        using var reader = command.ExecuteReader();
+        var count = 0;
+        while (reader.Read())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var exercise = RestoreExercise(reader.GetString(0), reader.GetString(1));
+            if (string.Equals(exercise.LessonId, lessonId, StringComparison.Ordinal)) count++;
+        }
+        return count;
+    }
+
+    private static string LearningExerciseKey(string exerciseId) => LearningExerciseKeyPrefix + exerciseId;
+
+    private static WorkspaceLearningExercise RestoreExercise(string key, string json)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object ||
+                !root.TryGetProperty(nameof(StoredLearningExercise.Id), out var idElement) ||
+                idElement.ValueKind != JsonValueKind.String ||
+                !root.TryGetProperty(nameof(StoredLearningExercise.LessonId), out var lessonIdElement) ||
+                lessonIdElement.ValueKind != JsonValueKind.String ||
+                !root.TryGetProperty(nameof(StoredLearningExercise.Prompt), out var promptElement) ||
+                promptElement.ValueKind != JsonValueKind.String ||
+                !root.TryGetProperty(nameof(StoredLearningExercise.CreatedAtUtcTicks), out var ticksElement) ||
+                ticksElement.ValueKind != JsonValueKind.Number || !ticksElement.TryGetInt64(out _) ||
+                root.TryGetProperty(nameof(StoredLearningExercise.SolutionHint), out var hintElement) &&
+                hintElement.ValueKind is not (JsonValueKind.String or JsonValueKind.Null))
+                throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält eine ungültige Übung.");
+            var stored = JsonSerializer.Deserialize<StoredLearningExercise>(json);
+            if (stored is null || !string.Equals(key, LearningExerciseKey(stored.Id ?? ""), StringComparison.Ordinal) ||
+                !WorkspaceLearningExercise.TryCreateStored(stored.Id ?? "", stored.LessonId ?? "", stored.Prompt ?? "",
+                    stored.SolutionHint, stored.CreatedAtUtcTicks, out var exercise))
+                throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält eine ungültige Übung.");
+            return exercise!;
+        }
+        catch (JsonException exception)
+        {
+            throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält eine ungültige Übung.", exception);
+        }
+    }
+
+    private sealed class StoredLearningExercise
+    {
+        public string? Id { get; set; }
+        public string? LessonId { get; set; }
+        public string? Prompt { get; set; }
+        public string? SolutionHint { get; set; }
+        public long CreatedAtUtcTicks { get; set; }
+
+        internal static StoredLearningExercise From(WorkspaceLearningExercise exercise) => new()
+        {
+            Id = exercise.Id,
+            LessonId = exercise.LessonId,
+            Prompt = exercise.Prompt,
+            SolutionHint = exercise.SolutionHint,
+            CreatedAtUtcTicks = exercise.CreatedAtUtc.UtcTicks
+        };
+    }
+
+    internal Task CreateLessonAsync(WorkspaceLearningLesson lesson, CancellationToken cancellationToken) => Task.Run(() =>
+    {
+        ArgumentNullException.ThrowIfNull(lesson);
+        if (!WorkspaceLearningLesson.TryCreateStored(lesson.Id, lesson.PathId, lesson.Title, lesson.Text,
+                lesson.CreatedAtUtc.UtcTicks, out _))
+            throw new ArgumentException("Ungültige Lektion.", nameof(lesson));
+        cancellationToken.ThrowIfCancellationRequested();
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        try
+        {
+            using (var parent = connection.CreateCommand())
+            {
+                parent.Transaction = transaction;
+                parent.CommandText = "SELECT 1 FROM learning_paths WHERE path_id=$path LIMIT 1;";
+                parent.Parameters.AddWithValue("$path", lesson.PathId);
+                if (parent.ExecuteScalar() is null)
+                    throw new LearningPathNotFoundException();
+            }
+            using var command = connection.CreateCommand(); command.Transaction = transaction;
+            command.CommandText = "INSERT INTO workspace_values(key,value) VALUES($key,$value);";
+            command.Parameters.AddWithValue("$key", LearningLessonKey(lesson.Id));
+            command.Parameters.AddWithValue("$value", JsonSerializer.Serialize(StoredLearningLesson.From(lesson)));
+            command.ExecuteNonQuery();
+            cancellationToken.ThrowIfCancellationRequested();
+            transaction.Commit();
+        }
+        catch { transaction.Rollback(); throw; }
+    }, cancellationToken);
+
+    internal Task<WorkspaceLearningLesson?> UpdateLessonTitleAsync(string pathId, string lessonId, string title,
+        CancellationToken cancellationToken) => Task.Run(() =>
+    {
+        if (!Guid.TryParseExact(pathId, "N", out var parsedPathId) ||
+            !string.Equals(parsedPathId.ToString("N"), pathId, StringComparison.Ordinal))
+            throw new ArgumentException("Ungültige Lernpfad-ID.", nameof(pathId));
+        if (!Guid.TryParseExact(lessonId, "N", out var parsedLessonId) ||
+            !string.Equals(parsedLessonId.ToString("N"), lessonId, StringComparison.Ordinal))
+            throw new ArgumentException("Ungültige Lektion-ID.", nameof(lessonId));
+        cancellationToken.ThrowIfCancellationRequested();
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        try
+        {
+            using (var parent = connection.CreateCommand())
+            {
+                parent.Transaction = transaction;
+                parent.CommandText = "SELECT 1 FROM learning_paths WHERE path_id=$path LIMIT 1;";
+                parent.Parameters.AddWithValue("$path", pathId);
+                if (parent.ExecuteScalar() is null) throw new LearningPathNotFoundException();
+            }
+            var key = LearningLessonKey(lessonId);
+            WorkspaceLearningLesson current;
+            using (var read = connection.CreateCommand())
+            {
+                read.Transaction = transaction;
+                read.CommandText = "SELECT value FROM workspace_values WHERE key=$key;";
+                read.Parameters.AddWithValue("$key", key);
+                var json = read.ExecuteScalar() as string;
+                if (json is null) { transaction.Commit(); return null; }
+                current = RestoreLesson(key, json);
+                if (!string.Equals(current.PathId, pathId, StringComparison.Ordinal))
+                { transaction.Commit(); return null; }
+            }
+            var renamed = current.WithTitle(title);
+            using var update = connection.CreateCommand(); update.Transaction = transaction;
+            update.CommandText = "UPDATE workspace_values SET value=$value WHERE key=$key;";
+            update.Parameters.AddWithValue("$key", key);
+            update.Parameters.AddWithValue("$value", JsonSerializer.Serialize(StoredLearningLesson.From(renamed)));
+            var updated = update.ExecuteNonQuery() == 1;
+            cancellationToken.ThrowIfCancellationRequested();
+            transaction.Commit();
+            return updated ? renamed : null;
+        }
+        catch { transaction.Rollback(); throw; }
+    }, cancellationToken);
+
+    internal Task<WorkspaceLearningLesson?> UpdateLessonTextAsync(string pathId, string lessonId, string? text,
+        CancellationToken cancellationToken) => Task.Run(() =>
+    {
+        if (!Guid.TryParseExact(pathId, "N", out var parsedPathId) ||
+            !string.Equals(parsedPathId.ToString("N"), pathId, StringComparison.Ordinal))
+            throw new ArgumentException("Ungültige Lernpfad-ID.", nameof(pathId));
+        if (!Guid.TryParseExact(lessonId, "N", out var parsedLessonId) ||
+            !string.Equals(parsedLessonId.ToString("N"), lessonId, StringComparison.Ordinal))
+            throw new ArgumentException("Ungültige Lektion-ID.", nameof(lessonId));
+        cancellationToken.ThrowIfCancellationRequested();
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        try
+        {
+            using (var parent = connection.CreateCommand())
+            {
+                parent.Transaction = transaction;
+                parent.CommandText = "SELECT 1 FROM learning_paths WHERE path_id=$path LIMIT 1;";
+                parent.Parameters.AddWithValue("$path", pathId);
+                if (parent.ExecuteScalar() is null) throw new LearningPathNotFoundException();
+            }
+            var key = LearningLessonKey(lessonId);
+            WorkspaceLearningLesson current;
+            using (var read = connection.CreateCommand())
+            {
+                read.Transaction = transaction;
+                read.CommandText = "SELECT value FROM workspace_values WHERE key=$key;";
+                read.Parameters.AddWithValue("$key", key);
+                var json = read.ExecuteScalar() as string;
+                if (json is null) { transaction.Commit(); return null; }
+                current = RestoreLesson(key, json);
+                if (!string.Equals(current.PathId, pathId, StringComparison.Ordinal))
+                { transaction.Commit(); return null; }
+            }
+            var updatedLesson = current.WithText(text);
+            using var update = connection.CreateCommand(); update.Transaction = transaction;
+            update.CommandText = "UPDATE workspace_values SET value=$value WHERE key=$key;";
+            update.Parameters.AddWithValue("$key", key);
+            update.Parameters.AddWithValue("$value", JsonSerializer.Serialize(StoredLearningLesson.From(updatedLesson)));
+            var updated = update.ExecuteNonQuery() == 1;
+            cancellationToken.ThrowIfCancellationRequested();
+            transaction.Commit();
+            return updated ? updatedLesson : null;
+        }
+        catch { transaction.Rollback(); throw; }
+    }, cancellationToken);
+
+    internal Task<WorkspaceLearningLesson?> UpdateLessonCompletionAsync(string pathId, string lessonId,
+        bool isCompleted, CancellationToken cancellationToken) => Task.Run(() =>
+    {
+        if (!Guid.TryParseExact(pathId, "N", out var parsedPathId) ||
+            !string.Equals(parsedPathId.ToString("N"), pathId, StringComparison.Ordinal))
+            throw new ArgumentException("Ungültige Lernpfad-ID.", nameof(pathId));
+        if (!Guid.TryParseExact(lessonId, "N", out var parsedLessonId) ||
+            !string.Equals(parsedLessonId.ToString("N"), lessonId, StringComparison.Ordinal))
+            throw new ArgumentException("Ungültige Lektion-ID.", nameof(lessonId));
+        cancellationToken.ThrowIfCancellationRequested();
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        try
+        {
+            using (var parent = connection.CreateCommand())
+            {
+                parent.Transaction = transaction;
+                parent.CommandText = "SELECT 1 FROM learning_paths WHERE path_id=$path LIMIT 1;";
+                parent.Parameters.AddWithValue("$path", pathId);
+                if (parent.ExecuteScalar() is null) throw new LearningPathNotFoundException();
+            }
+
+            var key = LearningLessonKey(lessonId);
+            using var read = connection.CreateCommand();
+            read.Transaction = transaction;
+            read.CommandText = "SELECT value FROM workspace_values WHERE key=$key;";
+            read.Parameters.AddWithValue("$key", key);
+            var json = read.ExecuteScalar() as string;
+            if (json is null) { transaction.Commit(); return null; }
+            var current = RestoreLesson(key, json);
+            if (!string.Equals(current.PathId, pathId, StringComparison.Ordinal))
+            { transaction.Commit(); return null; }
+
+            var root = JsonNode.Parse(json) as JsonObject
+                ?? throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält eine ungültige Lektion.");
+            root[nameof(WorkspaceLearningLesson.IsCompleted)] = isCompleted;
+            using var update = connection.CreateCommand();
+            update.Transaction = transaction;
+            update.CommandText = "UPDATE workspace_values SET value=$value WHERE key=$key;";
+            update.Parameters.AddWithValue("$key", key);
+            update.Parameters.AddWithValue("$value", root.ToJsonString());
+            var updated = update.ExecuteNonQuery() == 1;
+            cancellationToken.ThrowIfCancellationRequested();
+            transaction.Commit();
+            return updated ? current.WithCompletion(isCompleted) : null;
+        }
+        catch { transaction.Rollback(); throw; }
+    }, cancellationToken);
+
+    internal WorkspaceLearningLesson? GetLesson(string lessonId, CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParseExact(lessonId, "N", out var parsed) ||
+            !string.Equals(parsed.ToString("N"), lessonId, StringComparison.Ordinal))
+            throw new ArgumentException("Ungültige Lektion-ID.", nameof(lessonId));
+        cancellationToken.ThrowIfCancellationRequested();
+        using var connection = database.Open(); using var command = connection.CreateCommand();
+        var key = LearningLessonKey(lessonId);
+        command.CommandText = "SELECT value FROM workspace_values WHERE key=$key;";
+        command.Parameters.AddWithValue("$key", key);
+        var json = command.ExecuteScalar() as string;
+        return json is null ? null : RestoreLesson(key, json);
+    }
+
+    internal IReadOnlyList<WorkspaceLearningLesson> ListLessons(string pathId, CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParseExact(pathId, "N", out var parsed) ||
+            !string.Equals(parsed.ToString("N"), pathId, StringComparison.Ordinal))
+            throw new ArgumentException("Ungültige Lernpfad-ID.", nameof(pathId));
+        cancellationToken.ThrowIfCancellationRequested();
+        using var connection = database.Open(); using var command = connection.CreateCommand();
+        using (var parent = connection.CreateCommand())
+        {
+            parent.CommandText = "SELECT 1 FROM learning_paths WHERE path_id=$path LIMIT 1;";
+            parent.Parameters.AddWithValue("$path", pathId);
+            if (parent.ExecuteScalar() is null) throw new LearningPathNotFoundException();
+        }
+        var prefix = LearningLessonKeyPrefix;
+        command.CommandText = "SELECT key,value FROM workspace_values WHERE substr(key,1,length($prefix))=$prefix ORDER BY key;";
+        command.Parameters.AddWithValue("$prefix", prefix);
+        using var reader = command.ExecuteReader();
+        var lessons = new List<WorkspaceLearningLesson>();
+        while (reader.Read())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            // Validate all namespaced values before filtering so a corrupt lesson cannot masquerade as an empty list.
+            var lesson = RestoreLesson(reader.GetString(0), reader.GetString(1));
+            if (string.Equals(lesson.PathId, pathId, StringComparison.Ordinal)) lessons.Add(lesson);
+        }
+        return lessons.OrderBy(lesson => lesson.CreatedAtUtc.UtcTicks)
+            .ThenBy(lesson => lesson.Id, StringComparer.Ordinal).ToArray();
+    }
+
+    private static string LearningLessonKey(string lessonId) => LearningLessonKeyPrefix + lessonId;
+
+    private static WorkspaceLearningLesson RestoreLesson(string key, string json)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object ||
+                !root.TryGetProperty(nameof(StoredLearningLesson.Id), out var idElement) ||
+                idElement.ValueKind != JsonValueKind.String ||
+                !root.TryGetProperty(nameof(StoredLearningLesson.PathId), out var pathIdElement) ||
+                pathIdElement.ValueKind != JsonValueKind.String ||
+                !root.TryGetProperty(nameof(StoredLearningLesson.Title), out var titleElement) ||
+                titleElement.ValueKind != JsonValueKind.String ||
+                !root.TryGetProperty(nameof(StoredLearningLesson.CreatedAtUtcTicks), out var ticksElement) ||
+                ticksElement.ValueKind != JsonValueKind.Number || !ticksElement.TryGetInt64(out _) ||
+                root.TryGetProperty(nameof(StoredLearningLesson.Text), out var textElement) &&
+                textElement.ValueKind is not (JsonValueKind.String or JsonValueKind.Null) ||
+                root.TryGetProperty(nameof(WorkspaceLearningLesson.IsCompleted), out var completedElement) &&
+                completedElement.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält eine ungültige Lektion.");
+            var stored = JsonSerializer.Deserialize<StoredLearningLesson>(json);
+            if (stored is null || !string.Equals(key, LearningLessonKey(stored.Id ?? ""), StringComparison.Ordinal) ||
+                !WorkspaceLearningLesson.TryCreateStored(stored.Id ?? "", stored.PathId ?? "", stored.Title ?? "",
+                    stored.Text, stored.CreatedAtUtcTicks, out var lesson,
+                    root.TryGetProperty(nameof(WorkspaceLearningLesson.IsCompleted), out var isCompletedElement) &&
+                    isCompletedElement.GetBoolean()))
+                throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält eine ungültige Lektion.");
+            return lesson!;
+        }
+        catch (JsonException exception)
+        {
+            throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält eine ungültige Lektion.", exception);
+        }
+    }
+
+    private sealed class StoredLearningLesson
+    {
+        public string? Id { get; set; }
+        public string? PathId { get; set; }
+        public string? Title { get; set; }
+        public string? Text { get; set; }
+        public bool IsCompleted { get; set; }
+        public long CreatedAtUtcTicks { get; set; }
+
+        internal static StoredLearningLesson From(WorkspaceLearningLesson lesson) => new()
+        {
+            Id = lesson.Id, PathId = lesson.PathId, Title = lesson.Title, Text = lesson.Text,
+            IsCompleted = lesson.IsCompleted,
+            CreatedAtUtcTicks = lesson.CreatedAtUtc.UtcTicks
+        };
+    }
+
+    internal Task CreateResearchExperimentAsync(ResearchExperiment experiment, CancellationToken cancellationToken) => Task.Run(() =>
+    {
+        ArgumentNullException.ThrowIfNull(experiment);
+        if (!ResearchExperiment.TryRestore(experiment.Id, experiment.Kind, experiment.Question, experiment.Setup,
+                experiment.SoftwareVersion, experiment.DataVersion, experiment.ReproductionSteps,
+                experiment.SourceReferences, experiment.Measures, out _))
+            throw new ArgumentException("Ungültiges Forschungsexperiment.", nameof(experiment));
+
+        cancellationToken.ThrowIfCancellationRequested();
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        try
+        {
+            using var command = connection.CreateCommand(); command.Transaction = transaction;
+            command.CommandText = "INSERT INTO workspace_values(key,value) VALUES($key,$value);";
+            command.Parameters.AddWithValue("$key", ResearchExperimentKeyPrefix + experiment.Id);
+            command.Parameters.AddWithValue("$value", JsonSerializer.Serialize(StoredResearchExperiment.From(experiment), ResearchJsonOptions));
+            command.ExecuteNonQuery();
+            cancellationToken.ThrowIfCancellationRequested();
+            transaction.Commit();
+        }
+        catch { transaction.Rollback(); throw; }
+    }, cancellationToken);
+
+    internal ResearchExperiment? GetResearchExperiment(string experimentId, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        using var connection = database.Open(); using var command = connection.CreateCommand();
+        command.CommandText = "SELECT value FROM workspace_values WHERE key=$key;";
+        command.Parameters.AddWithValue("$key", ResearchExperimentKeyPrefix + experimentId);
+        var json = command.ExecuteScalar() as string;
+        return json is null ? null : RestoreResearchExperiment(experimentId, json);
+    }
+
+    internal Task<ResearchExperiment?> UpdateResearchExperimentQuestionAsync(string experimentId, string question,
+        CancellationToken cancellationToken) =>
+        UpdateExperimentAsync(experimentId, record => record[nameof(ResearchExperiment.Question)] = question, cancellationToken);
+
+    internal Task<ResearchExperiment?> UpdateResearchExperimentRawObservationsAsync(string experimentId,
+        string expectedRawObservations, string rawObservations,
+        CancellationToken cancellationToken)
+    {
+        if (expectedRawObservations is null || rawObservations is null ||
+            rawObservations.Length > ResearchExperiment.MaximumRawObservationsLength)
+            throw new ArgumentException("Ungültige Rohbeobachtungen.", nameof(rawObservations));
+        return Task.Run(() =>
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            using var connection = database.Open();
+            using var transaction = connection.BeginTransaction(deferred: false);
+            try
+            {
+                var key = ResearchExperimentKeyPrefix + experimentId;
+                string? json;
+                using (var read = connection.CreateCommand())
+                {
+                    read.Transaction = transaction;
+                    read.CommandText = "SELECT value FROM workspace_values WHERE key=$key;";
+                    read.Parameters.AddWithValue("$key", key);
+                    json = read.ExecuteScalar() as string;
+                }
+                if (json is null) { transaction.Commit(); return null; }
+                var original = RestoreResearchExperiment(experimentId, json);
+                if (!string.Equals(original.RawObservations, expectedRawObservations, StringComparison.Ordinal))
+                { transaction.Commit(); return null; }
+                var record = JsonNode.Parse(json) as JsonObject ??
+                    throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält ein ungültiges Forschungsexperiment.");
+                if (rawObservations.Length == 0)
+                    record.Remove(nameof(ResearchExperiment.RawObservations));
+                else
+                    record[nameof(ResearchExperiment.RawObservations)] = rawObservations;
+                var updatedJson = record.ToJsonString(ResearchJsonOptions);
+                var updated = RestoreResearchExperiment(experimentId, updatedJson);
+                cancellationToken.ThrowIfCancellationRequested();
+                using (var write = connection.CreateCommand())
+                {
+                    write.Transaction = transaction;
+                    write.CommandText = "UPDATE workspace_values SET value=$value WHERE key=$key;";
+                    write.Parameters.AddWithValue("$key", key);
+                    write.Parameters.AddWithValue("$value", updatedJson);
+                    if (write.ExecuteNonQuery() != 1) { transaction.Commit(); return null; }
+                }
+                cancellationToken.ThrowIfCancellationRequested();
+                transaction.Commit();
+                return updated;
+            }
+            catch { transaction.Rollback(); throw; }
+        }, cancellationToken);
+    }
+
+    internal Task<ResearchExperiment?> UpdateResearchExperimentSetupAsync(string experimentId, string setup,
+        CancellationToken cancellationToken) =>
+        UpdateExperimentAsync(experimentId, record => record[nameof(ResearchExperiment.Setup)] = setup, cancellationToken);
+
+    internal Task<ResearchExperiment?> UpdateResearchExperimentVersionsAsync(string experimentId,
+        string softwareVersion, string dataVersion, CancellationToken cancellationToken) =>
+        UpdateExperimentAsync(experimentId, record =>
+        {
+            record[nameof(ResearchExperiment.SoftwareVersion)] = softwareVersion;
+            record[nameof(ResearchExperiment.DataVersion)] = dataVersion;
+        }, cancellationToken);
+
+    internal Task<ResearchExperiment?> UpdateResearchExperimentReproductionStepsAsync(string experimentId,
+        IReadOnlyList<string> reproductionSteps, CancellationToken cancellationToken) =>
+        UpdateExperimentAsync(experimentId, record =>
+            record[nameof(ResearchExperiment.ReproductionSteps)] = JsonSerializer.SerializeToNode(reproductionSteps, ResearchJsonOptions),
+            cancellationToken);
+
+    internal Task<ResearchExperiment?> UpdateResearchExperimentSourceReferencesAsync(string experimentId,
+        IReadOnlyList<string> sourceReferences, CancellationToken cancellationToken)
+    {
+        if (sourceReferences is null || sourceReferences.Count == 0 || sourceReferences.Any(string.IsNullOrWhiteSpace))
+            throw new ArgumentException("Ungültige Quellenhinweise.", nameof(sourceReferences));
+        return UpdateExperimentAsync(experimentId, record =>
+            record[nameof(ResearchExperiment.SourceReferences)] = JsonSerializer.SerializeToNode(sourceReferences, ResearchJsonOptions),
+            cancellationToken);
+    }
+
+    internal Task<ResearchExperiment?> UpdateResearchExperimentMeasureAsync(string experimentId, int measureIndex,
+        IReadOnlyList<ResearchExperimentMeasure> expectedMeasures, ResearchExperimentMeasure measure,
+        CancellationToken cancellationToken) => Task.Run(() =>
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        try
+        {
+            var key = ResearchExperimentKeyPrefix + experimentId;
+            string? json;
+            using (var read = connection.CreateCommand())
+            {
+                read.Transaction = transaction;
+                read.CommandText = "SELECT value FROM workspace_values WHERE key=$key;";
+                read.Parameters.AddWithValue("$key", key);
+                json = read.ExecuteScalar() as string;
+            }
+            if (json is null) { transaction.Commit(); return null; }
+            var original = RestoreResearchExperiment(experimentId, json);
+            var record = JsonNode.Parse(json) as JsonObject ??
+                throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält ein ungültiges Forschungsexperiment.");
+            if (record[nameof(ResearchExperiment.Measures)] is not JsonArray measures || measureIndex < 0 ||
+                measureIndex >= measures.Count || measures.Count != expectedMeasures.Count)
+            { transaction.Commit(); return null; }
+            if (!original.Measures.SequenceEqual(expectedMeasures)) { transaction.Commit(); return null; }
+            if (measures[measureIndex] is not JsonObject measureObject)
+                throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält eine ungültige Messgröße.");
+            measureObject[nameof(ResearchExperimentMeasure.Name)] = measure.Name;
+            measureObject[nameof(ResearchExperimentMeasure.Value)] = measure.Value;
+            measureObject[nameof(ResearchExperimentMeasure.Unit)] = measure.Unit is null ? null : JsonValue.Create(measure.Unit);
+            var updatedJson = record.ToJsonString(ResearchJsonOptions);
+            var updated = RestoreResearchExperiment(experimentId, updatedJson);
+            cancellationToken.ThrowIfCancellationRequested();
+            using (var write = connection.CreateCommand())
+            {
+                write.Transaction = transaction;
+                write.CommandText = "UPDATE workspace_values SET value=$value WHERE key=$key;";
+                write.Parameters.AddWithValue("$key", key);
+                write.Parameters.AddWithValue("$value", updatedJson);
+                if (write.ExecuteNonQuery() != 1) { transaction.Commit(); return null; }
+            }
+            cancellationToken.ThrowIfCancellationRequested();
+            transaction.Commit();
+            return updated;
+        }
+        catch { transaction.Rollback(); throw; }
+    }, cancellationToken);
+
+    internal Task<ResearchExperiment?> AppendResearchExperimentMeasureAsync(string experimentId,
+        IReadOnlyList<ResearchExperimentMeasure> expectedMeasures, ResearchExperimentMeasure measure,
+        CancellationToken cancellationToken)
+    {
+        var expectedSnapshot = expectedMeasures?.ToArray();
+        var measureSnapshot = measure is null ? null : new ResearchExperimentMeasure(measure.Name, measure.Value, measure.Unit);
+        return Task.Run(() =>
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (string.IsNullOrWhiteSpace(experimentId) || expectedSnapshot is null || measureSnapshot is null ||
+                expectedSnapshot.Any(item => item is null || string.IsNullOrWhiteSpace(item.Name) || string.IsNullOrWhiteSpace(item.Value) ||
+                    item.Unit is not null && string.IsNullOrWhiteSpace(item.Unit)) ||
+                string.IsNullOrWhiteSpace(measureSnapshot.Name) || string.IsNullOrWhiteSpace(measureSnapshot.Value) ||
+                measureSnapshot.Unit is not null && string.IsNullOrWhiteSpace(measureSnapshot.Unit))
+                throw new ArgumentException("Ungültige Messgrößen.");
+            using var connection = database.Open();
+            using var transaction = connection.BeginTransaction(deferred: false);
+            try
+            {
+                var key = ResearchExperimentKeyPrefix + experimentId;
+                string? json;
+                using (var read = connection.CreateCommand())
+                {
+                    read.Transaction = transaction;
+                    read.CommandText = "SELECT value FROM workspace_values WHERE key=$key;";
+                    read.Parameters.AddWithValue("$key", key);
+                    json = read.ExecuteScalar() as string;
+                }
+                if (json is null) { transaction.Commit(); return null; }
+                var original = RestoreResearchExperiment(experimentId, json);
+                var record = JsonNode.Parse(json) as JsonObject ??
+                    throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält ein ungültiges Forschungsexperiment.");
+                if (record[nameof(ResearchExperiment.Measures)] is not JsonArray measures ||
+                    !original.Measures.SequenceEqual(expectedSnapshot))
+                { transaction.Commit(); return null; }
+                measures.Add(JsonSerializer.SerializeToNode(measureSnapshot, ResearchJsonOptions));
+                var updatedJson = record.ToJsonString(ResearchJsonOptions);
+                var updated = RestoreResearchExperiment(experimentId, updatedJson);
+                cancellationToken.ThrowIfCancellationRequested();
+                using (var write = connection.CreateCommand())
+                {
+                    write.Transaction = transaction;
+                    write.CommandText = "UPDATE workspace_values SET value=$value WHERE key=$key;";
+                    write.Parameters.AddWithValue("$key", key);
+                    write.Parameters.AddWithValue("$value", updatedJson);
+                    if (write.ExecuteNonQuery() != 1) { transaction.Commit(); return null; }
+                }
+                cancellationToken.ThrowIfCancellationRequested();
+                transaction.Commit();
+                return updated;
+            }
+            catch { transaction.Rollback(); throw; }
+        }, cancellationToken);
+    }
+
+    private Task<ResearchExperiment?> UpdateExperimentAsync(string experimentId, Action<JsonObject> edit,
+        CancellationToken cancellationToken) => Task.Run(() =>
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        try
+        {
+            var key = ResearchExperimentKeyPrefix + experimentId;
+            string? json;
+            using (var read = connection.CreateCommand())
+            {
+                read.Transaction = transaction;
+                read.CommandText = "SELECT value FROM workspace_values WHERE key=$key;";
+                read.Parameters.AddWithValue("$key", key);
+                json = read.ExecuteScalar() as string;
+            }
+            if (json is null)
+            {
+                transaction.Commit();
+                return null;
+            }
+
+            // Validate the original too, so editing cannot silently repair a corrupt record.
+            _ = RestoreResearchExperiment(experimentId, json);
+            var record = JsonNode.Parse(json) as JsonObject ??
+                throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält ein ungültiges Forschungsexperiment.");
+            edit(record);
+            var updatedJson = record.ToJsonString(ResearchJsonOptions);
+            ResearchExperiment updated;
+            try { updated = RestoreResearchExperiment(experimentId, updatedJson); }
+            catch (WorkspaceDatabaseException exception)
+            {
+                throw new ArgumentException("Ungültige Experimentänderung.", nameof(edit), exception);
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            using (var write = connection.CreateCommand())
+            {
+                write.Transaction = transaction;
+                write.CommandText = "UPDATE workspace_values SET value=$value WHERE key=$key;";
+                write.Parameters.AddWithValue("$key", key);
+                write.Parameters.AddWithValue("$value", updatedJson);
+                if (write.ExecuteNonQuery() != 1)
+                    throw new WorkspaceDatabaseException("Das Forschungsexperiment wurde während der Aktualisierung entfernt.");
+            }
+            cancellationToken.ThrowIfCancellationRequested();
+            transaction.Commit();
+            return updated;
+        }
+        catch { transaction.Rollback(); throw; }
+    }, cancellationToken);
+
+    internal IReadOnlyList<ResearchExperiment> ListResearchExperiments(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        using var connection = database.Open(); using var command = connection.CreateCommand();
+        command.CommandText = "SELECT key,value FROM workspace_values WHERE substr(key,1,length($prefix))=$prefix ORDER BY key;";
+        command.Parameters.AddWithValue("$prefix", ResearchExperimentKeyPrefix);
+        using var reader = command.ExecuteReader();
+        var experiments = new List<ResearchExperiment>();
+        while (reader.Read())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var key = reader.GetString(0);
+            var id = key[ResearchExperimentKeyPrefix.Length..];
+            experiments.Add(RestoreResearchExperiment(id, reader.GetString(1)));
+        }
+        return experiments;
+    }
+
+    private static ResearchExperiment RestoreResearchExperiment(string expectedId, string json)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            if (document.RootElement.ValueKind != JsonValueKind.Object ||
+                !document.RootElement.TryGetProperty(nameof(ResearchExperiment.Kind), out var kindElement) ||
+                kindElement.ValueKind != JsonValueKind.Number || !kindElement.TryGetInt32(out var kindValue) ||
+                !Enum.IsDefined((ResearchExperimentKind)kindValue))
+                throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält ein ungültiges Forschungsexperiment.");
+
+            var rawObservations = string.Empty;
+            if (document.RootElement.TryGetProperty(nameof(ResearchExperiment.RawObservations), out var observationsElement))
+            {
+                if (observationsElement.ValueKind != JsonValueKind.String)
+                    throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält ungültige Rohbeobachtungen.");
+                rawObservations = observationsElement.GetString()!;
+            }
+
+            var stored = JsonSerializer.Deserialize<StoredResearchExperiment>(json, ResearchJsonOptions);
+            if (stored is null || !string.Equals(stored.Id, expectedId, StringComparison.Ordinal) ||
+                !ResearchExperiment.TryRestore(stored.Id, stored.Kind, stored.Question, stored.Setup,
+                    stored.SoftwareVersion, stored.DataVersion, stored.ReproductionSteps,
+                    stored.SourceReferences, stored.Measures, rawObservations, out var experiment))
+                throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält ein ungültiges Forschungsexperiment.");
+            return experiment!;
+        }
+        catch (JsonException exception)
+        {
+            throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält ein ungültiges Forschungsexperiment.", exception);
+        }
+    }
+
+    private sealed class StoredResearchExperiment
+    {
+        public StoredResearchExperiment() { }
+
+        public string? Id { get; set; }
+        public ResearchExperimentKind Kind { get; set; }
+        public string? Question { get; set; }
+        public string? Setup { get; set; }
+        public string? SoftwareVersion { get; set; }
+        public string? DataVersion { get; set; }
+        public string[]? ReproductionSteps { get; set; }
+        public string[]? SourceReferences { get; set; }
+        public ResearchExperimentMeasure[]? Measures { get; set; }
+
+        internal static StoredResearchExperiment From(ResearchExperiment experiment) => new()
+        {
+            Id = experiment.Id, Kind = experiment.Kind, Question = experiment.Question, Setup = experiment.Setup,
+            SoftwareVersion = experiment.SoftwareVersion, DataVersion = experiment.DataVersion,
+            ReproductionSteps = experiment.ReproductionSteps.ToArray(),
+            SourceReferences = experiment.SourceReferences.ToArray(), Measures = experiment.Measures.ToArray()
+        };
+    }
+
     internal Task<BookmarkSaveStatus> SaveBookmarkAsync(BookmarkReference reference, WorkspaceId workspaceId,
         CancellationToken cancellationToken) => Task.Run(() =>
     {
@@ -129,6 +1162,28 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
             command.ExecuteNonQuery();
             cancellationToken.ThrowIfCancellationRequested();
             transaction.Commit();
+        }
+        catch { transaction.Rollback(); throw; }
+    }, cancellationToken);
+
+    internal Task<bool> UpdateLearningPathAsync(WorkspaceLearningPath path, CancellationToken cancellationToken) => Task.Run(() =>
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        if (!WorkspaceLearningPath.TryCreateStored(path.Id, path.Name, path.CreatedAtUtc.UtcTicks, out _))
+            throw new ArgumentException("Ungültiger Lernpfad.", nameof(path));
+        cancellationToken.ThrowIfCancellationRequested();
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        try
+        {
+            using var command = connection.CreateCommand(); command.Transaction = transaction;
+            command.CommandText = "UPDATE learning_paths SET name=$name WHERE path_id=$id;";
+            command.Parameters.AddWithValue("$id", path.Id);
+            command.Parameters.AddWithValue("$name", path.Name);
+            var updated = command.ExecuteNonQuery() == 1;
+            cancellationToken.ThrowIfCancellationRequested();
+            transaction.Commit();
+            return updated;
         }
         catch { transaction.Rollback(); throw; }
     }, cancellationToken);
