@@ -21,7 +21,140 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
 {
     private const string ResearchExperimentKeyPrefix = "research.experiment.v1:";
     private const string LearningLessonKeyPrefix = "learning.lesson.v1:";
+    private const string LearningExerciseKeyPrefix = "learning.exercise.v1:";
+    private const int MaximumExercisesPerLesson = 200;
     private static readonly JsonSerializerOptions ResearchJsonOptions = new(JsonSerializerDefaults.General);
+
+    internal Task CreateExerciseAsync(WorkspaceLearningExercise exercise, CancellationToken cancellationToken) => Task.Run(() =>
+    {
+        ArgumentNullException.ThrowIfNull(exercise);
+        if (!WorkspaceLearningExercise.TryCreateStored(exercise.Id, exercise.LessonId, exercise.Prompt,
+                exercise.SolutionHint, exercise.CreatedAtUtc.UtcTicks, out _))
+            throw new ArgumentException("Ungültige Übung.", nameof(exercise));
+        cancellationToken.ThrowIfCancellationRequested();
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        try
+        {
+            using (var parent = connection.CreateCommand())
+            {
+                parent.Transaction = transaction;
+                parent.CommandText = "SELECT value FROM workspace_values WHERE key=$key LIMIT 1;";
+                parent.Parameters.AddWithValue("$key", LearningLessonKey(exercise.LessonId));
+                var parentJson = parent.ExecuteScalar() as string;
+                if (parentJson is null) throw new LearningLessonNotFoundException();
+                _ = RestoreLesson(LearningLessonKey(exercise.LessonId), parentJson);
+            }
+            using var command = connection.CreateCommand(); command.Transaction = transaction;
+            command.CommandText = "INSERT INTO workspace_values(key,value) VALUES($key,$value);";
+            command.Parameters.AddWithValue("$key", LearningExerciseKey(exercise.Id));
+            command.Parameters.AddWithValue("$value", JsonSerializer.Serialize(StoredLearningExercise.From(exercise)));
+            command.ExecuteNonQuery();
+            cancellationToken.ThrowIfCancellationRequested();
+            transaction.Commit();
+        }
+        catch { transaction.Rollback(); throw; }
+    }, cancellationToken);
+
+    internal WorkspaceLearningExercise? GetExercise(string exerciseId, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        using var connection = database.Open(); using var command = connection.CreateCommand();
+        command.CommandText = "SELECT value FROM workspace_values WHERE key=$key;";
+        command.Parameters.AddWithValue("$key", LearningExerciseKey(exerciseId));
+        var json = command.ExecuteScalar() as string;
+        if (json is null) return null;
+        var exercise = RestoreExercise(LearningExerciseKey(exerciseId), json);
+        using var parent = connection.CreateCommand();
+        parent.CommandText = "SELECT value FROM workspace_values WHERE key=$key;";
+        parent.Parameters.AddWithValue("$key", LearningLessonKey(exercise.LessonId));
+        var parentJson = parent.ExecuteScalar() as string;
+        if (parentJson is null) throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält eine verwaiste Übung.");
+        _ = RestoreLesson(LearningLessonKey(exercise.LessonId), parentJson);
+        return exercise;
+    }
+
+    internal IReadOnlyList<WorkspaceLearningExercise> ListExercises(string lessonId,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        using var connection = database.Open();
+        using (var parent = connection.CreateCommand())
+        {
+            parent.CommandText = "SELECT value FROM workspace_values WHERE key=$key LIMIT 1;";
+            parent.Parameters.AddWithValue("$key", LearningLessonKey(lessonId));
+            var parentJson = parent.ExecuteScalar() as string;
+            if (parentJson is null) throw new LearningLessonNotFoundException();
+            _ = RestoreLesson(LearningLessonKey(lessonId), parentJson);
+        }
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT key,value FROM workspace_values WHERE substr(key,1,length($prefix))=$prefix AND json_extract(value,'$.LessonId')=$lesson ORDER BY json_extract(value,'$.CreatedAtUtcTicks'),key LIMIT $limit;";
+        command.Parameters.AddWithValue("$prefix", LearningExerciseKeyPrefix);
+        command.Parameters.AddWithValue("$lesson", lessonId);
+        command.Parameters.AddWithValue("$limit", MaximumExercisesPerLesson);
+        using var reader = command.ExecuteReader();
+        var exercises = new List<WorkspaceLearningExercise>();
+        while (reader.Read())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var exercise = RestoreExercise(reader.GetString(0), reader.GetString(1));
+            if (!string.Equals(exercise.LessonId, lessonId, StringComparison.Ordinal))
+                throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält eine ungültige Übungszuordnung.");
+            exercises.Add(exercise);
+        }
+        return exercises;
+    }
+
+    private static string LearningExerciseKey(string exerciseId) => LearningExerciseKeyPrefix + exerciseId;
+
+    private static WorkspaceLearningExercise RestoreExercise(string key, string json)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object ||
+                !root.TryGetProperty(nameof(StoredLearningExercise.Id), out var idElement) ||
+                idElement.ValueKind != JsonValueKind.String ||
+                !root.TryGetProperty(nameof(StoredLearningExercise.LessonId), out var lessonIdElement) ||
+                lessonIdElement.ValueKind != JsonValueKind.String ||
+                !root.TryGetProperty(nameof(StoredLearningExercise.Prompt), out var promptElement) ||
+                promptElement.ValueKind != JsonValueKind.String ||
+                !root.TryGetProperty(nameof(StoredLearningExercise.CreatedAtUtcTicks), out var ticksElement) ||
+                ticksElement.ValueKind != JsonValueKind.Number || !ticksElement.TryGetInt64(out _) ||
+                root.TryGetProperty(nameof(StoredLearningExercise.SolutionHint), out var hintElement) &&
+                hintElement.ValueKind is not (JsonValueKind.String or JsonValueKind.Null))
+                throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält eine ungültige Übung.");
+            var stored = JsonSerializer.Deserialize<StoredLearningExercise>(json);
+            if (stored is null || !string.Equals(key, LearningExerciseKey(stored.Id ?? ""), StringComparison.Ordinal) ||
+                !WorkspaceLearningExercise.TryCreateStored(stored.Id ?? "", stored.LessonId ?? "", stored.Prompt ?? "",
+                    stored.SolutionHint, stored.CreatedAtUtcTicks, out var exercise))
+                throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält eine ungültige Übung.");
+            return exercise!;
+        }
+        catch (JsonException exception)
+        {
+            throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält eine ungültige Übung.", exception);
+        }
+    }
+
+    private sealed class StoredLearningExercise
+    {
+        public string? Id { get; set; }
+        public string? LessonId { get; set; }
+        public string? Prompt { get; set; }
+        public string? SolutionHint { get; set; }
+        public long CreatedAtUtcTicks { get; set; }
+
+        internal static StoredLearningExercise From(WorkspaceLearningExercise exercise) => new()
+        {
+            Id = exercise.Id,
+            LessonId = exercise.LessonId,
+            Prompt = exercise.Prompt,
+            SolutionHint = exercise.SolutionHint,
+            CreatedAtUtcTicks = exercise.CreatedAtUtc.UtcTicks
+        };
+    }
 
     internal Task CreateLessonAsync(WorkspaceLearningLesson lesson, CancellationToken cancellationToken) => Task.Run(() =>
     {
