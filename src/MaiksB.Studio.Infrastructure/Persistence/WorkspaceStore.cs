@@ -10,7 +10,7 @@ using MaiksB.Studio.Core.Research;
 namespace MaiksB.Studio.Persistence;
 
 /// <summary>Small local store with separate authoritative workspace and rebuildable index files.</summary>
-internal sealed class WorkspaceStore : IWorkspaceSession, IWorkspaceNoteStore, IWorkspaceNoteMarkdownExportStore, IWorkspaceSnapshotStore, IWorkspaceLearningPathStore, IWorkspaceLearningLessonStore, IWorkspaceLearningExerciseStore, IWorkspaceResearchExperimentStore, IWorkspaceIndexWriteRetirement
+internal sealed class WorkspaceStore : IWorkspaceSession, IWorkspaceNoteStore, IWorkspaceNoteMarkdownExportStore, IWorkspaceSnapshotStore, IWorkspaceLearningPathStore, IWorkspaceLearningLessonStore, IWorkspaceLearningExerciseStore, IWorkspaceLearningFlashcardStore, IWorkspaceResearchExperimentStore, IWorkspaceIndexWriteRetirement
 {
     private const int MaxSourcesPerWorkspace = 512;
     private readonly WorkspaceDatabaseFiles _databases;
@@ -271,6 +271,26 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IWorkspaceNoteStore, I
         catch (WorkspaceDatabaseException) { throw; }
         catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
     }
+
+    /// <summary>Creates one flashcard in this explicitly opened workspace.</summary>
+    public async Task CreateFlashcardAsync(WorkspaceLearningFlashcard flashcard, CancellationToken cancellationToken = default)
+    {
+        try { await _values.CreateFlashcardAsync(flashcard, cancellationToken).ConfigureAwait(false); }
+        catch (LearningLessonNotFoundException) { throw; }
+        catch (LearningFlashcardLimitReachedException) { throw; }
+        catch (WorkspaceDatabaseException) { throw; }
+        catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
+    }
+
+    /// <summary>Lists all flashcards for one existing lesson in this workspace.</summary>
+    public Task<IReadOnlyList<WorkspaceLearningFlashcard>> ListFlashcardsAsync(string lessonId,
+        CancellationToken cancellationToken = default) => Task.Run<IReadOnlyList<WorkspaceLearningFlashcard>>(() =>
+    {
+        try { return _values.ListFlashcards(lessonId, cancellationToken); }
+        catch (LearningLessonNotFoundException) { throw; }
+        catch (WorkspaceDatabaseException) { throw; }
+        catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
+    }, cancellationToken);
 
     /// <summary>Reads one exercise from this explicitly opened workspace.</summary>
     public Task<WorkspaceLearningExercise?> GetExerciseAsync(string exerciseId, CancellationToken cancellationToken = default) => Task.Run(() =>

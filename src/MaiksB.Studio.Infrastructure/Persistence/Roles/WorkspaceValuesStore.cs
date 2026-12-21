@@ -22,6 +22,7 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
     private const string ResearchExperimentKeyPrefix = "research.experiment.v1:";
     private const string LearningLessonKeyPrefix = "learning.lesson.v1:";
     private const string LearningExerciseKeyPrefix = "learning.exercise.v1:";
+    private const string LearningFlashcardKeyPrefix = "learning.flashcard.v1:";
     private static readonly JsonSerializerOptions ResearchJsonOptions = new(JsonSerializerDefaults.General);
 
     internal Task CreateExerciseAsync(WorkspaceLearningExercise exercise, CancellationToken cancellationToken) => Task.Run(() =>
@@ -61,6 +62,132 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
         }
         catch { transaction.Rollback(); throw; }
     }, cancellationToken);
+
+    internal Task CreateFlashcardAsync(WorkspaceLearningFlashcard flashcard, CancellationToken cancellationToken) => Task.Run(() =>
+    {
+        ArgumentNullException.ThrowIfNull(flashcard);
+        if (!WorkspaceLearningFlashcard.TryCreateStored(flashcard.Id, flashcard.LessonId, flashcard.Front,
+                flashcard.Back, flashcard.CreatedAtUtc.UtcTicks, out _))
+            throw new ArgumentException("Ungültige Karteikarte.", nameof(flashcard));
+        cancellationToken.ThrowIfCancellationRequested();
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        try
+        {
+            using (var parent = connection.CreateCommand())
+            {
+                parent.Transaction = transaction;
+                parent.CommandText = "SELECT value FROM workspace_values WHERE key=$key LIMIT 1;";
+                parent.Parameters.AddWithValue("$key", LearningLessonKey(flashcard.LessonId));
+                var parentJson = parent.ExecuteScalar() as string;
+                if (parentJson is null) throw new LearningLessonNotFoundException();
+                _ = RestoreLesson(LearningLessonKey(flashcard.LessonId), parentJson);
+            }
+            if (CountFlashcardsForLesson(connection, transaction, flashcard.LessonId, cancellationToken) >=
+                WorkspaceLearningFlashcard.MaximumPerLesson)
+                throw new LearningFlashcardLimitReachedException();
+            using var command = connection.CreateCommand(); command.Transaction = transaction;
+            command.CommandText = "INSERT INTO workspace_values(key,value) VALUES($key,$value);";
+            command.Parameters.AddWithValue("$key", LearningFlashcardKey(flashcard.Id));
+            command.Parameters.AddWithValue("$value", JsonSerializer.Serialize(StoredLearningFlashcard.From(flashcard)));
+            command.ExecuteNonQuery();
+            cancellationToken.ThrowIfCancellationRequested();
+            transaction.Commit();
+        }
+        catch { transaction.Rollback(); throw; }
+    }, cancellationToken);
+
+    internal IReadOnlyList<WorkspaceLearningFlashcard> ListFlashcards(string lessonId,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!Guid.TryParseExact(lessonId, "N", out var parsedLessonId) ||
+            !string.Equals(parsedLessonId.ToString("N"), lessonId, StringComparison.Ordinal))
+            throw new ArgumentException("Ungültige Lektion-ID.", nameof(lessonId));
+        using var connection = database.Open();
+        using (var parent = connection.CreateCommand())
+        {
+            parent.CommandText = "SELECT value FROM workspace_values WHERE key=$key LIMIT 1;";
+            parent.Parameters.AddWithValue("$key", LearningLessonKey(lessonId));
+            var parentJson = parent.ExecuteScalar() as string;
+            if (parentJson is null) throw new LearningLessonNotFoundException();
+            _ = RestoreLesson(LearningLessonKey(lessonId), parentJson);
+        }
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT key,value FROM workspace_values WHERE substr(key,1,length($prefix))=$prefix AND json_extract(value,'$.LessonId')=$lesson ORDER BY json_extract(value,'$.CreatedAtUtcTicks'),key LIMIT $limit;";
+        command.Parameters.AddWithValue("$prefix", LearningFlashcardKeyPrefix);
+        command.Parameters.AddWithValue("$lesson", lessonId);
+        command.Parameters.AddWithValue("$limit", WorkspaceLearningFlashcard.MaximumPerLesson);
+        using var reader = command.ExecuteReader();
+        var flashcards = new List<WorkspaceLearningFlashcard>();
+        while (reader.Read())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var flashcard = RestoreFlashcard(reader.GetString(0), reader.GetString(1));
+            if (!string.Equals(flashcard.LessonId, lessonId, StringComparison.Ordinal))
+                throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält eine ungültige Karteikartenzuordnung.");
+            flashcards.Add(flashcard);
+        }
+        return flashcards;
+    }
+
+    private static int CountFlashcardsForLesson(SqliteConnection connection, SqliteTransaction transaction,
+        string lessonId, CancellationToken cancellationToken)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT key,value FROM workspace_values WHERE substr(key,1,length($prefix))=$prefix ORDER BY key;";
+        command.Parameters.AddWithValue("$prefix", LearningFlashcardKeyPrefix);
+        using var reader = command.ExecuteReader();
+        var count = 0;
+        while (reader.Read())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var card = RestoreFlashcard(reader.GetString(0), reader.GetString(1));
+            if (string.Equals(card.LessonId, lessonId, StringComparison.Ordinal)) count++;
+        }
+        return count;
+    }
+
+    private static string LearningFlashcardKey(string id) => LearningFlashcardKeyPrefix + id;
+
+    private static WorkspaceLearningFlashcard RestoreFlashcard(string key, string json)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object ||
+                !root.TryGetProperty(nameof(StoredLearningFlashcard.Id), out var idElement) || idElement.ValueKind != JsonValueKind.String ||
+                !root.TryGetProperty(nameof(StoredLearningFlashcard.LessonId), out var lessonElement) || lessonElement.ValueKind != JsonValueKind.String ||
+                !root.TryGetProperty(nameof(StoredLearningFlashcard.Front), out var frontElement) || frontElement.ValueKind != JsonValueKind.String ||
+                !root.TryGetProperty(nameof(StoredLearningFlashcard.Back), out var backElement) || backElement.ValueKind != JsonValueKind.String ||
+                !root.TryGetProperty(nameof(StoredLearningFlashcard.CreatedAtUtcTicks), out var ticksElement) ||
+                ticksElement.ValueKind != JsonValueKind.Number || !ticksElement.TryGetInt64(out _))
+                throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält eine ungültige Karteikarte.");
+            var stored = JsonSerializer.Deserialize<StoredLearningFlashcard>(json);
+            if (stored is null || !string.Equals(key, LearningFlashcardKey(stored.Id ?? ""), StringComparison.Ordinal) ||
+                !WorkspaceLearningFlashcard.TryCreateStored(stored.Id ?? "", stored.LessonId ?? "", stored.Front ?? "",
+                    stored.Back ?? "", stored.CreatedAtUtcTicks, out var card))
+                throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält eine ungültige Karteikarte.");
+            return card!;
+        }
+        catch (JsonException exception)
+        {
+            throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält eine ungültige Karteikarte.", exception);
+        }
+    }
+
+    private sealed class StoredLearningFlashcard
+    {
+        public string? Id { get; set; }
+        public string? LessonId { get; set; }
+        public string? Front { get; set; }
+        public string? Back { get; set; }
+        public long CreatedAtUtcTicks { get; set; }
+        internal static StoredLearningFlashcard From(WorkspaceLearningFlashcard card) => new()
+        { Id = card.Id, LessonId = card.LessonId, Front = card.Front, Back = card.Back, CreatedAtUtcTicks = card.CreatedAtUtc.UtcTicks };
+    }
 
     internal WorkspaceLearningExercise? GetExercise(string exerciseId, CancellationToken cancellationToken)
     {
