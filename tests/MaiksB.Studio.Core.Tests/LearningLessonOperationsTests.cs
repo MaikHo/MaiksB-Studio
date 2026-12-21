@@ -133,6 +133,35 @@ public sealed class LearningLessonOperationsTests
         Assert.Equal("after rename", raced.Lesson.Text);
     }
 
+    [Fact]
+    public async Task CompletionRequiresMatchingWorkspaceAndPathAndCanBeReversed()
+    {
+        var workspaceId = WorkspaceId.Create();
+        var otherId = WorkspaceId.Create();
+        var store = new MemoryLessonStore(workspaceId.Value);
+        var pathId = WorkspaceLearningPath.Create("path").Id;
+        var otherPathId = WorkspaceLearningPath.Create("other").Id;
+        store.Paths.UnionWith([pathId, otherPathId]);
+        var original = WorkspaceLearningLesson.Create(pathId, "Title", "Text");
+        store.Lessons.Add(original);
+        var operations = new LearningLessonOperations();
+
+        Assert.Equal(LearningLessonOperationStatus.WorkspaceMismatch,
+            (await operations.SetCompletionAsync(otherId, store, pathId, original.Id, true)).Status);
+        Assert.Equal(LearningLessonOperationStatus.NotFound,
+            (await operations.SetCompletionAsync(workspaceId, store, otherPathId, original.Id, true)).Status);
+        var completed = await operations.SetCompletionAsync(workspaceId, store, pathId, original.Id, true);
+        Assert.Equal(LearningLessonOperationStatus.Completed, completed.Status);
+        Assert.True(completed.Lesson!.IsCompleted);
+        Assert.Equal("Title", completed.Lesson.Title);
+        Assert.Equal("Text", completed.Lesson.Text);
+        Assert.Equal(original.Id, completed.Lesson.Id);
+        Assert.Equal(original.CreatedAtUtc, completed.Lesson.CreatedAtUtc);
+        var reopened = await operations.SetCompletionAsync(workspaceId, store, pathId, original.Id, false);
+        Assert.Equal(LearningLessonOperationStatus.Completed, reopened.Status);
+        Assert.False(reopened.Lesson!.IsCompleted);
+    }
+
     private sealed class MemoryLessonStore(string workspaceId) : IWorkspaceLearningLessonStore
     {
         public string WorkspaceId => workspaceId;
@@ -170,6 +199,17 @@ public sealed class LearningLessonOperationsTests
             var index = Lessons.FindIndex(item => item.Id == lessonId && item.PathId == pathId);
             if (index < 0) return Task.FromResult<WorkspaceLearningLesson?>(null);
             Lessons[index] = Lessons[index].WithText(text);
+            return Task.FromResult<WorkspaceLearningLesson?>(Lessons[index]);
+        }
+
+        public Task<WorkspaceLearningLesson?> UpdateLessonCompletionAsync(string pathId, string lessonId, bool isCompleted,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!Paths.Contains(pathId)) throw new LearningPathNotFoundException();
+            var index = Lessons.FindIndex(item => item.Id == lessonId && item.PathId == pathId);
+            if (index < 0) return Task.FromResult<WorkspaceLearningLesson?>(null);
+            Lessons[index] = Lessons[index].WithCompletion(isCompleted);
             return Task.FromResult<WorkspaceLearningLesson?>(Lessons[index]);
         }
 

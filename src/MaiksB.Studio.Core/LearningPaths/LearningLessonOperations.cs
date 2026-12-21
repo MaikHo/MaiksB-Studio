@@ -88,6 +88,29 @@ public sealed class LearningLessonOperations
         }
     }
 
+    /// <summary>Sets or clears completion only for the lesson in the matching workspace and path.</summary>
+    public async Task<LearningLessonWriteResult> SetCompletionAsync(WorkspaceId selectedWorkspace,
+        IWorkspaceLearningLessonStore store, string pathId, string lessonId, bool isCompleted,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        if (!Matches(selectedWorkspace, store))
+            return new LearningLessonWriteResult(LearningLessonOperationStatus.WorkspaceMismatch, null);
+        cancellationToken.ThrowIfCancellationRequested();
+        try
+        {
+            var updated = await store.UpdateLessonCompletionAsync(pathId, lessonId, isCompleted, cancellationToken)
+                .ConfigureAwait(false);
+            return updated is not null
+                ? new LearningLessonWriteResult(LearningLessonOperationStatus.Completed, updated)
+                : new LearningLessonWriteResult(LearningLessonOperationStatus.NotFound, null);
+        }
+        catch (LearningPathNotFoundException)
+        {
+            return new LearningLessonWriteResult(LearningLessonOperationStatus.PathNotFound, null);
+        }
+    }
+
     /// <summary>Lists lessons for one path only through the matching workspace capability.</summary>
     public async Task<LearningLessonListResult> ListAsync(WorkspaceId selectedWorkspace,
         IWorkspaceLearningLessonStore store, string pathId, CancellationToken cancellationToken = default)

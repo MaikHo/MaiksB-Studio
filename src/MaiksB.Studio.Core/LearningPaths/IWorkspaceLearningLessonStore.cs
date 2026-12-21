@@ -17,6 +17,10 @@ public interface IWorkspaceLearningLessonStore
     Task<WorkspaceLearningLesson?> UpdateLessonTextAsync(string pathId, string lessonId, string? text,
         CancellationToken cancellationToken = default);
 
+    /// <summary>Changes only the explicit completion state of an existing lesson in its parent path.</summary>
+    Task<WorkspaceLearningLesson?> UpdateLessonCompletionAsync(string pathId, string lessonId, bool isCompleted,
+        CancellationToken cancellationToken = default);
+
     /// <summary>Reads one lesson by its independent identifier.</summary>
     Task<WorkspaceLearningLesson?> GetLessonAsync(string lessonId, CancellationToken cancellationToken = default);
 
