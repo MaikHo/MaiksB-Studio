@@ -63,7 +63,8 @@ public sealed class LearningExercisesPanelHeadlessTests
             var createButton = view.FindControl<Button>("LearningExerciseCreateButton")!;
             Assert.True(promptInput.IsEnabled);
             Assert.False(createButton.IsEnabled);
-            Assert.Equal(vm.Copy.InvalidExercise, vm.ExerciseStatus);
+            Assert.Equal(vm.Copy.ExercisesEmpty, vm.ExerciseStatus);
+            Assert.Equal(string.Empty, vm.ExerciseValidationStatus);
             promptInput.Text = "Line one\n<script>plain text</script>";
             hintInput.Text = "Hint line one\nHint line two";
             Dispatcher.UIThread.RunJobs();
@@ -186,6 +187,128 @@ public sealed class LearningExercisesPanelHeadlessTests
             Assert.Equal("A-only task", vm.Exercises.Single().Prompt);
             Assert.DoesNotContain(vm.Exercises, item => item.LessonId == second.Id);
             Assert.Equal(vm.Copy.ExercisesReady, vm.ExerciseStatus);
+        }
+        finally
+        {
+            window?.Close();
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task EmptyExerciseListKeepsOperationStatusSeparateFromUntouchedDraftHelp()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var root = Path.Combine(Path.GetTempPath(), "maiksb-learning-exercises-empty-feedback-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        Window? window = null;
+        try
+        {
+            var workspace = WorkspaceId.Create();
+            var session = await WorkspaceStore.OpenAsync(root, workspace);
+            var paths = (IWorkspaceLearningPathStore)session;
+            var lessons = (IWorkspaceLearningLessonStore)session;
+            var exercises = (IWorkspaceLearningExerciseStore)session;
+            var path = WorkspaceLearningPath.Create("Path");
+            await paths.CreateLearningPathAsync(path);
+            await lessons.CreateLessonAsync(WorkspaceLearningLesson.Create(path.Id, "Lesson"));
+            var vm = new LearningPathsViewModel(workspace, paths, UiLanguage.English,
+                lessonStore: lessons, exerciseStore: exercises);
+            var view = new LearningPathsView { DataContext = vm };
+            window = new Window { Content = view, Width = 900, Height = 1500 };
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            await WaitForStatusAsync(vm, vm.Copy.Ready);
+            view.FindControl<ListBox>("LearningPathsList")!.SelectedItem = vm.Paths.Single();
+            Dispatcher.UIThread.RunJobs();
+            await WaitForAsync(vm.WhenAnyValue(owner => owner.Lessons.Count).FirstAsync(count => count == 1).ToTask());
+
+            var exercisesStatus = view.FindControl<TextBlock>("LearningExercisesStatus")!;
+            var validation = view.FindControl<TextBlock>("LearningExerciseValidation")!;
+            var exerciseLoad = WaitForCommandFinishAsync(vm.RefreshExercisesCommand);
+            view.FindControl<ListBox>("LearningLessonsList")!.SelectedItem = vm.Lessons.Single();
+            Dispatcher.UIThread.RunJobs();
+            await exerciseLoad;
+
+            Assert.Equal(vm.Copy.ExercisesEmpty, vm.ExerciseStatus);
+            Assert.Equal(vm.Copy.ExercisesEmpty, exercisesStatus.Text);
+            Assert.Equal(string.Empty, vm.ExerciseValidationStatus);
+            Assert.Equal(string.Empty, validation.Text);
+
+            vm.Language = UiLanguage.Deutsch;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(vm.Copy.ExercisesEmpty, exercisesStatus.Text);
+            Assert.Equal(string.Empty, validation.Text);
+            vm.Language = UiLanguage.English;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("There are no exercises for this lesson yet.", exercisesStatus.Text);
+            Assert.Equal(string.Empty, validation.Text);
+        }
+        finally
+        {
+            window?.Close();
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task ExerciseListFailureAndInvalidDraftHaveSeparateLocalizedVisibleStatuses()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var root = Path.Combine(Path.GetTempPath(), "maiksb-learning-exercises-failure-feedback-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        Window? window = null;
+        try
+        {
+            var workspace = WorkspaceId.Create();
+            var session = await WorkspaceStore.OpenAsync(root, workspace);
+            var paths = (IWorkspaceLearningPathStore)session;
+            var lessons = (IWorkspaceLearningLessonStore)session;
+            var exerciseStore = new DelayedFirstExerciseListStore((IWorkspaceLearningExerciseStore)session, failFirst: true);
+            var path = WorkspaceLearningPath.Create("Path");
+            await paths.CreateLearningPathAsync(path);
+            await lessons.CreateLessonAsync(WorkspaceLearningLesson.Create(path.Id, "Lesson"));
+            var vm = new LearningPathsViewModel(workspace, paths, UiLanguage.English,
+                lessonStore: lessons, exerciseStore: exerciseStore);
+            var view = new LearningPathsView { DataContext = vm };
+            window = new Window { Content = view, Width = 900, Height = 1500 };
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            await WaitForStatusAsync(vm, vm.Copy.Ready);
+            view.FindControl<ListBox>("LearningPathsList")!.SelectedItem = vm.Paths.Single();
+            Dispatcher.UIThread.RunJobs();
+            await WaitForAsync(vm.WhenAnyValue(owner => owner.Lessons.Count).FirstAsync(count => count == 1).ToTask());
+
+            var exercisesStatus = view.FindControl<TextBlock>("LearningExercisesStatus")!;
+            var validation = view.FindControl<TextBlock>("LearningExerciseValidation")!;
+            var prompt = view.FindControl<TextBox>("LearningExercisePromptInput")!;
+            var exerciseLoad = WaitForCommandFinishAsync(vm.RefreshExercisesCommand);
+            view.FindControl<ListBox>("LearningLessonsList")!.SelectedItem = vm.Lessons.Single();
+            Dispatcher.UIThread.RunJobs();
+            await exerciseStore.ListStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(vm.Copy.ExercisesLoading, exercisesStatus.Text);
+            Assert.Equal(string.Empty, validation.Text);
+            exerciseStore.ReleaseList.TrySetResult();
+            await exerciseLoad;
+            Assert.Equal(vm.Copy.ExerciseFailure, vm.ExerciseStatus);
+            Assert.Equal(vm.Copy.ExerciseFailure, exercisesStatus.Text);
+            Assert.Equal(string.Empty, validation.Text);
+
+            vm.Language = UiLanguage.Deutsch;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("Die Übung konnte nicht geladen oder gespeichert werden.", exercisesStatus.Text);
+            Assert.Equal(string.Empty, validation.Text);
+            prompt.Text = "   ";
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(vm.Copy.InvalidExercise, validation.Text);
+            Assert.Equal("Die Übung konnte nicht geladen oder gespeichert werden.", exercisesStatus.Text);
+
+            vm.Language = UiLanguage.English;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("The exercise could not be loaded or saved.", exercisesStatus.Text);
+            Assert.Equal(vm.Copy.InvalidExercise, validation.Text);
         }
         finally
         {

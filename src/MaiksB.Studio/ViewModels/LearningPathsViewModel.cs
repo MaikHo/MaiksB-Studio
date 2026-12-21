@@ -34,6 +34,7 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
     private string _exercisePrompt = string.Empty;
     private string _exerciseHint = string.Empty;
     private string _exerciseStatus = string.Empty;
+    private bool _exerciseDraftTouched;
     private LearningLessonsPresentationState _lessonStatus = LearningLessonsPresentationState.Unavailable;
     private string _name = string.Empty;
     private LearningPathsPresentationState _status = LearningPathsPresentationState.Loading;
@@ -235,9 +236,10 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
             if (_exercisePrompt == value) return;
             this.RaiseAndSetIfChanged(ref _exercisePrompt, value ?? string.Empty);
             Interlocked.Increment(ref _exerciseDraftGeneration);
-            SetExerciseStatus(string.Empty);
+            _exerciseDraftTouched = true;
             this.RaisePropertyChanged(nameof(CanCreateExercise));
             this.RaisePropertyChanged(nameof(ExerciseStatus));
+            this.RaisePropertyChanged(nameof(ExerciseValidationStatus));
         }
     }
     /// <summary>Current optional plain-text hint draft; editing it never persists.</summary>
@@ -249,16 +251,18 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
             if (_exerciseHint == value) return;
             this.RaiseAndSetIfChanged(ref _exerciseHint, value ?? string.Empty);
             Interlocked.Increment(ref _exerciseDraftGeneration);
-            SetExerciseStatus(string.Empty);
+            _exerciseDraftTouched = true;
             this.RaisePropertyChanged(nameof(CanCreateExercise));
             this.RaisePropertyChanged(nameof(ExerciseStatus));
+            this.RaisePropertyChanged(nameof(ExerciseValidationStatus));
         }
     }
     /// <summary>Localized exercise list, validation and explicit-write status.</summary>
-    public string ExerciseStatus => CanUseExercises && SelectedLesson is not null &&
-        _exerciseStatus != Copy.ExerciseCreated &&
+    public string ExerciseStatus => _exerciseStatus;
+    /// <summary>Field-specific validation help, shown after a user edits an invalid exercise draft.</summary>
+    public string ExerciseValidationStatus => _exerciseDraftTouched && CanUseExercises && SelectedLesson is not null &&
         (!IsValidExerciseText(ExercisePrompt, required: true) || !IsValidExerciseText(ExerciseHint, required: false))
-            ? Copy.InvalidExercise : _exerciseStatus;
+            ? Copy.InvalidExercise : string.Empty;
     /// <summary>Visible non-color completion status of the selected saved lesson.</summary>
     public string SelectedLessonCompletionStatus => SelectedLesson is null ? string.Empty :
         SelectedLesson.IsCompleted ? Copy.LessonCompletedStatus : Copy.LessonOpenStatus;
@@ -343,6 +347,7 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
             this.RaisePropertyChanged(nameof(CanEditExerciseDraft));
             this.RaisePropertyChanged(nameof(CanCreateExercise));
             this.RaisePropertyChanged(nameof(ExerciseStatus));
+            this.RaisePropertyChanged(nameof(ExerciseValidationStatus));
         }
     }
     /// <summary>User-authored title for the explicit rename action; editing it never writes.</summary>
@@ -798,6 +803,8 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
                             {
                                 ExercisePrompt = string.Empty;
                                 ExerciseHint = string.Empty;
+                                _exerciseDraftTouched = false;
+                                this.RaisePropertyChanged(nameof(ExerciseValidationStatus));
                             }
                             SetExerciseStatus(Copy.ExerciseCreated);
                         }
@@ -865,6 +872,8 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
         Exercises.Clear();
         ExercisePrompt = string.Empty;
         ExerciseHint = string.Empty;
+        _exerciseDraftTouched = false;
+        this.RaisePropertyChanged(nameof(ExerciseValidationStatus));
         SetExerciseStatus(_exerciseStore is null ? Copy.ExercisesUnavailable :
             SelectedLesson is null ? Copy.ExercisesInactive : Copy.ExercisesLoading);
     }
@@ -1027,6 +1036,7 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
             this.RaisePropertyChanged(nameof(Status));
             this.RaisePropertyChanged(nameof(LessonStatus));
             this.RaisePropertyChanged(nameof(ExerciseStatus));
+            this.RaisePropertyChanged(nameof(ExerciseValidationStatus));
             SetLessonRenameStatus(string.Empty);
             SetLessonTextSaveStatus(string.Empty);
             SetLessonCompletionStatus(string.Empty);

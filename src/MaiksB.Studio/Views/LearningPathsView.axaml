@@ -86,6 +86,7 @@
               </ItemsControl.ItemTemplate>
             </ItemsControl>
             <TextBlock x:Name="LearningExercisesStatus" Text="{Binding ExerciseStatus}" TextWrapping="Wrap" />
+            <TextBlock x:Name="LearningExerciseValidation" Text="{Binding ExerciseValidationStatus}" TextWrapping="Wrap" />
             <TextBox x:Name="LearningExercisePromptInput" Text="{Binding ExercisePrompt, Mode=TwoWay}"
                      Watermark="{Binding Copy.ExercisePromptPlaceholder}" AcceptsReturn="True" TextWrapping="Wrap"
                      MaxLength="4000" MinHeight="72" IsEnabled="{Binding CanEditExerciseDraft}" />
