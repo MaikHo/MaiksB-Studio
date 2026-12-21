@@ -494,6 +494,90 @@ public sealed class LearningExerciseEditingPanelHeadlessTests
 
     [AvaloniaFact]
     [Trait("Suite", "Headless")]
+    public async Task TwoConflictsKeepEachExerciseLockedUntilLessonRefresh()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var root = Path.Combine(Path.GetTempPath(), "maiksb-learning-exercise-two-conflicts-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        Window? window = null;
+        try
+        {
+            var workspace = WorkspaceId.Create();
+            var session = await WorkspaceStore.OpenAsync(root, workspace);
+            var paths = (IWorkspaceLearningPathStore)session;
+            var lessons = (IWorkspaceLearningLessonStore)session;
+            var inner = (IWorkspaceLearningExerciseStore)session;
+            var path = WorkspaceLearningPath.Create("Path");
+            await paths.CreateLearningPathAsync(path);
+            var lesson = WorkspaceLearningLesson.Create(path.Id, "Lesson");
+            await lessons.CreateLessonAsync(lesson);
+            var first = WorkspaceLearningExercise.Create(lesson.Id, "Original one");
+            var second = WorkspaceLearningExercise.Create(lesson.Id, "Original two");
+            await inner.CreateExerciseAsync(first);
+            await inner.CreateExerciseAsync(second);
+            var store = new ConflictEachExerciseStore(inner);
+            var vm = new LearningPathsViewModel(workspace, paths, UiLanguage.English, lessonStore: lessons, exerciseStore: store);
+            var view = new LearningPathsView { DataContext = vm };
+            window = new Window { Content = view, Width = 900, Height = 1500 };
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            await WaitForStatusAsync(vm, vm.Copy.Ready);
+            view.FindControl<ListBox>("LearningPathsList")!.SelectedItem = vm.Paths.Single();
+            Dispatcher.UIThread.RunJobs();
+            await WaitForAsync(vm.WhenAnyValue(owner => owner.Lessons.Count).FirstAsync(count => count == 1).ToTask());
+            view.FindControl<ListBox>("LearningLessonsList")!.SelectedItem = vm.Lessons.Single();
+            await WaitForAsync(vm.WhenAnyValue(owner => owner.Exercises.Count).FirstAsync(count => count == 2).ToTask());
+            await WaitForIdleAsync(vm);
+
+            var list = view.FindControl<ListBox>("LearningExercisesList")!;
+            var prompt = view.FindControl<TextBox>("LearningSelectedExercisePromptInput")!;
+            var saveButton = view.FindControl<Button>("LearningExerciseEditSaveButton")!;
+            var save = (ReactiveCommand<System.Reactive.Unit, LearningExerciseEditResult>)saveButton.Command!;
+            list.SelectedItem = vm.Exercises.Single(item => item.Id == first.Id);
+            prompt.Text = "Unbased first draft";
+            var firstFinished = WaitForCommandFinishAsync(save);
+            Click(window, saveButton);
+            await firstFinished;
+            Assert.Equal(vm.Copy.ExerciseEditConflict, vm.ExerciseEditStatus);
+            Assert.False(saveButton.IsEnabled);
+            Assert.Equal(1, store.UpdateCalls);
+
+            await WaitForIdleAsync(vm);
+            list.SelectedItem = vm.Exercises.Single(item => item.Id == second.Id);
+            prompt.Text = "Unbased second draft";
+            var secondFinished = WaitForCommandFinishAsync(save);
+            Click(window, saveButton);
+            await secondFinished;
+            Assert.Equal(vm.Copy.ExerciseEditConflict, vm.ExerciseEditStatus);
+            Assert.False(saveButton.IsEnabled);
+            Assert.Equal(2, store.UpdateCalls);
+
+            await WaitForIdleAsync(vm);
+            list.SelectedItem = vm.Exercises.Single(item => item.Id == first.Id);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(vm.Copy.ExerciseEditConflict, vm.ExerciseEditStatus);
+            Assert.False(saveButton.IsEnabled);
+            Assert.Equal(2, store.UpdateCalls);
+
+            var refresh = (ReactiveCommand<System.Reactive.Unit, LearningExerciseListResult>)view
+                .FindControl<Button>("LearningExercisesRefreshButton")!.Command!;
+            await refresh.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+            await WaitForIdleAsync(vm);
+            Assert.Null(vm.SelectedExercise);
+            list.SelectedItem = vm.Exercises.Single(item => item.Id == first.Id);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(saveButton.IsEnabled);
+            Assert.Equal(2, store.UpdateCalls);
+        }
+        finally
+        {
+            window?.Close();
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
     public async Task LateConflictAndExceptionCannotChangeOtherExerciseEditor()
     {
         WorkspaceWindowSmokeTests.SetupHeadless();
@@ -684,6 +768,27 @@ public sealed class LearningExerciseEditingPanelHeadlessTests
             if (_conflict)
             {
                 _conflict = false;
+                var external = await inner.UpdateExerciseAsync(baseline, "External saved version", null, cancellationToken);
+                Assert.Equal(LearningExerciseOperationStatus.Completed, external.Status);
+                return new LearningExerciseEditStoreResult(LearningExerciseOperationStatus.Stale, null);
+            }
+            return await inner.UpdateExerciseAsync(baseline, prompt, solutionHint, cancellationToken);
+        }
+    }
+
+    private sealed class ConflictEachExerciseStore(IWorkspaceLearningExerciseStore inner) : IWorkspaceLearningExerciseStore
+    {
+        private readonly HashSet<string> _conflicted = new(StringComparer.Ordinal);
+        public string WorkspaceId => inner.WorkspaceId;
+        public int UpdateCalls { get; private set; }
+        public Task CreateExerciseAsync(WorkspaceLearningExercise exercise, CancellationToken cancellationToken = default) => inner.CreateExerciseAsync(exercise, cancellationToken);
+        public Task<WorkspaceLearningExercise?> GetExerciseAsync(string exerciseId, CancellationToken cancellationToken = default) => inner.GetExerciseAsync(exerciseId, cancellationToken);
+        public Task<IReadOnlyList<WorkspaceLearningExercise>> ListExercisesAsync(string lessonId, CancellationToken cancellationToken = default) => inner.ListExercisesAsync(lessonId, cancellationToken);
+        public async Task<LearningExerciseEditStoreResult> UpdateExerciseAsync(LearningExerciseEditBaseline baseline, string prompt, string? solutionHint, CancellationToken cancellationToken = default)
+        {
+            UpdateCalls++;
+            if (_conflicted.Add(baseline.ExerciseId))
+            {
                 var external = await inner.UpdateExerciseAsync(baseline, "External saved version", null, cancellationToken);
                 Assert.Equal(LearningExerciseOperationStatus.Completed, external.Status);
                 return new LearningExerciseEditStoreResult(LearningExerciseOperationStatus.Stale, null);
