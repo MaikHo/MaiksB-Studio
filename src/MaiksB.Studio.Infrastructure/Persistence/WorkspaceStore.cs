@@ -289,6 +289,16 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IWorkspaceNoteStore, I
         catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
     }, cancellationToken);
 
+    /// <summary>Updates editable exercise text only after matching the exact workspace-bound saved baseline.</summary>
+    public async Task<LearningExerciseEditStoreResult> UpdateExerciseAsync(LearningExerciseEditBaseline baseline,
+        string prompt, string? solutionHint, CancellationToken cancellationToken = default)
+    {
+        try { return await _values.UpdateExerciseAsync(Id, baseline, prompt, solutionHint, cancellationToken).ConfigureAwait(false); }
+        catch (LearningLessonNotFoundException) { throw; }
+        catch (WorkspaceDatabaseException) { throw; }
+        catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
+    }
+
     /// <summary>Creates one validated experiment in this explicitly opened workspace.</summary>
     public async Task CreateResearchExperimentAsync(ResearchExperiment experiment, CancellationToken cancellationToken = default)
     {

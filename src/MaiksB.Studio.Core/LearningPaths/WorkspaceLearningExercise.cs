@@ -40,8 +40,61 @@ public sealed record WorkspaceLearningExercise
         ValidateLessonId(lessonId);
         ValidateText(prompt, nameof(prompt), required: true);
         ValidateText(solutionHint, nameof(solutionHint), required: false);
-        return new WorkspaceLearningExercise(Guid.NewGuid().ToString("N"), lessonId, prompt.Trim(),
-            NormalizeOptional(solutionHint), DateTimeOffset.UtcNow);
+        _ = TryNormalizeEditableText(prompt, solutionHint, out var normalizedPrompt, out var normalizedHint);
+        return new WorkspaceLearningExercise(Guid.NewGuid().ToString("N"), lessonId, normalizedPrompt!,
+            normalizedHint, DateTimeOffset.UtcNow);
+    }
+
+    /// <summary>Validates and normalizes editable exercise text using the same bounds as exercise creation.</summary>
+    public static bool TryNormalizeEditableText(string? prompt, string? solutionHint, out string? normalizedPrompt,
+        out string? normalizedHint)
+    {
+        normalizedPrompt = null;
+        normalizedHint = null;
+        if (string.IsNullOrWhiteSpace(prompt) || prompt.Length > MaximumTextLength ||
+            solutionHint is { Length: > MaximumTextLength }) return false;
+        normalizedPrompt = prompt.Trim();
+        normalizedHint = NormalizeOptional(solutionHint);
+        return true;
+    }
+
+    /// <summary>Validates and normalizes edit text while rejecting unpaired UTF-16 surrogates.</summary>
+    public static bool TryNormalizeEditText(string? prompt, string? solutionHint, out string? normalizedPrompt,
+        out string? normalizedHint)
+    {
+        if (!TryNormalizeEditableText(prompt, solutionHint, out normalizedPrompt, out normalizedHint) ||
+            !HasValidUtf16(prompt!) || solutionHint is not null && !HasValidUtf16(solutionHint))
+        {
+            normalizedPrompt = null;
+            normalizedHint = null;
+            return false;
+        }
+        return true;
+    }
+
+    /// <summary>Reports whether a value has the canonical lowercase compact GUID form used by stored identities.</summary>
+    internal static bool IsCanonicalIdentity(string? value) => IsCanonicalId(value);
+
+    /// <summary>Returns this exercise with validated editable text while retaining its identity, owner and creation time.</summary>
+    public WorkspaceLearningExercise WithEditableText(string prompt, string? solutionHint)
+    {
+        if (!TryNormalizeEditText(prompt, solutionHint, out var normalizedPrompt, out var normalizedHint))
+            throw new ArgumentException("Ungültiger Übungstext.");
+        return new WorkspaceLearningExercise(Id, LessonId, normalizedPrompt!, normalizedHint, CreatedAtUtc);
+    }
+
+    private static bool HasValidUtf16(string value)
+    {
+        for (var index = 0; index < value.Length; index++)
+        {
+            if (char.IsHighSurrogate(value[index]))
+            {
+                if (index + 1 >= value.Length || !char.IsLowSurrogate(value[index + 1])) return false;
+                index++;
+            }
+            else if (char.IsLowSurrogate(value[index])) return false;
+        }
+        return true;
     }
 
     /// <summary>Validates and reconstructs a persisted exercise without changing its values.</summary>

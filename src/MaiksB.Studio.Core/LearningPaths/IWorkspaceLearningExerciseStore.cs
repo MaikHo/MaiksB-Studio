@@ -14,4 +14,8 @@ public interface IWorkspaceLearningExerciseStore
 
     /// <summary>Lists all exercises for one existing lesson in stable creation and identifier order.</summary>
     Task<IReadOnlyList<WorkspaceLearningExercise>> ListExercisesAsync(string lessonId, CancellationToken cancellationToken = default);
+
+    /// <summary>Updates editable text only when the workspace, owner, identity and saved editable values match the baseline.</summary>
+    Task<LearningExerciseEditStoreResult> UpdateExerciseAsync(LearningExerciseEditBaseline baseline, string prompt,
+        string? solutionHint, CancellationToken cancellationToken = default);
 }

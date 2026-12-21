@@ -107,6 +107,109 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
         return exercises;
     }
 
+    internal Task<LearningExerciseEditStoreResult> UpdateExerciseAsync(string workspaceId,
+        LearningExerciseEditBaseline baseline, string prompt, string? solutionHint,
+        CancellationToken cancellationToken) => Task.Run(() =>
+    {
+        ArgumentNullException.ThrowIfNull(baseline);
+        if (!string.Equals(workspaceId, baseline.WorkspaceId, StringComparison.Ordinal))
+            return new LearningExerciseEditStoreResult(LearningExerciseOperationStatus.WorkspaceMismatch, null);
+        if (!WorkspaceLearningExercise.TryNormalizeEditText(prompt, solutionHint, out var normalizedPrompt,
+                out var normalizedHint) ||
+            !string.Equals(normalizedPrompt, prompt, StringComparison.Ordinal) ||
+            !string.Equals(normalizedHint, solutionHint, StringComparison.Ordinal))
+            return new LearningExerciseEditStoreResult(LearningExerciseOperationStatus.InvalidExercise, null);
+        cancellationToken.ThrowIfCancellationRequested();
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        try
+        {
+            var key = LearningExerciseKey(baseline.ExerciseId);
+            string? json;
+            using (var read = connection.CreateCommand())
+            {
+                read.Transaction = transaction;
+                read.CommandText = "SELECT value FROM workspace_values WHERE key=$key;";
+                read.Parameters.AddWithValue("$key", key);
+                json = read.ExecuteScalar() as string;
+            }
+            if (json is null)
+            {
+                transaction.Commit();
+                return new LearningExerciseEditStoreResult(LearningExerciseOperationStatus.NotFound, null);
+            }
+            var current = RestoreExercise(key, json);
+            if (!string.Equals(current.LessonId, baseline.LessonId, StringComparison.Ordinal))
+            {
+                transaction.Commit();
+                return new LearningExerciseEditStoreResult(LearningExerciseOperationStatus.LessonMismatch, null);
+            }
+            using (var parent = connection.CreateCommand())
+            {
+                parent.Transaction = transaction;
+                parent.CommandText = "SELECT value FROM workspace_values WHERE key=$key;";
+                parent.Parameters.AddWithValue("$key", LearningLessonKey(current.LessonId));
+                var parentJson = parent.ExecuteScalar() as string;
+                if (parentJson is null)
+                {
+                    transaction.Commit();
+                    return new LearningExerciseEditStoreResult(LearningExerciseOperationStatus.LessonNotFound, null);
+                }
+                _ = RestoreLesson(LearningLessonKey(current.LessonId), parentJson);
+            }
+            if (!string.Equals(current.Prompt, baseline.Prompt, StringComparison.Ordinal) ||
+                !string.Equals(current.SolutionHint, baseline.SolutionHint, StringComparison.Ordinal))
+            {
+                transaction.Commit();
+                return new LearningExerciseEditStoreResult(LearningExerciseOperationStatus.Stale, null);
+            }
+            var updated = current.WithEditableText(normalizedPrompt!, normalizedHint);
+            var record = ParseExerciseObjectForEdit(json);
+            record[nameof(WorkspaceLearningExercise.Prompt)] = updated.Prompt;
+            record[nameof(WorkspaceLearningExercise.SolutionHint)] = updated.SolutionHint;
+            var updatedJson = record.ToJsonString();
+            _ = RestoreExercise(key, updatedJson);
+            cancellationToken.ThrowIfCancellationRequested();
+            using (var write = connection.CreateCommand())
+            {
+                write.Transaction = transaction;
+                write.CommandText = "UPDATE workspace_values SET value=$value WHERE key=$key;";
+                write.Parameters.AddWithValue("$key", key);
+                write.Parameters.AddWithValue("$value", updatedJson);
+                if (write.ExecuteNonQuery() != 1)
+                {
+                    transaction.Commit();
+                    return new LearningExerciseEditStoreResult(LearningExerciseOperationStatus.NotFound, null);
+                }
+            }
+            cancellationToken.ThrowIfCancellationRequested();
+            transaction.Commit();
+            return new LearningExerciseEditStoreResult(LearningExerciseOperationStatus.Completed, updated);
+        }
+        catch { transaction.Rollback(); throw; }
+    }, cancellationToken);
+
+    private static JsonObject ParseExerciseObjectForEdit(string json)
+    {
+        try
+        {
+            var record = JsonNode.Parse(json) as JsonObject ??
+                throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält eine ungültige Übung.");
+            // JsonObject parses lazily; Count materializes its dictionary and detects duplicate member names here.
+            _ = record.Count;
+            return record;
+        }
+        catch (ArgumentException)
+        {
+            // JsonObject rejects duplicate property names. Do not expose the stored property name or JSON text.
+            throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält eine ungültige Übung.");
+        }
+        catch (JsonException)
+        {
+            throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält eine ungültige Übung.");
+        }
+    }
+
     private static int CountExercisesForLesson(SqliteConnection connection, SqliteTransaction transaction,
         string lessonId, CancellationToken cancellationToken)
     {
