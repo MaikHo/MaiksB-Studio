@@ -114,7 +114,7 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
         ArgumentNullException.ThrowIfNull(baseline);
         if (!string.Equals(workspaceId, baseline.WorkspaceId, StringComparison.Ordinal))
             return new LearningExerciseEditStoreResult(LearningExerciseOperationStatus.WorkspaceMismatch, null);
-        if (!WorkspaceLearningExercise.TryNormalizeEditableText(prompt, solutionHint, out var normalizedPrompt,
+        if (!WorkspaceLearningExercise.TryNormalizeEditText(prompt, solutionHint, out var normalizedPrompt,
                 out var normalizedHint) ||
             !string.Equals(normalizedPrompt, prompt, StringComparison.Ordinal) ||
             !string.Equals(normalizedHint, solutionHint, StringComparison.Ordinal))
@@ -164,8 +164,7 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
                 return new LearningExerciseEditStoreResult(LearningExerciseOperationStatus.Stale, null);
             }
             var updated = current.WithEditableText(normalizedPrompt!, normalizedHint);
-            var record = JsonNode.Parse(json) as JsonObject ??
-                throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält eine ungültige Übung.");
+            var record = ParseExerciseObjectForEdit(json);
             record[nameof(WorkspaceLearningExercise.Prompt)] = updated.Prompt;
             record[nameof(WorkspaceLearningExercise.SolutionHint)] = updated.SolutionHint;
             var updatedJson = record.ToJsonString();
@@ -189,6 +188,27 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
         }
         catch { transaction.Rollback(); throw; }
     }, cancellationToken);
+
+    private static JsonObject ParseExerciseObjectForEdit(string json)
+    {
+        try
+        {
+            var record = JsonNode.Parse(json) as JsonObject ??
+                throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält eine ungültige Übung.");
+            // JsonObject parses lazily; Count materializes its dictionary and detects duplicate member names here.
+            _ = record.Count;
+            return record;
+        }
+        catch (ArgumentException)
+        {
+            // JsonObject rejects duplicate property names. Do not expose the stored property name or JSON text.
+            throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält eine ungültige Übung.");
+        }
+        catch (JsonException)
+        {
+            throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält eine ungültige Übung.");
+        }
+    }
 
     private static int CountExercisesForLesson(SqliteConnection connection, SqliteTransaction transaction,
         string lessonId, CancellationToken cancellationToken)

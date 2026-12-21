@@ -70,11 +70,11 @@ public sealed class LearningExerciseOperations
         if (!WorkspaceLearningExercise.IsCanonicalIdentity(baseline.LessonId) ||
             !WorkspaceLearningExercise.IsCanonicalIdentity(baseline.ExerciseId))
             return new LearningExerciseEditResult(LearningExerciseOperationStatus.InvalidExercise, null);
-        if (!WorkspaceLearningExercise.TryNormalizeEditableText(baseline.Prompt, baseline.SolutionHint,
+        if (!WorkspaceLearningExercise.TryNormalizeEditText(baseline.Prompt, baseline.SolutionHint,
                 out var expectedPrompt, out var expectedHint) ||
             !string.Equals(expectedPrompt, baseline.Prompt, StringComparison.Ordinal) ||
             !string.Equals(expectedHint, baseline.SolutionHint, StringComparison.Ordinal) ||
-            !WorkspaceLearningExercise.TryNormalizeEditableText(prompt, solutionHint, out var normalizedPrompt,
+            !WorkspaceLearningExercise.TryNormalizeEditText(prompt, solutionHint, out var normalizedPrompt,
                 out var normalizedHint))
             return new LearningExerciseEditResult(LearningExerciseOperationStatus.InvalidExercise, null);
         cancellationToken.ThrowIfCancellationRequested();

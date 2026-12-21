@@ -91,6 +91,12 @@ public sealed class LearningExerciseOperationsTests
         Assert.Equal(LearningExerciseOperationStatus.InvalidExercise,
             (await operations.UpdateAsync(workspace, store, baseline,
                 new string('x', WorkspaceLearningExercise.MaximumTextLength + 1), null)).Status);
+        Assert.Equal(LearningExerciseOperationStatus.InvalidExercise,
+            (await operations.UpdateAsync(workspace, store, baseline,
+                string.Concat("A", '\uD800', "Z"), null)).Status);
+        Assert.Equal(LearningExerciseOperationStatus.InvalidExercise,
+            (await operations.UpdateAsync(workspace, store, baseline, "Prompt",
+                string.Concat("H", '\uD800', "Z"))).Status);
         Assert.Equal(0, store.EditCalls);
 
         using (var cancelled = new CancellationTokenSource())
@@ -101,12 +107,12 @@ public sealed class LearningExerciseOperationsTests
         }
         Assert.Equal(0, store.EditCalls);
 
-        var edited = await operations.UpdateAsync(workspace, store, baseline, " After ", null);
+        var edited = await operations.UpdateAsync(workspace, store, baseline, " A😀Z ", "hint 😀");
         Assert.Equal(LearningExerciseOperationStatus.Completed, edited.Status);
         Assert.Equal(original.Id, edited.Exercise!.Id);
         Assert.Equal(original.LessonId, edited.Exercise.LessonId);
-        Assert.Equal("After", edited.Exercise.Prompt);
-        Assert.Null(edited.Exercise.SolutionHint);
+        Assert.Equal("A😀Z", edited.Exercise.Prompt);
+        Assert.Equal("hint 😀", edited.Exercise.SolutionHint);
         Assert.Equal(1, store.EditCalls);
         Assert.Equal(LearningExerciseOperationStatus.Stale,
             (await operations.UpdateAsync(workspace, store, baseline, "Another", null)).Status);

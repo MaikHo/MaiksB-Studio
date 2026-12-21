@@ -176,8 +176,60 @@ public sealed class LearningExercisePersistenceTests
             var savedNode = System.Text.Json.Nodes.JsonNode.Parse(savedJson)!.AsObject();
             Assert.Equal("unchanged", savedNode["FutureField"]!["nested"]![1]!.GetValue<string>());
             Assert.Equal(7, savedNode["FutureField"]!["nested"]![0]!.GetValue<int>());
+            var adapterBaseline = LearningExerciseEditBaseline.Capture(workspace, updated);
+            var beforeInvalidAdapterEdits = GetExerciseJson(store.WorkspaceFilePath, target.Id);
+            Assert.Equal(LearningExerciseOperationStatus.InvalidExercise,
+                (await exercises.UpdateExerciseAsync(adapterBaseline, string.Concat("A", '\uD800', "Z"), null)).Status);
+            Assert.Equal(LearningExerciseOperationStatus.InvalidExercise,
+                (await exercises.UpdateExerciseAsync(adapterBaseline, "Valid prompt",
+                    string.Concat("H", '\uD800', "Z"))).Status);
+            Assert.Equal(beforeInvalidAdapterEdits, GetExerciseJson(store.WorkspaceFilePath, target.Id));
+            var nonBmpEdit = await exercises.UpdateExerciseAsync(adapterBaseline, "A😀Z", "hint 😀");
+            Assert.Equal(LearningExerciseOperationStatus.Completed, nonBmpEdit.Status);
+            Assert.Equal("A😀Z", nonBmpEdit.Exercise!.Prompt);
+            Assert.Equal("hint 😀", nonBmpEdit.Exercise.SolutionHint);
             var reopened = await WorkspaceStore.OpenAsync(root, workspace);
-            Assert.Equal(updated, await ((IWorkspaceLearningExerciseStore)reopened).GetExerciseAsync(target.Id));
+            var afterReopen = await ((IWorkspaceLearningExerciseStore)reopened).GetExerciseAsync(target.Id);
+            Assert.Equal("A😀Z", afterReopen!.Prompt);
+            Assert.Equal("hint 😀", afterReopen.SolutionHint);
+            Assert.Equal(updated.Id, afterReopen.Id);
+            Assert.Equal(updated.CreatedAtUtc, afterReopen.CreatedAtUtc);
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
+    [Fact]
+    [Trait("Suite", "Integration")]
+    public async Task DuplicateJsonPropertiesReturnSanitizedDatabaseErrorAndKeepOriginalBytes()
+    {
+        var root = NewRoot();
+        try
+        {
+            var workspace = WorkspaceId.Create();
+            var store = await WorkspaceStore.OpenAsync(root, workspace);
+            var path = WorkspaceLearningPath.Create("Path");
+            await store.CreateLearningPathAsync(path);
+            var lesson = WorkspaceLearningLesson.Create(path.Id, "Lesson");
+            await store.CreateLessonAsync(lesson);
+            var exercises = (IWorkspaceLearningExerciseStore)store;
+            var exercise = WorkspaceLearningExercise.Create(lesson.Id, "Before", "Hint");
+            await exercises.CreateExerciseAsync(exercise);
+
+            var ordinaryJson = GetExerciseJson(store.WorkspaceFilePath, exercise.Id);
+            var duplicatedJson = ordinaryJson.Replace("\"Prompt\":\"Before\"",
+                "\"Prompt\":\"Before\",\"Prompt\":\"Before\"", StringComparison.Ordinal)
+                .Replace("\"CreatedAtUtcTicks\"", "\"SensitiveFieldName\":\"sensitive-marker\",\"CreatedAtUtcTicks\"",
+                    StringComparison.Ordinal);
+            Assert.NotEqual(ordinaryJson, duplicatedJson);
+            SetExerciseJson(store.WorkspaceFilePath, exercise.Id, duplicatedJson);
+            var baseline = LearningExerciseEditBaseline.Capture(workspace, exercise);
+
+            var error = await Assert.ThrowsAsync<WorkspaceDatabaseException>(() =>
+                new LearningExerciseOperations().UpdateAsync(workspace, exercises, baseline, "After", null));
+
+            Assert.DoesNotContain("SensitiveFieldName", error.ToString(), StringComparison.Ordinal);
+            Assert.DoesNotContain("sensitive-marker", error.ToString(), StringComparison.Ordinal);
+            Assert.Equal(duplicatedJson, GetExerciseJson(store.WorkspaceFilePath, exercise.Id));
         }
         finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
     }
