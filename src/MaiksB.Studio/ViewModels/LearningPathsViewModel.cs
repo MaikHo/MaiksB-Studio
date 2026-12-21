@@ -35,6 +35,7 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
     private string _exerciseHint = string.Empty;
     private string _exerciseStatus = string.Empty;
     private bool _exerciseDraftTouched;
+    private string? _replacingSelectedLessonId;
     private LearningLessonsPresentationState _lessonStatus = LearningLessonsPresentationState.Unavailable;
     private string _name = string.Empty;
     private LearningPathsPresentationState _status = LearningPathsPresentationState.Loading;
@@ -317,6 +318,23 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
         set
         {
             if (ReferenceEquals(_selectedLesson, value)) return;
+            // Replacing the collection row for the selected lesson can synchronously produce
+            // null then the replacement instance from ListBox. Keep it the same target epoch.
+            if (_replacingSelectedLessonId is not null && value is null) return;
+            if (_replacingSelectedLessonId is { } sameLessonId && value?.Id == sameLessonId)
+            {
+                this.RaiseAndSetIfChanged(ref _selectedLesson, value);
+                Interlocked.Increment(ref _lessonEditorGeneration);
+                this.RaisePropertyChanged(nameof(SelectedLessonCompletionStatus));
+                this.RaisePropertyChanged(nameof(SetLessonCompletionLabel));
+                this.RaisePropertyChanged(nameof(SelectedLessonContent));
+                this.RaisePropertyChanged(nameof(CanEditSelectedLessonTitle));
+                this.RaisePropertyChanged(nameof(CanRenameLesson));
+                this.RaisePropertyChanged(nameof(CanEditSelectedLessonText));
+                this.RaisePropertyChanged(nameof(CanSaveSelectedLessonText));
+                this.RaisePropertyChanged(nameof(CanSetLessonCompletion));
+                return;
+            }
             this.RaiseAndSetIfChanged(ref _selectedLesson, value);
             Interlocked.Increment(ref _lessonEditorGeneration);
             SelectedLessonTitle = value?.Title ?? string.Empty;
@@ -332,8 +350,7 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
                 SetExerciseStatus(Copy.ExercisesLoading);
                 RequestExerciseRefresh();
             }
-            else SetExerciseStatus(_exerciseStore is null ? Copy.ExercisesUnavailable :
-                SelectedPath is null ? Copy.ExercisesInactive : Copy.WorkspaceMismatch);
+            else SetExerciseStatus(_exerciseStore is null ? Copy.ExercisesUnavailable : Copy.ExercisesInactive);
             this.RaisePropertyChanged(nameof(SelectedLessonContent));
             this.RaisePropertyChanged(nameof(SelectedLessonCompletionStatus));
             this.RaisePropertyChanged(nameof(SetLessonCompletionLabel));
@@ -896,17 +913,20 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
             index = itemIndex;
             break;
         }
-        if (index >= 0) Lessons[index] = saved;
-
-        // Collection replacement can make ListBox synchronously select its new row instance.
-        // Restore the existing selection by ID, while keeping an explicit empty selection empty.
-        if (selectedId is null)
-            SelectedLesson = null;
-        else
+        // Replacing this selected lesson's row is an object refresh, not a target change.
+        // ListBox may synchronously report null and then the new instance during replacement.
+        if (index >= 0 && selectedId == saved.Id)
         {
-            var selectedRow = Lessons.FirstOrDefault(lesson => lesson.Id == selectedId);
-            if (selectedRow is not null && !ReferenceEquals(SelectedLesson, selectedRow)) SelectedLesson = selectedRow;
+            _replacingSelectedLessonId = selectedId;
+            try
+            {
+                Lessons[index] = saved;
+                var selectedRow = Lessons.FirstOrDefault(lesson => lesson.Id == selectedId);
+                if (selectedRow is not null && !ReferenceEquals(SelectedLesson, selectedRow)) SelectedLesson = selectedRow;
+            }
+            finally { _replacingSelectedLessonId = null; }
         }
+        else if (index >= 0) Lessons[index] = saved;
         if (preserveTitleDraft)
         {
             SelectedLessonTitle = titleDraft;

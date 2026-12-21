@@ -197,6 +197,85 @@ public sealed class LearningExercisesPanelHeadlessTests
 
     [AvaloniaFact]
     [Trait("Suite", "Headless")]
+    public async Task RenamingSelectedLessonPreservesExerciseDraftButSelectionChangesClearIt()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var root = Path.Combine(Path.GetTempPath(), "maiksb-learning-exercises-rename-draft-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        Window? window = null;
+        try
+        {
+            var workspace = WorkspaceId.Create();
+            var session = await WorkspaceStore.OpenAsync(root, workspace);
+            var paths = (IWorkspaceLearningPathStore)session;
+            var lessons = (IWorkspaceLearningLessonStore)session;
+            var path = WorkspaceLearningPath.Create("Path");
+            var first = WorkspaceLearningLesson.Create(path.Id, "First");
+            var second = WorkspaceLearningLesson.Create(path.Id, "Second");
+            await paths.CreateLearningPathAsync(path);
+            await lessons.CreateLessonAsync(first);
+            await lessons.CreateLessonAsync(second);
+            var vm = new LearningPathsViewModel(workspace, paths, UiLanguage.English,
+                lessonStore: lessons, exerciseStore: (IWorkspaceLearningExerciseStore)session);
+            var view = new LearningPathsView { DataContext = vm };
+            window = new Window { Content = view, Width = 900, Height = 1500 };
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            await WaitForStatusAsync(vm, vm.Copy.Ready);
+            view.FindControl<ListBox>("LearningPathsList")!.SelectedItem = vm.Paths.Single();
+            Dispatcher.UIThread.RunJobs();
+            await WaitForAsync(vm.WhenAnyValue(owner => owner.Lessons.Count).FirstAsync(count => count == 2).ToTask());
+
+            var lessonList = view.FindControl<ListBox>("LearningLessonsList")!;
+            lessonList.SelectedItem = vm.Lessons.Single(item => item.Id == first.Id);
+            var firstLoad = WaitForCommandFinishAsync(vm.RefreshExercisesCommand);
+            Dispatcher.UIThread.RunJobs();
+            await firstLoad;
+            Assert.Equal(vm.Copy.ExercisesEmpty, vm.ExerciseStatus);
+
+            var prompt = view.FindControl<TextBox>("LearningExercisePromptInput")!;
+            var hint = view.FindControl<TextBox>("LearningExerciseHintInput")!;
+            prompt.Text = "Unsaved task";
+            hint.Text = "Unsaved hint";
+            var title = view.FindControl<TextBox>("LearningSelectedLessonTitleInput")!;
+            var renameButton = view.FindControl<Button>("LearningLessonRenameButton")!;
+            title.Text = "Renamed first";
+            Dispatcher.UIThread.RunJobs();
+            var rename = WaitForCommandFinishAsync(vm.RenameLessonCommand);
+            _ = Click(window, renameButton);
+            await rename;
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal("Renamed first", Assert.IsType<WorkspaceLearningLesson>(lessonList.SelectedItem).Title);
+            Assert.Equal("Renamed first", vm.SelectedLesson?.Title);
+            Assert.Equal("Unsaved task", prompt.Text);
+            Assert.Equal("Unsaved hint", hint.Text);
+            Assert.Equal(vm.Copy.ExercisesEmpty, view.FindControl<TextBlock>("LearningExercisesStatus")!.Text);
+            Assert.Equal(string.Empty, view.FindControl<TextBlock>("LearningExerciseValidation")!.Text);
+
+            lessonList.SelectedItem = vm.Lessons.Single(item => item.Id == second.Id);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(string.Empty, prompt.Text);
+            Assert.Equal(string.Empty, hint.Text);
+            lessonList.SelectedItem = null;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(vm.Copy.ExercisesInactive, view.FindControl<TextBlock>("LearningExercisesStatus")!.Text);
+            Assert.Equal("Select a lesson first.", view.FindControl<TextBlock>("LearningExercisesStatus")!.Text);
+            Assert.Null(vm.SelectedLesson);
+            lessonList.SelectedItem = vm.Lessons.Single(item => item.Id == first.Id);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(string.Empty, prompt.Text);
+            Assert.Equal(string.Empty, hint.Text);
+        }
+        finally
+        {
+            window?.Close();
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
     public async Task EmptyExerciseListKeepsOperationStatusSeparateFromUntouchedDraftHelp()
     {
         WorkspaceWindowSmokeTests.SetupHeadless();
