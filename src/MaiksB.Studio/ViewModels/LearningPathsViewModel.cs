@@ -500,6 +500,7 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
                 this.RaisePropertyChanged(nameof(CanEditSelectedLessonText));
                 this.RaisePropertyChanged(nameof(CanSaveSelectedLessonText));
                 this.RaisePropertyChanged(nameof(CanSetLessonCompletion));
+                this.RaisePropertyChanged(nameof(CanEditFlashcardDraft));
                 this.RaisePropertyChanged(nameof(CanRefreshFlashcards));
                 this.RaisePropertyChanged(nameof(CanCreateFlashcard));
                 return;
@@ -538,6 +539,7 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
             this.RaisePropertyChanged(nameof(CanEditSelectedLessonText));
             this.RaisePropertyChanged(nameof(CanSaveSelectedLessonText));
             this.RaisePropertyChanged(nameof(CanSetLessonCompletion));
+            this.RaisePropertyChanged(nameof(CanEditFlashcardDraft));
             this.RaisePropertyChanged(nameof(CanRefreshExercises));
             this.RaisePropertyChanged(nameof(CanEditExerciseDraft));
             this.RaisePropertyChanged(nameof(CanCreateExercise));
@@ -934,6 +936,8 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
         {
             return await RunExclusiveAsync(async token =>
             {
+                if (!IsCurrentFlashcardTarget(activation, selection, pathId, lessonId, store))
+                    return new LearningFlashcardListResult(LearningFlashcardOperationStatus.LessonNotFound, []);
                 var result = await _flashcardOperations.ListAsync(_workspaceId, store, lessonId, token).ConfigureAwait(false);
                 await DispatchToUiAsync(() =>
                 {

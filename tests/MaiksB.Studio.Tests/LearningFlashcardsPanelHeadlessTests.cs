@@ -1,8 +1,11 @@
 using System.Reactive;
 using System.Reactive.Linq;
 using System.Reactive.Threading.Tasks;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.Threading;
 using MaiksB.Studio.Core.LearningPaths;
 using MaiksB.Studio.Core.Workspaces;
@@ -24,6 +27,7 @@ public sealed class LearningFlashcardsPanelHeadlessTests
     {
         WorkspaceWindowSmokeTests.SetupHeadless();
         var root = NewRoot();
+        var windows = new List<Window>();
         try
         {
             var id = WorkspaceId.Create();
@@ -38,6 +42,7 @@ public sealed class LearningFlashcardsPanelHeadlessTests
             var vm = new LearningPathsViewModel(id, paths, UiLanguage.English, lessonStore: lessons, flashcardStore: cards);
             var view = new LearningPathsView { DataContext = vm };
             var window = new Window { Content = view, Width = 600, Height = 700 };
+            windows.Add(window);
             window.Show();
             Dispatcher.UIThread.RunJobs();
             await WaitForAsync(() => vm.Paths.Count == 1);
@@ -73,6 +78,7 @@ public sealed class LearningFlashcardsPanelHeadlessTests
                 flashcardStore: (IWorkspaceLearningFlashcardStore)reopened);
             var reopenedView = new LearningPathsView { DataContext = reopenedVm };
             var reopenedWindow = new Window { Content = reopenedView, Width = 600, Height = 700 };
+            windows.Add(reopenedWindow);
             reopenedWindow.Show();
             Dispatcher.UIThread.RunJobs();
             await WaitForAsync(() => reopenedVm.Paths.Count == 1);
@@ -84,7 +90,11 @@ public sealed class LearningFlashcardsPanelHeadlessTests
             Assert.Equal("Antwort 🧠", reopenedVm.Flashcards.Single().Back);
             reopenedWindow.Close();
         }
-        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+        finally
+        {
+            CloseWindows(windows);
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+        }
     }
 
     [AvaloniaFact]
@@ -93,6 +103,7 @@ public sealed class LearningFlashcardsPanelHeadlessTests
     {
         WorkspaceWindowSmokeTests.SetupHeadless();
         var root = NewRoot();
+        var windows = new List<Window>();
         try
         {
             var id = WorkspaceId.Create();
@@ -107,6 +118,7 @@ public sealed class LearningFlashcardsPanelHeadlessTests
             var noCapabilityVm = new LearningPathsViewModel(id, paths, lessonStore: lessons);
             var noCapabilityView = new LearningPathsView { DataContext = noCapabilityVm };
             var noCapabilityWindow = new Window { Content = noCapabilityView, Width = 600, Height = 700 };
+            windows.Add(noCapabilityWindow);
             noCapabilityWindow.Show();
             Dispatcher.UIThread.RunJobs();
             await WaitForAsync(() => noCapabilityVm.Paths.Count == 1);
@@ -122,6 +134,7 @@ public sealed class LearningFlashcardsPanelHeadlessTests
             var mismatchVm = new LearningPathsViewModel(id, paths, UiLanguage.English, lessonStore: lessons, flashcardStore: mismatched);
             var mismatchView = new LearningPathsView { DataContext = mismatchVm };
             var mismatchWindow = new Window { Content = mismatchView, Width = 600, Height = 700 };
+            windows.Add(mismatchWindow);
             mismatchWindow.Show();
             Dispatcher.UIThread.RunJobs();
             await WaitForAsync(() => mismatchVm.Paths.Count == 1);
@@ -136,13 +149,22 @@ public sealed class LearningFlashcardsPanelHeadlessTests
                 flashcardStore: (IWorkspaceLearningFlashcardStore)session);
             var validCapabilityView = new LearningPathsView { DataContext = validCapabilityVm };
             var validCapabilityWindow = new Window { Content = validCapabilityView, Width = 600, Height = 700 };
+            windows.Add(validCapabilityWindow);
             validCapabilityWindow.Show();
             Dispatcher.UIThread.RunJobs();
             await WaitForAsync(() => validCapabilityVm.Paths.Count == 1);
             validCapabilityView.FindControl<ListBox>("LearningPathsList")!.SelectedItem = validCapabilityVm.Paths.Single();
             await WaitForAsync(() => validCapabilityVm.Lessons.Count == 1);
-            validCapabilityView.FindControl<ListBox>("LearningLessonsList")!.SelectedItem = validCapabilityVm.Lessons.Single();
+            var validLessonList = validCapabilityView.FindControl<ListBox>("LearningLessonsList")!;
+            validLessonList.SelectedItem = validCapabilityVm.Lessons.Single();
             var front = validCapabilityView.FindControl<TextBox>("LearningFlashcardFrontInput")!;
+            await WaitForAsync(() => front.IsEnabled);
+            validLessonList.SelectedItem = null;
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(front.IsEnabled);
+            validLessonList.SelectedItem = validCapabilityVm.Lessons.Single();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(front.IsEnabled);
             front.Text = " ";
             validCapabilityView.FindControl<TextBox>("LearningFlashcardBackInput")!.Text = new string('x', WorkspaceLearningFlashcard.MaximumSideLength + 1);
             Dispatcher.UIThread.RunJobs();
@@ -155,7 +177,11 @@ public sealed class LearningFlashcardsPanelHeadlessTests
             Assert.Equal("Karteikarten", validCapabilityVm.Copy.FlashcardsHeading);
             validCapabilityWindow.Close();
         }
-        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+        finally
+        {
+            CloseWindows(windows);
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+        }
     }
 
     [AvaloniaFact]
@@ -164,6 +190,7 @@ public sealed class LearningFlashcardsPanelHeadlessTests
     {
         WorkspaceWindowSmokeTests.SetupHeadless();
         var root = NewRoot();
+        var windows = new List<Window>();
         var delayed = default(DelayedCreateStore);
         try
         {
@@ -181,6 +208,7 @@ public sealed class LearningFlashcardsPanelHeadlessTests
             var vm = new LearningPathsViewModel(id, paths, UiLanguage.English, lessonStore: lessons, flashcardStore: delayed);
             var view = new LearningPathsView { DataContext = vm };
             var window = new Window { Content = view, Width = 600, Height = 700 };
+            windows.Add(window);
             window.Show();
             Dispatcher.UIThread.RunJobs();
             await WaitForAsync(() => vm.Paths.Count == 1);
@@ -223,6 +251,99 @@ public sealed class LearningFlashcardsPanelHeadlessTests
         finally
         {
             delayed?.ReleaseCreate.TrySetResult();
+            CloseWindows(windows);
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+        }
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task FlashcardRefreshesQueuedBehindAnotherPanelOperationOnlyReadTheFinalSelection()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var root = NewRoot();
+        var delayed = default(ObservedGateFlashcardStore);
+        Window? window = null;
+        Task? create = null;
+        try
+        {
+            var id = WorkspaceId.Create();
+            var session = await WorkspaceStore.OpenAsync(root, id);
+            var paths = (IWorkspaceLearningPathStore)session;
+            var lessons = (IWorkspaceLearningLessonStore)session;
+            var path = WorkspaceLearningPath.Create("Path");
+            await paths.CreateLearningPathAsync(path);
+            var first = WorkspaceLearningLesson.Create(path.Id, "First");
+            var second = WorkspaceLearningLesson.Create(path.Id, "Second");
+            await lessons.CreateLessonAsync(first);
+            await lessons.CreateLessonAsync(second);
+            delayed = new ObservedGateFlashcardStore((IWorkspaceLearningFlashcardStore)session);
+            var vm = new LearningPathsViewModel(id, paths, UiLanguage.English, lessonStore: lessons, flashcardStore: delayed);
+            var view = new LearningPathsView { DataContext = vm };
+            window = new Window { Content = view, Width = 600, Height = 700 };
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            await WaitForAsync(() => vm.Paths.Count == 1);
+            view.FindControl<ListBox>("LearningPathsList")!.SelectedItem = vm.Paths.Single();
+            await WaitForAsync(() => vm.Lessons.Count == 2);
+            var lessonList = view.FindControl<ListBox>("LearningLessonsList")!;
+            lessonList.SelectedItem = vm.Lessons.Single(item => item.Id == first.Id);
+            await WaitForAsync(() => vm.FlashcardStatus == vm.Copy.FlashcardsEmpty);
+
+            var front = view.FindControl<TextBox>("LearningFlashcardFrontInput")!;
+            var back = view.FindControl<TextBox>("LearningFlashcardBackInput")!;
+            front.Text = "Explicit first card";
+            back.Text = "Saved once";
+            Dispatcher.UIThread.RunJobs();
+            var createButton = view.FindControl<Button>("LearningFlashcardCreateButton")!;
+            var createCommand = (ReactiveCommand<Unit, LearningFlashcardWriteResult>)createButton.Command!;
+            create = createCommand.IsExecuting.SkipWhile(isExecuting => !isExecuting)
+                .FirstAsync(isExecuting => !isExecuting).ToTask();
+            Click(window, createButton);
+            await delayed.CreateStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            // The create is an actual outstanding operation holding the panel's shared gate.
+            // Record only store calls; no elapsed-time inference is used to decide which reads occurred.
+            delayed.ClearReads();
+            lessonList.SelectedItem = vm.Lessons.Single(item => item.Id == second.Id);
+            Dispatcher.UIThread.RunJobs();
+            lessonList.SelectedItem = vm.Lessons.Single(item => item.Id == first.Id);
+            Dispatcher.UIThread.RunJobs();
+            lessonList.SelectedItem = vm.Lessons.Single(item => item.Id == second.Id);
+            Dispatcher.UIThread.RunJobs();
+            lessonList.SelectedItem = vm.Lessons.Single(item => item.Id == first.Id);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Empty(delayed.ReadLessonIds);
+            Assert.Empty(vm.Flashcards);
+            front.Text = "Current A draft";
+            back.Text = "Must remain";
+            Dispatcher.UIThread.RunJobs();
+
+            var refreshesDrained = vm.RefreshFlashcardsCommand.IsExecuting
+                .SkipWhile(isExecuting => !isExecuting)
+                .FirstAsync(isExecuting => !isExecuting).ToTask();
+            delayed.ReleaseCreate.TrySetResult();
+            await create.WaitAsync(TimeSpan.FromSeconds(5));
+            await refreshesDrained.WaitAsync(TimeSpan.FromSeconds(5));
+            await WaitForAsync(() => vm.FlashcardStatus == vm.Copy.FlashcardsReady && !vm.IsBusy);
+
+            Assert.Equal(new[] { first.Id }, delayed.ReadLessonIds);
+            Assert.Single(await delayed.ListFlashcardsAsync(first.Id));
+            Assert.Empty(await delayed.ListFlashcardsAsync(second.Id));
+            Assert.Equal("Current A draft", front.Text);
+            Assert.Equal("Must remain", back.Text);
+            Assert.Equal(1, delayed.CreateCalls);
+        }
+        finally
+        {
+            delayed?.ReleaseCreate.TrySetResult();
+            if (create is not null)
+            {
+                try { await create.WaitAsync(TimeSpan.FromSeconds(5)); }
+                catch (Exception) { }
+            }
+            window?.Close();
+            Dispatcher.UIThread.RunJobs();
             if (Directory.Exists(root)) Directory.Delete(root, true);
         }
     }
@@ -232,6 +353,13 @@ public sealed class LearningFlashcardsPanelHeadlessTests
         var root = Path.Combine(Path.GetTempPath(), "maiksb-flashcard-panel-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         return root;
+    }
+
+    private static void CloseWindows(IEnumerable<Window> windows)
+    {
+        foreach (var window in windows)
+            if (window.IsVisible) window.Close();
+        Dispatcher.UIThread.RunJobs();
     }
 
     private static async Task WaitForAsync(Func<bool> condition)
@@ -250,6 +378,29 @@ public sealed class LearningFlashcardsPanelHeadlessTests
         command.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
     private static Task<LearningFlashcardListResult> ExecuteListAsync(ReactiveCommand<Unit, LearningFlashcardListResult> command) =>
         command.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+
+    private static void Click(Window window, Control target)
+    {
+        window.Measure(new Size(900, 1800));
+        window.Arrange(new Rect(0, 0, 900, 1800));
+        window.UpdateLayout();
+        Dispatcher.UIThread.RunJobs();
+        target.Focus(NavigationMethod.Tab, KeyModifiers.None);
+        if (ReferenceEquals(window.FocusManager?.GetFocusedElement(), target))
+        {
+            window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "\r");
+            window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "\r");
+        }
+        else
+        {
+            var point = target.TranslatePoint(new Point(target.Bounds.Width / 2, target.Bounds.Height / 2), window);
+            Assert.True(point.HasValue);
+            window.MouseMove(point!.Value, RawInputModifiers.None);
+            window.MouseDown(point.Value, MouseButton.Left, RawInputModifiers.None);
+            window.MouseUp(point.Value, MouseButton.Left, RawInputModifiers.None);
+        }
+        Dispatcher.UIThread.RunJobs();
+    }
 
     private sealed class WrongWorkspaceFlashcardStore(IWorkspaceLearningFlashcardStore inner) : IWorkspaceLearningFlashcardStore
     {
@@ -287,5 +438,31 @@ public sealed class LearningFlashcardsPanelHeadlessTests
             CancellationToken cancellationToken = default) => Interlocked.Exchange(ref _failNext, 0) == 1
                 ? Task.FromException<IReadOnlyList<WorkspaceLearningFlashcard>>(new IOException("synthetic store failure"))
                 : inner.ListFlashcardsAsync(lessonId, cancellationToken);
+    }
+
+    private sealed class ObservedGateFlashcardStore(IWorkspaceLearningFlashcardStore inner) : IWorkspaceLearningFlashcardStore
+    {
+        private readonly object _readLock = new();
+        private readonly List<string> _readLessonIds = [];
+        private int _createCalls;
+        public string WorkspaceId => inner.WorkspaceId;
+        public TaskCompletionSource CreateStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource ReleaseCreate { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public IReadOnlyList<string> ReadLessonIds { get { lock (_readLock) return _readLessonIds.ToArray(); } }
+        public int CreateCalls => Volatile.Read(ref _createCalls);
+        public void ClearReads() { lock (_readLock) _readLessonIds.Clear(); }
+        public async Task CreateFlashcardAsync(WorkspaceLearningFlashcard flashcard, CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref _createCalls);
+            await inner.CreateFlashcardAsync(flashcard, cancellationToken);
+            CreateStarted.TrySetResult();
+            await ReleaseCreate.Task;
+        }
+        public async Task<IReadOnlyList<WorkspaceLearningFlashcard>> ListFlashcardsAsync(string lessonId,
+            CancellationToken cancellationToken = default)
+        {
+            lock (_readLock) _readLessonIds.Add(lessonId);
+            return await inner.ListFlashcardsAsync(lessonId, cancellationToken);
+        }
     }
 }
