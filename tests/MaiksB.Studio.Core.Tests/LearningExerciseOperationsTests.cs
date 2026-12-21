@@ -70,6 +70,49 @@ public sealed class LearningExerciseOperationsTests
     }
 
     [Fact]
+    public async Task EditValidatesWorkspaceAndInputBeforeCallingStoreAndReturnsTypedOutcomes()
+    {
+        var workspace = WorkspaceId.Create();
+        var otherWorkspace = WorkspaceId.Create();
+        var original = WorkspaceLearningExercise.Create(Guid.NewGuid().ToString("N"), "Before", "Hint");
+        var store = new MemoryExerciseStore(workspace.Value) { LessonId = original.LessonId };
+        store.Exercises.Add(original);
+        var baseline = LearningExerciseEditBaseline.Capture(workspace, original);
+        var operations = new LearningExerciseOperations();
+
+        Assert.Equal(LearningExerciseOperationStatus.WorkspaceMismatch,
+            (await operations.UpdateAsync(otherWorkspace, store, baseline, "After", null)).Status);
+        Assert.Equal(LearningExerciseOperationStatus.WorkspaceMismatch,
+            (await operations.UpdateAsync(workspace, store,
+                baseline with { WorkspaceId = otherWorkspace.Value }, "After", null)).Status);
+        Assert.Equal(0, store.EditCalls);
+        Assert.Equal(LearningExerciseOperationStatus.InvalidExercise,
+            (await operations.UpdateAsync(workspace, store, baseline, "  ", null)).Status);
+        Assert.Equal(LearningExerciseOperationStatus.InvalidExercise,
+            (await operations.UpdateAsync(workspace, store, baseline,
+                new string('x', WorkspaceLearningExercise.MaximumTextLength + 1), null)).Status);
+        Assert.Equal(0, store.EditCalls);
+
+        using (var cancelled = new CancellationTokenSource())
+        {
+            cancelled.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                operations.UpdateAsync(workspace, store, baseline, "Cancelled", null, cancelled.Token));
+        }
+        Assert.Equal(0, store.EditCalls);
+
+        var edited = await operations.UpdateAsync(workspace, store, baseline, " After ", null);
+        Assert.Equal(LearningExerciseOperationStatus.Completed, edited.Status);
+        Assert.Equal(original.Id, edited.Exercise!.Id);
+        Assert.Equal(original.LessonId, edited.Exercise.LessonId);
+        Assert.Equal("After", edited.Exercise.Prompt);
+        Assert.Null(edited.Exercise.SolutionHint);
+        Assert.Equal(1, store.EditCalls);
+        Assert.Equal(LearningExerciseOperationStatus.Stale,
+            (await operations.UpdateAsync(workspace, store, baseline, "Another", null)).Status);
+    }
+
+    [Fact]
     public void StoredExerciseRejectsInvalidIdsAndBoundsButRetainsText()
     {
         var lessonId = Guid.NewGuid().ToString("N");
@@ -89,6 +132,7 @@ public sealed class LearningExerciseOperationsTests
         public string WorkspaceId => workspaceId;
         public string LessonId { get; set; } = string.Empty;
         public bool LimitReached { get; set; }
+        public int EditCalls { get; private set; }
         public List<WorkspaceLearningExercise> Exercises { get; } = [];
 
         public Task CreateExerciseAsync(WorkspaceLearningExercise exercise, CancellationToken cancellationToken = default)
@@ -113,6 +157,21 @@ public sealed class LearningExerciseOperationsTests
             if (lessonId != LessonId) throw new LearningLessonNotFoundException();
             return Task.FromResult<IReadOnlyList<WorkspaceLearningExercise>>(
                 Exercises.Where(item => item.LessonId == lessonId).ToArray());
+        }
+
+        public Task<LearningExerciseEditStoreResult> UpdateExerciseAsync(LearningExerciseEditBaseline baseline,
+            string prompt, string? solutionHint, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            EditCalls++;
+            var current = Exercises.SingleOrDefault(item => item.Id == baseline.ExerciseId);
+            if (current is null) return Task.FromResult(new LearningExerciseEditStoreResult(LearningExerciseOperationStatus.NotFound, null));
+            if (current.LessonId != baseline.LessonId) return Task.FromResult(new LearningExerciseEditStoreResult(LearningExerciseOperationStatus.LessonMismatch, null));
+            if (current.Prompt != baseline.Prompt || current.SolutionHint != baseline.SolutionHint)
+                return Task.FromResult(new LearningExerciseEditStoreResult(LearningExerciseOperationStatus.Stale, null));
+            var updated = current.WithEditableText(prompt, solutionHint);
+            Exercises[Exercises.IndexOf(current)] = updated;
+            return Task.FromResult(new LearningExerciseEditStoreResult(LearningExerciseOperationStatus.Completed, updated));
         }
     }
 }

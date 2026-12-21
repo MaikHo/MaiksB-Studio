@@ -632,6 +632,9 @@ public sealed class LearningExercisesPanelHeadlessTests
             }
             return await inner.ListExercisesAsync(lessonId, cancellationToken);
         }
+        public Task<LearningExerciseEditStoreResult> UpdateExerciseAsync(LearningExerciseEditBaseline baseline,
+            string prompt, string? solutionHint, CancellationToken cancellationToken = default) =>
+            inner.UpdateExerciseAsync(baseline, prompt, solutionHint, cancellationToken);
         public TaskCompletionSource ListStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource ReleaseList { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
@@ -653,6 +656,9 @@ public sealed class LearningExercisesPanelHeadlessTests
             inner.GetExerciseAsync(exerciseId, cancellationToken);
         public Task<IReadOnlyList<WorkspaceLearningExercise>> ListExercisesAsync(string lessonId,
             CancellationToken cancellationToken = default) => inner.ListExercisesAsync(lessonId, cancellationToken);
+        public Task<LearningExerciseEditStoreResult> UpdateExerciseAsync(LearningExerciseEditBaseline baseline,
+            string prompt, string? solutionHint, CancellationToken cancellationToken = default) =>
+            inner.UpdateExerciseAsync(baseline, prompt, solutionHint, cancellationToken);
         public TaskCompletionSource CreateStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource ReleaseCreate { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }

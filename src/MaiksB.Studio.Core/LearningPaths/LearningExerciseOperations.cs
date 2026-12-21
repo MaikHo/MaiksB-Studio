@@ -55,10 +55,60 @@ public sealed class LearningExerciseOperations
         }
     }
 
+    /// <summary>Edits one existing exercise using an exact saved-value baseline from the same selected workspace.</summary>
+    /// <remarks>The baseline uses value equality. An intervening A→B→A change is indistinguishable from no change and is not a monotonic revision proof.</remarks>
+    public async Task<LearningExerciseEditResult> UpdateAsync(WorkspaceId selectedWorkspace,
+        IWorkspaceLearningExerciseStore store, LearningExerciseEditBaseline baseline, string prompt,
+        string? solutionHint, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(baseline);
+        if (!Matches(selectedWorkspace, store) ||
+            !string.Equals(selectedWorkspace.Value, baseline.WorkspaceId, StringComparison.Ordinal))
+            return new LearningExerciseEditResult(LearningExerciseOperationStatus.WorkspaceMismatch, null);
+        if (!WorkspaceLearningExercise.IsCanonicalIdentity(baseline.LessonId) ||
+            !WorkspaceLearningExercise.IsCanonicalIdentity(baseline.ExerciseId))
+            return new LearningExerciseEditResult(LearningExerciseOperationStatus.InvalidExercise, null);
+        if (!WorkspaceLearningExercise.TryNormalizeEditableText(baseline.Prompt, baseline.SolutionHint,
+                out var expectedPrompt, out var expectedHint) ||
+            !string.Equals(expectedPrompt, baseline.Prompt, StringComparison.Ordinal) ||
+            !string.Equals(expectedHint, baseline.SolutionHint, StringComparison.Ordinal) ||
+            !WorkspaceLearningExercise.TryNormalizeEditableText(prompt, solutionHint, out var normalizedPrompt,
+                out var normalizedHint))
+            return new LearningExerciseEditResult(LearningExerciseOperationStatus.InvalidExercise, null);
+        cancellationToken.ThrowIfCancellationRequested();
+        var result = await store.UpdateExerciseAsync(baseline, normalizedPrompt!, normalizedHint, cancellationToken)
+            .ConfigureAwait(false);
+        return new LearningExerciseEditResult(result.Status, result.Exercise);
+    }
+
     private static bool Matches(WorkspaceId selectedWorkspace, IWorkspaceLearningExerciseStore store) =>
         !string.IsNullOrEmpty(selectedWorkspace.Value) &&
         string.Equals(selectedWorkspace.Value, store.WorkspaceId, StringComparison.Ordinal);
 }
+
+/// <summary>Immutable optimistic baseline for one existing exercise in one explicitly selected workspace.</summary>
+/// <remarks>Editable values are compared by exact equality. An A→B→A sequence cannot be detected without a revision counter.</remarks>
+public sealed record LearningExerciseEditBaseline(string WorkspaceId, string LessonId, string ExerciseId,
+    string Prompt, string? SolutionHint)
+{
+    /// <summary>Captures the editable values and immutable owner/identity of an exercise read in this workspace.</summary>
+    public static LearningExerciseEditBaseline Capture(WorkspaceId workspace, WorkspaceLearningExercise exercise)
+    {
+        ArgumentNullException.ThrowIfNull(exercise);
+        return new LearningExerciseEditBaseline(workspace.Value, exercise.LessonId, exercise.Id, exercise.Prompt,
+            exercise.SolutionHint);
+    }
+}
+
+/// <summary>Outcome returned by the workspace adapter for a compare-and-update operation.</summary>
+public sealed record LearningExerciseEditStoreResult(LearningExerciseOperationStatus Status,
+    WorkspaceLearningExercise? Exercise);
+
+/// <summary>Typed outcome of editing an existing exercise's prompt and optional hint.</summary>
+public sealed record LearningExerciseEditResult(LearningExerciseOperationStatus Status,
+    WorkspaceLearningExercise? Exercise);
 
 /// <summary>Safe outcome of a manual exercise operation.</summary>
 public enum LearningExerciseOperationStatus
@@ -74,7 +124,11 @@ public enum LearningExerciseOperationStatus
     /// <summary>The requested parent lesson was absent from this workspace.</summary>
     LessonNotFound,
     /// <summary>The parent lesson already contains the maximum number of exercises.</summary>
-    LessonLimitReached
+    LessonLimitReached,
+    /// <summary>The exercise no longer has the expected prompt and hint.</summary>
+    Stale,
+    /// <summary>The exercise is not owned by the lesson selected in the baseline.</summary>
+    LessonMismatch
 }
 
 /// <summary>Signals that an exercise's parent lesson does not exist in the bound workspace.</summary>
