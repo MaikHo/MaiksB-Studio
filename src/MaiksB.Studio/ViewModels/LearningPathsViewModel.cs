@@ -41,6 +41,7 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
     private string _exerciseEditStatus = string.Empty;
     private bool _exerciseEditConflictRequiresReload;
     private string? _exerciseEditConflictNeedsRefreshForId;
+    private string? _exerciseEditConflictNeedsRefreshForLessonId;
     private string? _replacingSelectedExerciseId;
     private bool _exerciseDraftTouched;
     private string? _replacingSelectedLessonId;
@@ -133,7 +134,6 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
                 _exerciseRefreshPending = false;
                 ClearLessonSelection();
                 ClearExercises();
-                ClearSelectedExercise();
                 SetLessonStatus(_lessonStore is null ? LearningLessonsPresentationState.Unavailable : LearningLessonsPresentationState.Inactive);
                 SetBusy(false);
                 lifetime.Cancel();
@@ -837,7 +837,7 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
     {
         // A refresh is an explicit reload boundary. A previous edit baseline cannot silently
         // survive it, even if a reloaded row happens to have the same editable values.
-        ClearSelectedExercise();
+        ClearSelectedExercise(preserveConflictLock: true);
         var generation = Volatile.Read(ref _activation);
         var selection = Volatile.Read(ref _exerciseSelection);
         var pathId = SelectedPath?.Id;
@@ -857,8 +857,14 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
                     if (!IsCurrentExerciseTarget(generation, selection, pathId, lessonId, store)) return;
                     if (result.Status == LearningExerciseOperationStatus.Completed)
                     {
+                        ClearSelectedExercise(preserveConflictLock: true);
                         Exercises.Clear();
                         foreach (var exercise in result.Exercises) Exercises.Add(exercise);
+                        if (string.Equals(_exerciseEditConflictNeedsRefreshForLessonId, lessonId, StringComparison.Ordinal))
+                        {
+                            _exerciseEditConflictNeedsRefreshForId = null;
+                            _exerciseEditConflictNeedsRefreshForLessonId = null;
+                        }
                         SetExerciseStatus(Exercises.Count == 0 ? Copy.ExercisesEmpty : Copy.ExercisesReady);
                     }
                     else SetExerciseStatus(result.Status == LearningExerciseOperationStatus.WorkspaceMismatch
@@ -1020,6 +1026,7 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
                             if (result.Status == LearningExerciseOperationStatus.Stale)
                             {
                                 _exerciseEditConflictNeedsRefreshForId = selected.Id;
+                                _exerciseEditConflictNeedsRefreshForLessonId = lessonId;
                                 _exerciseEditConflictRequiresReload = true;
                             }
                             SetExerciseEditStatus(result.Status switch
@@ -1075,12 +1082,16 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
         editSelection == Volatile.Read(ref _exerciseEditSelection) && draftGeneration == Volatile.Read(ref _exerciseEditGeneration) &&
         SelectedExercise?.Id == exerciseId && baseline is not null && ReferenceEquals(baseline, _exerciseEditBaseline);
 
-    private void ClearSelectedExercise()
+    private void ClearSelectedExercise(bool preserveConflictLock = false)
     {
         _selectedExercise = null;
         _exerciseEditBaseline = null;
         _exerciseEditConflictRequiresReload = false;
-        _exerciseEditConflictNeedsRefreshForId = null;
+        if (!preserveConflictLock)
+        {
+            _exerciseEditConflictNeedsRefreshForId = null;
+            _exerciseEditConflictNeedsRefreshForLessonId = null;
+        }
         Interlocked.Increment(ref _exerciseEditSelection);
         Interlocked.Increment(ref _exerciseEditGeneration);
         _exerciseEditPrompt = string.Empty;
@@ -1144,7 +1155,7 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
     private void ClearExercises()
     {
         Exercises.Clear();
-        ClearSelectedExercise();
+        ClearSelectedExercise(preserveConflictLock: true);
         ExercisePrompt = string.Empty;
         ExerciseHint = string.Empty;
         _exerciseDraftTouched = false;
@@ -1317,6 +1328,7 @@ public sealed class LearningPathsViewModel : ReactiveObject, IActivatableViewMod
             this.RaisePropertyChanged(nameof(ExerciseStatus));
             this.RaisePropertyChanged(nameof(ExerciseEditStatus));
             this.RaisePropertyChanged(nameof(ExerciseValidationStatus));
+            this.RaisePropertyChanged(nameof(ExerciseEditValidationStatus));
             SetLessonRenameStatus(string.Empty);
             SetLessonTextSaveStatus(string.Empty);
             SetLessonCompletionStatus(string.Empty);

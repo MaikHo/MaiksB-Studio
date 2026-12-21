@@ -229,11 +229,15 @@ public sealed class LearningExerciseEditingPanelHeadlessTests
             var path = WorkspaceLearningPath.Create("Path");
             await paths.CreateLearningPathAsync(path);
             var lesson = WorkspaceLearningLesson.Create(path.Id, "Lesson");
+            var otherLesson = WorkspaceLearningLesson.Create(path.Id, "Other lesson");
             await lessons.CreateLessonAsync(lesson);
+            await lessons.CreateLessonAsync(otherLesson);
             var first = WorkspaceLearningExercise.Create(lesson.Id, "A original");
             var second = WorkspaceLearningExercise.Create(lesson.Id, "B original");
+            var otherLessonExercise = WorkspaceLearningExercise.Create(otherLesson.Id, "Other lesson original");
             await inner.CreateExerciseAsync(first);
             await inner.CreateExerciseAsync(second);
+            await inner.CreateExerciseAsync(otherLessonExercise);
             delayed = new DelayedUpdateStore(inner);
             var vm = new LearningPathsViewModel(workspace, paths, UiLanguage.English, lessonStore: lessons, exerciseStore: delayed);
             var view = new LearningPathsView { DataContext = vm };
@@ -243,8 +247,9 @@ public sealed class LearningExerciseEditingPanelHeadlessTests
             await WaitForStatusAsync(vm, vm.Copy.Ready);
             view.FindControl<ListBox>("LearningPathsList")!.SelectedItem = vm.Paths.Single();
             Dispatcher.UIThread.RunJobs();
-            await WaitForAsync(vm.WhenAnyValue(owner => owner.Lessons.Count).FirstAsync(count => count == 1).ToTask());
-            view.FindControl<ListBox>("LearningLessonsList")!.SelectedItem = vm.Lessons.Single();
+            await WaitForAsync(vm.WhenAnyValue(owner => owner.Lessons.Count).FirstAsync(count => count == 2).ToTask());
+            var lessonList = view.FindControl<ListBox>("LearningLessonsList")!;
+            lessonList.SelectedItem = vm.Lessons.Single(item => item.Id == lesson.Id);
             await WaitForAsync(vm.WhenAnyValue(owner => owner.Exercises.Count).FirstAsync(count => count == 2).ToTask());
             await WaitForIdleAsync(vm);
             var list = view.FindControl<ListBox>("LearningExercisesList")!;
@@ -266,17 +271,29 @@ public sealed class LearningExerciseEditingPanelHeadlessTests
             prompt.Text = "Current A draft";
             hint.Text = "Current A hint";
             Dispatcher.UIThread.RunJobs();
-            var beforeStatus = view.FindControl<TextBlock>("LearningExerciseEditStatus")!.Text;
-
+            lessonList.SelectedItem = vm.Lessons.Single(item => item.Id == otherLesson.Id);
             delayed.ReleaseUpdate.TrySetResult();
             await finished;
+            await WaitForIdleAsync(vm);
+            if (vm.ExerciseStatus != vm.Copy.ExercisesReady)
+                await vm.RefreshExercisesCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+            await WaitForAsync(vm.WhenAnyValue(owner => owner.Exercises.Count).FirstAsync(count => count == 1).ToTask());
+            await WaitForIdleAsync(vm);
+            view.FindControl<ListBox>("LearningExercisesList")!.SelectedItem = vm.Exercises.Single();
+            prompt.Text = "Current other lesson draft";
+            hint.Text = "Current other lesson hint";
+            var otherLessonStatus = view.FindControl<TextBlock>("LearningExerciseEditStatus")!.Text;
+
             Dispatcher.UIThread.RunJobs();
-            Assert.Equal(first.Id, vm.SelectedExercise?.Id);
-            Assert.Equal("Current A draft", prompt.Text);
-            Assert.Equal("Current A hint", hint.Text);
-            Assert.Equal(beforeStatus, view.FindControl<TextBlock>("LearningExerciseEditStatus")!.Text);
+            Assert.Equal(otherLesson.Id, vm.SelectedLesson?.Id);
+            Assert.Equal(otherLessonExercise.Id, vm.SelectedExercise?.Id);
+            Assert.Equal("Current other lesson draft", prompt.Text);
+            Assert.Equal("Current other lesson hint", hint.Text);
+            Assert.Equal(otherLessonStatus, view.FindControl<TextBlock>("LearningExerciseEditStatus")!.Text);
+            Assert.NotEqual("Current A draft", prompt.Text);
             Assert.Equal("Late A write", (await inner.GetExerciseAsync(first.Id))!.Prompt);
             Assert.Equal("B original", (await inner.GetExerciseAsync(second.Id))!.Prompt);
+            Assert.Equal("Other lesson original", (await inner.GetExerciseAsync(otherLessonExercise.Id))!.Prompt);
         }
         finally
         {
@@ -331,6 +348,142 @@ public sealed class LearningExerciseEditingPanelHeadlessTests
             Assert.Equal(vm.Copy.ExerciseEditMissing, status.Text);
             Assert.Equal("Draft remains after missing row", prompt.Text);
             Assert.Equal(saved, await inner.GetExerciseAsync(saved.Id));
+        }
+        finally
+        {
+            window?.Close();
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task InvalidSelectedExerciseHelpReprojectsWhenLanguageChanges()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var root = Path.Combine(Path.GetTempPath(), "maiksb-learning-exercise-edit-locale-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        Window? window = null;
+        try
+        {
+            var workspace = WorkspaceId.Create();
+            var session = await WorkspaceStore.OpenAsync(root, workspace);
+            var paths = (IWorkspaceLearningPathStore)session;
+            var lessons = (IWorkspaceLearningLessonStore)session;
+            var exercises = (IWorkspaceLearningExerciseStore)session;
+            var path = WorkspaceLearningPath.Create("Path");
+            await paths.CreateLearningPathAsync(path);
+            var lesson = WorkspaceLearningLesson.Create(path.Id, "Lesson");
+            await lessons.CreateLessonAsync(lesson);
+            await exercises.CreateExerciseAsync(WorkspaceLearningExercise.Create(lesson.Id, "Saved"));
+            var vm = new LearningPathsViewModel(workspace, paths, UiLanguage.English, lessonStore: lessons, exerciseStore: exercises);
+            var view = new LearningPathsView { DataContext = vm };
+            window = new Window { Content = view, Width = 900, Height = 1500 };
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            await WaitForStatusAsync(vm, vm.Copy.Ready);
+            view.FindControl<ListBox>("LearningPathsList")!.SelectedItem = vm.Paths.Single();
+            Dispatcher.UIThread.RunJobs();
+            await WaitForAsync(vm.WhenAnyValue(owner => owner.Lessons.Count).FirstAsync(count => count == 1).ToTask());
+            view.FindControl<ListBox>("LearningLessonsList")!.SelectedItem = vm.Lessons.Single();
+            await WaitForAsync(vm.WhenAnyValue(owner => owner.Exercises.Count).FirstAsync(count => count == 1).ToTask());
+            await WaitForIdleAsync(vm);
+            view.FindControl<ListBox>("LearningExercisesList")!.SelectedItem = vm.Exercises.Single();
+            var prompt = view.FindControl<TextBox>("LearningSelectedExercisePromptInput")!;
+            var validation = view.FindControl<TextBlock>("LearningExerciseEditValidation")!;
+            var saveButton = view.FindControl<Button>("LearningExerciseEditSaveButton")!;
+            prompt.Text = string.Empty;
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(saveButton.IsEnabled);
+            Assert.Equal("The task is required; the task and hint can each contain at most 4000 characters.", validation.Text);
+
+            vm.Language = UiLanguage.Deutsch;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(vm.Copy.InvalidExercise, validation.Text);
+            Assert.Equal(vm.Copy.InvalidExercise, vm.ExerciseEditValidationStatus);
+            vm.Language = UiLanguage.English;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("The task is required; the task and hint can each contain at most 4000 characters.", validation.Text);
+            Assert.False(saveButton.IsEnabled);
+        }
+        finally
+        {
+            window?.Close();
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task FailedRefreshKeepsConflictLockedUntilSuccessfulRefreshAndSelection()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var root = Path.Combine(Path.GetTempPath(), "maiksb-learning-exercise-failed-refresh-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        Window? window = null;
+        try
+        {
+            var workspace = WorkspaceId.Create();
+            var session = await WorkspaceStore.OpenAsync(root, workspace);
+            var paths = (IWorkspaceLearningPathStore)session;
+            var lessons = (IWorkspaceLearningLessonStore)session;
+            var inner = (IWorkspaceLearningExerciseStore)session;
+            var path = WorkspaceLearningPath.Create("Path");
+            await paths.CreateLearningPathAsync(path);
+            var lesson = WorkspaceLearningLesson.Create(path.Id, "Lesson");
+            await lessons.CreateLessonAsync(lesson);
+            var original = WorkspaceLearningExercise.Create(lesson.Id, "Original");
+            await inner.CreateExerciseAsync(original);
+            var store = new ConflictAndFailRefreshStore(inner);
+            var vm = new LearningPathsViewModel(workspace, paths, UiLanguage.English, lessonStore: lessons, exerciseStore: store);
+            var view = new LearningPathsView { DataContext = vm };
+            window = new Window { Content = view, Width = 900, Height = 1500 };
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            await WaitForStatusAsync(vm, vm.Copy.Ready);
+            view.FindControl<ListBox>("LearningPathsList")!.SelectedItem = vm.Paths.Single();
+            Dispatcher.UIThread.RunJobs();
+            await WaitForAsync(vm.WhenAnyValue(owner => owner.Lessons.Count).FirstAsync(count => count == 1).ToTask());
+            view.FindControl<ListBox>("LearningLessonsList")!.SelectedItem = vm.Lessons.Single();
+            await WaitForAsync(vm.WhenAnyValue(owner => owner.Exercises.Count).FirstAsync(count => count == 1).ToTask());
+            await WaitForIdleAsync(vm);
+            var list = view.FindControl<ListBox>("LearningExercisesList")!;
+            list.SelectedItem = vm.Exercises.Single();
+            var prompt = view.FindControl<TextBox>("LearningSelectedExercisePromptInput")!;
+            prompt.Text = "Unbased draft";
+            var saveButton = view.FindControl<Button>("LearningExerciseEditSaveButton")!;
+            var save = (ReactiveCommand<System.Reactive.Unit, LearningExerciseEditResult>)saveButton.Command!;
+            var finished = WaitForCommandFinishAsync(save);
+            Click(window, saveButton);
+            await finished;
+            Assert.False(saveButton.IsEnabled);
+            Assert.Equal(1, store.UpdateCalls);
+
+            store.FailNextList = true;
+            var refresh = (ReactiveCommand<System.Reactive.Unit, LearningExerciseListResult>)view
+                .FindControl<Button>("LearningExercisesRefreshButton")!.Command!;
+            await refresh.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+            await WaitForIdleAsync(vm);
+            Assert.Equal(vm.Copy.ExerciseFailure, vm.ExerciseStatus);
+            Assert.Single(vm.Exercises);
+            list.SelectedItem = vm.Exercises.Single(item => item.Id == original.Id);
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(saveButton.IsEnabled);
+            Assert.Equal(vm.Copy.ExerciseEditConflict, vm.ExerciseEditStatus);
+            Assert.Equal(1, store.UpdateCalls);
+
+            await refresh.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+            await WaitForIdleAsync(vm);
+            Assert.Null(vm.SelectedExercise);
+            list.SelectedItem = vm.Exercises.Single(item => item.Id == original.Id);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(saveButton.IsEnabled);
+            prompt.Text = "Saved after successful refresh";
+            var refreshedSave = WaitForCommandFinishAsync(save);
+            Click(window, saveButton);
+            await refreshedSave;
+            Assert.Equal(2, store.UpdateCalls);
+            Assert.Equal("Saved after successful refresh", (await inner.GetExerciseAsync(original.Id))!.Prompt);
         }
         finally
         {
@@ -588,6 +741,38 @@ public sealed class LearningExerciseEditingPanelHeadlessTests
         public TaskCompletionSource ReleaseFirst { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource SecondStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource ReleaseSecond { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
+    private sealed class ConflictAndFailRefreshStore(IWorkspaceLearningExerciseStore inner) : IWorkspaceLearningExerciseStore
+    {
+        private bool _conflict = true;
+        public string WorkspaceId => inner.WorkspaceId;
+        public int UpdateCalls { get; private set; }
+        public bool FailNextList { get; set; }
+        public Task CreateExerciseAsync(WorkspaceLearningExercise exercise, CancellationToken cancellationToken = default) => inner.CreateExerciseAsync(exercise, cancellationToken);
+        public Task<WorkspaceLearningExercise?> GetExerciseAsync(string exerciseId, CancellationToken cancellationToken = default) => inner.GetExerciseAsync(exerciseId, cancellationToken);
+        public Task<IReadOnlyList<WorkspaceLearningExercise>> ListExercisesAsync(string lessonId, CancellationToken cancellationToken = default)
+        {
+            if (FailNextList)
+            {
+                FailNextList = false;
+                throw new InvalidOperationException("synthetic refresh failure");
+            }
+            return inner.ListExercisesAsync(lessonId, cancellationToken);
+        }
+        public async Task<LearningExerciseEditStoreResult> UpdateExerciseAsync(LearningExerciseEditBaseline baseline,
+            string prompt, string? solutionHint, CancellationToken cancellationToken = default)
+        {
+            UpdateCalls++;
+            if (_conflict)
+            {
+                _conflict = false;
+                var external = await inner.UpdateExerciseAsync(baseline, "External saved version", null, cancellationToken);
+                Assert.Equal(LearningExerciseOperationStatus.Completed, external.Status);
+                return new LearningExerciseEditStoreResult(LearningExerciseOperationStatus.Stale, null);
+            }
+            return await inner.UpdateExerciseAsync(baseline, prompt, solutionHint, cancellationToken);
+        }
     }
 
     private sealed class DelayedCommittedUpdateStore(IWorkspaceLearningExerciseStore inner) : IWorkspaceLearningExerciseStore
