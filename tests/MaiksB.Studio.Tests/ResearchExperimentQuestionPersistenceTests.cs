@@ -10,6 +10,88 @@ public sealed class ResearchExperimentQuestionPersistenceTests
 {
     [Fact]
     [Trait("Suite", "Integration")]
+    public async Task RawObservationsAreOptionalExactTransactionalAndDoNotChangeExportsOrOtherFields()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "MaiksB-Studio-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var workspace = WorkspaceId.Create();
+            var otherWorkspace = WorkspaceId.Create();
+            var store = await WorkspaceStore.OpenAsync(root, workspace);
+            var capability = (IWorkspaceResearchExperimentStore)store;
+            var target = CreateExperiment("raw observation persistence");
+            var other = CreateExperiment("untouched experiment");
+            await capability.CreateResearchExperimentAsync(target);
+            await capability.CreateResearchExperimentAsync(other);
+            var otherJson = ReadStoredJson(store.WorkspaceFilePath, other.Id);
+            var originalJson = JsonNode.Parse(ReadStoredJson(store.WorkspaceFilePath, target.Id))!.AsObject();
+            Assert.Null(originalJson["RawObservations"]);
+            var extended = JsonNode.Parse(originalJson.ToJsonString())!.AsObject();
+            extended["FutureField"] = new JsonObject { ["opaque"] = "preserve" };
+            extended["CreatedAtUtcTicks"] = 638702352000000000L;
+            SetStoredJson(store.WorkspaceFilePath, target.Id, extended.ToJsonString());
+
+            var legacy = (await capability.GetResearchExperimentAsync(target.Id))!;
+            Assert.Equal(string.Empty, legacy.RawObservations);
+            var markdown = ResearchExperimentMarkdown.Render(legacy);
+            var json = ResearchExperimentJson.Export([legacy]);
+            var csv = ResearchExperimentCsv.Export([legacy]);
+            const string raw = "  first line\r\n\tsecond line  \n雪だるま ☃ — café 😀  ";
+            var saved = await new ResearchExperimentOperations().UpdateRawObservationsAsync(workspace, capability,
+                target.Id, legacy.RawObservations, raw);
+            Assert.Equal(ResearchExperimentOperationStatus.Completed, saved.Status);
+            Assert.Equal(raw, saved.Experiment!.RawObservations);
+            var savedJson = JsonNode.Parse(ReadStoredJson(store.WorkspaceFilePath, target.Id))!.AsObject();
+            Assert.Equal(raw, savedJson["RawObservations"]!.GetValue<string>());
+            Assert.Equal("preserve", savedJson["FutureField"]!["opaque"]!.GetValue<string>());
+            Assert.Equal(638702352000000000L, savedJson["CreatedAtUtcTicks"]!.GetValue<long>());
+            var expectedJson = JsonNode.Parse(extended.ToJsonString())!.AsObject();
+            expectedJson["RawObservations"] = raw;
+            Assert.True(JsonNode.DeepEquals(expectedJson, savedJson));
+            Assert.Equal(markdown, ResearchExperimentMarkdown.Render(saved.Experiment));
+            Assert.Equal(json, ResearchExperimentJson.Export([saved.Experiment]));
+            Assert.Equal(csv, ResearchExperimentCsv.Export([saved.Experiment]));
+            Assert.Equal(otherJson, ReadStoredJson(store.WorkspaceFilePath, other.Id));
+
+            store = await WorkspaceStore.OpenAsync(root, workspace);
+            capability = (IWorkspaceResearchExperimentStore)store;
+            Assert.Equal(raw, (await capability.GetResearchExperimentAsync(target.Id))!.RawObservations);
+            var beforeStale = ReadStoredJson(store.WorkspaceFilePath, target.Id);
+            Assert.Equal(ResearchExperimentOperationStatus.NotFound,
+                (await new ResearchExperimentOperations().UpdateRawObservationsAsync(workspace, capability,
+                    target.Id, "stale draft", "must not overwrite")).Status);
+            Assert.Equal(ResearchExperimentOperationStatus.WorkspaceMismatch,
+                (await new ResearchExperimentOperations().UpdateRawObservationsAsync(otherWorkspace, capability,
+                    target.Id, raw, "must not write")).Status);
+            Assert.Equal(ResearchExperimentOperationStatus.InvalidRawObservations,
+                (await new ResearchExperimentOperations().UpdateRawObservationsAsync(workspace, capability,
+                    target.Id, raw, new string('x', ResearchExperiment.MaximumRawObservationsLength + 1))).Status);
+            Assert.Equal(beforeStale, ReadStoredJson(store.WorkspaceFilePath, target.Id));
+
+            var maximum = new string('雪', ResearchExperiment.MaximumRawObservationsLength);
+            var maximumSaved = await new ResearchExperimentOperations().UpdateRawObservationsAsync(workspace,
+                capability, target.Id, raw, maximum);
+            Assert.Equal(ResearchExperimentOperationStatus.Completed, maximumSaved.Status);
+            Assert.Equal(maximum, maximumSaved.Experiment!.RawObservations);
+            var cleared = await new ResearchExperimentOperations().UpdateRawObservationsAsync(workspace, capability,
+                target.Id, maximum, string.Empty);
+            Assert.Equal(ResearchExperimentOperationStatus.Completed, cleared.Status);
+            Assert.Equal(string.Empty, cleared.Experiment!.RawObservations);
+            Assert.Null(JsonNode.Parse(ReadStoredJson(store.WorkspaceFilePath, target.Id))!["RawObservations"]);
+            var reopened = (IWorkspaceResearchExperimentStore)await WorkspaceStore.OpenAsync(root, workspace);
+            Assert.Equal(string.Empty, (await reopened.GetResearchExperimentAsync(target.Id))!.RawObservations);
+
+            var corrupt = JsonNode.Parse(ReadStoredJson(store.WorkspaceFilePath, target.Id))!.AsObject();
+            corrupt["RawObservations"] = 7;
+            SetStoredJson(store.WorkspaceFilePath, target.Id, corrupt.ToJsonString());
+            await Assert.ThrowsAsync<WorkspaceDatabaseException>(async () => await capability.GetResearchExperimentAsync(target.Id));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
+    [Trait("Suite", "Integration")]
     public async Task MeasureAppendAddsOneExactDuplicateRowAndPreservesLegacyJsonAndExports()
     {
         var root = Path.Combine(Path.GetTempPath(), "MaiksB-Studio-" + Guid.NewGuid().ToString("N"));

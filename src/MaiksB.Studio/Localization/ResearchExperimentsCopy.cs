@@ -17,7 +17,9 @@ public sealed record ResearchExperimentsCopy(string Heading, string Refresh, str
     string ReproductionStepsEditUnavailable, string EditSourceReferences, string SaveSourceReferences,
     string SourceReferencesSaved, string SourceReferencesFailure, string SourceReferencesEditUnavailable,
     string EditMeasure, string SaveMeasure, string MeasureSaved, string MeasureFailure, string MeasureConflict,
-    string AppendMeasure, string AppendMeasureAction, string AppendMeasureSaved, string AppendMeasureFailure)
+    string AppendMeasure, string AppendMeasureAction, string AppendMeasureSaved, string AppendMeasureFailure,
+    string RawObservations, string EditRawObservations, string SaveRawObservations, string RawObservationsSaved,
+    string RawObservationsFailure, string RawObservationsExportNotice)
 {
     /// <summary>Returns panel labels in the selected language.</summary>
     public static ResearchExperimentsCopy For(UiLanguage language) => language switch
@@ -50,7 +52,10 @@ public sealed record ResearchExperimentsCopy(string Heading, string Refresh, str
             "Eine gespeicherte Messgröße bearbeiten", "Messgröße speichern", "Messgröße gespeichert.", "Speichern nicht bestätigt. Bitte aktualisieren und die Messgröße prüfen.",
             "Die Messgrößen haben sich geändert. Wählen Sie eine Position erneut aus, bevor Sie den Entwurf speichern.",
             "Eine Messgröße ergänzen", "Messgröße hinzufügen", "Messgröße wurde angehängt.",
-            "Speichern nicht bestätigt. Bitte aktualisieren und die Messgrößen prüfen."),
+            "Speichern nicht bestätigt. Bitte aktualisieren und die Messgrößen prüfen.",
+            "Rohbeobachtungen", "Manuelle Rohbeobachtungen bearbeiten", "Rohbeobachtungen speichern",
+            "Rohbeobachtungen gespeichert.", "Speichern nicht bestätigt. Bitte aktualisieren und die Rohbeobachtungen prüfen.",
+            "Bis 4.096 UTF-16-Codeeinheiten. Rohbeobachtungen werden in den bestehenden Markdown-, JSON- und CSV-Exporten nicht ausgegeben."),
         UiLanguage.English => new("Research experiments", "Refresh", "Loading experiments.",
             "No experiments are saved in this workspace yet.", "Experiments are ready.",
             "Experiments are currently unavailable.", "Unexpected error while loading experiments.",
@@ -78,7 +83,10 @@ public sealed record ResearchExperimentsCopy(string Heading, string Refresh, str
             "Edit one saved measure", "Save measure", "Measure saved.", "Save not confirmed. Refresh to check the measure.",
             "The measures changed. Select a position again before saving this draft.",
             "Add one measure", "Add measure", "Measure was appended.",
-            "Save not confirmed. Refresh and check the measures."),
+            "Save not confirmed. Refresh and check the measures.",
+            "Raw observations", "Edit manual raw observations", "Save raw observations", "Raw observations saved.",
+            "Save not confirmed. Refresh to check the raw observations.",
+            "Up to 4,096 UTF-16 code units. Raw observations are not included in the existing Markdown, JSON, or CSV exports."),
         _ => throw new ArgumentOutOfRangeException(nameof(language), language, "Unknown interface language.")
     };
 }

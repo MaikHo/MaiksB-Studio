@@ -107,6 +107,15 @@
                 Command="{Binding SaveSetupCommand}" IsEnabled="{Binding CanSaveSetup}"
                 AutomationProperties.Name="{Binding Copy.SaveSetup}" />
         <TextBlock x:Name="ResearchExperimentSetupStatus" Text="{Binding SetupStatus}" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding Copy.RawObservations}" FontWeight="Bold" Margin="0,12,0,0" />
+        <TextBlock Text="{Binding Copy.RawObservationsExportNotice}" TextWrapping="Wrap" FontSize="12" Opacity="0.75" />
+        <TextBox x:Name="ResearchExperimentRawObservationsDraft" Text="{Binding RawObservationsDraft, Mode=TwoWay}"
+                 AcceptsReturn="True" TextWrapping="Wrap" MinHeight="100"
+                 AutomationProperties.Name="{Binding Copy.EditRawObservations}" />
+        <Button x:Name="ResearchExperimentSaveRawObservationsButton" Content="{Binding Copy.SaveRawObservations}"
+                Command="{Binding SaveRawObservationsCommand}" IsEnabled="{Binding CanSaveRawObservations}"
+                AutomationProperties.Name="{Binding Copy.SaveRawObservations}" />
+        <TextBlock x:Name="ResearchExperimentRawObservationsStatus" Text="{Binding RawObservationsStatus}" TextWrapping="Wrap" />
         <TextBlock Text="{Binding Copy.EditReproductionSteps}" FontWeight="Bold" />
         <TextBlock x:Name="ResearchExperimentReproductionStepsEditNotice" Text="{Binding ReproductionStepsEditNotice}"
                    TextWrapping="Wrap" />
