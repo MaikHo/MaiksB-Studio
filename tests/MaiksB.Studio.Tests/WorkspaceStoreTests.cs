@@ -119,8 +119,8 @@ public sealed class WorkspaceStoreTests
             var notes = Path.Combine(sourceRoot, "notes");
             Directory.CreateDirectory(guide);
             Directory.CreateDirectory(notes);
-            const string targetContent = "Backlink target unique phrase";
-            const string originContent = "[go to target](../guide/target.md) and [missing](../guide/missing.md)";
+            const string targetContent = "Backlink target unique phrase\n\n[return](../notes/origin.md) [self](target.md)";
+            const string originContent = "[go to target](../guide/target.md) [again](../guide/target.md) and [missing](../guide/missing.md)\n\n[external](https://example.invalid) ![image](../guide/target.md)\n\n```md\n[code](../guide/target.md)\n```";
             await File.WriteAllTextAsync(Path.Combine(guide, "target.md"), targetContent);
             await File.WriteAllTextAsync(Path.Combine(notes, "origin.md"), originContent);
 
@@ -142,6 +142,47 @@ public sealed class WorkspaceStoreTests
             var backlink = Assert.Single(MarkdownBacklinkFinder.Find(scan, workspaceId.Value, authorizedGrant, identity));
             Assert.Equal("notes/origin.md", backlink.RelativePath);
             Assert.Equal(DocumentRevision.Compute(originContent), backlink.Revision);
+            var graph = MarkdownExplicitLinkGraphFinder.Find(scan, workspaceId.Value, authorizedGrant, identity);
+            Assert.True(graph.IsComplete);
+            Assert.Equal(new[] { "guide/target.md", "notes/origin.md" }, graph.Nodes.Select(node => node.RelativePath));
+            Assert.Collection(graph.Edges,
+                edge => Assert.Equal(new MarkdownGraphEdge("guide/target.md", "guide/target.md", 1), edge),
+                edge => Assert.Equal(new MarkdownGraphEdge("guide/target.md", "notes/origin.md", 1), edge),
+                edge => Assert.Equal(new MarkdownGraphEdge("notes/origin.md", "guide/target.md", 2), edge));
+            Assert.False(MarkdownExplicitLinkGraphFinder.Find(scan with { Status = ScanStatus.Incomplete },
+                workspaceId.Value, authorizedGrant, identity).IsComplete);
+            Assert.Empty(MarkdownExplicitLinkGraphFinder.Find(scan, WorkspaceId.Create().Value, authorizedGrant, identity).Edges);
+            Assert.Empty(MarkdownExplicitLinkGraphFinder.Find(scan, workspaceId.Value,
+                authorizedGrant with { IsEnabled = false }, identity).Edges);
+            Assert.False(MarkdownExplicitLinkGraphFinder.Find(scan, workspaceId.Value,
+                authorizedGrant with { SourceId = Guid.NewGuid().ToString("N") }, identity).IsComplete);
+            var changedRevisionScan = scan with
+            {
+                Documents = scan.Documents.Select(document => document.RelativePath.EndsWith("target.md", StringComparison.Ordinal)
+                    ? document with { Content = document.Content + " changed" } : document).ToArray()
+            };
+            Assert.False(MarkdownExplicitLinkGraphFinder.Find(changedRevisionScan, workspaceId.Value,
+                authorizedGrant, identity).IsComplete);
+            using (var cancelled = new CancellationTokenSource())
+            {
+                cancelled.Cancel();
+                Assert.Throws<OperationCanceledException>(() => MarkdownExplicitLinkGraphFinder.Find(
+                    scan, workspaceId.Value, authorizedGrant, identity, cancelled.Token));
+            }
+            var crowdedScan = scan with
+            {
+                Documents = scan.Documents.Concat(Enumerable.Range(0, 300).Select(index =>
+                    new MarkdownDocument($"crowd/{index:D3}.md", "[selected](../guide/target.md)"))).ToArray()
+            };
+            var crowded = MarkdownExplicitLinkGraphFinder.Find(crowdedScan, workspaceId.Value, authorizedGrant, identity);
+            var crowdedAgain = MarkdownExplicitLinkGraphFinder.Find(crowdedScan, workspaceId.Value, authorizedGrant, identity);
+            Assert.False(crowded.IsComplete);
+            Assert.True(crowded.Nodes.Count <= MarkdownExplicitLinkGraphFinder.MaxNodes);
+            Assert.True(crowded.Edges.Count <= MarkdownExplicitLinkGraphFinder.MaxEdges);
+            Assert.Contains(crowded.Nodes, node => node.RelativePath == identity.RelativePath);
+            Assert.Equal(crowded.Nodes, crowdedAgain.Nodes);
+            Assert.Equal(crowded.Edges, crowdedAgain.Edges);
+            Assert.Equal(crowded.IsComplete, crowdedAgain.IsComplete);
             var nativeSeparatorScan = scan with
             {
                 Documents = scan.Documents.Select(document => document with
@@ -171,6 +212,7 @@ public sealed class WorkspaceStoreTests
                 canonicalPath == identity.RelativePath);
             var ambiguous = scan with { Documents = scan.Documents.Concat([targetDocument]).ToArray() };
             Assert.Empty(MarkdownBacklinkFinder.Find(ambiguous, workspaceId.Value, authorizedGrant, identity));
+            Assert.False(MarkdownExplicitLinkGraphFinder.Find(ambiguous, workspaceId.Value, authorizedGrant, identity).IsComplete);
 
             await store.DisableSourceAsync(grant.SourceId);
             var revoked = await new OpenSearchHit(scanner).ExecuteAsync(store, workspaceId.Value, hit, [grant]);
