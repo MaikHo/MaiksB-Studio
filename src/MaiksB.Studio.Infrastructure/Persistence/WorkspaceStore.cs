@@ -6,11 +6,12 @@ using MaiksB.Studio.Core.Bookmarks;
 using MaiksB.Studio.Core.Notes;
 using MaiksB.Studio.Core.LearningPaths;
 using MaiksB.Studio.Core.Research;
+using MaiksB.Studio.Core.Conversations;
 
 namespace MaiksB.Studio.Persistence;
 
 /// <summary>Small local store with separate authoritative workspace and rebuildable index files.</summary>
-internal sealed class WorkspaceStore : IWorkspaceSession, IWorkspaceNoteStore, IWorkspaceNoteMarkdownExportStore, IWorkspaceSnapshotStore, IWorkspaceLearningPathStore, IWorkspaceLearningLessonStore, IWorkspaceLearningExerciseStore, IWorkspaceLearningFlashcardStore, IWorkspaceResearchExperimentStore, IWorkspaceIndexWriteRetirement
+internal sealed class WorkspaceStore : IWorkspaceSession, IWorkspaceNoteStore, IWorkspaceConversationStore, IWorkspaceNoteMarkdownExportStore, IWorkspaceSnapshotStore, IWorkspaceLearningPathStore, IWorkspaceLearningLessonStore, IWorkspaceLearningExerciseStore, IWorkspaceLearningFlashcardStore, IWorkspaceResearchExperimentStore, IWorkspaceIndexWriteRetirement
 {
     private const int MaxSourcesPerWorkspace = 512;
     private readonly WorkspaceDatabaseFiles _databases;
@@ -42,6 +43,18 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IWorkspaceNoteStore, I
 
     /// <summary>Returns the note capability bound to this authoritative workspace store.</summary>
     public IWorkspaceNoteStore Notes => this;
+
+    /// <summary>Returns the conversation capability bound to this authoritative workspace store.</summary>
+    public IWorkspaceConversationStore Conversations => this;
+
+    /// <summary>Opaque identity of the workspace represented by the conversation capability.</summary>
+    string IWorkspaceConversationStore.WorkspaceId => Id;
+
+    Task<bool> IWorkspaceConversationStore.SaveConversationAsync(WorkspaceConversation conversation,
+        CancellationToken cancellationToken) => _values.CreateConversationAsync(conversation, _workspaceId, cancellationToken);
+
+    Task<string?> IWorkspaceConversationStore.GetConversationJsonAsync(string conversationId,
+        CancellationToken cancellationToken) => _values.GetConversationJsonAsync(conversationId, cancellationToken);
 
     /// <summary>Returns the Markdown export capability bound to this workspace.</summary>
     public IWorkspaceNoteMarkdownExportStore NoteMarkdownExport => this;
