@@ -353,6 +353,8 @@ public sealed class SourceBrowsingHeadlessTests
             Assert.Null(modules.Document.SelectedDocument);
             Assert.Null(presenter.Document);
             Assert.DoesNotContain(original, VisibleText(presenter.Content));
+            AssertBookmarkStatusLanguagesWithoutOpening(modules, view, modules.Bookmarks.Copy.Revoked,
+                BookmarkCopy.For(UiLanguage.English).Revoked, saved);
 
             await session.GrantSourceAsync(session.Id, saved.SourceId, setup.SourcePath, CancellationToken.None);
             await OpenBookmarkThroughBoundButtonAsync(openBookmarkButton, modules.Bookmarks);
@@ -377,6 +379,8 @@ public sealed class SourceBrowsingHeadlessTests
             Assert.Null(modules.Document.SelectedDocument);
             Assert.Null(presenter.Document);
             Assert.DoesNotContain(original, VisibleText(presenter.Content));
+            AssertBookmarkStatusLanguagesWithoutOpening(modules, view, modules.Bookmarks.Copy.NotAuthorized,
+                BookmarkCopy.For(UiLanguage.English).NotAuthorized, saved);
         }
         finally
         {
@@ -1715,6 +1719,27 @@ public sealed class SourceBrowsingHeadlessTests
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
         Assert.Equal(germanStatus, modules.Bookmarks.Status);
         Assert.Equal(germanStatus, statusText.Text);
+    }
+
+    private static void AssertBookmarkStatusLanguagesWithoutOpening(
+        (DocumentViewModel Document, SourceBrowserViewModel Browser, SearchViewModel Search,
+            SourceManagerViewModel SourceManager, WorkspaceViewModel Workspace, BookmarkViewModel Bookmarks) modules,
+        BookmarkView view, string germanStatus, string englishStatus, BookmarkReference selectedBookmark)
+    {
+        var statusText = view.FindControl<TextBlock>("BookmarkStatus")!;
+        Assert.Same(selectedBookmark, modules.Bookmarks.SelectedBookmark);
+        Assert.Equal(germanStatus, modules.Bookmarks.Status);
+        Assert.Equal(germanStatus, statusText.Text);
+
+        modules.Workspace.Language = UiLanguage.English;
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.Equal(englishStatus, statusText.Text);
+        Assert.Same(selectedBookmark, modules.Bookmarks.SelectedBookmark);
+
+        modules.Workspace.Language = UiLanguage.Deutsch;
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        Assert.Equal(germanStatus, statusText.Text);
+        Assert.Same(selectedBookmark, modules.Bookmarks.SelectedBookmark);
     }
 
     private static async Task AssertBookmarkFailureClearedAsync(
