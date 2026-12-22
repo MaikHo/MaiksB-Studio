@@ -29,8 +29,27 @@ public enum SearchEvidenceSource
 /// <summary>A fused candidate retaining its original revision-bound hit and evidence provenance.</summary>
 public sealed record HybridSearchHit(SearchHit Hit, SearchEvidenceSource Evidence, double ReciprocalRankScore);
 
+/// <summary>Describes whether the supplied semantic ranking was accepted for fusion.</summary>
+/// <remarks>These values describe only caller-supplied ranking-list metadata, not index recall, model execution, or current authorization.</remarks>
+public enum SemanticRankingStatus
+{
+    /// <summary>No semantic ranking was supplied; the filtered FTS order is returned.</summary>
+    FullTextOnly,
+    /// <summary>A complete ranking list matching the supplied workspace and model context was accepted.</summary>
+    AcceptedComplete,
+    /// <summary>The supplied ranking list was marked incomplete and was rejected.</summary>
+    RejectedIncomplete,
+    /// <summary>The supplied ranking list did not match the supplied workspace or model context.</summary>
+    RejectedIncompatible,
+    /// <summary>The supplied ranking list exceeded the maximum input size and was rejected.</summary>
+    RejectedTooManyCandidates,
+    /// <summary>Execution was cancelled; no hits were published.</summary>
+    Cancelled
+}
+
 /// <summary>Atomic result of the pure rank combination operation.</summary>
-public sealed record HybridSearchFusionResult(bool IsCancelled, IReadOnlyList<HybridSearchHit> Hits);
+public sealed record HybridSearchFusionResult(bool IsCancelled, IReadOnlyList<HybridSearchHit> Hits,
+    SemanticRankingStatus SemanticRankingStatus);
 
 /// <summary>
 /// Deterministically combines caller-provided FTS order with an optional, complete, context-matched semantic order.
@@ -40,8 +59,9 @@ public sealed record HybridSearchFusionResult(bool IsCancelled, IReadOnlyList<Hy
 /// <remarks>
 /// Uses reciprocal rank fusion with fixed k=60 and one-based ranks: sum(1 / (60 + rank)). Raw scores are never
 /// compared. Ties use FTS rank, semantic rank, then ordinal workspace/source/path/revision. Duplicate identities
-/// count once per list at their first position. A missing, incomplete, or incompatible semantic list leaves the
-/// filtered FTS hits in their input order. Cancellation returns no hits. This operation is not a session transaction
+/// count once per list at their first position. A missing or rejected semantic list leaves the filtered FTS hits in
+/// their input order, and the result reports that list decision. AcceptedComplete means only that caller metadata
+/// passed these checks; it does not prove index completeness, model execution, recall, or current grants. Cancellation returns no hits. This operation is not a session transaction
 /// and does not provide a current-grant readback guarantee.
 /// </remarks>
 public sealed class HybridSearchFusion
@@ -68,7 +88,9 @@ public sealed class HybridSearchFusion
         if (string.IsNullOrWhiteSpace(context.WorkspaceId) || string.IsNullOrWhiteSpace(context.ModelId) ||
             string.IsNullOrWhiteSpace(context.ModelRevision))
             throw new ArgumentException("Explicit workspace and model context are required.", nameof(context));
-        if (cancellationToken.IsCancellationRequested) return new(true, Array.Empty<HybridSearchHit>());
+        if (cancellationToken.IsCancellationRequested) return CancelledResult();
+
+        var semanticStatus = GetSemanticRankingStatus(context, semantic);
 
         var allowedSources = context.AuthorizedSourceIds.ToHashSet(StringComparer.Ordinal);
         var expectedSemanticDocuments = context.ExpectedSemanticDocuments.ToHashSet();
@@ -77,7 +99,7 @@ public sealed class HybridSearchFusion
         var fullTextRank = 0;
         foreach (var hit in fullTextSnapshot)
         {
-            if (cancellationToken.IsCancellationRequested) return new(true, Array.Empty<HybridSearchHit>());
+            if (cancellationToken.IsCancellationRequested) return CancelledResult();
             if (hit is null) continue;
             var key = KeyOf(hit);
             if (!IsInScope(key, context, allowedSources)) continue;
@@ -88,13 +110,10 @@ public sealed class HybridSearchFusion
             entry.FullTextHit = hit;
         }
 
-        var semanticSnapshot = semantic?.Candidates is { Count: <= MaximumInputCandidates } candidates
-            ? candidates.ToArray()
+        var semanticSnapshot = semanticStatus == SemanticRankingStatus.AcceptedComplete
+            ? semantic!.Candidates.ToArray()
             : null;
-        var compatibleSemantic = semantic is { IsComplete: true } && semanticSnapshot is not null &&
-            string.Equals(semantic.WorkspaceId, context.WorkspaceId, StringComparison.Ordinal) &&
-            string.Equals(semantic.ModelId, context.ModelId, StringComparison.Ordinal) &&
-            string.Equals(semantic.ModelRevision, context.ModelRevision, StringComparison.Ordinal);
+        var compatibleSemantic = semanticStatus == SemanticRankingStatus.AcceptedComplete;
 
         if (compatibleSemantic)
         {
@@ -102,7 +121,7 @@ public sealed class HybridSearchFusion
             var seenSemantic = new HashSet<SearchDocumentKey>();
             foreach (var candidate in semanticSnapshot!)
             {
-                if (cancellationToken.IsCancellationRequested) return new(true, Array.Empty<HybridSearchHit>());
+                if (cancellationToken.IsCancellationRequested) return CancelledResult();
                 if (candidate is null) continue;
                 var key = candidate.Document;
                 if (key is null) continue;
@@ -122,7 +141,7 @@ public sealed class HybridSearchFusion
             }
         }
 
-        if (cancellationToken.IsCancellationRequested) return new(true, Array.Empty<HybridSearchHit>());
+        if (cancellationToken.IsCancellationRequested) return CancelledResult();
         if (!compatibleSemantic)
         {
             var fallback = entries.Values.Where(entry => entry.FullTextRank is not null)
@@ -132,8 +151,8 @@ public sealed class HybridSearchFusion
                     1d / (ReciprocalRankOffset + entry.FullTextRank!.Value)))
                 .ToArray();
             return cancellationToken.IsCancellationRequested
-                ? new(true, Array.Empty<HybridSearchHit>())
-                : new(false, Array.AsReadOnly(fallback));
+                ? CancelledResult()
+                : new(false, Array.AsReadOnly(fallback), semanticStatus);
         }
 
         var ranked = entries.Values.Where(entry => entry.FullTextRank is not null || entry.SemanticRank is not null)
@@ -159,9 +178,25 @@ public sealed class HybridSearchFusion
             .ToArray();
 
         return cancellationToken.IsCancellationRequested
-            ? new(true, Array.Empty<HybridSearchHit>())
-            : new(false, Array.AsReadOnly(ranked));
+            ? CancelledResult()
+            : new(false, Array.AsReadOnly(ranked), semanticStatus);
     }
+
+    private static SemanticRankingStatus GetSemanticRankingStatus(HybridSearchContext context, SemanticRankList? semantic)
+    {
+        if (semantic is null) return SemanticRankingStatus.FullTextOnly;
+        if (!semantic.IsComplete) return SemanticRankingStatus.RejectedIncomplete;
+        if (!string.Equals(semantic.WorkspaceId, context.WorkspaceId, StringComparison.Ordinal) ||
+            !string.Equals(semantic.ModelId, context.ModelId, StringComparison.Ordinal) ||
+            !string.Equals(semantic.ModelRevision, context.ModelRevision, StringComparison.Ordinal))
+            return SemanticRankingStatus.RejectedIncompatible;
+        return semantic.Candidates is { Count: <= MaximumInputCandidates }
+            ? SemanticRankingStatus.AcceptedComplete
+            : SemanticRankingStatus.RejectedTooManyCandidates;
+    }
+
+    private static HybridSearchFusionResult CancelledResult() =>
+        new(true, Array.Empty<HybridSearchHit>(), SemanticRankingStatus.Cancelled);
 
     private static SearchDocumentKey KeyOf(SearchHit hit) => new(hit.WorkspaceId, hit.SourceId, hit.RelativePath, hit.Revision);
 

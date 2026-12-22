@@ -15,10 +15,53 @@ public sealed class HybridSearchFusionTests
         var fullText = new[] { first, second };
         var incompatible = List(("c.md", "r3")) with { ModelRevision = "different" };
 
-        Assert.Equal(new[] { first, second }, _fusion.Execute(context, fullText, null, 10).Hits.Select(item => item.Hit));
-        Assert.Equal(new[] { first, second }, _fusion.Execute(context, fullText,
-            List(("c.md", "r3")) with { IsComplete = false }, 10).Hits.Select(item => item.Hit));
-        Assert.Equal(new[] { first, second }, _fusion.Execute(context, fullText, incompatible, 10).Hits.Select(item => item.Hit));
+        var missing = _fusion.Execute(context, fullText, null, 10);
+        var incomplete = _fusion.Execute(context, fullText,
+            List(("c.md", "r3")) with { IsComplete = false }, 10);
+        var changedModel = _fusion.Execute(context, fullText, incompatible, 10);
+
+        Assert.Equal(new[] { first, second }, missing.Hits.Select(item => item.Hit));
+        Assert.Equal(SemanticRankingStatus.FullTextOnly, missing.SemanticRankingStatus);
+        Assert.Equal(new[] { first, second }, incomplete.Hits.Select(item => item.Hit));
+        Assert.Equal(SemanticRankingStatus.RejectedIncomplete, incomplete.SemanticRankingStatus);
+        Assert.Equal(new[] { first, second }, changedModel.Hits.Select(item => item.Hit));
+        Assert.Equal(SemanticRankingStatus.RejectedIncompatible, changedModel.SemanticRankingStatus);
+    }
+
+    [Fact]
+    public void Execute_AcceptsCompleteEmptySemanticListAsAValidHybridRanking()
+    {
+        var first = Hit("a.md", "r1");
+
+        var result = _fusion.Execute(Context(first), [first], List(), 10);
+
+        Assert.Equal(SemanticRankingStatus.AcceptedComplete, result.SemanticRankingStatus);
+        Assert.Equal(new[] { first }, result.Hits.Select(item => item.Hit));
+    }
+
+    [Fact]
+    public void Execute_RejectsSemanticListThatExceedsInputBoundAndPreservesFtsOrder()
+    {
+        var first = Hit("a.md", "r1");
+        var second = Hit("b.md", "r2");
+        var tooMany = List(Enumerable.Range(0, HybridSearchFusion.MaximumInputCandidates + 1)
+            .Select(index => (Hit: Hit($"{index}.md", $"r{index}"), Snippet: "candidate")).ToArray());
+
+        var result = _fusion.Execute(Context(first, second), [first, second], tooMany, 10);
+
+        Assert.Equal(SemanticRankingStatus.RejectedTooManyCandidates, result.SemanticRankingStatus);
+        Assert.Equal(new[] { first, second }, result.Hits.Select(item => item.Hit));
+    }
+
+    [Fact]
+    public void Execute_ReportsCompatibleCompleteRankingWithSemanticOnlyCandidates()
+    {
+        var candidate = Hit("semantic.md", "r1");
+
+        var result = _fusion.Execute(Context(candidate), [], List((candidate, "synthetic")), 10);
+
+        Assert.Equal(SemanticRankingStatus.AcceptedComplete, result.SemanticRankingStatus);
+        Assert.Single(result.Hits);
     }
 
     [Fact]
@@ -31,6 +74,7 @@ public sealed class HybridSearchFusionTests
         var result = _fusion.Execute(Context(first, second, third), [first, second, third],
             List(("b.md", "r2"), ("a.md", "r1")), 2);
 
+        Assert.Equal(SemanticRankingStatus.AcceptedComplete, result.SemanticRankingStatus);
         Assert.Equal(new[] { "a.md", "b.md" }, result.Hits.Select(item => item.Hit.RelativePath));
         Assert.Equal(SearchEvidenceSource.FullTextAndSemantic, result.Hits[0].Evidence);
         Assert.Equal(1d / 61 + 1d / 62, result.Hits[0].ReciprocalRankScore);
@@ -178,6 +222,7 @@ public sealed class HybridSearchFusionTests
 
         Assert.True(result.IsCancelled);
         Assert.Empty(result.Hits);
+        Assert.Equal(SemanticRankingStatus.Cancelled, result.SemanticRankingStatus);
     }
 
     private static SearchHit Hit(string path, string revision) => new("workspace", "source", path, revision, path);
@@ -191,6 +236,9 @@ public sealed class HybridSearchFusionTests
     private static SemanticRankList List(params (SearchHit Hit, string Snippet)[] candidates) =>
         new("workspace", "model-a", "model-rev-1", true,
             candidates.Select(item => new SemanticRankCandidate(KeyOf(item.Hit), item.Snippet)).ToArray());
+
+    private static SemanticRankList List() => new("workspace", "model-a", "model-rev-1", true,
+        Array.Empty<SemanticRankCandidate>());
 
     private static SemanticRankList List(params (string Path, string Revision)[] candidates) =>
         new("workspace", "model-a", "model-rev-1", true,
