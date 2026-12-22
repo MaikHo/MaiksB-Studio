@@ -39,6 +39,14 @@ internal static class HeadlessDispatcherFirstChanceDiagnostics
         _insideObserver = true;
         try
         {
+            lock (StateLock)
+            {
+                if (_signalCount >= MaximumSignals)
+                {
+                    return;
+                }
+            }
+
             var exception = args.Exception;
             var exceptionType = GetBoundedTypeName(exception);
             var isDispatcherPumpSignal = IsDispatcherPumpSignal(exception);
