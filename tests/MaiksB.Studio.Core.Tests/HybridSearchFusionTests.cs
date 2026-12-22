@@ -44,13 +44,99 @@ public sealed class HybridSearchFusionTests
     {
         var first = Hit("a.md", "r1");
         var second = Hit("b.md", "r2");
-        var tooMany = List(Enumerable.Range(0, HybridSearchFusion.MaximumInputCandidates + 1)
-            .Select(index => (Hit: Hit($"{index}.md", $"r{index}"), Snippet: "candidate")).ToArray());
+        var candidates = Enumerable.Range(0, HybridSearchFusion.MaximumInputCandidates + 1)
+            .Select(index => new SemanticRankCandidate(KeyOf(Hit($"{index}.md", $"r{index}")), "candidate"))
+            .ToArray();
+        var countedCandidates = new CountingSemanticCandidates(candidates);
+        var tooMany = new SemanticRankList("workspace", "model-a", "model-rev-1", true, countedCandidates);
 
         var result = _fusion.Execute(Context(first, second), [first, second], tooMany, 10);
 
         Assert.Equal(SemanticRankingStatus.RejectedTooManyCandidates, result.SemanticRankingStatus);
         Assert.Equal(new[] { first, second }, result.Hits.Select(item => item.Hit));
+        Assert.Equal(1d / 61, result.Hits[0].ReciprocalRankScore);
+        Assert.Equal(1d / 62, result.Hits[1].ReciprocalRankScore);
+        Assert.Equal(HybridSearchFusion.MaximumInputCandidates + 1, countedCandidates.EnumerationCount);
+    }
+
+    [Fact]
+    public void Execute_AcceptsExactlyMaximumSemanticCandidates()
+    {
+        var hits = Enumerable.Range(0, HybridSearchFusion.MaximumInputCandidates)
+            .Select(index => Hit($"{index}.md", $"r{index}")).ToArray();
+        var list = List(hits.Select(hit => (Hit: hit, Snippet: hit.Snippet)).ToArray());
+
+        var result = _fusion.Execute(Context(hits), [], list, 100);
+
+        Assert.Equal(SemanticRankingStatus.AcceptedComplete, result.SemanticRankingStatus);
+        Assert.Equal(HybridSearchFusion.MaximumInputCandidates, result.Hits.Count);
+    }
+
+    [Fact]
+    public void Execute_RejectsNullCandidateCollectionAsInvalid()
+    {
+        var first = Hit("a.md", "r1");
+        var invalid = new SemanticRankList("workspace", "model-a", "model-rev-1", true, null!);
+
+        var result = _fusion.Execute(Context(first), [first], invalid, 10);
+
+        Assert.Equal(SemanticRankingStatus.RejectedInvalidCandidates, result.SemanticRankingStatus);
+        Assert.Equal(new[] { first }, result.Hits.Select(item => item.Hit));
+    }
+
+    [Fact]
+    public void Execute_UsesOneSemanticSnapshotBeforeFullTextEnumerationCanMutateTheList()
+    {
+        var first = Hit("full-text.md", "r1");
+        var initialSemantic = Hit("semantic-0.md", "r0");
+        var legacyCandidates = new List<SemanticRankCandidate> { new(KeyOf(initialSemantic), "initial") };
+        var additions = Enumerable.Range(1, HybridSearchFusion.MaximumInputCandidates)
+            .Select(index => new SemanticRankCandidate(KeyOf(Hit($"semantic-{index}.md", $"r{index}")), "late"))
+            .ToArray();
+
+        // Reproduce the previous Count -> FTS enumeration -> ToArray sequence: it checked one candidate,
+        // then observed 101 when it later enumerated the mutable list for fusion.
+        var legacyCountAccepted = legacyCandidates.Count <= HybridSearchFusion.MaximumInputCandidates;
+        _ = new MutatingFullTextHits([first], () => legacyCandidates.AddRange(additions)).ToArray();
+        var legacyFusionCandidates = legacyCandidates.ToArray();
+
+        var candidates = new List<SemanticRankCandidate> { new(KeyOf(initialSemantic), "initial") };
+        var context = Context([first, initialSemantic, .. additions.Select(candidate => new SearchHit(
+            candidate.Document.WorkspaceId, candidate.Document.SourceId, candidate.Document.RelativePath,
+            candidate.Document.Revision, candidate.Snippet))]);
+        var semantic = new SemanticRankList("workspace", "model-a", "model-rev-1", true,
+            new CountingSemanticCandidates(candidates));
+        var fullText = new MutatingFullTextHits([first], () => candidates.AddRange(additions));
+
+        var result = _fusion.Execute(context, fullText, semantic, 100);
+
+        Assert.True(legacyCountAccepted);
+        Assert.Equal(HybridSearchFusion.MaximumInputCandidates + 1, legacyFusionCandidates.Length);
+        Assert.Equal(HybridSearchFusion.MaximumInputCandidates + 1, candidates.Count);
+        Assert.Equal(SemanticRankingStatus.AcceptedComplete, result.SemanticRankingStatus);
+        Assert.Equal(new[] { "full-text.md", "semantic-0.md" }, result.Hits.Select(item => item.Hit.RelativePath));
+        Assert.Equal(new[] { 1d / 61, 1d / 61 }, result.Hits.Select(item => item.ReciprocalRankScore));
+    }
+
+    [Fact]
+    public void Execute_CancellationDuringSemanticSnapshotPublishesNoHitsOrFtsEnumeration()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var candidate = new SemanticRankCandidate(KeyOf(Hit("semantic.md", "r1")), "candidate");
+        var candidates = new CountingSemanticCandidates([candidate], count =>
+        {
+            if (count == 1) cancellation.Cancel();
+        });
+        var fullText = new MutatingFullTextHits([Hit("full-text.md", "r2")], () => { });
+        var semantic = new SemanticRankList("workspace", "model-a", "model-rev-1", true, candidates);
+
+        var result = _fusion.Execute(Context(Hit("full-text.md", "r2"), Hit("semantic.md", "r1")), fullText,
+            semantic, 10, cancellation.Token);
+
+        Assert.True(result.IsCancelled);
+        Assert.Equal(SemanticRankingStatus.Cancelled, result.SemanticRankingStatus);
+        Assert.Empty(result.Hits);
+        Assert.Equal(0, fullText.EnumerationCount);
     }
 
     [Fact]
@@ -250,4 +336,40 @@ public sealed class HybridSearchFusionTests
 
     private static (SearchHit Hit, SearchEvidenceSource Evidence, double Score) Describe(HybridSearchHit hit) =>
         (hit.Hit, hit.Evidence, hit.ReciprocalRankScore);
+
+    private sealed class CountingSemanticCandidates(IReadOnlyList<SemanticRankCandidate> items,
+        Action<int>? afterYield = null) : IReadOnlyList<SemanticRankCandidate>
+    {
+        public int EnumerationCount { get; private set; }
+        public int Count => items.Count;
+        public SemanticRankCandidate this[int index] => items[index];
+
+        public IEnumerator<SemanticRankCandidate> GetEnumerator()
+        {
+            foreach (var item in items)
+            {
+                EnumerationCount++;
+                yield return item;
+                afterYield?.Invoke(EnumerationCount);
+            }
+        }
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    private sealed class MutatingFullTextHits(IReadOnlyList<SearchHit> hits, Action onEnumeration) : IReadOnlyList<SearchHit>
+    {
+        public int EnumerationCount { get; private set; }
+        public int Count => hits.Count;
+        public SearchHit this[int index] => hits[index];
+
+        public IEnumerator<SearchHit> GetEnumerator()
+        {
+            EnumerationCount++;
+            onEnumeration();
+            return hits.GetEnumerator();
+        }
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
 }

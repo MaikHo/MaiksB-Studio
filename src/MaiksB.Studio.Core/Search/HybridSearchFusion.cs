@@ -43,6 +43,8 @@ public enum SemanticRankingStatus
     RejectedIncompatible,
     /// <summary>The supplied ranking list exceeded the maximum input size and was rejected.</summary>
     RejectedTooManyCandidates,
+    /// <summary>The supplied ranking list had no candidate collection and was rejected.</summary>
+    RejectedInvalidCandidates,
     /// <summary>Execution was cancelled; no hits were published.</summary>
     Cancelled
 }
@@ -90,7 +92,8 @@ public sealed class HybridSearchFusion
             throw new ArgumentException("Explicit workspace and model context are required.", nameof(context));
         if (cancellationToken.IsCancellationRequested) return CancelledResult();
 
-        var semanticStatus = GetSemanticRankingStatus(context, semantic);
+        var (semanticStatus, semanticSnapshot) = CaptureSemanticSnapshot(context, semantic, cancellationToken);
+        if (semanticStatus == SemanticRankingStatus.Cancelled) return CancelledResult();
 
         var allowedSources = context.AuthorizedSourceIds.ToHashSet(StringComparer.Ordinal);
         var expectedSemanticDocuments = context.ExpectedSemanticDocuments.ToHashSet();
@@ -110,9 +113,6 @@ public sealed class HybridSearchFusion
             entry.FullTextHit = hit;
         }
 
-        var semanticSnapshot = semanticStatus == SemanticRankingStatus.AcceptedComplete
-            ? semantic!.Candidates.ToArray()
-            : null;
         var compatibleSemantic = semanticStatus == SemanticRankingStatus.AcceptedComplete;
 
         if (compatibleSemantic)
@@ -182,17 +182,34 @@ public sealed class HybridSearchFusion
             : new(false, Array.AsReadOnly(ranked), semanticStatus);
     }
 
-    private static SemanticRankingStatus GetSemanticRankingStatus(HybridSearchContext context, SemanticRankList? semantic)
+    private static (SemanticRankingStatus Status, SemanticRankCandidate[]? Candidates) CaptureSemanticSnapshot(
+        HybridSearchContext context, SemanticRankList? semantic, CancellationToken cancellationToken)
     {
-        if (semantic is null) return SemanticRankingStatus.FullTextOnly;
-        if (!semantic.IsComplete) return SemanticRankingStatus.RejectedIncomplete;
+        if (semantic is null) return (SemanticRankingStatus.FullTextOnly, null);
+        if (!semantic.IsComplete) return (SemanticRankingStatus.RejectedIncomplete, null);
         if (!string.Equals(semantic.WorkspaceId, context.WorkspaceId, StringComparison.Ordinal) ||
             !string.Equals(semantic.ModelId, context.ModelId, StringComparison.Ordinal) ||
             !string.Equals(semantic.ModelRevision, context.ModelRevision, StringComparison.Ordinal))
-            return SemanticRankingStatus.RejectedIncompatible;
-        return semantic.Candidates is { Count: <= MaximumInputCandidates }
-            ? SemanticRankingStatus.AcceptedComplete
-            : SemanticRankingStatus.RejectedTooManyCandidates;
+            return (SemanticRankingStatus.RejectedIncompatible, null);
+        if (semantic.Candidates is null) return (SemanticRankingStatus.RejectedInvalidCandidates, null);
+
+        var snapshot = new List<SemanticRankCandidate>(MaximumInputCandidates);
+        using var enumerator = semantic.Candidates.GetEnumerator();
+        while (true)
+        {
+            if (cancellationToken.IsCancellationRequested) return (SemanticRankingStatus.Cancelled, null);
+            var hasCandidate = enumerator.MoveNext();
+            if (cancellationToken.IsCancellationRequested) return (SemanticRankingStatus.Cancelled, null);
+            if (!hasCandidate) break;
+            if (snapshot.Count == MaximumInputCandidates)
+                return (SemanticRankingStatus.RejectedTooManyCandidates, null);
+
+            var candidate = enumerator.Current;
+            if (cancellationToken.IsCancellationRequested) return (SemanticRankingStatus.Cancelled, null);
+            snapshot.Add(candidate);
+        }
+
+        return (SemanticRankingStatus.AcceptedComplete, snapshot.ToArray());
     }
 
     private static HybridSearchFusionResult CancelledResult() =>
