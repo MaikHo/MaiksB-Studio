@@ -104,7 +104,6 @@ public enum LearningFlashcardOperationStatus
     NotFound
 }
 
-/// <summary>Immutable compare-and-update snapshot for one saved card.</summary>
 /// <summary>Immutable compare-and-update snapshot containing workspace, owner, identity and saved sides.</summary>
 /// <remarks>Exact-value comparison detects ordinary intervening edits, but not an A→B→A sequence.</remarks>
 public sealed record LearningFlashcardEditBaseline(string WorkspaceId, string LessonId, string FlashcardId,
