@@ -301,8 +301,9 @@ public sealed class SourceBrowsingHeadlessTests
             modules.Bookmarks.SelectedBookmark = saved;
             var view = bookmarkView;
             var presenter = documentView.FindControl<MarkdownDocumentPresenter>("MarkdownPreview")!;
+            var openBookmarkButton = view.FindControl<Button>("OpenBookmarkButton")!;
 
-            await modules.Bookmarks.OpenCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+            await OpenBookmarkThroughBoundButtonAsync(openBookmarkButton, modules.Bookmarks);
             await WaitForDocumentAsync(modules.Document, "saved.md", original);
             Assert.Equal(original, modules.Document.SelectedDocument?.Content);
             AssertBookmarkStatusRemainsVisible(modules, view, tabs, modules.Bookmarks.Copy.Opened,
@@ -310,8 +311,10 @@ public sealed class SourceBrowsingHeadlessTests
 
             var savedReference = saved;
             var priorTimestamp = File.GetLastWriteTimeUtc(documentPath);
-            File.SetLastWriteTimeUtc(documentPath, priorTimestamp.AddHours(1));
-            await modules.Bookmarks.OpenCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+            var changedTimestamp = priorTimestamp.AddHours(1);
+            File.SetLastWriteTimeUtc(documentPath, changedTimestamp);
+            Assert.Equal(changedTimestamp, File.GetLastWriteTimeUtc(documentPath));
+            await OpenBookmarkThroughBoundButtonAsync(openBookmarkButton, modules.Bookmarks);
             await WaitForDocumentAsync(modules.Document, "saved.md", original);
             Assert.Equal(original, modules.Document.SelectedDocument?.Content);
             Assert.Equal(modules.Bookmarks.Copy.Opened, view.FindControl<TextBlock>("BookmarkStatus")!.Text);
@@ -319,7 +322,7 @@ public sealed class SourceBrowsingHeadlessTests
 
             const string sameLengthChanged = "modified synthetic bookmark content";
             Assert.Equal(original.Length, sameLengthChanged.Length);
-            await AssertBookmarkFailureClearedAsync(modules, presenter, modules.Bookmarks.Copy.Changed,
+            await AssertBookmarkFailureClearedAsync(modules, openBookmarkButton, presenter, modules.Bookmarks.Copy.Changed,
                 async () => await File.WriteAllTextAsync(documentPath, sameLengthChanged));
             Assert.Equal(savedReference, Assert.Single(modules.Bookmarks.Items));
             Assert.Equal(DocumentRevision.Compute(original), savedReference.Revision);
@@ -330,23 +333,45 @@ public sealed class SourceBrowsingHeadlessTests
                 BookmarkCopy.For(UiLanguage.English).Changed);
 
             await File.WriteAllTextAsync(documentPath, original);
-            await modules.Bookmarks.OpenCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+            await OpenBookmarkThroughBoundButtonAsync(openBookmarkButton, modules.Bookmarks);
             await WaitForDocumentAsync(modules.Document, "saved.md", original);
             Assert.Equal(original, modules.Document.SelectedDocument?.Content);
-            await AssertBookmarkFailureClearedAsync(modules, presenter, modules.Bookmarks.Copy.Missing,
+            await AssertBookmarkFailureClearedAsync(modules, openBookmarkButton, presenter, modules.Bookmarks.Copy.Missing,
                 () => { File.Delete(documentPath); return Task.CompletedTask; });
 
             await File.WriteAllTextAsync(documentPath, original);
-            await modules.Bookmarks.OpenCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+            await OpenBookmarkThroughBoundButtonAsync(openBookmarkButton, modules.Bookmarks);
             await WaitForDocumentAsync(modules.Document, "saved.md", original);
             Assert.Equal(original, modules.Document.SelectedDocument?.Content);
             var session = Assert.IsAssignableFrom<IWorkspaceSession>(modules.Workspace.Presentation.CaptureOwner().Session);
-            delayedBrowser.BlockNextOpen();
-            var pendingOpen = modules.Bookmarks.OpenCommand.Execute().ToTask();
-            await delayedBrowser.OpenStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            // Keep the established pre-open Revoked case distinct from the following mid-read recheck.
             await session.DisableSourceAsync(saved.SourceId);
-            delayedBrowser.ReleaseOpen();
-            await pendingOpen.WaitAsync(TimeSpan.FromSeconds(5));
+            await OpenBookmarkThroughBoundButtonAsync(openBookmarkButton, modules.Bookmarks);
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            Assert.Equal(modules.Bookmarks.Copy.Revoked, view.FindControl<TextBlock>("BookmarkStatus")!.Text);
+            Assert.Null(modules.Document.SelectedDocument);
+            Assert.Null(presenter.Document);
+            Assert.DoesNotContain(original, VisibleText(presenter.Content));
+
+            await session.GrantSourceAsync(session.Id, saved.SourceId, setup.SourcePath, CancellationToken.None);
+            await OpenBookmarkThroughBoundButtonAsync(openBookmarkButton, modules.Bookmarks);
+            await WaitForDocumentAsync(modules.Document, "saved.md", original);
+
+            var openGate = delayedBrowser.BlockNextOpen();
+            Task? pendingOpen = null;
+            try
+            {
+                pendingOpen = OpenBookmarkThroughBoundButtonAsync(openBookmarkButton, modules.Bookmarks);
+                await delayedBrowser.OpenStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                await session.DisableSourceAsync(saved.SourceId);
+            }
+            finally
+            {
+                openGate.Release();
+                if (pendingOpen is not null)
+                    await pendingOpen.WaitAsync(TimeSpan.FromSeconds(5));
+            }
             Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
             Assert.Equal(modules.Bookmarks.Copy.NotAuthorized, view.FindControl<TextBlock>("BookmarkStatus")!.Text);
             Assert.Null(modules.Document.SelectedDocument);
@@ -1695,15 +1720,24 @@ public sealed class SourceBrowsingHeadlessTests
     private static async Task AssertBookmarkFailureClearedAsync(
         (DocumentViewModel Document, SourceBrowserViewModel Browser, SearchViewModel Search,
             SourceManagerViewModel SourceManager, WorkspaceViewModel Workspace, BookmarkViewModel Bookmarks) modules,
-        MarkdownDocumentPresenter presenter, string expectedStatus, Func<Task> changeTarget)
+        Button openBookmarkButton, MarkdownDocumentPresenter presenter, string expectedStatus, Func<Task> changeTarget)
     {
         await changeTarget();
-        await modules.Bookmarks.OpenCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+        await OpenBookmarkThroughBoundButtonAsync(openBookmarkButton, modules.Bookmarks);
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
         Assert.Equal(expectedStatus, modules.Bookmarks.Status);
         Assert.Null(modules.Document.SelectedDocument);
         Assert.Null(presenter.Document);
         Assert.DoesNotContain("original synthetic bookmark content", VisibleText(presenter.Content));
+    }
+
+    private static async Task OpenBookmarkThroughBoundButtonAsync(Button button, BookmarkViewModel bookmarks)
+    {
+        Assert.Same(bookmarks.OpenCommand, button.Command);
+        Assert.Null(button.CommandParameter);
+        await WaitForButtonEffectivelyEnabledAsync(button).WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(button.Command!.CanExecute(button.CommandParameter));
+        await ((ReactiveCommand<Unit, Unit>)button.Command).Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
     }
 
     private static async Task WaitForDocumentAsync(DocumentViewModel document, string path, string content)
@@ -1964,7 +1998,7 @@ public sealed class SourceBrowsingHeadlessTests
 
     private sealed class DelayedMarkdownSourceBrowser(IMarkdownSourceBrowser inner) : IMarkdownSourceBrowser
     {
-        private TaskCompletionSource? _release;
+        private OpenGate? _nextOpenGate;
         public TaskCompletionSource OpenStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public Task<MarkdownDocumentListResult> ListAsync(string root, CancellationToken cancellationToken = default) =>
@@ -1974,17 +2008,27 @@ public sealed class SourceBrowsingHeadlessTests
             CancellationToken cancellationToken = default)
         {
             var document = await inner.OpenAsync(root, candidate, cancellationToken);
-            var release = Volatile.Read(ref _release);
-            if (release is null) return document;
+            var gate = Interlocked.Exchange(ref _nextOpenGate, null);
+            if (gate is null) return document;
             OpenStarted.TrySetResult();
-            await release.Task; // deliberately does not honor cancellation: the Core use case must recheck the grant
+            await gate.WaitAsync(); // deliberately non-cooperative so the Core use case must recheck the grant
             return document;
         }
 
-        public void BlockNextOpen() => Interlocked.Exchange(ref _release,
-            new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+        public OpenGate BlockNextOpen()
+        {
+            var gate = new OpenGate();
+            if (Interlocked.CompareExchange(ref _nextOpenGate, gate, null) is not null)
+                throw new InvalidOperationException("A delayed browser open is already armed.");
+            return gate;
+        }
 
-        public void ReleaseOpen() => Volatile.Read(ref _release)?.TrySetResult();
+        public sealed class OpenGate
+        {
+            private readonly TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            public void Release() => _release.TrySetResult();
+            public Task WaitAsync() => _release.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        }
     }
 
     private sealed class GatedOutputScheduler(IScheduler inner) : IScheduler
