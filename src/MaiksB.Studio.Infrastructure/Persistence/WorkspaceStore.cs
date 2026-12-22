@@ -292,6 +292,16 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IWorkspaceNoteStore, I
         catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
     }, cancellationToken);
 
+    /// <summary>Updates a card after its workspace-bound saved baseline has been revalidated.</summary>
+    public async Task<LearningFlashcardEditStoreResult> UpdateFlashcardAsync(LearningFlashcardEditBaseline baseline,
+        string front, string back, CancellationToken cancellationToken = default)
+    {
+        try { return await _values.UpdateFlashcardAsync(Id, baseline, front, back, cancellationToken).ConfigureAwait(false); }
+        catch (LearningLessonNotFoundException) { throw; }
+        catch (WorkspaceDatabaseException) { throw; }
+        catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
+    }
+
     /// <summary>Reads one exercise from this explicitly opened workspace.</summary>
     public Task<WorkspaceLearningExercise?> GetExerciseAsync(string exerciseId, CancellationToken cancellationToken = default) => Task.Run(() =>
     {

@@ -9,6 +9,72 @@ public sealed class LearningFlashcardPersistenceTests
 {
     [Fact]
     [Trait("Suite", "Integration")]
+    public async Task EditUpdatesOnlySelectedCardPreservesMetadataAndRejectsStaleOrInvalidRequests()
+    {
+        var root = NewRoot();
+        try
+        {
+            var workspace = WorkspaceId.Create();
+            var store = await WorkspaceStore.OpenAsync(root, workspace);
+            var path = WorkspaceLearningPath.Create("Path");
+            await store.CreateLearningPathAsync(path);
+            var lesson = WorkspaceLearningLesson.Create(path.Id, "Lesson");
+            var otherLesson = WorkspaceLearningLesson.Create(path.Id, "Other");
+            await store.CreateLessonAsync(lesson);
+            await store.CreateLessonAsync(otherLesson);
+            var cards = (IWorkspaceLearningFlashcardStore)store;
+            var operations = new LearningFlashcardOperations();
+            var target = WorkspaceLearningFlashcard.Create(lesson.Id, "Same", "Same");
+            var duplicate = WorkspaceLearningFlashcard.Create(lesson.Id, "Same", "Same");
+            var neighbor = WorkspaceLearningFlashcard.Create(otherLesson.Id, "Neighbor", "Untouched");
+            await cards.CreateFlashcardAsync(target);
+            await cards.CreateFlashcardAsync(duplicate);
+            await cards.CreateFlashcardAsync(neighbor);
+            var baseline = LearningFlashcardEditBaseline.Capture(workspace, target);
+            var rawBefore = System.Text.Encoding.UTF8.GetString(ReadCardBytes(store.WorkspaceFilePath, target.Id));
+            var edited = await operations.UpdateAsync(workspace, cards, baseline, "  Front 😀  ", "  Back 🧠  ");
+            Assert.Equal(LearningFlashcardOperationStatus.Completed, edited.Status);
+            Assert.Equal(target.Id, edited.Flashcard!.Id);
+            Assert.Equal(target.LessonId, edited.Flashcard.LessonId);
+            Assert.Equal(target.CreatedAtUtc, edited.Flashcard.CreatedAtUtc);
+            Assert.Equal("Front 😀", edited.Flashcard.Front);
+            Assert.Equal("Back 🧠", edited.Flashcard.Back);
+            var rawAfter = System.Text.Encoding.UTF8.GetString(ReadCardBytes(store.WorkspaceFilePath, target.Id));
+            using (var beforeDocument = System.Text.Json.JsonDocument.Parse(rawBefore))
+            using (var afterDocument = System.Text.Json.JsonDocument.Parse(rawAfter))
+            {
+                var beforeProperties = beforeDocument.RootElement.EnumerateObject().ToDictionary(item => item.Name, item => item.Value.GetRawText());
+                var afterProperties = afterDocument.RootElement.EnumerateObject().ToDictionary(item => item.Name, item => item.Value.GetRawText());
+                Assert.Equal(beforeProperties.Keys.Order(), afterProperties.Keys.Order());
+                foreach (var property in beforeProperties.Keys.Where(name => name is not "Front" and not "Back"))
+                    Assert.Equal(beforeProperties[property], afterProperties[property]);
+                Assert.Equal("Front 😀", System.Text.Json.JsonSerializer.Deserialize<string>(afterProperties["Front"]));
+                Assert.Equal("Back 🧠", System.Text.Json.JsonSerializer.Deserialize<string>(afterProperties["Back"]));
+            }
+            Assert.Equal(duplicate, (await cards.ListFlashcardsAsync(lesson.Id)).Single(card => card.Id == duplicate.Id));
+            Assert.Equal(neighbor, (await cards.ListFlashcardsAsync(otherLesson.Id)).Single());
+            Assert.Equal(LearningFlashcardOperationStatus.Stale,
+                (await operations.UpdateAsync(workspace, cards, baseline, "Stale", "Rejected")).Status);
+            Assert.Equal(LearningFlashcardOperationStatus.InvalidFlashcard,
+                (await operations.UpdateAsync(workspace, cards, LearningFlashcardEditBaseline.Capture(workspace, edited.Flashcard!),
+                    string.Concat("x", '\uD800'), "Rejected")).Status);
+            Assert.Equal(LearningFlashcardOperationStatus.WorkspaceMismatch,
+                (await operations.UpdateAsync(WorkspaceId.Create(), cards, baseline, "Rejected", "Rejected")).Status);
+            Assert.Equal(LearningFlashcardOperationStatus.LessonMismatch,
+                (await operations.UpdateAsync(workspace, cards, baseline with { LessonId = otherLesson.Id }, "Rejected", "Rejected")).Status);
+            Assert.Equal(LearningFlashcardOperationStatus.NotFound,
+                (await operations.UpdateAsync(workspace, cards, baseline with { FlashcardId = Guid.NewGuid().ToString("N") }, "Rejected", "Rejected")).Status);
+            using var cancelled = new CancellationTokenSource(); cancelled.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => operations.UpdateAsync(workspace, cards,
+                LearningFlashcardEditBaseline.Capture(workspace, edited.Flashcard!), "Cancelled", "Cancelled", cancelled.Token));
+            var reopened = (IWorkspaceLearningFlashcardStore)await WorkspaceStore.OpenAsync(root, workspace);
+            Assert.Equal(edited.Flashcard, (await reopened.ListFlashcardsAsync(lesson.Id)).Single(card => card.Id == target.Id));
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
+    [Fact]
+    [Trait("Suite", "Integration")]
     public async Task FlashcardsStayWorkspaceBoundAreLessonScopedOrderedAndRoundTripAfterReopen()
     {
         var root = NewRoot();
@@ -175,6 +241,8 @@ public sealed class LearningFlashcardPersistenceTests
                 SetCardJson(store.WorkspaceFilePath, card.Id, damagedJson);
                 var originalBytes = ReadCardBytes(store.WorkspaceFilePath, card.Id);
                 await Assert.ThrowsAsync<WorkspaceDatabaseException>(() => cards.ListFlashcardsAsync(lesson.Id));
+                await Assert.ThrowsAsync<WorkspaceDatabaseException>(() => cards.UpdateFlashcardAsync(
+                    LearningFlashcardEditBaseline.Capture(workspace, card), "Would overwrite", "Corrupt record"));
                 await Assert.ThrowsAsync<WorkspaceDatabaseException>(() => cards.CreateFlashcardAsync(
                     WorkspaceLearningFlashcard.Create(lesson.Id, "Must not write", "Must not write")));
                 Assert.Equal(originalBytes, ReadCardBytes(store.WorkspaceFilePath, card.Id));

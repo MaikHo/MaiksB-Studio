@@ -85,4 +85,12 @@ public sealed record WorkspaceLearningFlashcard
         string.Equals(parsed.ToString("N"), value, StringComparison.Ordinal);
 
     internal static bool IsCanonicalIdentity(string? value) => IsCanonicalId(value);
+
+    /// <summary>Returns this card with validated editable sides while retaining identity, owner and creation time.</summary>
+    public WorkspaceLearningFlashcard WithEditableText(string front, string back)
+    {
+        if (!TryNormalize(front, out var normalizedFront) || !TryNormalize(back, out var normalizedBack))
+            throw new ArgumentException("Ungültige Karteikartenseite.");
+        return new WorkspaceLearningFlashcard(Id, LessonId, normalizedFront!, normalizedBack!, CreatedAtUtc);
+    }
 }
