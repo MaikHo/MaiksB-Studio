@@ -9,6 +9,38 @@ public sealed class WorkspaceConversationTests
 {
     [Fact]
     [Trait("Suite", "Integration")]
+    public async Task MaximumEscapedAndUnicodeTranscriptSavesAndReopensThroughSqlite()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "MaiksB-conversation-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var workspaceId = WorkspaceId.Create();
+            var session = await WorkspaceStore.OpenAsync(root, workspaceId);
+            var text = new string('<', WorkspaceConversation.MaximumMessageLength - 3) + "é🙂";
+            Assert.Equal(WorkspaceConversation.MaximumMessageLength, text.Length);
+            var messages = new[]
+            {
+                new ConversationMessage(ConversationSpeaker.User, text),
+                new ConversationMessage(ConversationSpeaker.Assistant, text),
+                new ConversationMessage(ConversationSpeaker.User, text),
+                new ConversationMessage(ConversationSpeaker.Assistant, text)
+            };
+            Assert.Equal(WorkspaceConversation.MaximumTotalContentLength, messages.Sum(message => message.Content.Length));
+
+            var operations = new ConversationOperations();
+            var saved = await operations.SaveAsync(workspaceId, session.Conversations, messages);
+            Assert.Equal(ConversationOperationStatus.Completed, saved.Status);
+            var reopenedSession = await WorkspaceStore.OpenAsync(root, workspaceId);
+            var reopened = await operations.GetAsync(workspaceId, reopenedSession.Conversations, saved.Conversation!.Id);
+            Assert.Equal(ConversationOperationStatus.Completed, reopened.Status);
+            Assert.Equal(messages, reopened.Conversation!.Messages);
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
+    [Trait("Suite", "Integration")]
     public async Task ExplicitSaveReopensInSameWorkspaceAndRemainsIsolatedAndNonReplacing()
     {
         var root = Path.Combine(Path.GetTempPath(), "MaiksB-conversation-" + Guid.NewGuid().ToString("N"));
@@ -28,6 +60,14 @@ public sealed class WorkspaceConversationTests
             var saved = await operations.SaveAsync(firstId, firstSession.Conversations, messages);
             Assert.Equal(ConversationOperationStatus.Completed, saved.Status);
             var conversation = Assert.IsType<WorkspaceConversation>(saved.Conversation);
+            string originalJson;
+            using (var connection = SqliteTestConnectionFactory.Open(firstSession.WorkspaceFilePath))
+            using (var command = connection.CreateCommand())
+            {
+                command.CommandText = "SELECT value FROM workspace_values WHERE key=$key;";
+                command.Parameters.AddWithValue("$key", "chat.conversation.v1:" + conversation.Id);
+                originalJson = (string)command.ExecuteScalar()!;
+            }
 
             // A repeated attempt with the same stable ID is insert-only and cannot replace the first row.
             var replacement = WorkspaceConversation.TryCreateStored(conversation.Id, firstId.Value,
@@ -36,6 +76,13 @@ public sealed class WorkspaceConversationTests
                  new ConversationMessage(ConversationSpeaker.Assistant, "replacement")], out var replacementValue);
             Assert.True(replacement);
             Assert.False(await firstSession.Conversations.SaveConversationAsync(replacementValue!));
+            using (var connection = SqliteTestConnectionFactory.Open(firstSession.WorkspaceFilePath))
+            using (var command = connection.CreateCommand())
+            {
+                command.CommandText = "SELECT value FROM workspace_values WHERE key=$key;";
+                command.Parameters.AddWithValue("$key", "chat.conversation.v1:" + conversation.Id);
+                Assert.Equal(originalJson, command.ExecuteScalar());
+            }
 
             var reopened = await WorkspaceStore.OpenAsync(root, firstId);
             var read = await operations.GetAsync(firstId, reopened.Conversations, conversation.Id);

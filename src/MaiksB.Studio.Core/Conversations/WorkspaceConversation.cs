@@ -14,6 +14,9 @@ public sealed record WorkspaceConversation
     public const int MaximumMessageLength = 16_384;
     /// <summary>Maximum UTF-16 code units across all message contents.</summary>
     public const int MaximumTotalContentLength = 65_536;
+    // System.Text.Json can expand each UTF-16 code unit to a six-character \uXXXX escape.
+    // The remaining allowance covers at most 40 message objects plus fixed field/identity metadata.
+    private const int MaximumSerializedJsonLength = MaximumTotalContentLength * 6 + 16_384;
 
     private WorkspaceConversation(string id, string workspaceId, DateTimeOffset createdAtUtc,
         IReadOnlyList<ConversationMessage> messages)
@@ -39,9 +42,9 @@ public sealed record WorkspaceConversation
     {
         conversation = null;
         if (!MaiksB.Studio.Core.Workspaces.WorkspaceId.TryParse(workspaceId.Value, out _) ||
-            messages is null || !IsValidMessages(messages)) return false;
+            !TrySnapshotMessages(messages, out var snapshot) || !IsValidMessages(snapshot)) return false;
         conversation = new WorkspaceConversation(Guid.NewGuid().ToString("N"), workspaceId.Value,
-            DateTimeOffset.UtcNow, Array.AsReadOnly(messages.ToArray()));
+            DateTimeOffset.UtcNow, snapshot);
         return true;
     }
 
@@ -52,9 +55,9 @@ public sealed record WorkspaceConversation
         conversation = null;
         if (!IsCanonicalId(id) || !MaiksB.Studio.Core.Workspaces.WorkspaceId.TryParse(workspaceId, out _) ||
             createdAtUtcTicks < DateTimeOffset.MinValue.UtcTicks || createdAtUtcTicks > DateTimeOffset.MaxValue.UtcTicks ||
-            messages is null || !IsValidMessages(messages)) return false;
+            !TrySnapshotMessages(messages, out var snapshot) || !IsValidMessages(snapshot)) return false;
         conversation = new WorkspaceConversation(id!, workspaceId!, new DateTimeOffset(createdAtUtcTicks, TimeSpan.Zero),
-            Array.AsReadOnly(messages.ToArray()));
+            snapshot);
         return true;
     }
 
@@ -66,15 +69,61 @@ public sealed record WorkspaceConversation
     public static bool TryParseStorageJson(string? json, out WorkspaceConversation? conversation)
     {
         conversation = null;
-        if (string.IsNullOrEmpty(json) || json.Length > MaximumTotalContentLength + 16_384) return false;
+        if (string.IsNullOrEmpty(json) || json.Length > MaximumSerializedJsonLength) return false;
         try
         {
+            using var document = JsonDocument.Parse(json);
+            if (document.RootElement.ValueKind != JsonValueKind.Object ||
+                !HasRequiredUniqueProperties(document.RootElement, "Id", "WorkspaceId", "CreatedAtUtcTicks", "Messages") ||
+                !HasValidMessageArray(document.RootElement.GetProperty("Messages"))) return false;
             var stored = JsonSerializer.Deserialize<StoredConversation>(json);
             return stored is not null && TryCreateStored(stored.Id, stored.WorkspaceId,
                 stored.CreatedAtUtcTicks, stored.Messages, out conversation);
         }
         catch (JsonException) { return false; }
         catch (NotSupportedException) { return false; }
+    }
+
+    private static bool TrySnapshotMessages(IReadOnlyList<ConversationMessage>? messages,
+        out IReadOnlyList<ConversationMessage> snapshot)
+    {
+        snapshot = Array.Empty<ConversationMessage>();
+        if (messages is null) return false;
+        try
+        {
+            var count = messages.Count;
+            if (count is < 2 or > MaximumMessages) return false;
+            var copy = new ConversationMessage[count];
+            for (var index = 0; index < count; index++) copy[index] = messages[index];
+            snapshot = Array.AsReadOnly(copy);
+            return true;
+        }
+        catch (ArgumentOutOfRangeException) { return false; }
+        catch (IndexOutOfRangeException) { return false; }
+        catch (InvalidOperationException) { return false; }
+    }
+
+    private static bool HasValidMessageArray(JsonElement messages)
+    {
+        if (messages.ValueKind != JsonValueKind.Array || messages.GetArrayLength() is < 2 or > MaximumMessages)
+            return false;
+        foreach (var message in messages.EnumerateArray())
+        {
+            if (message.ValueKind != JsonValueKind.Object ||
+                !HasRequiredUniqueProperties(message, "Speaker", "Content")) return false;
+        }
+        return true;
+    }
+
+    private static bool HasRequiredUniqueProperties(JsonElement value, params string[] requiredProperties)
+    {
+        var required = new HashSet<string>(requiredProperties, StringComparer.Ordinal);
+        var observed = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var property in value.EnumerateObject())
+        {
+            if (required.Contains(property.Name) && !observed.Add(property.Name)) return false;
+        }
+        return required.SetEquals(observed);
     }
 
     private static bool IsValidMessages(IReadOnlyList<ConversationMessage> messages)
