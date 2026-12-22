@@ -10,6 +10,94 @@ public sealed class ResearchExperimentQuestionPersistenceTests
 {
     [Fact]
     [Trait("Suite", "Integration")]
+    public async Task UnicodeWritesPreserveExactTextAndRejectUnpairedSurrogatesBeforeSerialization()
+    {
+        var root = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            const string valid = "😀\uFFFD";
+            const string bad = "x\uD800";
+            var workspace = WorkspaceId.Create();
+            var store = await WorkspaceStore.OpenAsync(root, workspace);
+            var operations = new ResearchExperimentOperations();
+            Assert.True(ResearchExperiment.TryCreate(ResearchExperimentKind.Example, valid, valid, valid, valid,
+                [valid], [valid], [new(valid, valid, valid)], out var target));
+            var id = target!.Id;
+            var measures = target.Measures;
+            var replacement = new ResearchExperimentMeasure("name", "value", bad);
+            Assert.Equal(ResearchExperimentOperationStatus.Completed,
+                (await operations.CreateAsync(workspace, store, target)).Status);
+            var neighbor = CreateExperiment("neighbor");
+            await store.CreateResearchExperimentAsync(neighbor);
+            var path = store.WorkspaceFilePath;
+            var other = ReadStoredJson(path, neighbor.Id);
+            var extended = JsonNode.Parse(ReadStoredJson(path, id))!.AsObject();
+            extended["FutureField"] = "unchanged";
+            SetStoredJson(path, id, extended.ToJsonString());
+            Assert.Equal(ResearchExperimentOperationStatus.Completed,
+                (await operations.UpdateRawObservationsAsync(workspace, store, id, "", valid)).Status);
+            var before = ReadStoredJson(path, id);
+            Assert.Equal("unchanged", JsonNode.Parse(before)!["FutureField"]!.GetValue<string>());
+
+            Assert.Equal(ResearchExperimentOperationStatus.WorkspaceMismatch,
+                (await operations.UpdateQuestionAsync(WorkspaceId.Create(), store, id, bad)).Status);
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                operations.UpdateQuestionAsync(workspace, store, id, bad, new CancellationToken(true)));
+
+            Assert.Equal(ResearchExperimentOperationStatus.InvalidQuestion,
+                (await operations.UpdateQuestionAsync(workspace, store, id, bad)).Status);
+            await Assert.ThrowsAsync<ArgumentException>(() =>
+                store.UpdateResearchExperimentQuestionAsync(id, bad));
+            Assert.Equal(ResearchExperimentOperationStatus.InvalidSetup,
+                (await operations.UpdateSetupAsync(workspace, store, id, bad)).Status);
+            await Assert.ThrowsAsync<ArgumentException>(() =>
+                store.UpdateResearchExperimentSetupAsync(id, bad));
+            Assert.Equal(ResearchExperimentOperationStatus.InvalidVersions,
+                (await operations.UpdateVersionsAsync(workspace, store, id, bad, valid)).Status);
+            await Assert.ThrowsAsync<ArgumentException>(() =>
+                store.UpdateResearchExperimentVersionsAsync(id, bad, valid));
+            Assert.Equal(ResearchExperimentOperationStatus.InvalidVersions,
+                (await operations.UpdateVersionsAsync(workspace, store, id, valid, bad)).Status);
+            await Assert.ThrowsAsync<ArgumentException>(() =>
+                store.UpdateResearchExperimentVersionsAsync(id, valid, bad));
+            Assert.Equal(ResearchExperimentOperationStatus.InvalidReproductionSteps,
+                (await operations.UpdateReproductionStepsAsync(workspace, store, id, [valid, bad])).Status);
+            await Assert.ThrowsAsync<ArgumentException>(() =>
+                store.UpdateResearchExperimentReproductionStepsAsync(id, [valid, bad]));
+            Assert.Equal(ResearchExperimentOperationStatus.InvalidSourceReferences,
+                (await operations.UpdateSourceReferencesAsync(workspace, store, id, [valid, bad])).Status);
+            await Assert.ThrowsAsync<ArgumentException>(() =>
+                store.UpdateResearchExperimentSourceReferencesAsync(id, [valid, bad]));
+            Assert.Equal(ResearchExperimentOperationStatus.InvalidRawObservations,
+                (await operations.UpdateRawObservationsAsync(workspace, store, id, valid, bad)).Status);
+            await Assert.ThrowsAsync<ArgumentException>(() =>
+                store.UpdateResearchExperimentRawObservationsAsync(id, valid, bad));
+            Assert.Equal(ResearchExperimentOperationStatus.InvalidMeasure,
+                (await operations.UpdateMeasureAsync(workspace, store, id, 0, measures, replacement)).Status);
+            await Assert.ThrowsAsync<ArgumentException>(() =>
+                store.UpdateResearchExperimentMeasureAsync(id, 0, measures, replacement));
+            Assert.Equal(ResearchExperimentOperationStatus.InvalidMeasure,
+                (await operations.AppendMeasureAsync(workspace, store, id, measures, replacement)).Status);
+            await Assert.ThrowsAsync<ArgumentException>(() =>
+                store.AppendResearchExperimentMeasureAsync(id, measures, replacement));
+
+            var reopened = await WorkspaceStore.OpenAsync(root, workspace);
+            Assert.Equal(before, ReadStoredJson(reopened.WorkspaceFilePath, id));
+            Assert.Equal(other, ReadStoredJson(reopened.WorkspaceFilePath, neighbor.Id));
+            var row = (await reopened.GetResearchExperimentAsync(id))!;
+            Assert.All(new[] { row.Question, row.Setup, row.SoftwareVersion, row.DataVersion,
+                row.ReproductionSteps.Single(), row.SourceReferences.Single(), row.RawObservations },
+                text => Assert.Equal(valid, text));
+            Assert.Equal(measures.Single(), Assert.Single(row.Measures));
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
+    [Trait("Suite", "Integration")]
     public async Task RawObservationsAreOptionalExactTransactionalAndDoNotChangeExportsOrOtherFields()
     {
         var root = Path.Combine(Path.GetTempPath(), "MaiksB-Studio-" + Guid.NewGuid().ToString("N"));
