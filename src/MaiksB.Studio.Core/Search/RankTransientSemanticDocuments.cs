@@ -45,7 +45,8 @@ public sealed record TransientSemanticRankingResult(TransientSemanticRankingDisp
 /// This computes cosine similarity only; it makes no provider call and reads no vector store. A successful result
 /// says only that each returned transient candidate passed a current grant and revision check. Checks across
 /// candidates are not one transaction and can race a later revoke. This does not establish index completeness,
-/// recall, or model quality.
+/// recall, or model quality. Eligible duplicate identities count once at the first eligible, currently revalidated
+/// input position.
 /// </remarks>
 public sealed class RankTransientSemanticDocuments(OpenSearchHit openSearchHit)
 {
@@ -81,14 +82,16 @@ public sealed class RankTransientSemanticDocuments(OpenSearchHit openSearchHit)
 
         if (!WorkspaceId.TryParse(query.WorkspaceId, out _))
             throw new ArgumentException("A canonical workspace identity is required.", nameof(query));
-        var queryVector = query.Vector?.ToArray();
         if (string.IsNullOrWhiteSpace(query.ModelId) || string.IsNullOrWhiteSpace(query.ModelRevision) ||
-            query.Dimensions is < 1 or > 4096 || queryVector is null || queryVector.Length != query.Dimensions ||
+            query.Dimensions is < 1 or > 4096 ||
+            !TrySnapshotVector(query.Vector, query.Dimensions, allowEmpty: false, out var queryVector) ||
             !HasFiniteNonZeroNorm(queryVector))
             throw new ArgumentException("The selected query profile must have a finite, non-zero vector matching its explicit dimensions.", nameof(query));
 
         if (cancellationToken.IsCancellationRequested) return Cancelled();
 
+        // Existing source-grant contracts define no collection-size limit. Capture this host scope once without
+        // inventing a new grant-count policy; candidate vectors and provider-defined segments remain bounded.
         var scopeSnapshot = authorizedSourceScope.ToArray();
         if (scopeSnapshot.Any(grant => grant is null) ||
             scopeSnapshot.GroupBy(grant => grant.SourceId, StringComparer.Ordinal).Any(group => group.Count() > 1))
@@ -106,23 +109,25 @@ public sealed class RankTransientSemanticDocuments(OpenSearchHit openSearchHit)
             }
         }
 
-        var duplicateIdentities = candidatesSnapshot.Where(item => item.Identity is not null)
-            .GroupBy(item => KeyOf(item.Identity!), SearchDocumentKeyComparer.Instance)
-            .Where(group => group.Count() > 1)
-            .Select(group => group.Key)
-            .ToHashSet(SearchDocumentKeyComparer.Instance);
+        var seenValidIdentities = new HashSet<SearchDocumentKey>();
         var rejected = 0;
         var ranked = new List<TransientSemanticDocumentRank>();
         foreach (var candidate in candidatesSnapshot)
         {
             if (cancellationToken.IsCancellationRequested) return Cancelled();
             if (!candidate.IsValid || candidate.Identity is null ||
-                duplicateIdentities.Contains(KeyOf(candidate.Identity)) ||
                 !string.Equals(candidate.WorkspaceId, query.WorkspaceId, StringComparison.Ordinal) ||
                 !string.Equals(candidate.ModelId, query.ModelId, StringComparison.Ordinal) ||
                 !string.Equals(candidate.ModelRevision, query.ModelRevision, StringComparison.Ordinal) ||
                 candidate.Dimensions != query.Dimensions ||
                 !string.Equals(candidate.Identity.WorkspaceId, query.WorkspaceId, StringComparison.Ordinal))
+            {
+                rejected++;
+                continue;
+            }
+
+            var identityKey = KeyOf(candidate.Identity);
+            if (seenValidIdentities.Contains(identityKey))
             {
                 rejected++;
                 continue;
@@ -155,6 +160,7 @@ public sealed class RankTransientSemanticDocuments(OpenSearchHit openSearchHit)
                 rejected++;
                 continue;
             }
+            seenValidIdentities.Add(identityKey);
             ranked.Add(new(opened.OpenedDocumentIdentity, best));
         }
 
@@ -177,22 +183,45 @@ public sealed class RankTransientSemanticDocuments(OpenSearchHit openSearchHit)
         if (result is null || result.Disposition != EmbedSelectedSearchHitDisposition.Embedded || result.Identity is null ||
             result.Segments is null)
             return CandidateSnapshot.Invalid;
-        try
+        if (result.Dimensions is < 1 or > 4096) return CandidateSnapshot.Invalid;
+        var segments = new List<float[]>();
+        using var enumerator = result.Segments.GetEnumerator();
+        for (var count = 0; count <= EmbedDocument.MaximumSegments; count++)
         {
-            if (result.Dimensions is < 1 or > 4096 || result.Segments.Count > 8 ||
-                result.Segments.Any(segment => segment?.Vector is null)) return CandidateSnapshot.Invalid;
-            var segments = result.Segments.Select(segment => segment!.Vector.ToArray())
-                .Where(vector => vector.Length > 0).ToArray();
-            if (segments.Length == 0 || segments.Any(vector => vector.Length != result.Dimensions ||
-                    !HasFiniteNonZeroNorm(vector)))
+            if (!enumerator.MoveNext()) break;
+            if (count == EmbedDocument.MaximumSegments) return CandidateSnapshot.Invalid;
+            var segment = enumerator.Current;
+            if (segment?.Vector is null ||
+                !TrySnapshotVector(segment.Vector, result.Dimensions, allowEmpty: true, out var vector))
                 return CandidateSnapshot.Invalid;
-            return new(true, result.Identity, result.Identity.WorkspaceId, result.ModelId, result.ModelRevision,
-                result.Dimensions, segments!);
+            if (vector.Length == 0) continue;
+            if (!HasFiniteNonZeroNorm(vector)) return CandidateSnapshot.Invalid;
+            segments.Add(vector);
         }
-        catch (InvalidOperationException)
+
+        if (segments.Count == 0) return CandidateSnapshot.Invalid;
+        return new(true, result.Identity, result.Identity.WorkspaceId, result.ModelId, result.ModelRevision,
+            result.Dimensions, Array.AsReadOnly(segments.ToArray()));
+    }
+
+    private static bool TrySnapshotVector(IReadOnlyList<float>? vector, int dimensions, bool allowEmpty,
+        out float[] snapshot)
+    {
+        snapshot = Array.Empty<float>();
+        if (vector is null || dimensions is < 1 or > 4096) return false;
+
+        var values = new float[dimensions];
+        using var enumerator = vector.GetEnumerator();
+        if (!enumerator.MoveNext()) return allowEmpty;
+        values[0] = enumerator.Current;
+        for (var index = 1; index < dimensions; index++)
         {
-            return CandidateSnapshot.Invalid;
+            if (!enumerator.MoveNext()) return false;
+            values[index] = enumerator.Current;
         }
+        if (enumerator.MoveNext()) return false;
+        snapshot = values;
+        return true;
     }
 
     private static bool HasFiniteNonZeroNorm(IReadOnlyList<float> vector)
@@ -249,15 +278,9 @@ public sealed class RankTransientSemanticDocuments(OpenSearchHit openSearchHit)
     private enum OwnerState { Valid, InvalidScope, Retired, Unverified }
 
     private sealed record CandidateSnapshot(bool IsValid, OpenedSourceDocumentIdentity? Identity, string? WorkspaceId,
-        string? ModelId, string? ModelRevision, int Dimensions, IReadOnlyList<float[]?>? Segments)
+        string? ModelId, string? ModelRevision, int Dimensions, IReadOnlyList<float[]>? Segments)
     {
         public static CandidateSnapshot Invalid { get; } = new(false, null, null, null, null, 0, null);
     }
 
-    private sealed class SearchDocumentKeyComparer : IEqualityComparer<SearchDocumentKey>
-    {
-        public static SearchDocumentKeyComparer Instance { get; } = new();
-        public bool Equals(SearchDocumentKey? left, SearchDocumentKey? right) => left == right;
-        public int GetHashCode(SearchDocumentKey key) => HashCode.Combine(key.WorkspaceId, key.SourceId, key.RelativePath, key.Revision);
-    }
 }

@@ -21,10 +21,12 @@ public sealed class RankTransientSemanticDocumentsTests
         var session = new TestSession(Workspace, [Grant]);
         var owner = new TestOwner(session);
         var segmentBestContent = "segment best" + new string('x', 2048 - "segment best".Length) + "relevant vector";
+        var whitespaceSegmentContent = new string(' ', 2048) + "best vector";
         var scanner = new MutableScanner(new Dictionary<string, string>
         {
             ["z-equal.md"] = "equal z", ["a-equal.md"] = "equal a", ["best.md"] = "best vector",
-            ["relevant.md"] = "relevant vector", ["segment-best.md"] = segmentBestContent
+            ["relevant.md"] = "relevant vector", ["segment-best.md"] = segmentBestContent,
+            ["whitespace.md"] = whitespaceSegmentContent
         });
         var provider = new FixtureProvider();
         var embed = new EmbedSelectedSearchHit(new OpenSearchHit(scanner), provider);
@@ -33,26 +35,39 @@ public sealed class RankTransientSemanticDocumentsTests
         var best = await EmbedAsync(embed, session, owner, scanner.ContentFor("best.md"), "best.md");
         var relevant = await EmbedAsync(embed, session, owner, scanner.ContentFor("relevant.md"), "relevant.md");
         var segmentBest = await EmbedAsync(embed, session, owner, scanner.ContentFor("segment-best.md"), "segment-best.md");
+        var whitespace = await EmbedAsync(embed, session, owner, scanner.ContentFor("whitespace.md"), "whitespace.md");
         var query = await new EmbedDocument(provider).ExecuteAsync(WorkspaceId.Parse(Workspace), Source,
             "query vector", Model, ModelRevision);
         var queryVector = Assert.Single(query.Segments).Vector;
         var callsBeforeRanking = provider.CallCount;
+        var fts = new HybridSearchFusion();
+        var ftsContext = new HybridSearchContext(Workspace, [Source], Model, ModelRevision, new HashSet<SearchDocumentKey>());
+        var ftsInputs = new[]
+        {
+            new SearchHit(Workspace, Source, "a-equal.md", DocumentRevision.Compute("equal a"), "synthetic FTS"),
+            new SearchHit(Workspace, Source, "z-equal.md", DocumentRevision.Compute("equal z"), "synthetic FTS")
+        };
+        var ftsBefore = fts.Execute(ftsContext, ftsInputs, null, 10);
+        var sourceScope = new CountedSourceScope([Grant]);
 
         var ranked = await new RankTransientSemanticDocuments(new OpenSearchHit(scanner)).ExecuteAsync(session, owner,
             new SemanticQueryVectorProfile(Workspace, query.ModelId, query.ModelRevision, query.Dimensions, queryVector),
-            [z, a, best, relevant, segmentBest], [Grant], 10);
+            [z, a, best, relevant, segmentBest, whitespace], sourceScope, 10);
+        var ftsAfter = fts.Execute(ftsContext, ftsInputs, null, 10);
 
         Assert.False(ranked.IsCancelled);
         Assert.False(ranked.InputLimitExceeded);
         Assert.Equal(0, ranked.RejectedCandidateCount);
-        Assert.Equal(new[] { "best.md", "relevant.md", "segment-best.md", "a-equal.md", "z-equal.md" },
+        Assert.Equal(new[] { "best.md", "whitespace.md", "relevant.md", "segment-best.md", "a-equal.md", "z-equal.md" },
             ranked.Hits.Select(item => item.Identity.RelativePath));
         var similarities = ranked.Hits.Select(item => item.CosineSimilarity).ToArray();
         Assert.Equal(1d, similarities[0]);
-        Assert.InRange(Math.Abs(similarities[1] - 0.8d), 0d, 1e-6);
         Assert.InRange(Math.Abs(similarities[2] - 0.8d), 0d, 1e-6);
-        Assert.Equal(new[] { 0d, 0d }, similarities[3..]);
+        Assert.InRange(Math.Abs(similarities[3] - 0.8d), 0d, 1e-6);
+        Assert.Equal(new[] { 1d, 1d, 0d, 0d }, new[] { similarities[0], similarities[1], similarities[4], similarities[5] });
         Assert.Equal(callsBeforeRanking, provider.CallCount);
+        Assert.Equal(1, sourceScope.EnumerationCount);
+        Assert.Equal(ftsBefore.Hits, ftsAfter.Hits);
     }
 
     [Fact]
@@ -69,29 +84,75 @@ public sealed class RankTransientSemanticDocumentsTests
         var current = await EmbedAsync(embed, session, owner, scanner.ContentFor("current.md"), "current.md");
         var stale = await EmbedAsync(embed, session, owner, scanner.ContentFor("stale.md"), "stale.md");
         var otherModel = await new EmbedSelectedSearchHit(new OpenSearchHit(scanner), provider).ExecuteAsync(session,
-            owner, Workspace, new SearchHit(Workspace, Source, "revoked.md",
-                DocumentRevision.Compute(scanner.ContentFor("revoked.md")), "synthetic"), [Grant], "other-model", ModelRevision);
+            owner, Workspace, new SearchHit(Workspace, Source, "current.md",
+                DocumentRevision.Compute(scanner.ContentFor("current.md")), "synthetic"), [Grant], "other-model", ModelRevision);
         scanner.SetContent("stale.md", "now different revision");
         var query = await new EmbedDocument(provider).ExecuteAsync(WorkspaceId.Parse(Workspace), Source,
             "query vector", Model, ModelRevision);
 
-        var ranked = await new RankTransientSemanticDocuments(new OpenSearchHit(scanner)).ExecuteAsync(session, owner,
+        var wrongModelFirst = await new RankTransientSemanticDocuments(new OpenSearchHit(scanner)).ExecuteAsync(session, owner,
             new SemanticQueryVectorProfile(Workspace, query.ModelId, query.ModelRevision, query.Dimensions,
-                Assert.Single(query.Segments).Vector), [current, stale, otherModel], [Grant], 10);
+                Assert.Single(query.Segments).Vector), [otherModel, current, stale], [Grant], 1);
+        var wrongModelLast = await new RankTransientSemanticDocuments(new OpenSearchHit(scanner)).ExecuteAsync(session, owner,
+            new SemanticQueryVectorProfile(Workspace, query.ModelId, query.ModelRevision, query.Dimensions,
+                Assert.Single(query.Segments).Vector), [current, otherModel, stale], [Grant], 1);
 
-        Assert.Equal("current.md", Assert.Single(ranked.Hits).Identity.RelativePath);
-        Assert.Equal(2, ranked.RejectedCandidateCount);
+        Assert.Equal(new[] { "current.md", "current.md" }, new[]
+        {
+            wrongModelFirst.Hits.FirstOrDefault()?.Identity.RelativePath ?? "<none>",
+            wrongModelLast.Hits.FirstOrDefault()?.Identity.RelativePath ?? "<none>"
+        });
+        Assert.Equal(2, wrongModelFirst.RejectedCandidateCount);
+        Assert.Equal(2, wrongModelLast.RejectedCandidateCount);
         var duplicate = await new RankTransientSemanticDocuments(new OpenSearchHit(scanner)).ExecuteAsync(session, owner,
             new SemanticQueryVectorProfile(Workspace, query.ModelId, query.ModelRevision, query.Dimensions,
                 Assert.Single(query.Segments).Vector), [current, current], [Grant], 10);
-        Assert.Empty(duplicate.Hits);
-        Assert.Equal(2, duplicate.RejectedCandidateCount);
+        Assert.Equal("current.md", Assert.Single(duplicate.Hits).Identity.RelativePath);
+        Assert.Equal(1, duplicate.RejectedCandidateCount);
         session.SetGrants([]);
         var revoked = await new RankTransientSemanticDocuments(new OpenSearchHit(scanner)).ExecuteAsync(session, owner,
             new SemanticQueryVectorProfile(Workspace, query.ModelId, query.ModelRevision, query.Dimensions,
                 Assert.Single(query.Segments).Vector), [current], [Grant], 10);
         Assert.Empty(revoked.Hits);
         Assert.Equal(1, revoked.RejectedCandidateCount);
+    }
+
+    [Fact]
+    public async Task QueryVectorRejectsAnOverlongActualSequenceAfterAtMostOneElementPastDeclaredDimensions()
+    {
+        var session = new TestSession(Workspace, [Grant]);
+        var owner = new TestOwner(session);
+        var scanner = new MutableScanner(new Dictionary<string, string> { ["one.md"] = "relevant vector" });
+        var provider = new FixtureProvider();
+        var candidate = await EmbedAsync(new EmbedSelectedSearchHit(new OpenSearchHit(scanner), provider), session,
+            owner, scanner.ContentFor("one.md"), "one.md");
+        var vector = new CountedVector([1f, 0f, 0f, 0f]);
+        var query = new SemanticQueryVectorProfile(Workspace, Model, ModelRevision, 1, vector);
+
+        await Assert.ThrowsAsync<ArgumentException>(() => new RankTransientSemanticDocuments(new OpenSearchHit(scanner))
+            .ExecuteAsync(session, owner, query, [candidate], [Grant], 1));
+
+        Assert.Equal(2, vector.MoveNextCount);
+    }
+
+    [Fact]
+    public async Task QueryVectorIsEnumeratedOnceAndTheValidatedSnapshotFeedsCosineScoring()
+    {
+        var session = new TestSession(Workspace, [Grant]);
+        var owner = new TestOwner(session);
+        var scanner = new MutableScanner(new Dictionary<string, string> { ["one.md"] = "best vector" });
+        var provider = new FixtureProvider();
+        var candidate = await EmbedAsync(new EmbedSelectedSearchHit(new OpenSearchHit(scanner), provider), session,
+            owner, scanner.ContentFor("one.md"), "one.md");
+        var vector = new CountedVector(pass => pass == 1 ? [1f, 0f] : [0f, 1f]);
+        var query = new SemanticQueryVectorProfile(Workspace, Model, ModelRevision, 2, vector);
+
+        var result = await new RankTransientSemanticDocuments(new OpenSearchHit(scanner)).ExecuteAsync(session, owner,
+            query, [candidate], [Grant], 1);
+
+        Assert.Equal(1, vector.EnumerationCount);
+        Assert.Equal(3, vector.MoveNextCount);
+        Assert.Equal(1d, Assert.Single(result.Hits).CosineSimilarity);
     }
 
     [Fact]
@@ -141,6 +202,12 @@ public sealed class RankTransientSemanticDocumentsTests
         Assert.Empty(tooMany.Hits);
         await Assert.ThrowsAsync<ArgumentException>(() => ranker.ExecuteAsync(session, owner,
             profile with { Vector = new[] { 0f, 0f } }, [zero], [Grant], 10));
+        await Assert.ThrowsAsync<ArgumentException>(() => ranker.ExecuteAsync(session, owner,
+            profile with { Vector = new[] { float.NaN, 1f } }, [zero], [Grant], 10));
+        await Assert.ThrowsAsync<ArgumentException>(() => ranker.ExecuteAsync(session, owner,
+            profile with { Vector = new[] { float.PositiveInfinity, 1f } }, [zero], [Grant], 10));
+        await Assert.ThrowsAsync<ArgumentException>(() => ranker.ExecuteAsync(session, owner,
+            profile with { Vector = null! }, [zero], [Grant], 10));
     }
 
     private static async Task<EmbeddedSearchHitResult> EmbedAsync(EmbedSelectedSearchHit embed, TestSession session,
@@ -181,6 +248,52 @@ public sealed class RankTransientSemanticDocumentsTests
                 })).ToArray();
             return Task.FromResult(new EmbeddingModelResponse(request.ModelId, vectors));
         }
+    }
+
+    private sealed class CountedVector : IReadOnlyList<float>
+    {
+        private readonly Func<int, float[]> _valuesForPass;
+        private int _enumerations;
+        public CountedVector(float[] values) : this(_ => values) { }
+        public CountedVector(Func<int, float[]> valuesForPass) => _valuesForPass = valuesForPass;
+        public int EnumerationCount => Volatile.Read(ref _enumerations);
+        public int MoveNextCount { get; private set; }
+        public int Count => _valuesForPass(EnumerationCount == 0 ? 1 : EnumerationCount).Length;
+        public float this[int index] => _valuesForPass(EnumerationCount == 0 ? 1 : EnumerationCount)[index];
+        public IEnumerator<float> GetEnumerator()
+        {
+            var pass = Interlocked.Increment(ref _enumerations);
+            return new CountedVectorEnumerator(this, _valuesForPass(pass));
+        }
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+
+        private sealed class CountedVectorEnumerator(CountedVector owner, float[] values) : IEnumerator<float>
+        {
+            private int _index = -1;
+            public float Current => _index >= 0 && _index < values.Length
+                ? values[_index]
+                : throw new InvalidOperationException();
+            object System.Collections.IEnumerator.Current => Current;
+            public bool MoveNext()
+            {
+                owner.MoveNextCount++;
+                return ++_index < values.Length;
+            }
+            public void Reset() => throw new NotSupportedException();
+            public void Dispose() { }
+        }
+    }
+
+    private sealed class CountedSourceScope(IReadOnlyList<SourceGrant> grants) : IReadOnlyCollection<SourceGrant>
+    {
+        public int EnumerationCount { get; private set; }
+        public int Count => grants.Count;
+        public IEnumerator<SourceGrant> GetEnumerator()
+        {
+            EnumerationCount++;
+            return grants.GetEnumerator();
+        }
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
     private sealed class TestSession(string id, IReadOnlyList<SourceGrant> grants) : IWorkspaceSession
