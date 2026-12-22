@@ -409,6 +409,81 @@ public sealed class WorkspaceWindowSmokeTests
         }
     }
 
+    /// <summary>A dismissed first-step picker leaves the visible focus on its opening action.</summary>
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task GuidedSetupKeepsWorkspacePickerButtonFocusedAfterDismissal()
+    {
+        SetupHeadless();
+        using var activeWorkspace = new TemporaryDirectory();
+        var modules = WorkspaceViewModelFixture.Create();
+        var workspace = modules.Workspace;
+        await workspace.OpenWorkspaceAsync(activeWorkspace.Path);
+        var picker = new HeldDismissibleFolderPicker();
+        var window = new MainWindow(workspace, modules.Search, modules.Document, modules.SourceManager, picker)
+        {
+            Width = 560,
+            Height = 400
+        };
+
+        try
+        {
+            window.Show();
+            LayoutWindow(window);
+            var activeBefore = Assert.IsAssignableFrom<IWorkspaceSession>(workspace.Presentation.CaptureOwner().Session);
+            var owner = Assert.IsAssignableFrom<IWorkspaceSession>(workspace.Presentation.CaptureOwner().Session);
+            var grantReader = Assert.IsAssignableFrom<IWorkspaceSourceGrantReader>(owner);
+            Assert.Empty(await grantReader.ReadSourceGrantsAsync(owner.Id, CancellationToken.None));
+
+            var setupEntry = window.FindControl<Button>("SetupEntryButton")!;
+            PressEnterOnButton(window, setupEntry);
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+            var setup = Assert.IsType<DesktopShellViewModel>(window.DataContext).Setup;
+            var chooseWorkspace = window.FindControl<Button>("SetupChooseWorkspaceButton")!;
+            Assert.True(setup.IsOpen);
+            Assert.True(setup.IsWorkspaceStep);
+            AssertVisibleKeyboardFocus(chooseWorkspace);
+
+            PressEnterOnFocusedButton(window, chooseWorkspace);
+            await picker.FirstPickerEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.Equal(1, picker.CallCount);
+
+            picker.DismissFirst();
+            await WaitForCanExecute(setup.OpenWorkspaceCommand, expected: true);
+            LayoutWindow(window);
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Background);
+
+            Assert.True(setup.IsOpen);
+            Assert.True(setup.IsWorkspaceStep);
+            Assert.Same(activeBefore, workspace.Presentation.CaptureOwner().Session);
+            Assert.Same(chooseWorkspace, window.FocusManager?.GetFocusedElement());
+            AssertVisibleKeyboardFocus(chooseWorkspace);
+            Assert.Empty(await grantReader.ReadSourceGrantsAsync(owner.Id, CancellationToken.None));
+
+            PressEnterOnFocusedButton(window, chooseWorkspace);
+            await picker.SecondPickerEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.Equal(2, picker.CallCount);
+            Assert.True(setup.IsOpen);
+            Assert.True(setup.IsWorkspaceStep);
+            Assert.Same(activeBefore, workspace.Presentation.CaptureOwner().Session);
+            Assert.Empty(await grantReader.ReadSourceGrantsAsync(owner.Id, CancellationToken.None));
+
+            picker.DismissSecond();
+            await WaitForCanExecute(setup.OpenWorkspaceCommand, expected: true);
+            LayoutWindow(window);
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Background);
+        }
+        finally
+        {
+            window.Close();
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            DeactivateWindowOperations(workspace);
+            await modules.SourceManager.DisposeWatchersAsync();
+        }
+    }
+
     /// <summary>Setup keeps its header and actions fixed while oversized content scrolls to a reachable action.</summary>
     [AvaloniaFact]
     [Trait("Suite", "Headless")]
@@ -3663,6 +3738,42 @@ public sealed class WorkspaceWindowSmokeTests
             }
             return call - 2 < folders.Length ? folders[call - 2] : null;
         }
+    }
+
+    private sealed class HeldDismissibleFolderPicker : IMarkdownFolderPicker
+    {
+        private readonly TaskCompletionSource<string?> _firstSelection =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource<string?> _secondSelection =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _calls;
+
+        public TaskCompletionSource FirstPickerEntered { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource SecondPickerEntered { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public int CallCount => Volatile.Read(ref _calls);
+
+        public FolderPickerOperation PickFolderAsync(string title, CancellationToken cancellationToken)
+        {
+            var call = Interlocked.Increment(ref _calls);
+            if (call == 1)
+            {
+                FirstPickerEntered.TrySetResult();
+                return new(_firstSelection.Task);
+            }
+
+            if (call == 2)
+            {
+                SecondPickerEntered.TrySetResult();
+                return new(_secondSelection.Task);
+            }
+
+            return new(Task.FromResult<string?>(null));
+        }
+
+        public void DismissFirst() => _firstSelection.TrySetResult(null);
+        public void DismissSecond() => _secondSelection.TrySetResult(null);
     }
 
     private sealed class DelayedFolderPicker : IMarkdownFolderPicker

@@ -128,7 +128,10 @@ public sealed partial class MainWindow : ReactiveWindow<DesktopShellViewModel>
             Disposable.Create(ViewModel.Operations.Deactivate).DisposeWith(disposables);
             workspace.PickFolder.RegisterHandler(context =>
             {
-                var pending = _folderPicker.PickFolderAsync(workspace.OpenWorkspaceLabel, context.Input.CancellationToken);
+                var operationToken = context.Input.CancellationToken;
+                var picker = _folderPicker.PickFolderAsync(workspace.OpenWorkspaceLabel, operationToken);
+                var pending = new FolderPickerOperation(
+                    AwaitWorkspacePickerAndRestoreFocusAsync(picker, operationToken));
                 context.SetOutput(pending);
             }).DisposeWith(disposables);
             sourceManager.PickFolder.RegisterHandler(context =>
@@ -141,6 +144,34 @@ public sealed partial class MainWindow : ReactiveWindow<DesktopShellViewModel>
             }).DisposeWith(disposables);
         });
         Closing += OnClosing;
+    }
+
+    private async Task<string?> AwaitWorkspacePickerAndRestoreFocusAsync(
+        FolderPickerOperation picker, CancellationToken operationToken)
+    {
+        var selectedFolder = await picker.AwaitSelectionAsync(CancellationToken.None, CancellationToken.None);
+        if (selectedFolder is null && !operationToken.IsCancellationRequested)
+            RestoreSetupWorkspaceFocusAfterOpenCompletes(operationToken);
+        return selectedFolder;
+    }
+
+    private void RestoreSetupWorkspaceFocusAfterOpenCompletes(CancellationToken operationToken)
+    {
+        var command = ViewModel?.Setup.OpenWorkspaceCommand;
+        if (command is null) return;
+
+        command.IsExecuting
+            .Where(isExecuting => !isExecuting)
+            .Take(1)
+            .Subscribe(_ => Dispatcher.UIThread.Post(() =>
+            {
+                if (operationToken.IsCancellationRequested || !IsVisible || !IsActive || ViewModel?.Setup is not
+                    { IsOpen: true, IsWorkspaceStep: true }) return;
+
+                var target = this.FindControl<Button>("SetupChooseWorkspaceButton");
+                if (target?.IsVisible == true && target.IsEnabled)
+                    target.Focus(NavigationMethod.Tab, KeyModifiers.None);
+            }, DispatcherPriority.Input));
     }
 
     private async Task<string?> AwaitSourcePickerAndRestoreFocusAsync(
