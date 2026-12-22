@@ -75,10 +75,14 @@ public sealed class LearningFlashcardPersistenceTests
             var contenders = await Task.WhenAll(
                 cards.UpdateFlashcardAsync(baseline, "Winner A", "A"),
                 cards.UpdateFlashcardAsync(baseline, "Winner B", "B"));
-            Assert.Single(contenders, result => result.Status == LearningFlashcardOperationStatus.Completed);
+            var completed = Assert.Single(contenders, result => result.Status == LearningFlashcardOperationStatus.Completed);
             Assert.Single(contenders, result => result.Status == LearningFlashcardOperationStatus.Stale);
+            var completedCard = Assert.IsType<WorkspaceLearningFlashcard>(completed.Flashcard);
             var saved = (await cards.ListFlashcardsAsync(lesson.Id)).Single();
-            Assert.Contains((saved.Front, saved.Back), new[] { ("Winner A", "A"), ("Winner B", "B") });
+            Assert.Equal(completedCard.Id, saved.Id);
+            Assert.Equal(completedCard.LessonId, saved.LessonId);
+            Assert.Equal(completedCard.Front, saved.Front);
+            Assert.Equal(completedCard.Back, saved.Back);
             var bytesAfterWinner = ReadCardBytes(store.WorkspaceFilePath, card.Id);
             var stale = await cards.UpdateFlashcardAsync(baseline, "Late writer", "Must not persist");
             Assert.Equal(LearningFlashcardOperationStatus.Stale, stale.Status);
