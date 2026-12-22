@@ -35,6 +35,8 @@ public sealed class ResearchExperimentListItem(ResearchExperiment experiment, st
 
 /// <summary>Localized choice for an explicitly selected experiment kind.</summary>
 public sealed record ResearchExperimentKindOption(ResearchExperimentKind Kind, string Text);
+/// <summary>One explicitly selected presentation filter for the existing experiment list.</summary>
+public sealed record ResearchExperimentKindFilterOption(ResearchExperimentKind? Kind, string Text);
 /// <summary>A one-based visible choice uniquely identified by an existing measure's position.</summary>
 public sealed class ResearchExperimentMeasureChoice(int index, string label) : ReactiveObject
 {
@@ -68,6 +70,7 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
     private IUiDispatcher? _uiDispatcher;
     private UiLanguage _language;
     private ResearchExperimentListItem? _selectedItem;
+    private ResearchExperimentKind? _kindFilter;
     private ResearchExperimentsState _state = ResearchExperimentsState.Loading;
     private bool _isActive;
     private bool _isBusy;
@@ -136,6 +139,7 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _language = language;
         AvailableKinds = BuildKindOptions();
+        AvailableKindFilters = BuildKindFilterOptions();
         _operations = operations ?? new ResearchExperimentOperations();
         RefreshCommand = ReactiveCommand.CreateFromTask(RunRefreshAsync, this.WhenAnyValue(owner => owner.CanRefresh));
         SaveQuestionCommand = ReactiveCommand.CreateFromTask(RunSaveQuestionAsync, this.WhenAnyValue(owner => owner.CanSaveQuestion));
@@ -153,6 +157,7 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
         this.WhenActivated(disposables =>
         {
             ResetDraft();
+            KindFilter = null;
             _requiresExplicitDraftUse = false;
             _isActive = true;
             Interlocked.Increment(ref _activation);
@@ -209,6 +214,30 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
     public ViewModelActivator Activator { get; } = new();
     /// <summary>Experiments read from the bound workspace.</summary>
     public ObservableCollection<ResearchExperimentListItem> Experiments { get; } = [];
+    /// <summary>Experiments visible under the explicitly selected presentation filter.</summary>
+    public ObservableCollection<ResearchExperimentListItem> VisibleExperiments { get; } = [];
+    /// <summary>Localized filter choices for the existing list; null means all kinds.</summary>
+    public IReadOnlyList<ResearchExperimentKindFilterOption> AvailableKindFilters { get; private set; }
+    /// <summary>Current list presentation filter. Changing it never selects another experiment.</summary>
+    public ResearchExperimentKind? KindFilter
+    {
+        get => _kindFilter;
+        set
+        {
+            if (_kindFilter == value) return;
+            _kindFilter = value;
+            this.RaisePropertyChanged();
+            this.RaisePropertyChanged(nameof(SelectedKindFilter));
+            RebuildVisibleExperiments();
+            if (SelectedItem is { } selected && !VisibleExperiments.Contains(selected)) SelectedItem = null;
+        }
+    }
+    /// <summary>Localized selected filter option used by the bound control.</summary>
+    public ResearchExperimentKindFilterOption? SelectedKindFilter
+    {
+        get => AvailableKindFilters.FirstOrDefault(option => option.Kind == KindFilter);
+        set => KindFilter = value?.Kind;
+    }
     /// <summary>Reloads the stored experiment list.</summary>
     public ReactiveCommand<Unit, ResearchExperimentListResult> RefreshCommand { get; }
     /// <summary>Saves one manually entered experiment to the captured workspace capability.</summary>
@@ -717,6 +746,9 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
             RefreshMeasureChoices();
             AvailableKinds = BuildKindOptions();
             this.RaisePropertyChanged(nameof(AvailableKinds));
+            AvailableKindFilters = BuildKindFilterOptions();
+            this.RaisePropertyChanged(nameof(AvailableKindFilters));
+            this.RaisePropertyChanged(nameof(SelectedKindFilter));
             this.RaisePropertyChanged(nameof(SelectedKindOption));
             this.RaisePropertyChanged(nameof(Status));
             this.RaisePropertyChanged(nameof(ReproductionStepsEditNotice));
@@ -1156,8 +1188,12 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
                 { SetState(ResearchExperimentsState.Unavailable); return; }
                 var row = ToListItem(result.Experiment);
                 Experiments.Insert(0, row);
-                SelectedItem = row;
-                _hasExplicitSelection = true;
+                RebuildVisibleExperiments();
+                if (VisibleExperiments.Contains(row))
+                {
+                    SelectedItem = row;
+                    _hasExplicitSelection = true;
+                }
                 _requiresExplicitDraftUse = true;
                 this.RaisePropertyChanged(nameof(CanCreate));
                 this.RaisePropertyChanged(nameof(CanUseCurrentDraft));
@@ -1263,6 +1299,18 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
     [new(ResearchExperimentKind.Example, Copy.Example), new(ResearchExperimentKind.Simulation, Copy.Simulation),
      new(ResearchExperimentKind.Measurement, Copy.Measurement)];
 
+    private IReadOnlyList<ResearchExperimentKindFilterOption> BuildKindFilterOptions() =>
+    [new(null, Copy.FilterAll), new(ResearchExperimentKind.Example, Copy.Example),
+     new(ResearchExperimentKind.Simulation, Copy.Simulation), new(ResearchExperimentKind.Measurement, Copy.Measurement)];
+
+    private void RebuildVisibleExperiments()
+    {
+        VisibleExperiments.Clear();
+        foreach (var row in Experiments)
+            if (KindFilter is null || row.Experiment.Kind == KindFilter)
+                VisibleExperiments.Add(row);
+    }
+
     private static string[] SplitLines(string value) => value.Replace("\r\n", "\n", StringComparison.Ordinal)
         .Replace('\r', '\n').Split('\n', StringSplitOptions.None);
 
@@ -1274,12 +1322,13 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
     {
         if (!HasMatchingWorkspace || result.Status == ResearchExperimentOperationStatus.WorkspaceMismatch)
         {
-            Experiments.Clear(); SelectedItem = null; SetState(ResearchExperimentsState.Unavailable); return;
+            Experiments.Clear(); VisibleExperiments.Clear(); SelectedItem = null; SetState(ResearchExperimentsState.Unavailable); return;
         }
         Experiments.Clear();
         foreach (var experiment in result.Experiments) Experiments.Add(ToListItem(experiment));
+        RebuildVisibleExperiments();
         _settingSelectionFromRefresh = true;
-        try { SelectedItem = Experiments.FirstOrDefault(); _hasExplicitSelection = false; }
+        try { SelectedItem = VisibleExperiments.FirstOrDefault(); _hasExplicitSelection = false; }
         finally { _settingSelectionFromRefresh = false; }
         SetState(Experiments.Count == 0 ? ResearchExperimentsState.Empty : ResearchExperimentsState.Ready);
     }
