@@ -61,7 +61,7 @@ public sealed class ResearchExperimentOperations
         ArgumentNullException.ThrowIfNull(store);
         if (!Matches(selectedWorkspace, store))
             return new ResearchExperimentWriteResult(ResearchExperimentOperationStatus.WorkspaceMismatch, null);
-        if (string.IsNullOrWhiteSpace(question))
+        if (!ResearchExperiment.HasText(question))
             return new ResearchExperimentWriteResult(ResearchExperimentOperationStatus.InvalidQuestion, null);
         cancellationToken.ThrowIfCancellationRequested();
         var experiment = await store.UpdateResearchExperimentQuestionAsync(experimentId, question, cancellationToken)
@@ -81,8 +81,7 @@ public sealed class ResearchExperimentOperations
         ArgumentNullException.ThrowIfNull(store);
         if (!Matches(selectedWorkspace, store))
             return new ResearchExperimentWriteResult(ResearchExperimentOperationStatus.WorkspaceMismatch, null);
-        if (expectedRawObservations is null || rawObservations is null ||
-            rawObservations.Length > MaximumRawObservationsLength)
+        if (expectedRawObservations is null || !ResearchExperiment.IsValidRawObservations(rawObservations))
             return new ResearchExperimentWriteResult(ResearchExperimentOperationStatus.InvalidRawObservations, null);
         cancellationToken.ThrowIfCancellationRequested();
         var experiment = await store.UpdateResearchExperimentRawObservationsAsync(experimentId, expectedRawObservations,
@@ -102,7 +101,7 @@ public sealed class ResearchExperimentOperations
         ArgumentNullException.ThrowIfNull(store);
         if (!Matches(selectedWorkspace, store))
             return new ResearchExperimentWriteResult(ResearchExperimentOperationStatus.WorkspaceMismatch, null);
-        if (string.IsNullOrWhiteSpace(setup))
+        if (!ResearchExperiment.HasText(setup))
             return new ResearchExperimentWriteResult(ResearchExperimentOperationStatus.InvalidSetup, null);
         cancellationToken.ThrowIfCancellationRequested();
         var experiment = await store.UpdateResearchExperimentSetupAsync(experimentId, setup, cancellationToken)
@@ -121,7 +120,7 @@ public sealed class ResearchExperimentOperations
         ArgumentNullException.ThrowIfNull(store);
         if (!Matches(selectedWorkspace, store))
             return new ResearchExperimentWriteResult(ResearchExperimentOperationStatus.WorkspaceMismatch, null);
-        if (string.IsNullOrWhiteSpace(softwareVersion) || string.IsNullOrWhiteSpace(dataVersion))
+        if (!ResearchExperiment.HasText(softwareVersion) || !ResearchExperiment.HasText(dataVersion))
             return new ResearchExperimentWriteResult(ResearchExperimentOperationStatus.InvalidVersions, null);
         cancellationToken.ThrowIfCancellationRequested();
         var experiment = await store.UpdateResearchExperimentVersionsAsync(experimentId, softwareVersion, dataVersion, cancellationToken)
@@ -140,10 +139,10 @@ public sealed class ResearchExperimentOperations
         ArgumentNullException.ThrowIfNull(store);
         if (!Matches(selectedWorkspace, store))
             return new ResearchExperimentWriteResult(ResearchExperimentOperationStatus.WorkspaceMismatch, null);
-        if (reproductionSteps is null || reproductionSteps.Count == 0 || reproductionSteps.Any(string.IsNullOrWhiteSpace))
+        if (!ResearchExperiment.TryCopyText(reproductionSteps, out var snapshot))
             return new ResearchExperimentWriteResult(ResearchExperimentOperationStatus.InvalidReproductionSteps, null);
         cancellationToken.ThrowIfCancellationRequested();
-        var experiment = await store.UpdateResearchExperimentReproductionStepsAsync(experimentId, reproductionSteps, cancellationToken)
+        var experiment = await store.UpdateResearchExperimentReproductionStepsAsync(experimentId, snapshot, cancellationToken)
             .ConfigureAwait(false);
         return new ResearchExperimentWriteResult(experiment is null
             ? ResearchExperimentOperationStatus.NotFound
@@ -159,10 +158,10 @@ public sealed class ResearchExperimentOperations
         ArgumentNullException.ThrowIfNull(store);
         if (!Matches(selectedWorkspace, store))
             return new ResearchExperimentWriteResult(ResearchExperimentOperationStatus.WorkspaceMismatch, null);
-        if (sourceReferences is null || sourceReferences.Count == 0 || sourceReferences.Any(string.IsNullOrWhiteSpace))
+        if (!ResearchExperiment.TryCopyText(sourceReferences, out var snapshot))
             return new ResearchExperimentWriteResult(ResearchExperimentOperationStatus.InvalidSourceReferences, null);
         cancellationToken.ThrowIfCancellationRequested();
-        var experiment = await store.UpdateResearchExperimentSourceReferencesAsync(experimentId, sourceReferences, cancellationToken)
+        var experiment = await store.UpdateResearchExperimentSourceReferencesAsync(experimentId, snapshot, cancellationToken)
             .ConfigureAwait(false);
         return new ResearchExperimentWriteResult(experiment is null
             ? ResearchExperimentOperationStatus.NotFound
@@ -180,10 +179,7 @@ public sealed class ResearchExperimentOperations
         if (!Matches(selectedWorkspace, store))
             return new ResearchExperimentWriteResult(ResearchExperimentOperationStatus.WorkspaceMismatch, null);
         if (expectedMeasures is null || expectedMeasures.Count == 0 || measure is null || measureIndex < 0 || measureIndex >= expectedMeasures.Count ||
-            expectedMeasures.Any(item => item is null || string.IsNullOrWhiteSpace(item.Name) ||
-                string.IsNullOrWhiteSpace(item.Value) || item.Unit is not null && string.IsNullOrWhiteSpace(item.Unit)) ||
-            string.IsNullOrWhiteSpace(measure.Name) || string.IsNullOrWhiteSpace(measure.Value) ||
-            measure.Unit is not null && string.IsNullOrWhiteSpace(measure.Unit))
+            !expectedMeasures.All(ResearchExperiment.IsValidMeasure) || !ResearchExperiment.IsValidMeasure(measure))
             return new ResearchExperimentWriteResult(ResearchExperimentOperationStatus.InvalidMeasure, null);
         cancellationToken.ThrowIfCancellationRequested();
         var experiment = await store.UpdateResearchExperimentMeasureAsync(experimentId, measureIndex, expectedMeasures, measure, cancellationToken)
@@ -206,10 +202,7 @@ public sealed class ResearchExperimentOperations
         if (string.IsNullOrWhiteSpace(experimentId))
             return new ResearchExperimentWriteResult(ResearchExperimentOperationStatus.InvalidExperimentId, null);
         if (expectedMeasures is null || measure is null ||
-            expectedMeasures.Any(item => item is null || string.IsNullOrWhiteSpace(item.Name) ||
-                string.IsNullOrWhiteSpace(item.Value) || item.Unit is not null && string.IsNullOrWhiteSpace(item.Unit)) ||
-            string.IsNullOrWhiteSpace(measure.Name) || string.IsNullOrWhiteSpace(measure.Value) ||
-            measure.Unit is not null && string.IsNullOrWhiteSpace(measure.Unit))
+            !expectedMeasures.All(ResearchExperiment.IsValidMeasure) || !ResearchExperiment.IsValidMeasure(measure))
             return new ResearchExperimentWriteResult(ResearchExperimentOperationStatus.InvalidMeasure, null);
         var expectedSnapshot = expectedMeasures.ToArray();
         var measureSnapshot = new ResearchExperimentMeasure(measure.Name, measure.Value, measure.Unit);
@@ -247,20 +240,20 @@ public enum ResearchExperimentOperationStatus
     WorkspaceMismatch,
     /// <summary>The requested experiment was not present in the selected workspace.</summary>
     NotFound,
-    /// <summary>The requested question is empty or whitespace.</summary>
+    /// <summary>The requested question is empty, whitespace or malformed UTF-16.</summary>
     InvalidQuestion,
-    /// <summary>The setup is empty or whitespace.</summary>
+    /// <summary>The setup is empty, whitespace or malformed UTF-16.</summary>
     InvalidSetup,
-    /// <summary>At least one version is empty or whitespace.</summary>
+    /// <summary>At least one version is empty, whitespace or malformed UTF-16.</summary>
     InvalidVersions,
-    /// <summary>The ordered reproduction steps are empty or contain an empty entry.</summary>
+    /// <summary>The ordered reproduction steps are empty or contain a blank or malformed entry.</summary>
     InvalidReproductionSteps,
-    /// <summary>The ordered source references are empty or contain an empty entry.</summary>
+    /// <summary>The ordered source references are empty or contain a blank or malformed entry.</summary>
     InvalidSourceReferences,
     /// <summary>The selected measure or replacement is invalid.</summary>
     InvalidMeasure,
     /// <summary>The requested experiment identity is empty or whitespace.</summary>
     InvalidExperimentId,
-    /// <summary>Raw observations exceed the UTF-16 length limit or are null.</summary>
+    /// <summary>Raw observations are null, malformed or exceed the UTF-16 length limit.</summary>
     InvalidRawObservations
 }
