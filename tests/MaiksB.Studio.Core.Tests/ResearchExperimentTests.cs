@@ -7,6 +7,25 @@ namespace MaiksB.Studio.Core.Tests;
 
 public sealed class ResearchExperimentTests
 {
+    [Theory]
+    [InlineData(0xD800)]
+    [InlineData(0xDC00)]
+    public void RejectsUnpairedSurrogatesInManualFields(int codeUnit)
+    {
+        var text = "x" + (char)codeUnit;
+        AssertRejected(question: text);
+        AssertRejected(setup: text);
+        AssertRejected(softwareVersion: text);
+        AssertRejected(dataVersion: text);
+        AssertRejected(reproductionSteps: ["step", text]);
+        AssertRejected(sourceReferences: ["source", text]);
+        AssertRejected(measures: [new(text, "1")]);
+        AssertRejected(measures: [new("count", text)]);
+        AssertRejected(measures: [new("count", "1", text)]);
+        Assert.False(ResearchExperiment.TryRestore(Guid.NewGuid().ToString("N"), ResearchExperimentKind.Example,
+            "q", "s", "v", "d", ["step"], ["source"], [new("count", "1")], text, out _));
+    }
+
     [Fact]
     public void TryCreateRejectsMissingRequiredFieldsAndCollections()
     {

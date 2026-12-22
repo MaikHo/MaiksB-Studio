@@ -1107,7 +1107,18 @@ public sealed class ResearchExperimentsPanelHeadlessTests
                 Assert.False(save.IsEnabled);
                 Assert.Equal(original.SourceReferences, (await store.GetResearchExperimentAsync(original.Id))!.SourceReferences);
             }
-            var changed = versions ? "nightly tool" : setup ? "Updated setup\nline two" : reproductionSteps ? "step B\r\nstep A\nstep B" : sourceReferences ? "source B\r\nsource A\nsource B" : "Updated synthetic question?";
+            if (field == "Question")
+            {
+                editor.Text = "invalid\uD800";
+                await WaitForAsync(() => save.IsEnabled);
+                Assert.Equal("invalid\uD800", vm.QuestionDraft);
+                var rejected = WaitForCommandFinish(vm.SaveQuestionCommand);
+                Click(window, save);
+                await rejected;
+                Assert.Equal(vm.Copy.QuestionFailure, vm.QuestionStatus);
+                Assert.Equal(original.Question, (await store.GetResearchExperimentAsync(original.Id))!.Question);
+            }
+            var changed = versions ? "nightly tool" : setup ? "Updated setup\nline two" : reproductionSteps ? "step B\r\nstep A\nstep B" : sourceReferences ? "source B\r\nsource A\nsource B" : "Updated synthetic question? 😀\uFFFD";
             editor.Text = changed;
             await WaitForAsync(() => save.IsEnabled);
             var before = (await store.GetResearchExperimentAsync(original.Id))!;
