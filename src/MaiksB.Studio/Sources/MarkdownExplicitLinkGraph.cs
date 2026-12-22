@@ -56,10 +56,15 @@ public static class MarkdownExplicitLinkGraphFinder
 
         var candidates = docs.Select(item => new MarkdownDocumentCandidate(item.Path,
             System.Text.Encoding.UTF8.GetByteCount(item.Document.Content))).ToArray();
+        var pathCounts = docs.GroupBy(item => item.Path, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.Count(), StringComparer.Ordinal);
         var edgeCounts = new Dictionary<(string From, string To), int>();
         foreach (var item in docs.OrderBy(item => item.Path, StringComparer.Ordinal))
         {
             cancellationToken.ThrowIfCancellationRequested();
+            // Keep ambiguous paths in the resolver inventory so targets to them fail closed, but never
+            // attribute an outgoing edge to one of several contents with the same canonical identity.
+            if (pathCounts[item.Path] != 1) continue;
             foreach (var target in MarkdownBacklinkFinder.EnumerateResolvedTargets(item.Document.Content,
                          item.Path, candidates, cancellationToken))
             {

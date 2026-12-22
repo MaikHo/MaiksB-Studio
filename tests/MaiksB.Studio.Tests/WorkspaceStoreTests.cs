@@ -214,6 +214,27 @@ public sealed class WorkspaceStoreTests
             Assert.Empty(MarkdownBacklinkFinder.Find(ambiguous, workspaceId.Value, authorizedGrant, identity));
             Assert.False(MarkdownExplicitLinkGraphFinder.Find(ambiguous, workspaceId.Value, authorizedGrant, identity).IsComplete);
 
+            var ambiguousOriginGraphScan = scan with
+            {
+                Documents = scan.Documents.Concat([
+                    new MarkdownDocument("notes/origin.md", "[first candidate](../guide/target.md)"),
+                    new MarkdownDocument("notes/valid.md", "[valid neighbor](../guide/target.md)"),
+                    new MarkdownDocument("notes/origin.md", "[different second candidate](../guide/target.md)")
+                ]).ToArray()
+            };
+            var ambiguousOriginGraph = MarkdownExplicitLinkGraphFinder.Find(ambiguousOriginGraphScan,
+                workspaceId.Value, authorizedGrant, identity);
+            Assert.False(ambiguousOriginGraph.IsComplete);
+            var ambiguousOriginNodePaths = ambiguousOriginGraph.Nodes.Select(node => node.RelativePath).ToHashSet(StringComparer.Ordinal);
+            Assert.All(ambiguousOriginGraph.Edges, edge =>
+            {
+                Assert.Contains(edge.FromPath, ambiguousOriginNodePaths);
+                Assert.Contains(edge.ToPath, ambiguousOriginNodePaths);
+                Assert.NotEqual("notes/origin.md", edge.FromPath);
+            });
+            Assert.Contains(ambiguousOriginGraph.Edges, edge =>
+                edge.FromPath == "notes/valid.md" && edge.ToPath == identity.RelativePath && edge.LinkCount == 1);
+
             await store.DisableSourceAsync(grant.SourceId);
             var revoked = await new OpenSearchHit(scanner).ExecuteAsync(store, workspaceId.Value, hit, [grant]);
             Assert.Equal(OpenSearchHitDisposition.NotAuthorized, revoked.Disposition);

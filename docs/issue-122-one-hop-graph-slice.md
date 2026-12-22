@@ -20,3 +20,9 @@ Cloud Linux x64, SDK 10.0.404:
 - `git diff --check`: bestanden.
 
 Plattform-CI und native Desktopabnahme sind für diesen lokalen Stand nicht ausgeführt.
+
+## Reviewkorrektur für mehrdeutige Ursprungspfade
+
+Eine Regression mit zwei verschiedenen Inhalten unter `notes/origin.md` reproduzierte vor der Korrektur eine Kante `notes/origin.md → guide/target.md` mit `LinkCount=4`, obwohl der mehrdeutige Ursprung nicht als Node ausgegeben wurde. Die Projektion schließt nun mehrdeutige Ursprünge vor dem Parsen/Akkumulieren aus und behält beide Einträge weiterhin in der Resolver-Kandidatenliste. Dadurch bleiben Linkziele auf den ambigen Pfad unaufgelöst, gültige Nachbarkanten und der Selbstlink des ausgewählten Dokuments bleiben erhalten, und jede ausgegebene Kante verweist auf eindeutige ausgegebene Nodes. `IsComplete` bleibt bei Mehrdeutigkeit `false`.
+
+Nach der Korrektur bestand `SearchHitOpenProducesBacklinksOnlyFromItsCurrentCompleteRevisionAndWorkspace` (1/1); der Test prüft die ausgeschlossene ambige Kante, den erhaltenen eindeutigen Nachbarn und die Node-Referenzintegrität.
