@@ -62,6 +62,9 @@ public sealed class ResearchExperimentsPanelHeadlessTests
             filter.SelectedIndex = 1;
             Assert.Equal(["Example row"], list.Items.Cast<ResearchExperimentListItem>().Select(row => row.Question));
             Assert.Equal("All", vm.AvailableKindFilters[0].Text);
+            Assert.Same(vm.Experiments[0], vm.SelectedItem);
+            Assert.Equal("unsaved example draft", vm.QuestionDraft);
+            Assert.Contains("Example row", vm.ExportText);
 
             filter.SelectedIndex = 2;
             Assert.Equal(["Simulation row"], list.Items.Cast<ResearchExperimentListItem>().Select(row => row.Question));
@@ -95,8 +98,53 @@ public sealed class ResearchExperimentsPanelHeadlessTests
             await WaitForAsync(() => vm.IsActive && !vm.IsBusy && vm.Experiments.Count == 3);
             Assert.Null(vm.KindFilter);
             Assert.Equal(3, list.ItemCount);
+            Assert.Equal(3, store.CreateCalls);
+            Assert.Equal(ResearchExperimentKind.Example, vm.Experiments[0].Experiment.Kind);
+            Assert.Equal(ResearchExperimentKind.Simulation, vm.Experiments[1].Experiment.Kind);
+            Assert.Equal(ResearchExperimentKind.Measurement, vm.Experiments[2].Experiment.Kind);
         }
         finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task NoMatchFilterStatusIsDistinctFromAnEmptyWorkspaceAndLocalized()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var id = WorkspaceId.Create();
+        var vm = new ResearchExperimentsViewModel(id,
+            new FakeResearchStore(id.Value, [Create(ResearchExperimentKind.Example, "Only example")]), UiLanguage.English);
+        var view = new ResearchExperimentsView { DataContext = vm };
+        var window = new Window { Content = view, Width = 900, Height = 900 };
+        window.Show();
+        await WaitForAsync(() => !vm.IsBusy && vm.Experiments.Count == 1);
+        try
+        {
+            var filter = view.FindControl<ComboBox>("ResearchExperimentKindFilterInput")!;
+            var status = view.FindControl<TextBlock>("ResearchExperimentsStatus")!;
+            filter.SelectedIndex = 2;
+            Assert.Empty(vm.VisibleExperiments);
+            Assert.Equal(vm.Copy.FilterNoMatches, status.Text);
+            Assert.NotEqual(vm.Copy.Empty, status.Text);
+            vm.Language = UiLanguage.Deutsch;
+            Assert.Equal("Keine Experimente entsprechen diesem Filter.", status.Text);
+            filter.SelectedIndex = 0;
+            Assert.Equal(vm.Copy.Ready, status.Text);
+        }
+        finally { window.Close(); }
+
+        var emptyId = WorkspaceId.Create();
+        var emptyVm = new ResearchExperimentsViewModel(emptyId,
+            new FakeResearchStore(emptyId.Value, []), UiLanguage.English);
+        var emptyView = new ResearchExperimentsView { DataContext = emptyVm };
+        var emptyWindow = new Window { Content = emptyView, Width = 900, Height = 900 };
+        emptyWindow.Show();
+        await WaitForAsync(() => !emptyVm.IsBusy && emptyVm.Experiments.Count == 0);
+        try
+        {
+            Assert.Equal(emptyVm.Copy.Empty, emptyView.FindControl<TextBlock>("ResearchExperimentsStatus")!.Text);
+        }
+        finally { emptyWindow.Close(); }
     }
 
     [AvaloniaFact]

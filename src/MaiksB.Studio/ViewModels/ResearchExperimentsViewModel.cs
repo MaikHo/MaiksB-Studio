@@ -116,6 +116,7 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
     private bool _dataEditedSinceSelection;
     private bool _hasExplicitSelection;
     private bool _settingSelectionFromRefresh;
+    private bool _suppressListSelectionReset;
     private int? _selectedMeasureIndex;
     private string _measureNameDraft = string.Empty, _measureValueDraft = string.Empty, _measureUnitDraft = string.Empty;
     private string _measureStatus = string.Empty;
@@ -230,6 +231,7 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
             this.RaisePropertyChanged(nameof(SelectedKindFilter));
             RebuildVisibleExperiments();
             if (SelectedItem is { } selected && !VisibleExperiments.Contains(selected)) SelectedItem = null;
+            UpdateListState();
         }
     }
     /// <summary>Localized selected filter option used by the bound control.</summary>
@@ -663,6 +665,7 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
     {
         ResearchExperimentsState.Loading => Copy.Loading,
         ResearchExperimentsState.Empty => Copy.Empty,
+        ResearchExperimentsState.FilterNoMatches => Copy.FilterNoMatches,
         ResearchExperimentsState.Ready => Copy.Ready,
         ResearchExperimentsState.Created => Copy.Created,
         ResearchExperimentsState.InvalidInput => Copy.InvalidInput,
@@ -680,6 +683,7 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
         get => _selectedItem;
         set
         {
+            if (_suppressListSelectionReset && value is null) return;
             if (ReferenceEquals(_selectedItem, value)) return;
             if (!_settingSelectionFromRefresh) _hasExplicitSelection = value is not null;
             this.RaiseAndSetIfChanged(ref _selectedItem, value);
@@ -759,6 +763,7 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
             if (_appendMeasureSucceeded is { } appendSucceeded)
                 AppendMeasureStatus = appendSucceeded ? Copy.AppendMeasureSaved : Copy.AppendMeasureFailure;
             foreach (var row in Experiments) row.Localize(KindLabel(row.Experiment.Kind));
+            UpdateListState();
             this.RaisePropertyChanged(nameof(SelectedKindText));
         }
     }
@@ -1305,10 +1310,27 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
 
     private void RebuildVisibleExperiments()
     {
-        VisibleExperiments.Clear();
-        foreach (var row in Experiments)
-            if (KindFilter is null || row.Experiment.Kind == KindFilter)
-                VisibleExperiments.Add(row);
+        var selected = SelectedItem;
+        _suppressListSelectionReset = true;
+        try
+        {
+            VisibleExperiments.Clear();
+            foreach (var row in Experiments)
+                if (KindFilter is null || row.Experiment.Kind == KindFilter)
+                    VisibleExperiments.Add(row);
+        }
+        finally { _suppressListSelectionReset = false; }
+        if (selected is not null && VisibleExperiments.Contains(selected))
+            this.RaisePropertyChanged(nameof(SelectedItem));
+    }
+
+    private void UpdateListState(bool completedRefresh = false)
+    {
+        if (_state is not (ResearchExperimentsState.Empty or ResearchExperimentsState.Ready or
+            ResearchExperimentsState.FilterNoMatches or ResearchExperimentsState.Created) &&
+            !(completedRefresh && _state == ResearchExperimentsState.Loading)) return;
+        SetState(Experiments.Count == 0 ? ResearchExperimentsState.Empty :
+            VisibleExperiments.Count == 0 ? ResearchExperimentsState.FilterNoMatches : ResearchExperimentsState.Ready);
     }
 
     private static string[] SplitLines(string value) => value.Replace("\r\n", "\n", StringComparison.Ordinal)
@@ -1330,7 +1352,7 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
         _settingSelectionFromRefresh = true;
         try { SelectedItem = VisibleExperiments.FirstOrDefault(); _hasExplicitSelection = false; }
         finally { _settingSelectionFromRefresh = false; }
-        SetState(Experiments.Count == 0 ? ResearchExperimentsState.Empty : ResearchExperimentsState.Ready);
+        UpdateListState(completedRefresh: true);
     }
 
     private ResearchExperimentListItem ToListItem(ResearchExperiment experiment) => new(experiment, KindLabel(experiment.Kind));
@@ -1372,4 +1394,4 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
 }
 
 internal enum ResearchExperimentsState
-{ Loading, Empty, Ready, Created, InvalidInput, CreateFailure, OutcomeUnknown, OutcomeUnknownRefreshed, Unavailable, UnexpectedFailure }
+{ Loading, Empty, FilterNoMatches, Ready, Created, InvalidInput, CreateFailure, OutcomeUnknown, OutcomeUnknownRefreshed, Unavailable, UnexpectedFailure }
