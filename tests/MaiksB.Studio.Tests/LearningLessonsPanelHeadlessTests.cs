@@ -515,12 +515,12 @@ public sealed class LearningLessonsPanelHeadlessTests
             await WaitForAsync(() => vm.Paths.Count == 1);
             view.FindControl<ListBox>("LearningPathsList")!.SelectedItem = vm.Paths.Single();
             Dispatcher.UIThread.RunJobs();
-            await WaitForAsync(() => vm.Lessons.Count == 1);
+            await WaitForAsync(() => vm.Lessons.Count == 1 && !vm.IsBusy && vm.CanRefreshLessons);
             var list = view.FindControl<ListBox>("LearningLessonsList")!;
             var editor = view.FindControl<TextBox>("LearningSelectedLessonTextInput")!;
             var save = view.FindControl<Button>("LearningLessonTextSaveButton")!;
             var status = view.FindControl<TextBlock>("LearningLessonTextSaveStatus")!;
-            list.SelectedItem = vm.Lessons.Single();
+            list.SelectedItem = vm.Lessons.Single(lesson => lesson.Id == original.Id);
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(original.Text, editor.Text);
             Assert.True(editor.AcceptsReturn);
