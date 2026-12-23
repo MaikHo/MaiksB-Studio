@@ -6,13 +6,13 @@ using MaiksB.Studio.Infrastructure.Models;
 
 namespace MaiksB.Studio.Tests;
 
+[Trait("Suite", "Integration")]
 public sealed class LocalEmbeddingProbeTests
 {
     private static readonly LocalModelProviderProfile Profile =
         new(new Uri("http://127.0.0.1:11434/"), TimeSpan.FromSeconds(2));
 
     [Fact]
-    [Trait("Suite", "Integration")]
     public async Task CasebookProbeUsesOllamaEmbedProtocolAndValidatesItsVectors()
     {
         var requests = new List<(string Method, string Path, string Body)>();
@@ -22,9 +22,9 @@ public sealed class LocalEmbeddingProbeTests
             requests.Add((request.Method.Method, request.RequestUri!.AbsolutePath, body));
             return request.RequestUri.AbsolutePath switch
             {
-                "/api/tags" => Json("""{"extension":1,"extension":2,"models":[{"model":"embeddinggemma:latest","name":"embeddinggemma:latest","extension":true,"extension":false}]}"""),
-                "/api/show" => Json("""{"capabilities":["embedding"],"extension":1,"extension":2}"""),
-                "/api/embed" => Json("""{"model":"embeddinggemma:latest","embeddings":[[0.25,-0.5,1],[2,3,4]],"extension":1,"extension":2}"""),
+                "/api/tags" => Json("""{"models":[{"model":"embeddinggemma:latest","name":"embeddinggemma:latest"}]}"""),
+                "/api/show" => Json("""{"capabilities":["embedding"]}"""),
+                "/api/embed" => Json("""{"model":"embeddinggemma:latest","embeddings":[[0.25,-0.5,1],[2,3,4]]}"""),
                 _ => throw new InvalidOperationException("Unexpected in-process request.")
             };
         }));
@@ -50,9 +50,31 @@ public sealed class LocalEmbeddingProbeTests
             embedBody.RootElement.GetProperty("input").EnumerateArray().Select(input => input.GetString()));
     }
 
+    [Fact]
+    public async Task AdapterAllowsUnknownDuplicateProperties()
+    {
+        using var adapter = new OllamaEmbeddingAdapter(Profile, new DelegateHandler((request, _) =>
+        {
+            var body = request.RequestUri!.AbsolutePath switch
+            {
+                "/api/tags" => """{"models":[{"model":"embeddinggemma:latest","name":"embeddinggemma:latest","extension":1,"extension":2}],"extension":true,"extension":false}""",
+                "/api/show" => """{"capabilities":["embedding"],"extension":1,"extension":2}""",
+                "/api/embed" => """{"model":"embeddinggemma:latest","embeddings":[[1,2,3]],"extension":1,"extension":2}""",
+                _ => throw new InvalidOperationException("Unexpected in-process request.")
+            };
+            return Task.FromResult(Json(body));
+        }));
+
+        var result = await new LocalEmbeddingProbe(adapter).ExecuteAsync("embeddinggemma:latest", ["synthetic"], dimensions: 3);
+
+        Assert.Single(result.Vectors);
+        Assert.Equal(new[] { 1f, 2f, 3f }, result.Vectors[0]);
+    }
+
     [Theory]
     [InlineData("tags-models", 0)]
     [InlineData("tags-model", 0)]
+    [InlineData("tags-escaped-model", 0)]
     [InlineData("tags-name", 0)]
     [InlineData("tags-remote", 0)]
     [InlineData("show-capabilities", 0)]
@@ -71,6 +93,7 @@ public sealed class LocalEmbeddingProbeTests
                 {
                     "tags-models" => """{"models":[],"models":[{"model":"embeddinggemma:latest","name":"embeddinggemma:latest"}]}""",
                     "tags-model" => """{"models":[{"model":"other","model":"embeddinggemma:latest","name":"embeddinggemma:latest"}]}""",
+                    "tags-escaped-model" => """{"models":[{"m\u006fdel":"other","model":"embeddinggemma:latest","name":"embeddinggemma:latest"}]}""",
                     "tags-name" => """{"models":[{"model":"embeddinggemma:latest","name":"other","name":"embeddinggemma:latest"}]}""",
                     "tags-remote" => """{"models":[{"model":"embeddinggemma:latest","name":"embeddinggemma:latest","remote_model":null,"remote_model":null}]}""",
                     _ => """{"models":[{"model":"embeddinggemma:latest","name":"embeddinggemma:latest"}]}"""
