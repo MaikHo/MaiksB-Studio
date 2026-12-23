@@ -46,7 +46,8 @@ public sealed record TransientSemanticRankingResult(TransientSemanticRankingDisp
 /// says only that each returned transient candidate passed a current grant and revision check. Checks across
 /// candidates are not one transaction and can race a later revoke. This does not establish index completeness,
 /// recall, or model quality. Eligible duplicate identities count once at the first eligible, currently revalidated
-/// input position.
+/// input position. An optional minimum cosine is supplied by the caller and must be calibrated for the explicitly
+/// selected model revision; this ranker provides no default or calibration.
 /// </remarks>
 public sealed class RankTransientSemanticDocuments(OpenSearchHit openSearchHit)
 {
@@ -60,11 +61,12 @@ public sealed class RankTransientSemanticDocuments(OpenSearchHit openSearchHit)
     /// <param name="candidates">Transient results previously produced by <see cref="EmbedSelectedSearchHit"/>.</param>
     /// <param name="authorizedSourceScope">The host's explicit source scope; current grants are rechecked per candidate.</param>
     /// <param name="limit">Maximum returned results from 1 through 100.</param>
+    /// <param name="minimumCosineSimilarity">Optional inclusive cosine cutoff in [-1, 1], calibrated by the caller for this exact model revision.</param>
     /// <param name="cancellationToken">Cancellation discards the complete result.</param>
     public async Task<TransientSemanticRankingResult> ExecuteAsync(IWorkspaceSession session, IWorkspaceResources owner,
         SemanticQueryVectorProfile query, IReadOnlyList<EmbeddedSearchHitResult> candidates,
         IReadOnlyCollection<SourceGrant> authorizedSourceScope, int limit,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, double? minimumCosineSimilarity = null)
     {
         ArgumentNullException.ThrowIfNull(openSearchHit);
         ArgumentNullException.ThrowIfNull(session);
@@ -73,6 +75,9 @@ public sealed class RankTransientSemanticDocuments(OpenSearchHit openSearchHit)
         ArgumentNullException.ThrowIfNull(candidates);
         ArgumentNullException.ThrowIfNull(authorizedSourceScope);
         if (limit is < 1 or > MaximumCandidates) throw new ArgumentOutOfRangeException(nameof(limit));
+        if (minimumCosineSimilarity is { } minimum && (!double.IsFinite(minimum) || minimum is < -1d or > 1d))
+            throw new ArgumentOutOfRangeException(nameof(minimumCosineSimilarity),
+                "The optional cosine cutoff must be finite and within [-1, 1].");
 
         var ownerState = CheckOwner(session, owner);
         if (ownerState != OwnerState.Valid) return Empty(ownerState, 0);
@@ -156,6 +161,11 @@ public sealed class RankTransientSemanticDocuments(OpenSearchHit openSearchHit)
                 if (similarity > best) best = similarity;
             }
             if (!double.IsFinite(best) || best < -1d || best > 1d)
+            {
+                rejected++;
+                continue;
+            }
+            if (minimumCosineSimilarity is { } cutoff && best < cutoff)
             {
                 rejected++;
                 continue;

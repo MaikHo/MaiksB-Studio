@@ -118,6 +118,48 @@ public sealed class RankTransientSemanticDocumentsTests
     }
 
     [Fact]
+    public async Task ExplicitInclusiveModelProfileCutoffFiltersIrrelevantCandidatesAndCanProduceNoHits()
+    {
+        var session = new TestSession(Workspace, [Grant]);
+        var owner = new TestOwner(session);
+        var scanner = new MutableScanner(new Dictionary<string, string>
+        {
+            ["relevant.md"] = "relevant vector", ["irrelevant.md"] = "irrelevant vector"
+        });
+        var provider = new FixtureProvider();
+        var embed = new EmbedSelectedSearchHit(new OpenSearchHit(scanner), provider);
+        var relevant = await EmbedAsync(embed, session, owner, scanner.ContentFor("relevant.md"), "relevant.md");
+        var irrelevant = await EmbedAsync(embed, session, owner, scanner.ContentFor("irrelevant.md"), "irrelevant.md");
+        var query = await new EmbedDocument(provider).ExecuteAsync(WorkspaceId.Parse(Workspace), Source,
+            "query vector", Model, ModelRevision);
+        var profile = new SemanticQueryVectorProfile(Workspace, query.ModelId, query.ModelRevision, query.Dimensions,
+            Assert.Single(query.Segments).Vector);
+        var ranker = new RankTransientSemanticDocuments(new OpenSearchHit(scanner));
+
+        var unfiltered = await ranker.ExecuteAsync(session, owner, profile, [irrelevant, relevant], [Grant], 10);
+        var inclusiveCutoff = unfiltered.Hits.Single(hit => hit.Identity.RelativePath == "relevant.md").CosineSimilarity;
+        var filtered = await ranker.ExecuteAsync(session, owner, profile, [irrelevant, relevant], [Grant], 10,
+            minimumCosineSimilarity: inclusiveCutoff);
+        var noHit = await ranker.ExecuteAsync(session, owner, profile, [irrelevant, relevant], [Grant], 10,
+            minimumCosineSimilarity: inclusiveCutoff + 1e-6d);
+
+        Assert.Equal(new[] { "relevant.md", "irrelevant.md" }, unfiltered.Hits.Select(hit => hit.Identity.RelativePath));
+        Assert.Equal("relevant.md", Assert.Single(filtered.Hits).Identity.RelativePath);
+        Assert.Equal(inclusiveCutoff, Assert.Single(filtered.Hits).CosineSimilarity);
+        Assert.Equal(1, filtered.RejectedCandidateCount);
+        Assert.Empty(noHit.Hits);
+        Assert.Equal(2, noHit.RejectedCandidateCount);
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => ranker.ExecuteAsync(session, owner, profile,
+            [relevant], [Grant], 10, minimumCosineSimilarity: double.NaN));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => ranker.ExecuteAsync(session, owner, profile,
+            [relevant], [Grant], 10, minimumCosineSimilarity: double.PositiveInfinity));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => ranker.ExecuteAsync(session, owner, profile,
+            [relevant], [Grant], 10, minimumCosineSimilarity: 1.01d));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => ranker.ExecuteAsync(session, owner, profile,
+            [relevant], [Grant], 10, minimumCosineSimilarity: -1.01d));
+    }
+
+    [Fact]
     public async Task QueryVectorRejectsAnOverlongActualSequenceAfterAtMostOneElementPastDeclaredDimensions()
     {
         var session = new TestSession(Workspace, [Grant]);
