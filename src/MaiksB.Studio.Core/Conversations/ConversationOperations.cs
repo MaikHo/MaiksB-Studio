@@ -37,6 +37,14 @@ public sealed class ConversationOperations
         return new(ConversationOperationStatus.Completed, conversation);
     }
 
+    /// <summary>Returns a bounded JSON payload for one explicitly selected, validated saved conversation.</summary>
+    public async Task<ConversationExportResult> ExportJsonAsync(WorkspaceId selectedWorkspace,
+        IWorkspaceConversationStore store, string conversationId, CancellationToken cancellationToken = default)
+    {
+        var read = await GetAsync(selectedWorkspace, store, conversationId, cancellationToken).ConfigureAwait(false);
+        return new(read.Status, read.Conversation?.ToStorageJson());
+    }
+
     private static bool Matches(WorkspaceId selectedWorkspace, IWorkspaceConversationStore store) =>
         string.Equals(selectedWorkspace.Value, store.WorkspaceId, StringComparison.Ordinal);
 }
@@ -61,3 +69,6 @@ public sealed record ConversationSaveResult(ConversationOperationStatus Status, 
 
 /// <summary>Result of reopening a stored conversation snapshot.</summary>
 public sealed record ConversationReadResult(ConversationOperationStatus Status, WorkspaceConversation? Conversation);
+
+/// <summary>Result of an explicit read-only JSON export.</summary>
+public sealed record ConversationExportResult(ConversationOperationStatus Status, string? JsonPayload);
