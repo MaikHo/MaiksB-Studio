@@ -390,6 +390,101 @@ public sealed class SourceBrowsingHeadlessTests
         }
     }
 
+    [AvaloniaFact, Trait("Suite", "Headless"), Trait("Suite", "Integration")]
+    public async Task DelayedBookmarkReadFromPreviousWorkspaceCannotPresentItsDocumentInNewWorkspace()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        using var root = new TemporaryDirectory();
+        var setup = await CreateGrantedWorkspaceAsync(root, "delayed-bookmark-old-source");
+        const string oldContent = "synthetic delayed bookmark payload from workspace A";
+        await File.WriteAllTextAsync(Path.Combine(setup.SourcePath, "saved.md"), oldContent);
+        var oldIdentity = await new WorkspaceIdentityResolver().ResolveAsync(setup.WorkspacePath, CancellationToken.None);
+        var oldSession = await WorkspaceStore.OpenAsync(setup.WorkspacePath, oldIdentity.Id);
+        Assert.True(BookmarkReference.TryCreate(oldIdentity.Id, setup.Grant.SourceId, "saved.md",
+            DocumentRevision.Compute(oldContent), out var oldReference));
+        Assert.Equal(BookmarkSaveStatus.Saved, await oldSession.SaveBookmarkAsync(oldReference!));
+
+        var workspaceBPath = Path.Combine(root.Path, "workspace-b");
+        var sourceBPath = Path.Combine(root.Path, "delayed-bookmark-new-source");
+        Directory.CreateDirectory(workspaceBPath);
+        Directory.CreateDirectory(sourceBPath);
+        const string newContent = "synthetic workspace B document";
+        await File.WriteAllTextAsync(Path.Combine(sourceBPath, "saved.md"), newContent);
+        var newIdentity = await new WorkspaceIdentityResolver().ResolveAsync(workspaceBPath, CancellationToken.None);
+        var newGrant = new SourceGrant(newIdentity.Id.Value, sourceBPath, true);
+        var newSession = await WorkspaceStore.OpenAsync(workspaceBPath, newIdentity.Id);
+        await ((ISourceGrantStore)newSession).GrantSourceAsync(newIdentity.Id.Value, newGrant.SourceId,
+            newGrant.Root, CancellationToken.None);
+        Assert.True(BookmarkReference.TryCreate(newIdentity.Id, newGrant.SourceId, "saved.md",
+            DocumentRevision.Compute(newContent), out var newReference));
+        Assert.Equal(BookmarkSaveStatus.Saved, await newSession.SaveBookmarkAsync(newReference!));
+
+        var delayedBrowser = new DelayedMarkdownSourceBrowser(new MarkdownSourceScanner());
+        var modules = WorkspaceViewModelFixture.Create(sourceBrowser: delayedBrowser);
+        var window = new MainWindow(modules.Workspace, modules.Search, modules.Document, modules.SourceManager);
+        string? newWorkspaceStatus = null;
+        try
+        {
+            window.Show();
+            window.Activate();
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            await modules.Workspace.OpenWorkspaceAsync(setup.WorkspacePath);
+            var documentView = window.FindControl<DocumentView>("DocumentView")!;
+            var tabs = documentView.FindControl<TabControl>("WorkspaceTabs")!;
+            tabs.SelectedIndex = 2;
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            await WaitForBookmarkAsync(modules.Bookmarks, "saved.md");
+            Assert.Equal(oldReference, Assert.Single(modules.Bookmarks.Items));
+            modules.Bookmarks.SelectedBookmark = oldReference;
+            var bookmarkView = documentView.FindControl<BookmarkView>("BookmarkView")!;
+            var openButton = bookmarkView.FindControl<Button>("OpenBookmarkButton")!;
+
+            var gate = delayedBrowser.BlockNextOpen(TimeSpan.FromSeconds(30));
+            var pendingOpen = OpenBookmarkThroughBoundButtonAsync(openButton, modules.Bookmarks);
+            try
+            {
+                await delayedBrowser.OpenStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                Assert.Null(modules.Document.SelectedDocument);
+                Assert.Null(documentView.FindControl<MarkdownDocumentPresenter>("MarkdownPreview")!.Document);
+
+                await modules.Workspace.OpenWorkspaceAsync(workspaceBPath);
+                Assert.Equal(Path.GetFullPath(workspaceBPath), modules.Workspace.WorkspacePath);
+                Assert.DoesNotContain(modules.SourceManager.Sources, source => source.SourceId == setup.Grant.SourceId);
+                Assert.Contains(modules.SourceManager.Sources, source => source.SourceId == newGrant.SourceId);
+                Assert.Null(modules.Document.SelectedDocument);
+                Assert.Null(documentView.FindControl<MarkdownDocumentPresenter>("MarkdownPreview")!.Document);
+                Assert.Empty(modules.Bookmarks.Items);
+                Assert.Null(modules.Bookmarks.SelectedBookmark);
+                newWorkspaceStatus = modules.Bookmarks.Status;
+                Assert.Equal(newWorkspaceStatus, bookmarkView.FindControl<TextBlock>("BookmarkStatus")!.Text);
+            }
+            finally { gate.Release(); }
+
+            await delayedBrowser.OpenFinished.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            await pendingOpen.WaitAsync(TimeSpan.FromSeconds(5));
+            await WaitForBookmarkAsync(modules.Bookmarks, "saved.md");
+
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            Assert.Equal(Path.GetFullPath(workspaceBPath), modules.Workspace.WorkspacePath);
+            Assert.Equal(newReference, Assert.Single(modules.Bookmarks.Items));
+            Assert.Null(modules.Bookmarks.SelectedBookmark);
+            Assert.Equal(newWorkspaceStatus, modules.Bookmarks.Status);
+            Assert.Equal(newWorkspaceStatus, bookmarkView.FindControl<TextBlock>("BookmarkStatus")!.Text);
+            Assert.Null(modules.Document.SelectedDocument);
+            var presenter = documentView.FindControl<MarkdownDocumentPresenter>("MarkdownPreview")!;
+            Assert.Null(presenter.Document);
+            Assert.DoesNotContain(oldContent, VisibleText(presenter.Content));
+            Assert.DoesNotContain(oldContent, bookmarkView.FindControl<TextBlock>("BookmarkStatus")!.Text);
+        }
+        finally
+        {
+            window.Close();
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            await modules.SourceManager.DisposeWatchersAsync();
+        }
+    }
+
     [AvaloniaFact, Trait("Suite", "Headless")]
     public async Task RejectedBookmarkSaveStatusRemainsTypedAcrossLanguageAndTabActivation()
     {
@@ -2025,6 +2120,7 @@ public sealed class SourceBrowsingHeadlessTests
     {
         private OpenGate? _nextOpenGate;
         public TaskCompletionSource OpenStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource OpenFinished { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public Task<MarkdownDocumentListResult> ListAsync(string root, CancellationToken cancellationToken = default) =>
             inner.ListAsync(root, cancellationToken);
@@ -2037,22 +2133,23 @@ public sealed class SourceBrowsingHeadlessTests
             if (gate is null) return document;
             OpenStarted.TrySetResult();
             await gate.WaitAsync(); // deliberately non-cooperative so the Core use case must recheck the grant
+            OpenFinished.TrySetResult();
             return document;
         }
 
-        public OpenGate BlockNextOpen()
+        public OpenGate BlockNextOpen(TimeSpan? waitTimeout = null)
         {
-            var gate = new OpenGate();
+            var gate = new OpenGate(waitTimeout ?? TimeSpan.FromSeconds(10));
             if (Interlocked.CompareExchange(ref _nextOpenGate, gate, null) is not null)
                 throw new InvalidOperationException("A delayed browser open is already armed.");
             return gate;
         }
 
-        public sealed class OpenGate
+        public sealed class OpenGate(TimeSpan waitTimeout)
         {
             private readonly TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
             public void Release() => _release.TrySetResult();
-            public Task WaitAsync() => _release.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            public Task WaitAsync() => _release.Task.WaitAsync(waitTimeout);
         }
     }
 
