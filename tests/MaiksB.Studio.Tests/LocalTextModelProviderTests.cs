@@ -317,7 +317,9 @@ public sealed class LocalTextModelProviderTests
     public async Task OllamaLengthFinishDoesNotOverrideCancellationAfterFinalDelta()
     {
         using var cancellation = new CancellationTokenSource();
-        using var provider = CreateOllamaLengthFinishProvider(TimeSpan.FromSeconds(2));
+        var timeout = TimeSpan.FromSeconds(30);
+        var clock = new ManualTimestampProvider();
+        using var provider = CreateOllamaLengthFinishProvider(timeout, clock);
         var seen = new List<TextModelStreamEvent>();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
@@ -325,20 +327,21 @@ public sealed class LocalTextModelProviderTests
             await foreach (var item in provider.StreamAsync("chat", "prompt", cancellation.Token))
             {
                 seen.Add(item);
-                if (item is TextModelTextDelta { Text: "tail" }) cancellation.Cancel();
+                if (item is TextModelTextDelta { Text: "tail" }) { clock.Advance(timeout); cancellation.Cancel(); }
             }
         });
 
         Assert.Equal(new TextModelStreamEvent[] { new TextModelTextDelta("partial"), new TextModelTextDelta("tail") }, seen);
         using var coreCancellation = new CancellationTokenSource();
-        using var coreProvider = CreateOllamaLengthFinishProvider(TimeSpan.FromSeconds(2));
+        var coreClock = new ManualTimestampProvider();
+        using var coreProvider = CreateOllamaLengthFinishProvider(timeout, coreClock);
         var requestEvents = new List<TextModelRequestEvent>();
         await foreach (var item in new StreamTextModelRequest(new TextModelProviderCatalog([coreProvider]))
                            .ExecuteAsync("ollama", "chat", "prompt", coreCancellation.Token))
         {
             requestEvents.Add(item);
             if (item is TextModelRequestStreamEvent { StreamEvent: TextModelTextDelta { Text: "tail" } })
-                coreCancellation.Cancel();
+                { coreClock.Advance(timeout); coreCancellation.Cancel(); }
         }
         Assert.Equal(new TextModelRequestEvent[]
         {
@@ -348,30 +351,35 @@ public sealed class LocalTextModelProviderTests
         }, requestEvents);
     }
 
-    [Fact]
-    public async Task OllamaLengthFinishDoesNotOverrideTimeoutAfterFinalDeltaInProviderAndCoreRequest()
+    [Theory]
+    [InlineData("length")]
+    [InlineData("stop")]
+    public async Task OllamaTerminalFrameDoesNotOverrideElapsedDeadlineAfterFinalDelta(string reason)
     {
-        using var provider = CreateOllamaLengthFinishProvider(TimeSpan.FromMilliseconds(50));
+        var timeout = TimeSpan.FromSeconds(30);
+        var clock = new ManualTimestampProvider();
+        using var provider = CreateOllamaLengthFinishProvider(timeout, clock, reason);
         var providerEvents = new List<TextModelStreamEvent>();
         var providerFailure = await Assert.ThrowsAsync<TextModelProviderException>(async () =>
         {
             await foreach (var item in provider.StreamAsync("chat", "prompt", CancellationToken.None))
             {
                 providerEvents.Add(item);
-                if (item is TextModelTextDelta { Text: "tail" }) await Task.Delay(100);
+                if (item is TextModelTextDelta { Text: "tail" }) clock.Advance(timeout);
             }
         });
         Assert.Equal(TextModelProviderErrorKind.TimedOut, providerFailure.Kind);
         Assert.Equal(new TextModelStreamEvent[] { new TextModelTextDelta("partial"), new TextModelTextDelta("tail") }, providerEvents);
 
-        using var coreProvider = CreateOllamaLengthFinishProvider(TimeSpan.FromMilliseconds(50));
+        var coreClock = new ManualTimestampProvider();
+        using var coreProvider = CreateOllamaLengthFinishProvider(timeout, coreClock, reason);
         var requestEvents = new List<TextModelRequestEvent>();
         await foreach (var item in new StreamTextModelRequest(new TextModelProviderCatalog([coreProvider]))
                            .ExecuteAsync("ollama", "chat", "prompt"))
         {
             requestEvents.Add(item);
             if (item is TextModelRequestStreamEvent { StreamEvent: TextModelTextDelta { Text: "tail" } })
-                await Task.Delay(100);
+                coreClock.Advance(timeout);
         }
         Assert.Equal(new TextModelRequestEvent[]
         {
@@ -379,6 +387,14 @@ public sealed class LocalTextModelProviderTests
             new TextModelRequestStreamEvent(new TextModelTextDelta("tail")),
             new TextModelRequestFailed(TextModelProviderErrorKind.TimedOut)
         }, requestEvents);
+    }
+
+    private sealed class ManualTimestampProvider : TimeProvider
+    {
+        private long _timestamp;
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+        public override long GetTimestamp() => _timestamp;
+        public void Advance(TimeSpan elapsed) => _timestamp += elapsed.Ticks;
     }
 
     [Fact]
@@ -589,15 +605,15 @@ public sealed class LocalTextModelProviderTests
         return result;
     }
 
-    private static OllamaTextModelProvider CreateOllamaLengthFinishProvider(TimeSpan timeout) =>
+    private static OllamaTextModelProvider CreateOllamaLengthFinishProvider(TimeSpan timeout, TimeProvider? clock = null, string reason = "length") =>
         new(new LocalModelProviderProfile(new Uri("http://127.0.0.1:11434/"), timeout), new DelegateHandler(request =>
             Task.FromResult(request.RequestUri!.AbsolutePath switch
             {
                 "/api/tags" => Json("""{"models":[{"model":"chat","name":"Chat"}]}"""),
                 "/api/show" => Json("""{"capabilities":["completion"]}"""),
                 _ => StreamResponse("{\"message\":{\"content\":\"partial\"},\"done\":false}\n" +
-                    "{\"message\":{\"content\":\"tail\"},\"done\":true,\"done_reason\":\"length\"}\n")
-            })));
+                    "{\"message\":{\"content\":\"tail\"},\"done\":true,\"done_reason\":\"" + reason + "\"}\n")
+            })), clock);
 
     internal sealed class DelegateHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> callback) : HttpMessageHandler
     {

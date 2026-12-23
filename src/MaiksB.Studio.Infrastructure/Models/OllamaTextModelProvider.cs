@@ -15,8 +15,8 @@ public sealed class OllamaTextModelProvider : ITextModelProvider, IDisposable
     /// <summary>Creates an adapter for the explicitly supplied loopback endpoint.</summary>
     public OllamaTextModelProvider(LocalModelProviderProfile profile) => _transport = new LocalModelProviderHttpTransport(profile);
 
-    internal OllamaTextModelProvider(LocalModelProviderProfile profile, HttpMessageHandler handler) =>
-        _transport = new LocalModelProviderHttpTransport(profile, handler);
+    internal OllamaTextModelProvider(LocalModelProviderProfile profile, HttpMessageHandler handler, TimeProvider? clock = null) =>
+        _transport = new LocalModelProviderHttpTransport(profile, handler, clock);
 
     /// <inheritdoc />
     public string ProviderId => "ollama";
@@ -115,22 +115,17 @@ public sealed class OllamaTextModelProvider : ITextModelProvider, IDisposable
                     throw new TextModelProviderException(TextModelProviderErrorKind.ResponseLimitExceeded);
                 if (text.Length > 0) yield return new TextModelTextDelta(text);
             }
-            if (done && TryGetDoneReason(root, out var doneReason) &&
-                string.Equals(doneReason, "length", StringComparison.Ordinal))
+            if (done)
             {
-                try
-                {
-                    operation.Token.ThrowIfCancellationRequested();
-                }
-                catch (OperationCanceledException) when (operation.TimedOut)
-                {
-                    throw new TextModelProviderException(TextModelProviderErrorKind.TimedOut);
-                }
-                throw new TextModelProviderException(TextModelProviderErrorKind.ResponseLimitExceeded);
+                operation.ThrowIfTerminalDeadlineExceeded();
+                if (TryGetDoneReason(root, out var doneReason) &&
+                    string.Equals(doneReason, "length", StringComparison.Ordinal))
+                    throw new TextModelProviderException(TextModelProviderErrorKind.ResponseLimitExceeded);
             }
             sawDone = done;
         }
 
+        operation.ThrowIfTerminalDeadlineExceeded();
         if (!sawDone) throw InvalidResponse();
         yield return new TextModelStreamCompleted();
     }
