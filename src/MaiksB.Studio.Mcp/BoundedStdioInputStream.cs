@@ -7,8 +7,11 @@ internal sealed class BoundedStdioInputStream(Stream input, int maximumFrameByte
 {
     private static readonly UTF8Encoding s_strictUtf8 = new(false, true);
 
-    private int _currentFrameBytes;
-    private Decoder _utf8Decoder = s_strictUtf8.GetDecoder();
+    // One extra byte allows the delimiter after a maximum-sized payload.
+    private readonly byte[] _pending = new byte[maximumFrameBytes + 1];
+    private int _start;
+    private int _end;
+    private int _validatedEnd;
 
     public override bool CanRead => input.CanRead;
     public override bool CanSeek => false;
@@ -18,63 +21,57 @@ internal sealed class BoundedStdioInputStream(Stream input, int maximumFrameByte
 
     public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
     {
-        var count = await input.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
-        if (count == 0)
-        {
-            if (_currentFrameBytes != 0)
-            {
-                throw new InvalidDataException("The final MCP frame is missing its newline delimiter.");
-            }
+        if (buffer.IsEmpty) return 0;
 
-            return 0;
+        if (_start == _validatedEnd)
+        {
+            // Validate only the next frame, even if the pipe returned several at once.
+            var scan = _start;
+            while (true)
+            {
+                var newline = Array.IndexOf(_pending, (byte)'\n', scan, _end - scan);
+                if (newline >= 0)
+                {
+                    ValidateUtf8(_pending.AsSpan(_start, newline - _start));
+                    _validatedEnd = newline + 1;
+                    break;
+                }
+
+                if (_start > 0)
+                {
+                    _end -= _start;
+                    _pending.AsSpan(_start, _end).CopyTo(_pending);
+                    _start = _validatedEnd = 0;
+                }
+
+                if (_end == _pending.Length)
+                {
+                    throw new InvalidDataException("The MCP input frame exceeded its byte limit.");
+                }
+
+                scan = _end;
+                var read = await input.ReadAsync(_pending.AsMemory(_end), cancellationToken).ConfigureAwait(false);
+                if (read == 0)
+                {
+                    if (_end == 0) return 0;
+                    throw new InvalidDataException("The final MCP frame is missing its newline delimiter.");
+                }
+
+                _end += read;
+            }
         }
 
-        var bytes = buffer.Span[..count];
-        var frameStart = 0;
-        for (var index = 0; index < bytes.Length; index++)
-        {
-            if (bytes[index] == (byte)'\n')
-            {
-                var frameBytes = bytes[frameStart..index];
-                CountFrameBytes(frameBytes.Length);
-                ValidateUtf8(frameBytes, flush: true);
-                _currentFrameBytes = 0;
-                _utf8Decoder = s_strictUtf8.GetDecoder();
-                frameStart = index + 1;
-            }
-        }
-
-        var remainingFrameBytes = bytes[frameStart..];
-        CountFrameBytes(remainingFrameBytes.Length);
-        ValidateUtf8(remainingFrameBytes, flush: false);
-
+        var count = Math.Min(buffer.Length, _validatedEnd - _start);
+        _pending.AsMemory(_start, count).CopyTo(buffer);
+        _start += count;
         return count;
     }
 
-    private void CountFrameBytes(int count)
-    {
-        _currentFrameBytes += count;
-        if (_currentFrameBytes > maximumFrameBytes)
-        {
-            throw new InvalidDataException("The MCP input frame exceeded its byte limit.");
-        }
-    }
-
-    private void ValidateUtf8(ReadOnlySpan<byte> bytes, bool flush)
+    private static void ValidateUtf8(ReadOnlySpan<byte> bytes)
     {
         try
         {
-            Span<char> characters = stackalloc char[1024];
-            do
-            {
-                _utf8Decoder.Convert(bytes, characters, flush, out var bytesUsed, out _, out var completed);
-                bytes = bytes[bytesUsed..];
-                if (completed)
-                {
-                    return;
-                }
-            }
-            while (true);
+            _ = s_strictUtf8.GetCharCount(bytes);
         }
         catch (DecoderFallbackException)
         {

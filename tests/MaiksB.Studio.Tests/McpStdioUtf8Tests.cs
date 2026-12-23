@@ -64,6 +64,27 @@ public sealed class McpStdioUtf8Tests
             await ReadAllAsync(new BoundedStdioInputStream(overLimit, 4)));
     }
 
+    [Fact]
+    [Trait("Suite", "Integration")]
+    public async Task OnlyCompleteValidFramesReachTheReaderRegardlessOfChunking()
+    {
+        foreach (var input in new[]
+        {
+            new ChunkedReadStream([0xC3, 0xA9, 0x0A, 0xE2, 0x0A]),
+            new ChunkedReadStream([0xC3], [0xA9, 0x0A], [0xE2], [0x0A]),
+            new ChunkedReadStream([0xC3, 0xA9, 0x0A, 0x61], [0x62]),
+        })
+        {
+            using var stream = new BoundedStdioInputStream(input, 4);
+            var buffer = new byte[2];
+            Assert.Equal(2, await stream.ReadAsync(buffer));
+            Assert.Equal("é", Encoding.UTF8.GetString(buffer));
+            Assert.Equal(1, await stream.ReadAsync(buffer));
+            Assert.Equal((byte)'\n', buffer[0]);
+            await Assert.ThrowsAsync<InvalidDataException>(() => stream.ReadAsync(buffer).AsTask());
+        }
+    }
+
     private static async Task<HostResult> CallHostAsync(byte[] queryBytes)
     {
         using var process = StartHostProcess();
