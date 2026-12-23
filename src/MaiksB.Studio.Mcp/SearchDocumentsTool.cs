@@ -91,8 +91,8 @@ public sealed class SearchDocumentsTool
         var projected = new List<PresentedHit>(succeeded.Hits.Count);
         foreach (var hit in succeeded.Hits)
         {
-            if (!IsWellFormedUtf16(hit.RelativePath) || !IsSafeRelativePath(hit.RelativePath) ||
-                !IsWellFormedUtf16(hit.Revision) || !IsSafeRevision(hit.Revision))
+            if (!IsSafeRelativePath(hit.RelativePath) || !IsSafeRevision(hit.Revision) ||
+                !IsWellFormedUtf16(hit.RelativePath))
             {
                 return ToolError("Search query or adapter response was rejected.");
             }
