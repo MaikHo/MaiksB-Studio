@@ -264,9 +264,9 @@ public sealed class WorkspaceExplorerTests
             Assert.False(failedDrain.IsCompleted);
 
             lockHolder.ReleaseSynchronousDispose.TrySetResult();
-            await Assert.ThrowsAsync<IOException>(() => failedDrain);
+            await Assert.ThrowsAsync<IOException>(() => failedDrain.WaitAsync(TimeSpan.FromSeconds(5)));
             failedDrain = null; // The injected drain failure was observed and asserted above.
-            await blockedDrain;
+            await blockedDrain.WaitAsync(TimeSpan.FromSeconds(5));
 
             retryDrain = owner.StopAndDrainSourceAsync(sourceIdA).AsTask();
             await retryDrain.WaitAsync(TimeSpan.FromSeconds(5));
