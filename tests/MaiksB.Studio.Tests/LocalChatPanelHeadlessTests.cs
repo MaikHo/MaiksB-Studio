@@ -141,7 +141,7 @@ public sealed class LocalChatPanelHeadlessTests
         Assert.Equal("Antwort abgeschlossen.", vm.StatusText);
     }
 
-    [Theory]
+    [AvaloniaTheory, Trait("Suite", "Headless")]
     [InlineData(false)]
     [InlineData(true)]
     public async Task StaleStreamCannotPublishAfterProviderChangeOrPanelDeactivation(bool deactivate)
