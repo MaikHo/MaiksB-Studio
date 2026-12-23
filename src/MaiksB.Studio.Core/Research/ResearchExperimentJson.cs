@@ -24,11 +24,22 @@ public static class ResearchExperimentJson
     {
         ArgumentNullException.ThrowIfNull(experiments);
 
-        var document = new ExportDocument(CurrentSchemaVersion, experiments.Select(Project).ToArray());
+        var document = new ExportDocument(CurrentSchemaVersion, experiments.Select(experiment => Project(experiment, false)).ToArray());
         return JsonSerializer.Serialize(document, SerializerOptions);
     }
 
-    private static ExportExperiment Project(ResearchExperiment experiment)
+    /// <summary>Returns schema version 2 with each saved raw observation preserved as a JSON string.</summary>
+    /// <param name="experiments">Experiments to export in the desired stable order.</param>
+    /// <returns>Indented JSON text with the version 1 projection plus raw observations.</returns>
+    public static string ExportWithRawObservations(IEnumerable<ResearchExperiment> experiments)
+    {
+        ArgumentNullException.ThrowIfNull(experiments);
+
+        var document = new ExportDocument(2, experiments.Select(experiment => Project(experiment, true)).ToArray());
+        return JsonSerializer.Serialize(document, SerializerOptions);
+    }
+
+    private static ExportExperiment Project(ResearchExperiment experiment, bool includeRawObservations)
     {
         ArgumentNullException.ThrowIfNull(experiment);
 
@@ -43,7 +54,7 @@ public static class ResearchExperimentJson
         return new ExportExperiment(kind, experiment.Question, experiment.Setup, experiment.SoftwareVersion,
             experiment.DataVersion, experiment.ReproductionSteps.ToArray(), experiment.SourceReferences.ToArray(),
             experiment.Measures.Select(measure => new ExportMeasure(measure.Name, measure.Value, measure.Unit))
-                .ToArray());
+                .ToArray(), includeRawObservations ? experiment.RawObservations : null);
     }
 
     private sealed record ExportDocument(
@@ -58,7 +69,9 @@ public static class ResearchExperimentJson
         [property: JsonPropertyName("dataVersion")] string DataVersion,
         [property: JsonPropertyName("reproductionSteps")] IReadOnlyList<string> ReproductionSteps,
         [property: JsonPropertyName("sourceReferences")] IReadOnlyList<string> SourceReferences,
-        [property: JsonPropertyName("measures")] IReadOnlyList<ExportMeasure> Measures);
+        [property: JsonPropertyName("measures")] IReadOnlyList<ExportMeasure> Measures,
+        [property: JsonPropertyName("rawObservations"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        string? RawObservations);
 
     private sealed record ExportMeasure(
         [property: JsonPropertyName("name")] string Name,

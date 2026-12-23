@@ -2,6 +2,7 @@ using MaiksB.Studio.Core.Search;
 using MaiksB.Studio.Core.Sources;
 using MaiksB.Studio.Core.Bookmarks;
 using MaiksB.Studio.Core.Notes;
+using MaiksB.Studio.Core.Conversations;
 
 namespace MaiksB.Studio.Core.Workspaces;
 
@@ -30,6 +31,10 @@ public interface IWorkspaceSession : ISearchIndex, IWorkspaceReconciliationSessi
 {
     /// <summary>Opaque identity of this workspace session and its resource owner.</summary>
     string Id { get; }
+
+    /// <summary>Exposes explicit, workspace-bound completed conversation storage.</summary>
+    IWorkspaceConversationStore Conversations => this as IWorkspaceConversationStore ??
+        throw new NotSupportedException("Diese Workspace-Sitzung stellt keine Gesprächsspeicherung bereit.");
 
     /// <summary>Exposes this session's separate authoritative note capability.</summary>
     IWorkspaceNoteStore Notes => this as IWorkspaceNoteStore ??

@@ -4,7 +4,41 @@ Entschiedene Ausgangsarchitektur. Umsetzung und noch offene Plattformnachweise s
 
 Der lokale SQLite-Persistenzadapter ist in [Lokale Workspace-Persistenz](persistenz.md) beschrieben. Core `BookmarkOperations` bearbeitet minimale Referenzen über `IWorkspaceSession`; Infrastructure schreibt sie transaktional in die autoritative Workspace-Rolle, der Suchindex bleibt abgeleitet. `OpenBookmark` bleibt UI-unabhängig und delegiert die aktuelle Grant- und Dokumentprüfung an den vorhandenen `BrowseSourceDocuments`-Pfad; die FTS-Datei ist keine Wiederöffnungsautorität.
 
+### Ein gespeichertes Lesezeichen erneut öffnen
+
+Die Referenz enthält Workspace, Quelle, relativen Pfad und die beim Speichern gelesene Revision, aber keine fortdauernde Leseberechtigung. `BrowseSourceDocuments` prüft Grants erneut, listet die Quelle ein zweites Mal, liest nur den eindeutigen Kandidaten und bildet nach erneutem Grantcheck aus dem Inhalt die geöffnete Identität. `OpenBookmark` vergleicht Workspace, Quelle, relativen Pfad und Revision mit dieser Identität. Ein eindeutiger Treffer aus einer unvollständigen ersten Liste darf weiterlaufen; fehlt der Pfad in einer vollständigen Liste, lautet das Ergebnis `Missing`, in einer unvollständigen `Unavailable`. FTS ist keine Wiederöffnungsautorität. Vor der Dokumentübergabe prüft das ViewModel aktuelle Auswahl, Workspace-Epoche, Ressourcenbesitz und aktive Operation.
+
+**Ablaufskizze 1 – Lesezeichen und erste Liste**
+
+1. `BookmarkViewModel` übergibt Referenz und aktuellen Hostscope an `OpenBookmark`.
+2. `OpenBookmark` prüft Workspace und Scope und ruft `BrowseSourceDocuments` für Quelle und relativen Pfad auf.
+3. `BrowseSourceDocuments` prüft den Grant, listet die Quelle begrenzt und prüft den Grant erneut; es liefert relative Pfade und den Vollständigkeitsstatus, keinen Text.
+4. Ergebnis der ersten Liste:
+   - Pfad fehlt, Liste vollständig: `Missing`.
+   - Pfad fehlt, Liste unvollständig: `Unavailable`.
+   - Mehrere passende Einträge: `Ambiguous`.
+   - Ein passender Eintrag: mit der zweiten Liste fortfahren, auch wenn die erste unvollständig war.
+
+**Ablaufskizze 2 – zweite Liste und Lesen**
+
+1. `BrowseSourceDocuments` prüft den Grant vor der zweiten Liste und listet die Quelle erneut.
+2. Es verlangt den Kandidaten mit passendem relativem Pfad und gleicher Länge.
+3. Es prüft den Grant unmittelbar vor dem Öffnen, liest nur diesen Kandidaten und prüft den Grant nach dem Lesen erneut.
+4. Nach erfolgreichem Lesen bildet `BrowseSourceDocuments` aus dem Inhalt die geöffnete Workspace-/Quellen-/Pfadidentität samt Revision.
+
+**Ablaufskizze 3 – Vergleich und UI-Übergabe**
+
+1. `OpenBookmark` vergleicht Workspace, Quelle, relativen Pfad und Revision der geöffneten Identität mit der gespeicherten Referenz. Ungültige oder unsichere Ergebnisse bleiben `Unavailable`; eine andere Revision ist `Changed`; nur exakte Übereinstimmung ist `Opened` mit Dokument.
+2. `BookmarkViewModel` prüft auf dem UI-Dispatcher, dass der Vorgang noch aktiv ist, Workspace-Epoche und Ressourcenbesitz aktuell sind und dasselbe Lesezeichen ausgewählt ist.
+3. Nur dann übergibt es das Dokument an die Dokumentdarstellung. FTS wird nicht gelesen.
+
+**Textalternative:** `BrowseSourceDocuments` prüft den Grant vor der ersten Liste und danach erneut. Ein eindeutiger Treffer darf auch bei unvollständiger Liste weitergehen; ein fehlender Pfad bedeutet `Missing` bei vollständiger und `Unavailable` bei unvollständiger Liste. Mehrere Treffer sind `Ambiguous`. Für den Treffer prüft der Use Case den Grant vor der zweiten Liste, unmittelbar vor dem Lesen und nach dem Lesen erneut. Er liefert den Inhalt und die daraus gebildete geöffnete Identität. `OpenBookmark` vergleicht Workspace, Quelle, Pfad und Revision mit der gespeicherten Referenz; FTS ist keine Autorität. Das ViewModel übergibt das Dokument nur, wenn Auswahl, Workspace-Epoche, Ressourcenbesitz und aktive Operation noch aktuell sind. Widerruf, geänderte Revision, Abbruch und unsichere Ergebnisse liefern keinen neuen Inhalt.
+
+Die Ablaufskizzen beschreiben die bestehende Wiederöffnungsstrecke aus [BookmarkViewModel](../src/MaiksB.Studio/ViewModels/BookmarkViewModel.cs), [OpenBookmark](../src/MaiksB.Studio.Core/Bookmarks/OpenBookmark.cs), [BrowseSourceDocuments](../src/MaiksB.Studio.Core/Sources/BrowseSourceDocuments.cs) und dem [MarkdownSourceBrowser](../src/MaiksB.Studio.Infrastructure/Sources/MarkdownSourceBrowser.cs). Sie sind statische Markdown-Listen; keine Mermaid- oder JavaScript-Ausführung findet in B-Studio statt.
+
 Der UI-unabhängige Notizvertrag führt eine persistierte monoton steigende Zeilenrevision als Compare-and-Swap-Vorbedingung. Core übergibt den erwarteten Snapshot an `IWorkspaceNoteStore`; Infrastructure prüft und schreibt atomar in der gebundenen Workspace-Datei. UTC-Zeitstempel beschreiben Erstellungs-/Änderungszeit und werden nicht als eindeutige Revision missbraucht. Das Modell führt keine Historie und kennt weder SQLite noch UI.
+
+`ConversationOperations` speichert einen abgeschlossenen Verlauf ausschließlich nach ausdrücklichem Aufruf mit der ausgewählten `WorkspaceId` und `IWorkspaceConversationStore`. Das Core-Modell akzeptiert höchstens 40 alternierende User-/Assistant-Nachrichten, pro Nachricht 16.384 und insgesamt 65.536 UTF-16-Codeeinheiten; der gespeicherte Snapshot endet mit einer Assistant-Antwort. Die Fähigkeit liegt auf der zur ausgewählten Workspace-Session gehörenden autoritativen Datenbank. Infrastructure legt den stabilen ID-Schlüssel insert-only an und ersetzt vorhandene Werte nie. Wiederöffnung validiert JSON, Identität und alle Grenzen vollständig, bevor ein Modell zurückgegeben wird. Ausgewähltes Löschen prüft im selben Workspace-Schreibtransaction den vollständigen gespeicherten JSON-Snapshot erneut und löscht nur bei exakter Übereinstimmung des Schlüssels und Werts. Ein fehlender Eintrag ergibt `NotFound`, ein geänderter Snapshot `Conflict`; Cancellation vor dem Commit rollt die Löschung zurück. Nach erfolgreichem Commit meldet der Store den bestätigten Commit, auch wenn das Token unmittelbar danach abgebrochen wird. Die getrennte Werte-Namespace verwendet das vorhandene `workspace_values`-Schema; Index, Quellen, Provider, automatische Erfassung und UI sind nicht beteiligt.
 
 Issue #7 ergänzt derzeit ausschließlich eine isolierte synthetische Restoreprobe. Sie verwendet den internen read-only Schema-/Identitätsprüfer aus #6, kopiert in einen getrennten unmarkierten Testroot und nutzt weder `OpenWorkspace` noch `WorkspaceResourcesFactory`; kopierte Grants werden vor Indexarbeit deaktiviert. Ein neuer synthetischer Grant durchläuft den vorhandenen `ReconcileSource`-Use-Case. Es entsteht kein produktiver Restorepfad; Marker-/Workspace-ID-Politik und Live-Aktivierung bleiben offen.
 
