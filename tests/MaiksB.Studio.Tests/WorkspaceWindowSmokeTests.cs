@@ -15,7 +15,6 @@ using Avalonia.VisualTree;
 using Avalonia.ReactiveUI;
 using Avalonia.Input;
 using Avalonia.Styling;
-using Avalonia.Themes.Fluent;
 using Avalonia.Automation;
 using MaiksB.Studio.ViewModels;
 using MaiksB.Studio.Core.Workspaces;
@@ -136,6 +135,7 @@ public sealed class WorkspaceWindowSmokeTests
     {
         lock (AvaloniaSetupLock)
         {
+            if (Application.Current is App) return;
             if (_avaloniaReady) return;
             AppBuilder.Configure<App>()
                 .UseHeadless(new AvaloniaHeadlessPlatformOptions())
@@ -574,8 +574,6 @@ public sealed class WorkspaceWindowSmokeTests
     public void SourceTrustNoticeAndImportRemainReachableAtMinimumWindowSizeWithLongSourceList()
     {
         SetupHeadless();
-        if (Application.Current?.Styles.OfType<FluentTheme>().Any() != true)
-            Application.Current!.Styles.Add(new FluentTheme());
         var modules = WorkspaceViewModelFixture.Create();
         var picker = new ControlledFolderPicker(null);
         var window = new MainWindow(modules.Workspace, modules.Search, modules.Document, modules.SourceManager, picker);
