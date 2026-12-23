@@ -8,7 +8,7 @@ using ReactiveUI;
 namespace MaiksB.Studio.ViewModels;
 
 /// <summary>Explicit, transient single-prompt presentation for an already selected local provider/model.</summary>
-public sealed class LocalChatPanelViewModel : ReactiveObject, IDisposable
+public sealed partial class LocalChatPanelViewModel : ReactiveObject, IDisposable
 {
     private enum OperationKind { LoadModels, Send }
 
@@ -58,6 +58,8 @@ public sealed class LocalChatPanelViewModel : ReactiveObject, IDisposable
                 "ollama" => "Ollama", "lm-studio" => "LM Studio", _ => provider.ProviderId
             })).ToArray());
         Models = new ReadOnlyObservableCollection<TextModel>(_models);
+        SaveConversationCommand = ReactiveCommand.CreateFromTask(() => PersistAsync(true), this.WhenAnyValue(x => x.CanSaveConversation));
+        OpenConversationCommand = ReactiveCommand.CreateFromTask(() => PersistAsync(false), this.WhenAnyValue(x => x.CanOpenConversation));
         var canLoad = this.WhenAnyValue(x => x.SelectedProviderId, x => x.IsBusy, x => x.IsEnabled,
             (id, busy, enabled) => id is not null && !busy && enabled && !IsDisposed);
         var canSend = this.WhenAnyValue(x => x.SelectedProviderId, x => x.SelectedModel, x => x.Prompt,
@@ -83,6 +85,7 @@ public sealed class LocalChatPanelViewModel : ReactiveObject, IDisposable
             if (_providerId == value) return;
             if (value is not null && !_catalog.TryGetProvider(value, out _))
                 throw new ArgumentException("Provider is not registered.", nameof(value));
+            ResetSnapshot();
             _providerId = value;
             this.RaisePropertyChanged();
             this.RaisePropertyChanged(nameof(SelectedProvider));
@@ -110,11 +113,12 @@ public sealed class LocalChatPanelViewModel : ReactiveObject, IDisposable
             EnsureUiThread();
             if (value is not null && !_models.Contains(value))
                 throw new ArgumentException("Model is not in the current list.", nameof(value));
+            if (_model != value) ResetSnapshot();
             this.RaiseAndSetIfChanged(ref _model, value);
         }
     }
     /// <summary>Prompt submitted only by the explicit send command.</summary>
-    public string Prompt { get => _prompt; set { EnsureUiThread(); this.RaiseAndSetIfChanged(ref _prompt, value); } }
+    public string Prompt { get => _prompt; set { EnsureUiThread(); if (_prompt != value) ResetSnapshot(); this.RaiseAndSetIfChanged(ref _prompt, value); } }
     /// <summary>Plain text response only; no Markdown/HTML/link navigation is applied.</summary>
     public string Response { get => _response; private set => this.RaiseAndSetIfChanged(ref _response, value); }
     /// <summary>Safe localized status corresponding to the current operation state.</summary>
@@ -132,12 +136,13 @@ public sealed class LocalChatPanelViewModel : ReactiveObject, IDisposable
             if (_language == value) return;
             this.RaiseAndSetIfChanged(ref _language, value);
             this.RaisePropertyChanged(nameof(Labels));
+            NotifyStorage();
             if (Volatile.Read(ref _pendingTerminalPresentation) is not null) SynchronizePresentationAfterReactivation();
             else StatusText = Text(_statusKey);
         }
     }
     /// <summary>Indicates an admitted provider operation, including cancellation drain, is still active.</summary>
-    public bool IsBusy { get => _busy; private set => this.RaiseAndSetIfChanged(ref _busy, value); }
+    public bool IsBusy { get => _busy; private set { this.RaiseAndSetIfChanged(ref _busy, value); NotifyStorage(); } }
     /// <summary>Whether a drained operation still needs UI-thread reconciliation before another admission.</summary>
     public bool IsPresentationSynchronizationPending => Volatile.Read(ref _pendingTerminalPresentation) is not null;
     /// <summary>Whether the containing panel is currently enabled.</summary>
@@ -155,8 +160,9 @@ public sealed class LocalChatPanelViewModel : ReactiveObject, IDisposable
             try { this.RaiseAndSetIfChanged(ref _enabled, value); }
             finally
             {
-                if (!value) InvalidateActiveOperation();
+                if (!value) { ResetSnapshot(); InvalidateActiveOperation(); }
                 else SynchronizePresentationAfterReactivation();
+                NotifyStorage();
             }
         }
     }
@@ -259,6 +265,8 @@ public sealed class LocalChatPanelViewModel : ReactiveObject, IDisposable
                 admitted = candidate;
                 try
                 {
+                    ResetSnapshot();
+                    _sendRevision = _revision;
                     IsBusy = true;
                     if (kind == OperationKind.Send) Response = string.Empty;
                     SetStatus(kind == OperationKind.Send ? "Running" : "Loading");
@@ -397,6 +405,8 @@ public sealed class LocalChatPanelViewModel : ReactiveObject, IDisposable
     private void SetStatus(string key)
     {
         EnsureUiThread();
+        if (key == "Completed" && _sendRevision == _revision && !string.IsNullOrWhiteSpace(Response))
+            _completed = true;
         _statusKey = key;
         StatusText = Text(key);
     }
@@ -416,7 +426,7 @@ public sealed class LocalChatPanelViewModel : ReactiveObject, IDisposable
         {
             try { this.RaisePropertyChanged(nameof(IsEnabled)); }
             catch (Exception) { }
-            finally { InvalidateActiveOperation(); }
+            finally { ClearWorkspaceContent(); InvalidateActiveOperation(); }
         }
         if (_dispatcher.CheckAccess()) CloseOnUi();
         else

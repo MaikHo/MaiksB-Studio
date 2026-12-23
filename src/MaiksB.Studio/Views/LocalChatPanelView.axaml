@@ -1,4 +1,5 @@
 <rxui:ReactiveUserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:rxui="using:Avalonia.ReactiveUI" xmlns:vm="using:MaiksB.Studio.ViewModels" xmlns:models="using:MaiksB.Studio.Core.Models" x:Class="MaiksB.Studio.Views.LocalChatPanelView" x:DataType="vm:LocalChatPanelViewModel">
+  <ScrollViewer>
   <StackPanel Spacing="8">
     <TextBlock FontSize="18" FontWeight="SemiBold" Text="{Binding Labels.Title}" />
     <TextBlock Text="{Binding Labels.Notice}" TextWrapping="Wrap" />
@@ -9,5 +10,13 @@
     <WrapPanel ItemSpacing="6"><Button x:Name="ChatSendButton" Command="{Binding SendCommand}" Content="{Binding Labels.Send}" /><Button x:Name="ChatCancelButton" Command="{Binding CancelCommand}" Content="{Binding Labels.Cancel}" /></WrapPanel>
     <TextBlock x:Name="ChatStatus" Text="{Binding StatusText}" TextWrapping="Wrap" />
     <TextBox x:Name="ChatResponse" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" Text="{Binding Response}" AutomationProperties.Name="{Binding Labels.Title}" />
+    <StackPanel IsVisible="{Binding HasConversationWorkspace}" Spacing="6">
+      <Button x:Name="ChatSave" Content="{Binding SaveLabel}" Command="{Binding SaveConversationCommand}" />
+      <TextBox x:Name="ChatConversationId" Text="{Binding ConversationId, Mode=TwoWay}" Watermark="{Binding IdLabel}" AutomationProperties.Name="{Binding IdLabel}" />
+      <Button x:Name="ChatOpen" Content="{Binding OpenLabel}" Command="{Binding OpenConversationCommand}" />
+      <TextBlock x:Name="ChatStorageStatus" Text="{Binding StorageStatus}" TextWrapping="Wrap" />
+      <TextBox x:Name="ChatSnapshot" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" Text="{Binding Transcript, Mode=OneWay}" IsVisible="{Binding HasTranscript}" />
+    </StackPanel>
   </StackPanel>
+  </ScrollViewer>
 </rxui:ReactiveUserControl>

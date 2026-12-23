@@ -19,4 +19,16 @@
   <data name="Rejected" xml:space="preserve"><value>Anbieter, Modell oder Eingabe ist ungültig.</value></data>
   <data name="Early" xml:space="preserve"><value>Der Stream endete ohne bestätigten Abschluss.</value></data>
   <data name="Failed" xml:space="preserve"><value>Der lokale Anbieter konnte die Anfrage nicht abschließen.</value></data>
+  <data name="Save" xml:space="preserve"><value>Austausch lokal speichern</value></data>
+  <data name="Open" xml:space="preserve"><value>Gespräch öffnen</value></data>
+  <data name="Id" xml:space="preserve"><value>Gesprächs-ID</value></data>
+  <data name="Saving" xml:space="preserve"><value>Speichert …</value></data>
+  <data name="Opening" xml:space="preserve"><value>Öffnet …</value></data>
+  <data name="Saved" xml:space="preserve"><value>Lokal gespeichert. Zum Wiederöffnen die ID kopieren.</value></data>
+  <data name="Opened" xml:space="preserve"><value>Gespräch geöffnet (schreibgeschützt).</value></data>
+  <data name="Missing" xml:space="preserve"><value>Gespräch nicht gefunden.</value></data>
+  <data name="SaveError" xml:space="preserve"><value>Speicherung nicht bestätigt.</value></data>
+  <data name="OpenError" xml:space="preserve"><value>Öffnen fehlgeschlagen.</value></data>
+  <data name="User" xml:space="preserve"><value>Du</value></data>
+  <data name="Assistant" xml:space="preserve"><value>Assistent</value></data>
 </root>
