@@ -1,4 +1,6 @@
+using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Text;
 using System.Text.Json;
 using MaiksB.Studio.Mcp;
@@ -9,9 +11,9 @@ public sealed class McpStdioUtf8Tests
 {
     [Fact]
     [Trait("Suite", "Integration")]
-    public async Task ActualSdkStdioAcceptsValidUnicodeAcrossReadsAndRejectsMalformedUtf8()
+    public async Task ActualSdkStdioAcceptsValidUnicodeAndRejectsMalformedUtf8()
     {
-        var multibyte = await CallHostAsync(Encoding.UTF8.GetBytes("café"), splitMultibyteCharacter: true);
+        var multibyte = await CallHostAsync(Encoding.UTF8.GetBytes("café"));
         Assert.True(!string.IsNullOrEmpty(multibyte.Response),
             $"Host exited {multibyte.ExitCode}: {multibyte.StandardError}");
         Assert.Equal(0, multibyte.ExitCode);
@@ -46,36 +48,92 @@ public sealed class McpStdioUtf8Tests
         }
     }
 
-    private static async Task<HostResult> CallHostAsync(byte[] queryBytes, bool splitMultibyteCharacter = false)
+    [Fact]
+    [Trait("Suite", "Integration")]
+    public async Task BoundedInputStreamHandlesDeterministicUtf8ChunksFrameBoundariesAndByteLimits()
+    {
+        var expected = Encoding.UTF8.GetBytes("é\n🚀\n");
+        Assert.Equal(4, Encoding.UTF8.GetByteCount("🚀"));
+        var fragmentedFrames = new ChunkedReadStream(
+            [0xC3], [0xA9, 0x0A, 0xF0], [0x9F], [0x9A, 0x80, 0x0A]);
+        var accepted = await ReadAllAsync(new BoundedStdioInputStream(fragmentedFrames, 4));
+        Assert.Equal(expected, accepted);
+
+        var overLimit = new ChunkedReadStream([0xF0], [0x9F, 0x9A], [0x80, (byte)'a', 0x0A]);
+        await Assert.ThrowsAsync<InvalidDataException>(async () =>
+            await ReadAllAsync(new BoundedStdioInputStream(overLimit, 4)));
+    }
+
+    private static async Task<HostResult> CallHostAsync(byte[] queryBytes)
     {
         using var process = StartHostProcess();
-        await process.StandardInput.BaseStream.WriteAsync(CreateRequest(1, "server/discover", null));
-        await process.StandardInput.BaseStream.FlushAsync();
-        var discovery = await process.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(10));
-        Assert.NotNull(discovery);
-
-        var request = CreateRequest(2, "tools/call", queryBytes);
-        if (splitMultibyteCharacter)
+        try
         {
-            var split = Array.IndexOf(request, (byte)0xC3) + 1;
-            Assert.True(split > 0);
-            await process.StandardInput.BaseStream.WriteAsync(request.AsMemory(0, split));
+            await process.StandardInput.BaseStream.WriteAsync(CreateRequest(1, "server/discover", null));
             await process.StandardInput.BaseStream.FlushAsync();
-            await Task.Delay(50);
-            await process.StandardInput.BaseStream.WriteAsync(request.AsMemory(split));
-        }
-        else
-        {
-            await process.StandardInput.BaseStream.WriteAsync(request);
-        }
+            var discovery = await process.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.NotNull(discovery);
 
-        await process.StandardInput.BaseStream.FlushAsync();
-        var responseTask = process.StandardOutput.ReadLineAsync();
-        var response = await responseTask.WaitAsync(TimeSpan.FromSeconds(10));
-        process.StandardInput.Close();
-        var standardError = await process.StandardError.ReadToEndAsync().WaitAsync(TimeSpan.FromSeconds(10));
-        await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
-        return new(process.ExitCode, response ?? string.Empty, standardError);
+            await process.StandardInput.BaseStream.WriteAsync(CreateRequest(2, "tools/call", queryBytes));
+            await process.StandardInput.BaseStream.FlushAsync();
+            var response = await process.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(10));
+            process.StandardInput.Close();
+            var standardError = await process.StandardError.ReadToEndAsync().WaitAsync(TimeSpan.FromSeconds(10));
+            await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
+            return new(process.ExitCode, response ?? string.Empty, standardError);
+        }
+        finally
+        {
+            StopOwnProcess(process);
+        }
+    }
+
+    private static async Task<byte[]> ReadAllAsync(Stream stream)
+    {
+        using (stream)
+        using (var output = new MemoryStream())
+        {
+            var buffer = new byte[64];
+            while (true)
+            {
+                var count = await stream.ReadAsync(buffer);
+                if (count == 0) return output.ToArray();
+                output.Write(buffer, 0, count);
+            }
+        }
+    }
+
+    private static void StopOwnProcess(Process process)
+    {
+        try
+        {
+            try
+            {
+                process.StandardInput.Close();
+            }
+            catch (Exception)
+            {
+                // A failed assertion must not be replaced by a cleanup exception.
+            }
+
+            if (!process.WaitForExit(1000))
+            {
+                try
+                {
+                    process.Kill();
+                }
+                catch (Exception)
+                {
+                    // The process may exit between the timeout and Kill.
+                }
+
+                process.WaitForExit(2000);
+            }
+        }
+        catch (Exception)
+        {
+            // Cleanup is best-effort and must preserve the original test failure.
+        }
     }
 
     private static byte[] CreateRequest(int id, string method, byte[]? queryBytes)
@@ -137,4 +195,32 @@ public sealed class McpStdioUtf8Tests
     }
 
     private sealed record HostResult(int ExitCode, string Response, string StandardError);
+
+    private sealed class ChunkedReadStream(params byte[][] chunks) : Stream
+    {
+        private readonly Queue<byte[]> _chunks = new(chunks);
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (_chunks.Count == 0) return ValueTask.FromResult(0);
+            var chunk = _chunks.Dequeue();
+            if (chunk.Length > buffer.Length) throw new InvalidOperationException("Test read buffer was too small.");
+            chunk.CopyTo(buffer);
+            return ValueTask.FromResult(chunk.Length);
+        }
+
+        public override int Read(byte[] buffer, int offset, int count)
+            => throw new NotSupportedException("The bounded stream uses asynchronous reads.");
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
 }
