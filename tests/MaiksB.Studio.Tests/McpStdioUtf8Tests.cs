@@ -85,6 +85,55 @@ public sealed class McpStdioUtf8Tests
         }
     }
 
+    [Theory]
+    [Trait("Suite", "Integration")]
+    [InlineData("a\né🚀\r\n", 2)]
+    [InlineData("a\né🚀\r\n", 1)]
+    public async Task CancelledReadPreservesBufferedBytes(string frames, int firstReadSize)
+    {
+        var bytes = Encoding.UTF8.GetBytes(frames);
+        using var input = new MemoryStream(bytes);
+        using var stream = new BoundedStdioInputStream(input, 16);
+        var first = new byte[firstReadSize];
+        Assert.Equal(firstReadSize, await stream.ReadAsync(first));
+        Assert.Equal(bytes[..firstReadSize], first);
+        Assert.Equal(input.Length, input.Position);
+
+        var cancelled = new CancellationToken(canceled: true);
+        Assert.Equal(0, await stream.ReadAsync(Memory<byte>.Empty, cancelled));
+        await AssertCancellationPreservesBytesAsync(stream, cancelled, bytes[firstReadSize..]);
+    }
+
+    [Fact]
+    [Trait("Suite", "Integration")]
+    public async Task CancellationDuringReadPreservesBytesReturnedByInput()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var bytes = Encoding.UTF8.GetBytes("é🚀\n");
+        using var input = new CancellingInput(bytes, cancellation);
+        using var stream = new BoundedStdioInputStream(input, 16);
+        await AssertCancellationPreservesBytesAsync(stream, cancellation.Token, bytes);
+    }
+
+    private static async Task AssertCancellationPreservesBytesAsync(
+        Stream stream, CancellationToken token, byte[] expected)
+    {
+        var destination = new byte[16];
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => stream.ReadAsync(destination, token).AsTask());
+        Assert.Equal(new byte[16], destination);
+        Assert.Equal(expected, await ReadAllAsync(stream));
+    }
+
+    private sealed class CancellingInput(byte[] bytes, CancellationTokenSource cancellation) : MemoryStream(bytes)
+    {
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            var count = Read(buffer.Span);
+            cancellation.Cancel();
+            return ValueTask.FromResult(count);
+        }
+    }
+
     private static async Task<HostResult> CallHostAsync(byte[] queryBytes)
     {
         using var process = StartHostProcess();

@@ -22,6 +22,7 @@ internal sealed class BoundedStdioInputStream(Stream input, int maximumFrameByte
     public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
     {
         if (buffer.IsEmpty) return 0;
+        cancellationToken.ThrowIfCancellationRequested();
 
         if (_start == _validatedEnd)
         {
@@ -51,16 +52,18 @@ internal sealed class BoundedStdioInputStream(Stream input, int maximumFrameByte
 
                 scan = _end;
                 var read = await input.ReadAsync(_pending.AsMemory(_end), cancellationToken).ConfigureAwait(false);
+                // A non-cooperative input may have consumed bytes even after cancellation.
+                _end += read;
+                cancellationToken.ThrowIfCancellationRequested();
                 if (read == 0)
                 {
                     if (_end == 0) return 0;
                     throw new InvalidDataException("The final MCP frame is missing its newline delimiter.");
                 }
-
-                _end += read;
             }
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
         var count = Math.Min(buffer.Length, _validatedEnd - _start);
         _pending.AsMemory(_start, count).CopyTo(buffer);
         _start += count;
