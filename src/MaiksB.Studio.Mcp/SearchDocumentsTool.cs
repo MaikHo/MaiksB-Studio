@@ -91,7 +91,8 @@ public sealed class SearchDocumentsTool
         var projected = new List<PresentedHit>(succeeded.Hits.Count);
         foreach (var hit in succeeded.Hits)
         {
-            if (!IsSafeRelativePath(hit.RelativePath) || !IsSafeRevision(hit.Revision))
+            if (!IsSafeRelativePath(hit.RelativePath) || !IsSafeRevision(hit.Revision) ||
+                !IsWellFormedUtf16(hit.RelativePath))
             {
                 return ToolError("Search query or adapter response was rejected.");
             }
@@ -127,6 +128,24 @@ public sealed class SearchDocumentsTool
     private static bool IsSafeRevision(string revision)
         => !string.IsNullOrWhiteSpace(revision) && revision.Length <= 128 &&
            revision.All(character => char.IsAsciiLetterOrDigit(character) || character is '-' or '_' or '.');
+
+    private static bool IsWellFormedUtf16(string value)
+    {
+        for (var index = 0; index < value.Length; index++)
+        {
+            if (char.IsHighSurrogate(value[index]))
+            {
+                if (index + 1 >= value.Length || !char.IsLowSurrogate(value[index + 1])) return false;
+                index++;
+            }
+            else if (char.IsLowSurrogate(value[index]))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     private sealed record PresentedHit(string RelativePath, string Revision);
 }

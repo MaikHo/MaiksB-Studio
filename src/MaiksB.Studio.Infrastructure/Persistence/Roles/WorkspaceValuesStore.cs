@@ -7,6 +7,7 @@ using System.Text.Json.Nodes;
 using MaiksB.Studio.Core.Workspaces;
 using MaiksB.Studio.Core.LearningPaths;
 using MaiksB.Studio.Core.Research;
+using MaiksB.Studio.Core.Conversations;
 
 namespace MaiksB.Studio.Persistence;
 
@@ -23,6 +24,7 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
     private const string LearningLessonKeyPrefix = "learning.lesson.v1:";
     private const string LearningExerciseKeyPrefix = "learning.exercise.v1:";
     private const string LearningFlashcardKeyPrefix = "learning.flashcard.v1:";
+    private const string ConversationKeyPrefix = "chat.conversation.v1:";
     private static readonly JsonSerializerOptions ResearchJsonOptions = new(JsonSerializerDefaults.General);
 
     internal Task CreateExerciseAsync(WorkspaceLearningExercise exercise, CancellationToken cancellationToken) => Task.Run(() =>
@@ -720,6 +722,79 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
             command.ExecuteNonQuery();
             cancellationToken.ThrowIfCancellationRequested();
             transaction.Commit();
+        }
+        catch { transaction.Rollback(); throw; }
+    }, cancellationToken);
+
+    internal Task<bool> CreateConversationAsync(WorkspaceConversation conversation, WorkspaceId workspaceId,
+        CancellationToken cancellationToken) => Task.Run(() =>
+    {
+        ArgumentNullException.ThrowIfNull(conversation);
+        if (!string.Equals(conversation.WorkspaceId, workspaceId.Value, StringComparison.Ordinal) ||
+            !WorkspaceConversation.TryParseStorageJson(conversation.ToStorageJson(), out _)) return false;
+        cancellationToken.ThrowIfCancellationRequested();
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        try
+        {
+            using var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = "INSERT INTO workspace_values(key,value) VALUES($key,$value) ON CONFLICT(key) DO NOTHING;";
+            command.Parameters.AddWithValue("$key", ConversationKeyPrefix + conversation.Id);
+            command.Parameters.AddWithValue("$value", conversation.ToStorageJson());
+            var inserted = command.ExecuteNonQuery() == 1;
+            cancellationToken.ThrowIfCancellationRequested();
+            transaction.Commit();
+            return inserted;
+        }
+        catch { transaction.Rollback(); throw; }
+    }, cancellationToken);
+
+    internal Task<string?> GetConversationJsonAsync(string conversationId,
+        CancellationToken cancellationToken) => Task.Run(() =>
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        using var connection = database.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT value FROM workspace_values WHERE key=$key;";
+        command.Parameters.AddWithValue("$key", ConversationKeyPrefix + conversationId);
+        return command.ExecuteScalar() as string;
+    }, cancellationToken);
+
+    internal Task<ConversationDeleteStoreStatus> DeleteConversationAsync(WorkspaceConversation snapshot,
+        WorkspaceId workspaceId, CancellationToken cancellationToken, Action? beforeCommit = null,
+        Action? afterCommit = null) => Task.Run(() =>
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+        if (!string.Equals(snapshot.WorkspaceId, workspaceId.Value, StringComparison.Ordinal) ||
+            !WorkspaceConversation.TryParseStorageJson(snapshot.ToStorageJson(), out _))
+            return ConversationDeleteStoreStatus.Conflict;
+        cancellationToken.ThrowIfCancellationRequested();
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        try
+        {
+            using var read = connection.CreateCommand();
+            read.Transaction = transaction;
+            read.CommandText = "SELECT value FROM workspace_values WHERE key=$key;";
+            read.Parameters.AddWithValue("$key", ConversationKeyPrefix + snapshot.Id);
+            var current = read.ExecuteScalar() as string;
+            if (current is null) return ConversationDeleteStoreStatus.NotFound;
+            var expected = snapshot.ToStorageJson();
+            if (!string.Equals(current, expected, StringComparison.Ordinal))
+                return ConversationDeleteStoreStatus.Conflict;
+            cancellationToken.ThrowIfCancellationRequested();
+            using var delete = connection.CreateCommand();
+            delete.Transaction = transaction;
+            delete.CommandText = "DELETE FROM workspace_values WHERE key=$key AND value=$value;";
+            delete.Parameters.AddWithValue("$key", ConversationKeyPrefix + snapshot.Id);
+            delete.Parameters.AddWithValue("$value", expected);
+            if (delete.ExecuteNonQuery() != 1) return ConversationDeleteStoreStatus.Conflict;
+            beforeCommit?.Invoke();
+            cancellationToken.ThrowIfCancellationRequested();
+            transaction.Commit();
+            afterCommit?.Invoke();
+            return ConversationDeleteStoreStatus.Deleted;
         }
         catch { transaction.Rollback(); throw; }
     }, cancellationToken);
