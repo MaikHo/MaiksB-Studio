@@ -233,6 +233,8 @@ public sealed class WorkspaceExplorerTests
         Task? blockedDrain = null;
         Task? retryDrain = null;
         var cleanupComplete = true;
+        Exception? primaryFailure = null;
+        var cleanupFailures = new List<Exception>();
         try
         {
             var store = await WorkspaceStore.OpenAsync(data, WorkspaceId.Create());
@@ -263,21 +265,25 @@ public sealed class WorkspaceExplorerTests
 
             lockHolder.ReleaseSynchronousDispose.TrySetResult();
             await Assert.ThrowsAsync<IOException>(() => failedDrain);
+            failedDrain = null; // The injected drain failure was observed and asserted above.
             await blockedDrain;
 
             retryDrain = owner.StopAndDrainSourceAsync(sourceIdA).AsTask();
-            await retryDrain;
+            await retryDrain.WaitAsync(TimeSpan.FromSeconds(5));
             Assert.Equal(2, failing.DisposeAsyncCalls);
-            await owner.DisposeAsync();
+            await owner.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
         }
+        catch (Exception error) { primaryFailure = error; throw; }
         finally
         {
             failing?.FailNextAsyncDispose.TrySetResult();
             lockHolder?.ReleaseSynchronousDispose.TrySetResult();
-            if (failedDrain is not null) cleanupComplete &= await FinishCleanupWithinAsync(failedDrain);
-            if (blockedDrain is not null) cleanupComplete &= await FinishCleanupWithinAsync(blockedDrain);
-            if (retryDrain is not null) cleanupComplete &= await FinishCleanupWithinAsync(retryDrain);
-            if (owner is not null) cleanupComplete &= await FinishCleanupWithinAsync(owner.DisposeAsync().AsTask());
+            if (failedDrain is not null) cleanupComplete &= await FinishCleanupWithinAsync(failedDrain, cleanupFailures);
+            if (blockedDrain is not null) cleanupComplete &= await FinishCleanupWithinAsync(blockedDrain, cleanupFailures);
+            if (retryDrain is not null) cleanupComplete &= await FinishCleanupWithinAsync(retryDrain, cleanupFailures);
+            if (owner is not null) cleanupComplete &= await FinishCleanupWithinAsync(owner.DisposeAsync().AsTask(), cleanupFailures);
+            if (cleanupFailures.Count > 0 && primaryFailure is null)
+                throw new AggregateException("Bounded cleanup failed in the failed-drain test.", cleanupFailures);
             if (cleanupComplete)
             {
                 TryDeleteTestDirectory(data); TryDeleteTestDirectory(sourceA); TryDeleteTestDirectory(sourceB);
@@ -294,6 +300,8 @@ public sealed class WorkspaceExplorerTests
         ControlledDrainReconciler? firstReconciler = null;
         Task? stop = null;
         var cleanupComplete = true;
+        Exception? primaryFailure = null;
+        var cleanupFailures = new List<Exception>();
         try
         {
             var store = await WorkspaceStore.OpenAsync(data, WorkspaceId.Create());
@@ -322,13 +330,16 @@ public sealed class WorkspaceExplorerTests
             await stop.WaitAsync(TimeSpan.FromSeconds(5));
             await secondActivation.Task.WaitAsync(TimeSpan.FromSeconds(5));
             Assert.Same(created[1], owner.GetReconciler(sourceId));
-            await owner.DisposeAsync();
+            await owner.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
         }
+        catch (Exception error) { primaryFailure = error; throw; }
         finally
         {
             firstReconciler?.ReleaseAsyncDispose.TrySetResult();
-            if (stop is not null) cleanupComplete &= await FinishCleanupWithinAsync(stop);
-            if (owner is not null) cleanupComplete &= await FinishCleanupWithinAsync(owner.DisposeAsync().AsTask());
+            if (stop is not null) cleanupComplete &= await FinishCleanupWithinAsync(stop, cleanupFailures);
+            if (owner is not null) cleanupComplete &= await FinishCleanupWithinAsync(owner.DisposeAsync().AsTask(), cleanupFailures);
+            if (cleanupFailures.Count > 0 && primaryFailure is null)
+                throw new AggregateException("Bounded cleanup failed in the reactivation test.", cleanupFailures);
             if (cleanupComplete)
             {
                 TryDeleteTestDirectory(data); TryDeleteTestDirectory(sourceRoot);
@@ -663,15 +674,16 @@ public sealed class WorkspaceExplorerTests
         return result;
     }
 
-    private static async Task<bool> FinishCleanupWithinAsync(Task task)
+    private static async Task<bool> FinishCleanupWithinAsync(Task task, ICollection<Exception> cleanupFailures)
     {
         try
         {
             await task.WaitAsync(TimeSpan.FromSeconds(5));
             return true;
         }
-        catch
+        catch (Exception error)
         {
+            cleanupFailures.Add(error);
             // Faulted tasks are finished too; only a timeout leaves cleanup unsafe to continue.
             return task.IsCompleted;
         }
