@@ -1,3 +1,6 @@
+using MaiksB.Studio.Core.Research;
+using MaiksB.Studio.Core.Workspaces;
+using MaiksB.Studio.Localization;
 using ReactiveUI;
 using System.Reactive;
 
@@ -22,6 +25,16 @@ public sealed class DesktopShellViewModel : ReactiveObject
         Bookmarks = bookmarks;
         LocalProviders = localProviders;
         Notes = notes;
+        ToggleResearchCommand = ReactiveCommand.Create(() =>
+        {
+            if (Research is not null) Research = null;
+            else if (CurrentResearch is { } capability)
+            {
+                IsNotesPanelOpen = false;
+                IsLocalProviderPanelOpen = false;
+                Research = new ResearchExperimentsViewModel(capability.Id, capability.Store, Workspace.Language);
+            }
+        }, this.WhenAnyValue(shell => shell.HasResearch));
         ToggleLocalProviderPanelCommand = ReactiveCommand.Create(() =>
         {
             IsLocalProviderPanelOpen = !IsLocalProviderPanelOpen;
@@ -30,6 +43,56 @@ public sealed class DesktopShellViewModel : ReactiveObject
         {
             IsNotesPanelOpen = !IsNotesPanelOpen;
         });
+    }
+
+    private ResearchExperimentsViewModel? _research;
+
+    /// <summary>Active experiment editor for this workspace only.</summary>
+    public ResearchExperimentsViewModel? Research
+    {
+        get => _research;
+        internal set
+        {
+            if (ReferenceEquals(_research, value)) return;
+            this.RaiseAndSetIfChanged(ref _research, value);
+            this.RaisePropertyChanged(nameof(IsResearchOpen));
+        }
+    }
+
+    /// <summary>Localized entry in the window footer.</summary>
+    public string ResearchLabel => ResearchExperimentsCopy.For(Workspace.Language).Heading;
+
+    /// <summary>Only sessions with a matching research capability can open the editor.</summary>
+    public bool HasResearch => CurrentResearch is not null;
+
+    /// <summary>Whether the research panel replaces the document area.</summary>
+    public bool IsResearchOpen => Research is not null;
+
+    private (WorkspaceId Id, IWorkspaceResearchExperimentStore Store)? CurrentResearch
+    {
+        get
+        {
+            var session = Presentation.CaptureOwner().Session;
+            return session is IWorkspaceResearchExperimentStore store &&
+                WorkspaceId.TryParse(session.Id, out var id) &&
+                string.Equals(id.Value, store.WorkspaceId, StringComparison.Ordinal)
+                ? (id, store) : null;
+        }
+    }
+
+    /// <summary>Opens or detaches the workspace editor.</summary>
+    public ReactiveCommand<Unit, Unit> ToggleResearchCommand { get; }
+
+    internal void ApplyResearchWorkspace()
+    {
+        Research = null;
+        this.RaisePropertyChanged(nameof(HasResearch));
+    }
+
+    internal void ApplyResearchLanguage(UiLanguage language)
+    {
+        this.RaisePropertyChanged(nameof(ResearchLabel));
+        if (Research is not null) Research.Language = language;
     }
 
     /// <summary>Workspace module composed into the shell.</summary>

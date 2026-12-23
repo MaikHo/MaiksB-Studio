@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using System.Reactive;
 using System.Reactive.Linq;
 using System.Reactive.Threading.Tasks;
@@ -23,6 +24,89 @@ namespace MaiksB.Studio.Tests;
 [Collection("Avalonia headless")]
 public sealed class ResearchExperimentsPanelHeadlessTests
 {
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task DesktopEntryBindsOnlyTheCurrentWorkspaceAndDropsDraftsOnAdoption()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var root = Directory.CreateTempSubdirectory();
+        using var services = DesktopServices.CreateProvider();
+        var window = services.GetRequiredService<MainWindow>();
+        var shell = window.ViewModel!;
+        var a = root.CreateSubdirectory("a").FullName;
+        var b = root.CreateSubdirectory("b").FullName;
+        var toggle = window.FindControl<Button>("ResearchToggle")!;
+        var host = window.FindControl<ContentControl>("ResearchHost")!;
+        try
+        {
+            window.Width = window.MinWidth;
+            window.Height = window.MinHeight;
+            window.Show();
+            Assert.False(toggle.IsVisible);
+            await shell.Workspace.OpenWorkspaceAsync(a);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("Forschungsexperimente", toggle.Content);
+            Assert.True(toggle.Focus(NavigationMethod.Tab));
+            Assert.True(toggle.TranslatePoint(new Point(toggle.Bounds.Width, 0), window)!.Value.X <= window.MinWidth);
+            window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "\r");
+            window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "\r");
+            await WaitForAsync(() => shell.Research?.CanCreate == true);
+            var view = Assert.IsType<ResearchExperimentsView>(host.Content);
+            var editor = Assert.IsType<ResearchExperimentsViewModel>(view.DataContext);
+            Click(window, window.FindControl<Button>("LanguageButton")!);
+            Assert.Equal("Research experiments", Avalonia.Automation.AutomationProperties.GetName(toggle));
+            Assert.Equal(toggle.Content, editor.Copy.Heading);
+
+            EnterValidDraft(editor);
+            view.FindControl<TextBox>("ResearchExperimentQuestionInput")!.Text = "Only A";
+            var created = WaitForCommandFinish(editor.CreateCommand);
+            Click(window, view.FindControl<Button>("ResearchExperimentCreateButton")!);
+            await created;
+            var list = view.FindControl<ListBox>("ResearchExperimentsList")!;
+            Click(window, await FindListItemAsync(window, list, 0));
+            view.FindControl<TextBox>("ResearchExperimentQuestionDraft")!.Text = "Saved A";
+            await WaitForAsync(() => editor.CanSaveQuestion);
+            var saved = WaitForCommandFinish(editor.SaveQuestionCommand);
+            Click(window, view.FindControl<Button>("ResearchExperimentSaveQuestionButton")!);
+            await saved;
+            Click(window, view.FindControl<Button>("ResearchExperimentPrepareExportButton")!);
+            await WaitForAsync(() => editor.ExportText.Contains("Saved A", StringComparison.Ordinal));
+            editor.NewQuestion = "Draft A";
+            editor.QuestionDraft = "Edit A";
+
+            await shell.Workspace.OpenWorkspaceAsync(b);
+            Assert.Null(host.Content);
+            Assert.False(editor.IsActive);
+            Assert.Empty(editor.ExportText);
+            Click(window, toggle);
+            await WaitForAsync(() => shell.Research?.CanCreate == true);
+            var other = shell.Research!;
+            Assert.Empty(other.Experiments);
+            Assert.Empty(other.NewQuestion);
+            Assert.Empty(other.QuestionDraft);
+            Assert.Empty(other.ExportText);
+            other.NewQuestion = "Draft B";
+
+            await shell.Workspace.OpenWorkspaceAsync(a);
+            Assert.False(other.IsActive);
+            Assert.Null(host.Content);
+            Click(window, toggle);
+            await WaitForAsync(() => shell.Research?.CanCreate == true);
+            var reopened = shell.Research!;
+            Assert.Equal("Saved A", Assert.Single(reopened.Experiments).Question);
+            Assert.Empty(reopened.NewQuestion);
+            Assert.Empty(reopened.ExportText);
+            Click(window, toggle);
+            Assert.Null(host.Content);
+        }
+        finally
+        {
+            window.Close();
+            if (shell.Presentation.CaptureOwner().Resources is { } resources) await resources.DisposeAsync();
+            root.Delete(recursive: true);
+        }
+    }
+
     [AvaloniaFact]
     [Trait("Suite", "Headless")]
     public async Task BoundKindFilterSeparatesKindsAndClearsHiddenSelectionAcrossRefreshAndLocaleChanges()
