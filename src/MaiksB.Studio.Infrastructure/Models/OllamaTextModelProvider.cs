@@ -115,10 +115,19 @@ public sealed class OllamaTextModelProvider : ITextModelProvider, IDisposable
                     throw new TextModelProviderException(TextModelProviderErrorKind.ResponseLimitExceeded);
                 if (text.Length > 0) yield return new TextModelTextDelta(text);
             }
-            if (done && root.TryGetProperty("done_reason", out var doneReason) &&
-                doneReason.ValueKind == JsonValueKind.String &&
-                string.Equals(doneReason.GetString(), "length", StringComparison.Ordinal))
+            if (done && TryGetDoneReason(root, out var doneReason) &&
+                string.Equals(doneReason, "length", StringComparison.Ordinal))
+            {
+                try
+                {
+                    operation.Token.ThrowIfCancellationRequested();
+                }
+                catch (OperationCanceledException) when (operation.TimedOut)
+                {
+                    throw new TextModelProviderException(TextModelProviderErrorKind.TimedOut);
+                }
                 throw new TextModelProviderException(TextModelProviderErrorKind.ResponseLimitExceeded);
+            }
             sawDone = done;
         }
 
@@ -184,6 +193,21 @@ public sealed class OllamaTextModelProvider : ITextModelProvider, IDisposable
     {
         try { return JsonDocument.Parse(bytes); }
         catch (JsonException) { throw InvalidResponse(); }
+    }
+
+    private static bool TryGetDoneReason(JsonElement root, out string? doneReason)
+    {
+        doneReason = null;
+        if (!root.TryGetProperty("done_reason", out var value) || value.ValueKind != JsonValueKind.String) return false;
+        try
+        {
+            doneReason = value.GetString();
+            return true;
+        }
+        catch (InvalidOperationException)
+        {
+            throw InvalidResponse();
+        }
     }
 
     private static void ValidateRequest(string modelId, string prompt)
