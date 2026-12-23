@@ -10,7 +10,7 @@ public sealed partial class LocalChatPanelViewModel
     private readonly ConversationOperations _conversations = new();
     private WorkspaceId _workspace;
     private IWorkspaceConversationStore? _store;
-    private CancellationTokenSource? _storage;
+    private volatile CancellationTokenSource? _storage;
     private WorkspaceConversation? _opened;
     private string _id = string.Empty;
     private string? _storageKey;
@@ -62,7 +62,13 @@ public sealed partial class LocalChatPanelViewModel
     /// <summary>Localized ID field.</summary>
     public string IdLabel => Text("Id");
     /// <summary>Safe operation result.</summary>
-    public string StorageStatus => _storageKey is null ? string.Empty : Text(_storageKey);
+    public string StorageStatus => _storageKey switch
+    {
+        null => string.Empty,
+        "Saving" when _storage is null => Text("SaveError"),
+        "Opening" when _storage is null => Text("OpenError"),
+        _ => Text(_storageKey)
+    };
     /// <summary>Whether a validated snapshot is displayed.</summary>
     public bool HasTranscript => _opened is not null;
     /// <summary>Read-only plain text, separate from the provider prompt.</summary>
@@ -88,8 +94,8 @@ public sealed partial class LocalChatPanelViewModel
         _opened = null;
         _storageKey = null;
         try { _storage?.Cancel(); }
-        catch (AggregateException) { // Cancellation callbacks cannot restore an invalidated selection.
-        }
+        catch (ObjectDisposedException) { /* A failed dispatcher handoff released the owner concurrently. */ }
+        catch (AggregateException) { /* Cancellation callbacks cannot restore an invalidated selection. */ }
         NotifyStorage();
     }
 
@@ -118,13 +124,13 @@ public sealed partial class LocalChatPanelViewModel
         _storage = owner;
         bool Current() => !owner.IsCancellationRequested && IsEnabled && !IsBusy && HasConversationWorkspace &&
             workspace == _workspace && ReferenceEquals(store, _store) && id == _id;
-        _opened = null;
-        _storageKey = save ? "Saving" : "Opening";
-        NotifyStorage();
         WorkspaceConversation? snapshot = null;
         var status = ConversationOperationStatus.Invalid;
         try
         {
+            _opened = null;
+            _storageKey = save ? "Saving" : "Opening";
+            NotifyStorage();
             if (!Current()) return;
             if (save)
             {
@@ -141,8 +147,9 @@ public sealed partial class LocalChatPanelViewModel
         catch (Exception) { /* Do not expose storage details or assume a failed commit. */ }
         finally
         {
-            await _dispatcher.InvokeAsync(() =>
+            void Publish()
             {
+                if (!ReferenceEquals(_storage, owner)) return;
                 var current = Current();
                 _storage = null;
                 if (!current) _storageKey = null;
@@ -163,7 +170,23 @@ public sealed partial class LocalChatPanelViewModel
                 else _storageKey = save ? "SaveError" :
                     status == ConversationOperationStatus.NotFound ? "Missing" : "OpenError";
                 NotifyStorage();
-            });
+            }
+
+            try { await _dispatcher.InvokeAsync(Publish); }
+            catch (Exception)
+            {
+                // A lost handoff must never leave a disposed owner installed. Only refresh
+                // live state on retry, never replay a snapshot or infer a failed commit.
+                if (ReferenceEquals(Interlocked.CompareExchange(ref _storage, null, owner), owner))
+                {
+                    if (_dispatcher.CheckAccess()) NotifyStorage();
+                    else
+                    {
+                        try { _dispatcher.Post(NotifyStorage); }
+                        catch (Exception) { /* Reactivation also refreshes the storage bindings. */ }
+                    }
+                }
+            }
         }
     }
 }

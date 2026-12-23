@@ -127,4 +127,133 @@ public sealed partial class LocalChatPanelHeadlessTests
         public Task<ConversationDeleteStoreStatus> DeleteConversationAsync(WorkspaceConversation snapshot,
             CancellationToken cancellationToken) => throw new NotSupportedException();
     }
+
+    [AvaloniaFact, Trait("Suite", "Headless")]
+    public async Task WorkspaceSwitchDropsUndoEvenWhenSaveHasAlreadyCommitted()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var root = Directory.CreateTempSubdirectory();
+        var provider = new FakeProvider();
+        var catalog = new TextModelProviderCatalog([provider]);
+        using var vm = new LocalChatPanelViewModel(new StreamTextModelRequest(catalog), catalog, new AvaloniaUiDispatcher());
+        var view = new LocalChatPanelView { DataContext = vm };
+        var control = new TextBox();
+        var window = new Window { Content = new StackPanel { Children = { control, view } }, Width = 640, Height = 850 };
+        void Undo(TextBox field)
+        {
+            Assert.True(field.Focus());
+            var modifier = OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control;
+            window.KeyPress(Key.Z, modifier, PhysicalKey.Z, "z");
+            window.KeyRelease(Key.Z, modifier, PhysicalKey.Z, "z");
+            Dispatcher.UIThread.RunJobs();
+        }
+        try
+        {
+            var a = WorkspaceId.Create();
+            var b = WorkspaceId.Create();
+            var first = await WorkspaceStore.OpenAsync(root.CreateSubdirectory("a").FullName, a);
+            var second = await WorkspaceStore.OpenAsync(root.CreateSubdirectory("b").FullName, b);
+            var held = new HeldCommit(first.Conversations);
+            vm.BindConversationWorkspace(a, held);
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            const string question = "Synthetic question";
+            control.Text = question;
+            control.Text = string.Empty;
+            Undo(control);
+            Assert.Equal(question, control.Text);
+
+            vm.SelectedProvider = vm.Providers.Single();
+            await vm.LoadModelsCommand.Execute().ToTask();
+            vm.SelectedModel = vm.Models.Single();
+            var prompt = view.FindControl<TextBox>("ChatPromptInput")!;
+            var id = view.FindControl<TextBox>("ChatConversationId")!;
+            Assert.True(prompt.Focus());
+            window.KeyTextInput(question);
+            Assert.Equal(question, vm.Prompt);
+            await vm.SendCommand.Execute().ToTask();
+            Assert.True(id.Focus());
+            var priorId = Guid.NewGuid().ToString("N");
+            window.KeyTextInput(priorId);
+            Assert.Equal(priorId, vm.ConversationId);
+            var save = vm.SaveConversationCommand.Execute().ToTask();
+            try
+            {
+                await held.Committed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                vm.BindConversationWorkspace(b, second.Conversations);
+            }
+            finally { held.Release.TrySetResult(); }
+            await save.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Empty(vm.Prompt);
+            Assert.Empty(vm.ConversationId);
+            Undo(prompt);
+            Undo(id);
+            Assert.Equal((string.Empty, string.Empty, string.Empty, string.Empty),
+                (prompt.Text, vm.Prompt, id.Text, vm.ConversationId));
+            Assert.Empty(vm.StorageStatus);
+            Assert.Equal(1, provider.StreamCalls);
+            var key = await held.Committed.Task;
+            Assert.NotNull(await first.Conversations.GetConversationJsonAsync(key));
+            Assert.Null(await second.Conversations.GetConversationJsonAsync(key));
+        }
+        finally
+        {
+            window.Close();
+            root.Delete(true);
+        }
+    }
+
+    private sealed class HeldCommit(IWorkspaceConversationStore store) : IWorkspaceConversationStore
+    {
+        public string WorkspaceId => store.WorkspaceId;
+        public TaskCompletionSource<string> Committed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public async Task<bool> SaveConversationAsync(WorkspaceConversation conversation, CancellationToken cancellationToken)
+        {
+            var saved = await store.SaveConversationAsync(conversation, cancellationToken);
+            if (saved) Committed.TrySetResult(conversation.Id);
+            await Release.Task;
+            return saved;
+        }
+        public Task<string?> GetConversationJsonAsync(string conversationId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+        public Task<ConversationDeleteStoreStatus> DeleteConversationAsync(WorkspaceConversation snapshot,
+            CancellationToken cancellationToken) => throw new NotSupportedException();
+    }
+
+    [AvaloniaFact, Trait("Suite", "Headless")]
+    public async Task StorageDispatchFailureReleasesReadAndAllowsReactivation()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var root = Directory.CreateTempSubdirectory();
+        var catalog = new TextModelProviderCatalog([new FakeProvider()]);
+        var dispatcher = new RecoverableDispatcher();
+        using var vm = new LocalChatPanelViewModel(new StreamTextModelRequest(catalog), catalog, dispatcher, UiLanguage.English);
+        using var errors = vm.OpenConversationCommand.ThrownExceptions.Subscribe(_ => { });
+        try
+        {
+            var workspace = WorkspaceId.Create();
+            var session = await WorkspaceStore.OpenAsync(root.FullName, workspace);
+            var saved = await new ConversationOperations().SaveAsync(workspace, session.Conversations,
+                [new(ConversationSpeaker.User, "question"), new(ConversationSpeaker.Assistant, "answer")]);
+            vm.BindConversationWorkspace(workspace, session.Conversations);
+            vm.ConversationId = saved.Conversation!.Id;
+            dispatcher.FailNextInvoke();
+            var failure = await Record.ExceptionAsync(() => vm.OpenConversationCommand.Execute().ToTask());
+            Assert.Equal(1, dispatcher.FailedInvokeCount);
+            vm.IsEnabled = false;
+            vm.IsEnabled = true;
+            Assert.Null(failure);
+            Assert.Empty(vm.Transcript);
+            Assert.True(vm.CanOpenConversation);
+            await vm.OpenConversationCommand.Execute().ToTask();
+            Assert.Contains("answer", vm.Transcript);
+            dispatcher.FailNextInvoke();
+            await vm.OpenConversationCommand.Execute().ToTask();
+            Assert.True(vm.CanOpenConversation);
+            Assert.Equal("Could not open conversation.", vm.StorageStatus);
+            Assert.Empty(vm.Transcript);
+        }
+        finally { root.Delete(true); }
+    }
 }
