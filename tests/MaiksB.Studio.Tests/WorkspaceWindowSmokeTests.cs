@@ -574,27 +574,40 @@ public sealed class WorkspaceWindowSmokeTests
     {
         SetupHeadless();
         var modules = WorkspaceViewModelFixture.Create();
-        var window = new MainWindow(modules.Workspace, modules.Search, modules.Document, modules.SourceManager);
+        var picker = new ControlledFolderPicker(null);
+        var window = new MainWindow(modules.Workspace, modules.Search, modules.Document, modules.SourceManager, picker);
         window.Width = 560;
         window.Height = 400;
         try
         {
-            window.Show();
-            LayoutWindow(window);
-
             var sourceView = window.FindControl<SourceManagerView>("SourceManagerView")!;
+            // Preserve the measured 560×400-DIP minimum-window allocation for this pane.
+            sourceView.Width = 190;
+            sourceView.Height = 116;
             var sourceList = FindSourceControl<ListBox>(window, "SourceListBox");
             var notice = FindSourceControl<TextBlock>(window, "SourceTrustNotice");
             var importButton = FindSourceControl<Button>(window, "ImportButton");
             var sourceManagerScrollViewer = FindSourceControl<ScrollViewer>(window, "SourceManagerScrollViewer");
             var reindexButton = FindSourceControl<Button>(window, "ReindexButton");
             var revokeButton = FindSourceControl<Button>(window, "RevokeButton");
+            // The headless window stub omits Fluent's ScrollViewer template; keep Avalonia's real presenter so this test measures actual viewport scrolling.
+            sourceManagerScrollViewer.Template = new FuncControlTemplate<ScrollViewer>((scrollViewer, _) => new ScrollContentPresenter
+            {
+                Name = "PART_ContentPresenter",
+                Content = scrollViewer.Content,
+                CanVerticallyScroll = true,
+                CanHorizontallyScroll = false
+            });
+            window.Show();
+            LayoutWindow(window);
             sourceManagerScrollViewer.ApplyTemplate();
             sourceList.ItemsSource = Enumerable.Range(1, 24)
                 .Select(index => new SyntheticSourceRow($"/synthetic/long-source-{index:00}"))
                 .ToArray();
             LayoutWindow(window);
 
+            Assert.Equal(190, sourceView.Bounds.Width);
+            Assert.Equal(116, sourceView.Bounds.Height);
             Assert.Equal(24, sourceList.ItemCount);
             Assert.True(sourceList.Bounds.Height > 0,
                 $"window={window.Bounds}, client={window.ClientSize}, source={sourceView.Bounds}, list={sourceList.Bounds}, visible={sourceList.IsVisible}.");
@@ -605,9 +618,9 @@ public sealed class WorkspaceWindowSmokeTests
             Assert.True(notice.Bounds.Width > 0);
             Assert.True(notice.Bounds.Height > 0);
             Assert.True(sourceView.Content is Grid { ClipToBounds: true } sourceGrid &&
-                Grid.GetRow(sourceManagerScrollViewer) == 0 && Grid.GetRow(notice) == 1 && Grid.GetRow(importButton) == 2 &&
+                Grid.GetRow(sourceManagerScrollViewer) == 0 && Grid.GetRow(notice) == 0 && Grid.GetRow(importButton) == 0 &&
                 sourceManagerScrollViewer.Content is StackPanel sourceContent &&
-                sourceContent.Children.Contains(sourceList) && sourceContent.Children.Contains(FindSourceControl<Button>(window, "CancelImportButton")) &&
+                sourceContent.Children.Contains(notice) && sourceContent.Children.Contains(importButton) && sourceContent.Children.Contains(sourceList) && sourceContent.Children.Contains(FindSourceControl<Button>(window, "CancelImportButton")) &&
                 sourceContent.Children.Contains(FindSourceControl<Button>(window, "RetryRevocationCleanupButton")) &&
                 sourceContent.Children.Contains(FindSourceControl<TextBlock>(window, "SourceStatus")) &&
                 sourceContent.Children.Contains(FindSourceControl<TextBlock>(window, "OperationErrorMessage")) &&
@@ -616,15 +629,21 @@ public sealed class WorkspaceWindowSmokeTests
             Assert.Equal("Nur selbst kontrollierte Ordner. Parallele Schreibzugriffe Unvertrauenswürdiger werden weder erkannt noch verhindert.", notice.Text);
             Assert.Equal(ScrollBarVisibility.Auto, sourceManagerScrollViewer.VerticalScrollBarVisibility);
             Assert.Equal(0, sourceManagerScrollViewer.Offset.Y);
-            Assert.True(sourceManagerScrollViewer.Bounds.Height >= reindexButton.Bounds.Height &&
-                sourceManagerScrollViewer.Bounds.Height >= sourceList.Bounds.Height,
+            Assert.True(sourceManagerScrollViewer.Bounds.Height > 0 &&
+                sourceManagerScrollViewer.Bounds.Height <= sourceView.Bounds.Height,
                 $"window={window.Bounds}, source={sourceView.Bounds}, scroller={sourceManagerScrollViewer.Bounds}, grid={((Grid)sourceView.Content).Bounds}, notice={notice.Bounds}, import={importButton.Bounds}, reindex={reindexButton.Bounds}, list={sourceList.Bounds}.");
-            AssertControlWithinContainer(notice, (Grid)sourceView.Content);
-            AssertControlWithinContainer(importButton, (Grid)sourceView.Content);
+            Assert.True(sourceManagerScrollViewer.Extent.Height > sourceManagerScrollViewer.Viewport.Height,
+                $"Expected the source content to require scrolling; source={sourceView.Bounds}, viewport={sourceManagerScrollViewer.Viewport}, extent={sourceManagerScrollViewer.Extent}.");
             AssertControlWithinClient(notice, window);
             AssertControlWithinClient(importButton, window);
 
+            BringIntoViewport(notice, window, sourceManagerScrollViewer);
+            BringIntoViewport(importButton, window, sourceManagerScrollViewer);
+            PressEnterOnButton(window, importButton);
+            Assert.Equal(1, picker.CallCount);
             BringIntoViewport(sourceList, window, sourceManagerScrollViewer);
+            Assert.True(sourceManagerScrollViewer.Offset.Y > 0,
+                $"Expected the source pane to scroll to the list; viewport={sourceManagerScrollViewer.Viewport}, extent={sourceManagerScrollViewer.Extent}, offset={sourceManagerScrollViewer.Offset}.");
             Assert.Equal(24, sourceList.ItemCount);
 
             BringIntoViewport(reindexButton, window, sourceManagerScrollViewer);
@@ -634,10 +653,10 @@ public sealed class WorkspaceWindowSmokeTests
             LayoutWindow(window);
             Assert.True(notice.IsVisible);
             Assert.Equal("Only folders you control. Untrusted concurrent writes are not detected or prevented.", notice.Text);
-            AssertControlWithinContainer(notice, (Grid)sourceView.Content);
-            AssertControlWithinContainer(importButton, (Grid)sourceView.Content);
             AssertControlWithinClient(notice, window);
             AssertControlWithinClient(importButton, window);
+            BringIntoViewport(notice, window, sourceManagerScrollViewer);
+            BringIntoViewport(importButton, window, sourceManagerScrollViewer);
             BringIntoViewport(sourceList, window, sourceManagerScrollViewer);
             BringIntoViewport(reindexButton, window, sourceManagerScrollViewer);
             BringIntoViewport(revokeButton, window, sourceManagerScrollViewer);
@@ -646,10 +665,10 @@ public sealed class WorkspaceWindowSmokeTests
             LayoutWindow(window);
             Assert.True(notice.IsVisible);
             Assert.Equal("Nur selbst kontrollierte Ordner. Parallele Schreibzugriffe Unvertrauenswürdiger werden weder erkannt noch verhindert.", notice.Text);
-            AssertControlWithinContainer(notice, (Grid)sourceView.Content);
-            AssertControlWithinContainer(importButton, (Grid)sourceView.Content);
             AssertControlWithinClient(notice, window);
             AssertControlWithinClient(importButton, window);
+            BringIntoViewport(notice, window, sourceManagerScrollViewer);
+            BringIntoViewport(importButton, window, sourceManagerScrollViewer);
             BringIntoViewport(sourceList, window, sourceManagerScrollViewer);
             BringIntoViewport(reindexButton, window, sourceManagerScrollViewer);
             BringIntoViewport(revokeButton, window, sourceManagerScrollViewer);
@@ -924,15 +943,6 @@ public sealed class WorkspaceWindowSmokeTests
         Assert.True(topLeft.Value.Y >= 0);
         Assert.True(topLeft.Value.Y + control.Bounds.Height <= scrollViewer.Bounds.Height,
             $"{control.Name} bottom={topLeft.Value.Y + control.Bounds.Height}, viewportHeight={scrollViewer.Bounds.Height}, offset={scrollViewer.Offset.Y}, bounds={control.Bounds}.");
-    }
-
-    private static void AssertControlWithinContainer(Control control, Control container)
-    {
-        var topLeft = control.TranslatePoint(new Point(0, 0), container);
-        Assert.True(topLeft.HasValue);
-        Assert.True(topLeft.Value.Y >= 0);
-        Assert.True(topLeft.Value.Y + control.Bounds.Height <= container.Bounds.Height,
-            $"{control.Name} bottom={topLeft.Value.Y + control.Bounds.Height}, clipHeight={container.Bounds.Height}, bounds={control.Bounds}.");
     }
 
     private static void AssertControlWithinContainerBounds(Control control, Control container)
