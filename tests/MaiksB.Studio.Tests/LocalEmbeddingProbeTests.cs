@@ -22,9 +22,9 @@ public sealed class LocalEmbeddingProbeTests
             requests.Add((request.Method.Method, request.RequestUri!.AbsolutePath, body));
             return request.RequestUri.AbsolutePath switch
             {
-                "/api/tags" => Json("""{"models":[{"model":"embeddinggemma:latest","name":"embeddinggemma:latest"}]}"""),
-                "/api/show" => Json("""{"capabilities":["embedding"]}"""),
-                "/api/embed" => Json("""{"model":"embeddinggemma:latest","embeddings":[[0.25,-0.5,1],[2,3,4]]}"""),
+                "/api/tags" => Json("""{"extension":1,"extension":2,"models":[{"model":"embeddinggemma:latest","name":"embeddinggemma:latest","extension":true,"extension":false}]}"""),
+                "/api/show" => Json("""{"capabilities":["embedding"],"extension":1,"extension":2}"""),
+                "/api/embed" => Json("""{"model":"embeddinggemma:latest","embeddings":[[0.25,-0.5,1],[2,3,4]],"extension":1,"extension":2}"""),
                 _ => throw new InvalidOperationException("Unexpected in-process request.")
             };
         }));
@@ -48,6 +48,61 @@ public sealed class LocalEmbeddingProbeTests
         Assert.Equal(3, embedBody.RootElement.GetProperty("dimensions").GetInt32());
         Assert.Equal(new[] { "synthetic alpha", "synthetic beta" },
             embedBody.RootElement.GetProperty("input").EnumerateArray().Select(input => input.GetString()));
+    }
+
+    [Theory]
+    [InlineData("tags-models", 0)]
+    [InlineData("tags-model", 0)]
+    [InlineData("tags-name", 0)]
+    [InlineData("tags-remote", 0)]
+    [InlineData("show-capabilities", 0)]
+    [InlineData("show-remote", 0)]
+    [InlineData("embed-model", 1)]
+    [InlineData("embed-embeddings", 1)]
+    public async Task AdapterRejectsDuplicateKnownResponseProperties(string scenario, int expectedEmbedCalls)
+    {
+        var embedCalls = 0;
+        using var adapter = new OllamaEmbeddingAdapter(Profile, new DelegateHandler((request, _) =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (path == "/api/tags")
+            {
+                var body = scenario switch
+                {
+                    "tags-models" => """{"models":[],"models":[{"model":"embeddinggemma:latest","name":"embeddinggemma:latest"}]}""",
+                    "tags-model" => """{"models":[{"model":"other","model":"embeddinggemma:latest","name":"embeddinggemma:latest"}]}""",
+                    "tags-name" => """{"models":[{"model":"embeddinggemma:latest","name":"other","name":"embeddinggemma:latest"}]}""",
+                    "tags-remote" => """{"models":[{"model":"embeddinggemma:latest","name":"embeddinggemma:latest","remote_model":null,"remote_model":null}]}""",
+                    _ => """{"models":[{"model":"embeddinggemma:latest","name":"embeddinggemma:latest"}]}"""
+                };
+                return Task.FromResult(Json(body));
+            }
+            if (path == "/api/show")
+            {
+                var body = scenario switch
+                {
+                    "show-capabilities" => """{"capabilities":["completion"],"capabilities":["embedding"]}""",
+                    "show-remote" => """{"capabilities":["embedding"],"remote_host":"first","remote_host":"second"}""",
+                    _ => """{"capabilities":["embedding"]}"""
+                };
+                return Task.FromResult(Json(body));
+            }
+
+            embedCalls++;
+            var embedBody = scenario switch
+            {
+                "embed-model" => """{"model":"other","model":"embeddinggemma:latest","embeddings":[[1,2,3]]}""",
+                "embed-embeddings" => """{"model":"embeddinggemma:latest","embeddings":[],"embeddings":[[1,2,3]]}""",
+                _ => """{"model":"embeddinggemma:latest","embeddings":[[1,2,3]]}"""
+            };
+            return Task.FromResult(Json(embedBody));
+        }));
+
+        var error = await Assert.ThrowsAsync<EmbeddingProviderException>(() =>
+            new LocalEmbeddingProbe(adapter).ExecuteAsync("embeddinggemma:latest", ["synthetic"], dimensions: 3));
+
+        Assert.Equal(EmbeddingProviderErrorKind.InvalidResponse, error.Kind);
+        Assert.Equal(expectedEmbedCalls, embedCalls);
     }
 
     [Theory]
