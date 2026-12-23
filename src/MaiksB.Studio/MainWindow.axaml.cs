@@ -29,9 +29,9 @@ public sealed partial class MainWindow : ReactiveWindow<DesktopShellViewModel>
 
     /// <summary>Creates the production window including the workspace-bound notes module.</summary>
     internal MainWindow(WorkspaceViewModel workspace, SearchViewModel search, DocumentViewModel document,
-        SourceManagerViewModel sourceManager, LocalModelProviderViewModel localProviders, NotesViewModel notes)
+        SourceManagerViewModel sourceManager, LocalModelProviderViewModel localProviders, NotesViewModel notes, LocalChatPanelViewModel? chat = null)
         : this(workspace, search, document, sourceManager, localProviders, notes, true,
-            window => new AvaloniaMarkdownFolderPicker(window)) { }
+            window => new AvaloniaMarkdownFolderPicker(window), chat) { }
 
     /// <summary>Creates a provider-free headless fixture window; production composition supplies the provider module.</summary>
     internal MainWindow(WorkspaceViewModel workspace, SearchViewModel search, DocumentViewModel document,
@@ -47,7 +47,7 @@ public sealed partial class MainWindow : ReactiveWindow<DesktopShellViewModel>
     private MainWindow(WorkspaceViewModel workspace, SearchViewModel search, DocumentViewModel document,
         SourceManagerViewModel sourceManager, LocalModelProviderViewModel? localProviders, NotesViewModel? notes,
         bool requireBookmarks,
-        Func<MainWindow, IMarkdownFolderPicker> folderPickerFactory)
+        Func<MainWindow, IMarkdownFolderPicker> folderPickerFactory, LocalChatPanelViewModel? chat = null)
     {
         ArgumentNullException.ThrowIfNull(workspace);
         ArgumentNullException.ThrowIfNull(search);
@@ -58,7 +58,7 @@ public sealed partial class MainWindow : ReactiveWindow<DesktopShellViewModel>
         if (requireBookmarks && localProviders is null)
             throw new InvalidOperationException("The production desktop composition must provide the local-provider module.");
         AvaloniaXamlLoader.Load(this);
-        ViewModel = new DesktopShellViewModel(workspace, search, sourceManager, document, document.Bookmarks, localProviders, notes);
+        ViewModel = new DesktopShellViewModel(workspace, search, sourceManager, document, document.Bookmarks, localProviders, notes, chat);
         DataContext = ViewModel;
         var workspaceView = this.FindControl<WorkspaceView>("WorkspaceSelectionView")!;
         workspaceView.ViewModel = workspace;
@@ -81,6 +81,9 @@ public sealed partial class MainWindow : ReactiveWindow<DesktopShellViewModel>
         var sourceBrowserView = documentView.FindControl<SourceBrowserView>("SourceBrowserView")!;
         sourceBrowserView.ViewModel = document.Browser ?? throw new InvalidOperationException("The document module has no source browser.");
         sourceBrowserView.DataContext = document.Browser;
+        var chatView = this.FindControl<LocalChatPanelView>("ChatView")!;
+        chatView.ViewModel = chat;
+        chatView.DataContext = chat;
         var localProviderView = this.FindControl<LocalModelProviderView>("LocalProviderView")!;
         localProviderView.ViewModel = localProviders;
         localProviderView.DataContext = localProviders;
@@ -88,9 +91,14 @@ public sealed partial class MainWindow : ReactiveWindow<DesktopShellViewModel>
         {
             _localProviderLanguageBinding = workspace.Presentation.WhenAnyValue(owner => owner.Language)
                 .DistinctUntilChanged()
-                .Subscribe(language => localProviders.Language = language);
+                .Subscribe(language =>
+                {
+                    localProviders.Language = language;
+                    if (chat is not null) chat.Language = language;
+                });
             Closed += (_, _) =>
             {
+                chat?.Dispose();
                 _localProviderLanguageBinding?.Dispose();
                 _localProviderLanguageBinding = null;
             };
@@ -133,8 +141,10 @@ public sealed partial class MainWindow : ReactiveWindow<DesktopShellViewModel>
 
     private void OnClosing(object? sender, WindowClosingEventArgs args)
     {
+        if (ViewModel?.CanLeaveChat == false) { args.Cancel = true; return; }
         if (ViewModel is not null) ViewModel.IsLocalProviderPanelOpen = false;
         if (ViewModel is not null) ViewModel.IsNotesPanelOpen = false;
+        ViewModel?.Chat?.ClosePanel();
         ViewModel?.LocalProviders?.CancelPendingOperation();
         if (_closeApproved) return;
         if (CloseRequested is null)

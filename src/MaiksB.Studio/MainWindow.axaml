@@ -48,7 +48,7 @@
         <views:DocumentView x:Name="DocumentView" Grid.Column="1" />
       </Grid>
     </Border>
-    <Grid Grid.Row="3" ColumnDefinitions="Auto,*" ColumnSpacing="12">
+    <Grid Grid.Row="3" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
       <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
         <TextBlock VerticalAlignment="Center" Text="{Binding Workspace.Copy.ThemeLabel}" />
         <ComboBox x:Name="ThemeModeSelector" Width="150" SelectedIndex="{Binding SelectedThemeIndex, Mode=TwoWay}"
@@ -58,6 +58,9 @@
           <ComboBoxItem Content="{Binding Workspace.Copy.ThemeDark}" />
         </ComboBox>
       </StackPanel>
+      <Button Grid.Column="2" x:Name="ChatToggle" Command="{Binding ToggleChatCommand}"
+              IsVisible="{Binding Chat, Converter={x:Static ObjectConverters.IsNotNull}}"
+              Content="{Binding Chat.Labels.Title}" AutomationProperties.Name="{Binding Chat.Labels.Title}" />
       <TextBlock x:Name="ShutdownStatus" Grid.Column="1" IsVisible="False" TextWrapping="Wrap" />
     </Grid>
     <Border x:Name="LocalProviderPanel" Grid.Row="0" Grid.RowSpan="3"
@@ -69,6 +72,10 @@
       <ScrollViewer MaxHeight="410" VerticalScrollBarVisibility="Auto">
         <views:LocalModelProviderView x:Name="LocalProviderView" />
       </ScrollViewer>
+    </Border>
+    <Border x:Name="ChatPanel" Grid.Row="1" Grid.RowSpan="2" HorizontalAlignment="Right" MaxWidth="430" Padding="12"
+            Background="{DynamicResource SystemControlBackgroundChromeMediumLowBrush}" IsVisible="{Binding Chat.IsEnabled, FallbackValue=False}">
+      <views:LocalChatPanelView x:Name="ChatView" />
     </Border>
     <Border x:Name="NotesPanel" Grid.Row="0" Grid.RowSpan="3"
             HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,44,0,0"

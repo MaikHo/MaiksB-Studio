@@ -33,6 +33,8 @@ public sealed partial class LocalChatPanelViewModel
     /// <summary>Whether the host supplied a matching capability.</summary>
     public bool HasConversationWorkspace => _store is not null && WorkspaceId.TryParse(_workspace.Value, out _) &&
         _workspace.Value == _store.WorkspaceId && !IsDisposed;
+    /// <summary>True while an explicit conversation operation owns the storage slot.</summary>
+    public bool IsStorageOperationPending => _storage is not null;
     private bool Available => HasConversationWorkspace && IsEnabled && !IsBusy && _storage is null;
     /// <summary>Only the unchanged, completed exchange may be saved.</summary>
     public bool CanSaveConversation => Available && _completed;
@@ -101,6 +103,8 @@ public sealed partial class LocalChatPanelViewModel
 
     private void NotifyStorage()
     {
+        this.RaisePropertyChanged(nameof(IsStorageOperationPending));
+        this.RaisePropertyChanged(nameof(CanEditManualModel));
         this.RaisePropertyChanged(nameof(HasConversationWorkspace));
         this.RaisePropertyChanged(nameof(CanSaveConversation));
         this.RaisePropertyChanged(nameof(CanOpenConversation));
