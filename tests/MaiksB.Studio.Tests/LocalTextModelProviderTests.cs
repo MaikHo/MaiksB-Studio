@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace MaiksB.Studio.Tests;
 
+[Trait("Suite", "Integration")]
 public sealed class LocalTextModelProviderTests
 {
     private static readonly LocalModelProviderProfile Profile = new(new Uri("http://127.0.0.1:11434/"), TimeSpan.FromSeconds(2));
@@ -274,6 +275,41 @@ public sealed class LocalTextModelProviderTests
         }, requestEvents);
         Assert.DoesNotContain(requestEvents, item => item is TextModelRequestStreamEvent { StreamEvent: TextModelStreamCompleted });
         Assert.DoesNotContain("done_reason", string.Join("", requestEvents), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("stop")]
+    [InlineData(null)]
+    public async Task OllamaStopAndMissingDoneReasonCompleteInProviderAndCoreRequest(string? doneReason)
+    {
+        using var provider = new OllamaTextModelProvider(Profile, new DelegateHandler(request => Task.FromResult(
+            request.RequestUri!.AbsolutePath switch
+            {
+                "/api/tags" => Json("""{"models":[{"model":"chat","name":"Chat"}]}"""),
+                "/api/show" => Json("""{"capabilities":["completion"]}"""),
+                _ => StreamResponse("{\"message\":{\"content\":\"first\"},\"done\":false}\n" +
+                    (doneReason is null
+                        ? "{\"message\":{\"content\":\"last\"},\"done\":true}\n"
+                        : "{\"message\":{\"content\":\"last\"},\"done\":true,\"done_reason\":\"stop\"}\n"))
+            })));
+
+        var providerEvents = await Collect(provider.StreamAsync("chat", "prompt", CancellationToken.None));
+        Assert.Equal(new TextModelStreamEvent[]
+        {
+            new TextModelTextDelta("first"),
+            new TextModelTextDelta("last"),
+            new TextModelStreamCompleted()
+        }, providerEvents);
+
+        var requestEvents = new List<TextModelRequestEvent>();
+        await foreach (var item in new StreamTextModelRequest(new TextModelProviderCatalog([provider]))
+                           .ExecuteAsync("ollama", "chat", "prompt")) requestEvents.Add(item);
+        Assert.Equal(new TextModelRequestEvent[]
+        {
+            new TextModelRequestStreamEvent(new TextModelTextDelta("first")),
+            new TextModelRequestStreamEvent(new TextModelTextDelta("last")),
+            new TextModelRequestStreamEvent(new TextModelStreamCompleted())
+        }, requestEvents);
     }
 
     [Fact]
