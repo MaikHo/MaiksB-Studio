@@ -156,30 +156,50 @@ public sealed partial class LocalChatPanelHeadlessTests
         vm.SelectedModel = vm.Models.Single();
         vm.Prompt = "will become stale";
 
-        var run = vm.SendCommand.Execute().ToTask();
-        await provider.StreamEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        Assert.Equal("plain ", vm.Response);
-        if (deactivate) vm.IsEnabled = false;
-        else vm.SelectedProviderId = "alternate";
-        Assert.Equal(string.Empty, vm.Response);
-        Assert.True(vm.IsBusy);
-        Assert.False(await vm.SendCommand.CanExecute.FirstAsync().ToTask());
+        Task? run = null;
+        Exception? testFailure = null;
+        try
+        {
+            run = vm.SendCommand.Execute().ToTask();
+            await provider.StreamEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal("plain ", vm.Response);
+            if (deactivate) vm.IsEnabled = false;
+            else vm.SelectedProviderId = "alternate";
+            Assert.Equal(string.Empty, vm.Response);
+            Assert.True(vm.IsBusy);
+            Assert.False(await vm.SendCommand.CanExecute.FirstAsync().ToTask());
 
-        provider.HoldStream = false;
-        provider.Release.TrySetResult();
-        await run.WaitAsync(TimeSpan.FromSeconds(5));
-        Assert.Equal(string.Empty, vm.Response);
-        Assert.Equal("Anfrage abgebrochen.", vm.StatusText);
-        Assert.False(vm.IsBusy);
+            provider.HoldStream = false;
+            provider.Release.TrySetResult();
+            await run.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(string.Empty, vm.Response);
+            Assert.Equal("Anfrage abgebrochen.", vm.StatusText);
+            Assert.False(vm.IsBusy);
 
-        vm.IsEnabled = true;
-        if (!deactivate) vm.SelectedProviderId = "synthetic";
-        await vm.LoadModelsCommand.Execute().ToTask();
-        vm.SelectedModel = vm.Models.Single();
-        vm.Prompt = "explicit retry";
-        await vm.SendCommand.Execute().ToTask();
-        Assert.Equal("Antwort abgeschlossen.", vm.StatusText);
-        Assert.Equal("plain <a>text</a> https://example.invalid", vm.Response);
+            vm.IsEnabled = true;
+            if (!deactivate) vm.SelectedProviderId = "synthetic";
+            await vm.LoadModelsCommand.Execute().ToTask();
+            vm.SelectedModel = vm.Models.Single();
+            vm.Prompt = "explicit retry";
+            await vm.SendCommand.Execute().ToTask();
+            Assert.Equal("Antwort abgeschlossen.", vm.StatusText);
+            Assert.Equal("plain <a>text</a> https://example.invalid", vm.Response);
+        }
+        catch (Exception error)
+        {
+            testFailure = error;
+            throw;
+        }
+        finally
+        {
+            provider.HoldStream = false;
+            provider.Release.TrySetResult();
+            if (run is not null)
+            {
+                try { await run.WaitAsync(TimeSpan.FromSeconds(5)); }
+                catch when (testFailure is not null) { }
+            }
+        }
     }
 
     [AvaloniaFact, Trait("Suite", "Headless")]
