@@ -223,6 +223,121 @@ public sealed class WorkspaceExplorerTests
 
     [Fact]
     [Trait("Suite", "Integration")]
+    public async Task FailedDrainPublishesFailureOnlyAfterSharedOwnerLockIsReleased()
+    {
+        var data = NewRoot(); var sourceA = NewRoot(); var sourceB = NewRoot();
+        ControlledDrainReconciler? failing = null;
+        ControlledDrainReconciler? lockHolder = null;
+        IWorkspaceResources? owner = null;
+        Task? failedDrain = null;
+        Task? blockedDrain = null;
+        Task? retryDrain = null;
+        var cleanupComplete = true;
+        try
+        {
+            var store = await WorkspaceStore.OpenAsync(data, WorkspaceId.Create());
+            var sourceIdA = Guid.NewGuid().ToString("N"); var sourceIdB = Guid.NewGuid().ToString("N");
+            await store.GrantSourceAsync(sourceIdA, sourceA); await store.GrantSourceAsync(sourceIdB, sourceB);
+            var grants = await WorkspaceTestGrantReader.ReadEnabledAsync(store);
+            var grantA = Assert.Single(grants, grant => grant.SourceId == sourceIdA);
+            var grantB = Assert.Single(grants, grant => grant.SourceId == sourceIdB);
+            failing = new ControlledDrainReconciler(failFirstAsyncDispose: true);
+            lockHolder = new ControlledDrainReconciler(blockSynchronousDispose: true);
+            owner = new WorkspaceResourcesFactory(new MarkdownSourceScanner(), (_, grant, _) =>
+                grant.SourceId == sourceIdA ? failing! : lockHolder!).Create(store, [grantA, grantB], CancellationToken.None);
+
+            failedDrain = owner.StopAndDrainSourceAsync(sourceIdA).AsTask();
+            await failing.AsyncDisposeStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            blockedDrain = Task.Run(async () => await owner.StopAndDrainSourceAsync(sourceIdB));
+            await lockHolder.SynchronousDisposeStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            failing.FailNextAsyncDispose.TrySetResult();
+            await failing.AsyncDisposeFailureIssued.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            // This is a bounded negative observation, not a deterministic scheduling barrier:
+            // production has no signal after its catch and before it publishes completion.
+            var negativeProbe = Task.Delay(TimeSpan.FromMilliseconds(100));
+            var firstCompletion = await Task.WhenAny(failedDrain, negativeProbe);
+            Assert.True(ReferenceEquals(negativeProbe, firstCompletion),
+                "The failed drain published completion during the bounded negative observation while the owner lock was held.");
+            Assert.False(failedDrain.IsCompleted);
+
+            lockHolder.ReleaseSynchronousDispose.TrySetResult();
+            await Assert.ThrowsAsync<IOException>(() => failedDrain);
+            await blockedDrain;
+
+            retryDrain = owner.StopAndDrainSourceAsync(sourceIdA).AsTask();
+            await retryDrain;
+            Assert.Equal(2, failing.DisposeAsyncCalls);
+            await owner.DisposeAsync();
+        }
+        finally
+        {
+            failing?.FailNextAsyncDispose.TrySetResult();
+            lockHolder?.ReleaseSynchronousDispose.TrySetResult();
+            if (failedDrain is not null) cleanupComplete &= await FinishCleanupWithinAsync(failedDrain);
+            if (blockedDrain is not null) cleanupComplete &= await FinishCleanupWithinAsync(blockedDrain);
+            if (retryDrain is not null) cleanupComplete &= await FinishCleanupWithinAsync(retryDrain);
+            if (owner is not null) cleanupComplete &= await FinishCleanupWithinAsync(owner.DisposeAsync().AsTask());
+            if (cleanupComplete)
+            {
+                TryDeleteTestDirectory(data); TryDeleteTestDirectory(sourceA); TryDeleteTestDirectory(sourceB);
+            }
+        }
+    }
+
+    [Fact]
+    [Trait("Suite", "Integration")]
+    public async Task SuccessfulDrainClearsPendingStateBeforeReactivationRecreatesReconciler()
+    {
+        var data = NewRoot(); var sourceRoot = NewRoot();
+        IWorkspaceResources? owner = null;
+        ControlledDrainReconciler? firstReconciler = null;
+        Task? stop = null;
+        var cleanupComplete = true;
+        try
+        {
+            var store = await WorkspaceStore.OpenAsync(data, WorkspaceId.Create());
+            var sourceId = Guid.NewGuid().ToString("N");
+            await store.GrantSourceAsync(sourceId, sourceRoot);
+            var grant = Assert.Single(await WorkspaceTestGrantReader.ReadEnabledAsync(store));
+            var created = new List<ControlledDrainReconciler>();
+            var secondActivation = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            owner = new WorkspaceResourcesFactory(new MarkdownSourceScanner(), (_, _, _) =>
+            {
+                var isSecond = created.Count > 0;
+                var reconciler = new ControlledDrainReconciler(blockFirstAsyncDispose: !isSecond,
+                    onActivated: isSecond ? () => secondActivation.TrySetResult() : null);
+                created.Add(reconciler);
+                return reconciler;
+            }).Create(store, [grant], CancellationToken.None);
+            firstReconciler = created[0];
+            owner.Activate();
+
+            stop = owner.StopWatchersAsync().AsTask();
+            await created[0].AsyncDisposeStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.False(owner.TryAddReconciler(grant));
+            owner.Activate();
+            created[0].ReleaseAsyncDispose.TrySetResult();
+
+            await stop.WaitAsync(TimeSpan.FromSeconds(5));
+            await secondActivation.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Same(created[1], owner.GetReconciler(sourceId));
+            await owner.DisposeAsync();
+        }
+        finally
+        {
+            firstReconciler?.ReleaseAsyncDispose.TrySetResult();
+            if (stop is not null) cleanupComplete &= await FinishCleanupWithinAsync(stop);
+            if (owner is not null) cleanupComplete &= await FinishCleanupWithinAsync(owner.DisposeAsync().AsTask());
+            if (cleanupComplete)
+            {
+                TryDeleteTestDirectory(data); TryDeleteTestDirectory(sourceRoot);
+            }
+        }
+    }
+
+    [Fact]
+    [Trait("Suite", "Integration")]
     public async Task AdapterReportsReauthorizationBetweenCorePrecheckAndIndexCleanup()
     {
         var data = NewRoot(); var source = NewRoot();
@@ -548,6 +663,26 @@ public sealed class WorkspaceExplorerTests
         return result;
     }
 
+    private static async Task<bool> FinishCleanupWithinAsync(Task task)
+    {
+        try
+        {
+            await task.WaitAsync(TimeSpan.FromSeconds(5));
+            return true;
+        }
+        catch
+        {
+            // Faulted tasks are finished too; only a timeout leaves cleanup unsafe to continue.
+            return task.IsCompleted;
+        }
+    }
+
+    private static void TryDeleteTestDirectory(string path)
+    {
+        try { if (Directory.Exists(path)) Directory.Delete(path, recursive: true); }
+        catch { /* Preserve the test's primary failure if bounded cleanup could not remove a temporary root. */ }
+    }
+
     private static void CreateVersionTwo(string path, string id, string role, string dataTable)
     {
         using var connection = SqliteTestConnectionFactory.Open(path); connection.Open();
@@ -579,6 +714,41 @@ public sealed class WorkspaceExplorerTests
             DisposeAsyncCalls++;
             await Task.Yield();
             if (FailuresRemaining > 0) { FailuresRemaining--; throw new IOException("synthetic async drain failure"); }
+        }
+    }
+
+    private sealed class ControlledDrainReconciler(bool blockSynchronousDispose = false, bool failFirstAsyncDispose = false,
+        bool blockFirstAsyncDispose = false, Action? onActivated = null) : ISourceReconciler
+    {
+        public TaskCompletionSource AsyncDisposeStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource FailNextAsyncDispose { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource AsyncDisposeFailureIssued { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource SynchronousDisposeStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource ReleaseSynchronousDispose { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource ReleaseAsyncDispose { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public int DisposeAsyncCalls { get; private set; }
+        public bool WasActivated { get; private set; }
+        public void Activate() { WasActivated = true; onActivated?.Invoke(); }
+        public Task<SourceReconciliationResult> ReconcileAsync(SourceGrant expectedGrant, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new SourceReconciliationResult(SourceReconciliationDisposition.Indexed,
+                new MarkdownScanResult(ScanStatus.Complete, Array.Empty<MarkdownDocument>(), SourcePath: expectedGrant.Root)));
+        public void Dispose()
+        {
+            if (!blockSynchronousDispose) return;
+            SynchronousDisposeStarted.TrySetResult();
+            ReleaseSynchronousDispose.Task.GetAwaiter().GetResult();
+        }
+        public async ValueTask DisposeAsync()
+        {
+            DisposeAsyncCalls++;
+            AsyncDisposeStarted.TrySetResult();
+            if (blockFirstAsyncDispose && DisposeAsyncCalls == 1) await ReleaseAsyncDispose.Task;
+            if (failFirstAsyncDispose && DisposeAsyncCalls == 1)
+            {
+                await FailNextAsyncDispose.Task;
+                AsyncDisposeFailureIssued.TrySetResult();
+                throw new IOException("synthetic controlled drain failure");
+            }
         }
     }
 
