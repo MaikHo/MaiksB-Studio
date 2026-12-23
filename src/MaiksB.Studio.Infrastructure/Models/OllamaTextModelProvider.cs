@@ -115,6 +115,10 @@ public sealed class OllamaTextModelProvider : ITextModelProvider, IDisposable
                     throw new TextModelProviderException(TextModelProviderErrorKind.ResponseLimitExceeded);
                 if (text.Length > 0) yield return new TextModelTextDelta(text);
             }
+            if (done && root.TryGetProperty("done_reason", out var doneReason) &&
+                doneReason.ValueKind == JsonValueKind.String &&
+                string.Equals(doneReason.GetString(), "length", StringComparison.Ordinal))
+                throw new TextModelProviderException(TextModelProviderErrorKind.ResponseLimitExceeded);
             sawDone = done;
         }
 

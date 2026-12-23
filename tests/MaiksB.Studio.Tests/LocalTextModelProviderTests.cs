@@ -231,7 +231,7 @@ public sealed class LocalTextModelProviderTests
                 return Json("""{"capabilities":["completion"]}""");
             requestBody = await request.Content!.ReadAsStringAsync();
             return StreamResponse("{\"message\":{\"role\":\"assistant\",\"content\":\"hi\"},\"done\":false}\n" +
-                "{\"message\":{\"content\":\"!\"},\"done\":true}\n");
+                "{\"message\":{\"content\":\"!\"},\"done\":true,\"done_reason\":\"stop\"}\n");
         }));
 
         var events = await Collect(provider.StreamAsync("chat", "synthetic prompt", CancellationToken.None));
@@ -240,6 +240,40 @@ public sealed class LocalTextModelProviderTests
         using var body = JsonDocument.Parse(requestBody!);
         Assert.Equal("synthetic prompt", body.RootElement.GetProperty("messages")[0].GetProperty("content").GetString());
         Assert.True(body.RootElement.GetProperty("stream").GetBoolean());
+    }
+
+    [Fact]
+    public async Task OllamaLengthFinishIsResponseLimitFailureInProviderAndCoreRequest()
+    {
+        using var provider = new OllamaTextModelProvider(Profile, new DelegateHandler(request => Task.FromResult(
+            request.RequestUri!.AbsolutePath switch
+            {
+                "/api/tags" => Json("""{"models":[{"model":"chat","name":"Chat"}]}"""),
+                "/api/show" => Json("""{"capabilities":["completion"]}"""),
+                _ => StreamResponse("{\"message\":{\"content\":\"partial\"},\"done\":false}\n" +
+                    "{\"message\":{\"content\":\"tail\"},\"done\":true,\"done_reason\":\"length\"}\n")
+            })));
+
+        var providerEvents = new List<TextModelStreamEvent>();
+        var providerFailure = await Assert.ThrowsAsync<TextModelProviderException>(async () =>
+        {
+            await foreach (var item in provider.StreamAsync("chat", "prompt", CancellationToken.None)) providerEvents.Add(item);
+        });
+        Assert.Equal(TextModelProviderErrorKind.ResponseLimitExceeded, providerFailure.Kind);
+        Assert.Equal(new TextModelStreamEvent[] { new TextModelTextDelta("partial"), new TextModelTextDelta("tail") }, providerEvents);
+        Assert.DoesNotContain(providerEvents, item => item is TextModelStreamCompleted);
+
+        var requestEvents = new List<TextModelRequestEvent>();
+        await foreach (var item in new StreamTextModelRequest(new TextModelProviderCatalog([provider]))
+                           .ExecuteAsync("ollama", "chat", "prompt")) requestEvents.Add(item);
+        Assert.Equal(new TextModelRequestEvent[]
+        {
+            new TextModelRequestStreamEvent(new TextModelTextDelta("partial")),
+            new TextModelRequestStreamEvent(new TextModelTextDelta("tail")),
+            new TextModelRequestFailed(TextModelProviderErrorKind.ResponseLimitExceeded)
+        }, requestEvents);
+        Assert.DoesNotContain(requestEvents, item => item is TextModelRequestStreamEvent { StreamEvent: TextModelStreamCompleted });
+        Assert.DoesNotContain("done_reason", string.Join("", requestEvents), StringComparison.Ordinal);
     }
 
     [Fact]
