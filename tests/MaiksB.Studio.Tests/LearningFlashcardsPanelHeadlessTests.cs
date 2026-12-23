@@ -409,6 +409,9 @@ public sealed class LearningFlashcardsPanelHeadlessTests
             inner.CreateFlashcardAsync(flashcard, cancellationToken);
         public Task<IReadOnlyList<WorkspaceLearningFlashcard>> ListFlashcardsAsync(string lessonId,
             CancellationToken cancellationToken = default) => inner.ListFlashcardsAsync(lessonId, cancellationToken);
+        public Task<LearningFlashcardEditStoreResult> UpdateFlashcardAsync(LearningFlashcardEditBaseline baseline,
+            string front, string back, CancellationToken cancellationToken = default) =>
+            inner.UpdateFlashcardAsync(baseline, front, back, cancellationToken);
     }
 
     private sealed class DelayedCreateStore(IWorkspaceLearningFlashcardStore inner) : IWorkspaceLearningFlashcardStore
@@ -426,6 +429,9 @@ public sealed class LearningFlashcardsPanelHeadlessTests
         }
         public Task<IReadOnlyList<WorkspaceLearningFlashcard>> ListFlashcardsAsync(string lessonId,
             CancellationToken cancellationToken = default) => inner.ListFlashcardsAsync(lessonId, cancellationToken);
+        public Task<LearningFlashcardEditStoreResult> UpdateFlashcardAsync(LearningFlashcardEditBaseline baseline,
+            string front, string back, CancellationToken cancellationToken = default) =>
+            inner.UpdateFlashcardAsync(baseline, front, back, cancellationToken);
     }
 
     private sealed class FailFirstListStore(IWorkspaceLearningFlashcardStore inner) : IWorkspaceLearningFlashcardStore
@@ -438,6 +444,9 @@ public sealed class LearningFlashcardsPanelHeadlessTests
             CancellationToken cancellationToken = default) => Interlocked.Exchange(ref _failNext, 0) == 1
                 ? Task.FromException<IReadOnlyList<WorkspaceLearningFlashcard>>(new IOException("synthetic store failure"))
                 : inner.ListFlashcardsAsync(lessonId, cancellationToken);
+        public Task<LearningFlashcardEditStoreResult> UpdateFlashcardAsync(LearningFlashcardEditBaseline baseline,
+            string front, string back, CancellationToken cancellationToken = default) =>
+            inner.UpdateFlashcardAsync(baseline, front, back, cancellationToken);
     }
 
     private sealed class ObservedGateFlashcardStore(IWorkspaceLearningFlashcardStore inner) : IWorkspaceLearningFlashcardStore
@@ -464,5 +473,8 @@ public sealed class LearningFlashcardsPanelHeadlessTests
             lock (_readLock) _readLessonIds.Add(lessonId);
             return await inner.ListFlashcardsAsync(lessonId, cancellationToken);
         }
+        public Task<LearningFlashcardEditStoreResult> UpdateFlashcardAsync(LearningFlashcardEditBaseline baseline,
+            string front, string back, CancellationToken cancellationToken = default) =>
+            inner.UpdateFlashcardAsync(baseline, front, back, cancellationToken);
     }
 }
