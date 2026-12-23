@@ -136,11 +136,17 @@ public sealed partial class LocalChatPanelHeadlessTests
         var provider = new FakeProvider();
         var catalog = new TextModelProviderCatalog([provider]);
         using var vm = new LocalChatPanelViewModel(new StreamTextModelRequest(catalog), catalog, new AvaloniaUiDispatcher());
+        // Supply TextBox templates even when the headless application was initialized by another test.
+        var styles = Avalonia.Application.Current!.Styles;
+        var theme = styles.OfType<Avalonia.Themes.Fluent.FluentTheme>().Any() ? null : new Avalonia.Themes.Fluent.FluentTheme();
+        if (theme is not null) styles.Add(theme);
         var view = new LocalChatPanelView { DataContext = vm };
         var control = new TextBox();
         var window = new Window { Content = new StackPanel { Children = { control, view } }, Width = 640, Height = 850 };
         void Undo(TextBox field)
         {
+            field.ApplyTemplate();
+            Assert.NotNull(field.Template);
             Assert.True(field.Focus());
             var modifier = OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control;
             window.KeyPress(Key.Z, modifier, PhysicalKey.Z, "z");
@@ -158,9 +164,13 @@ public sealed partial class LocalChatPanelHeadlessTests
             window.Show();
             Dispatcher.UIThread.RunJobs();
             const string question = "Synthetic question";
-            control.Text = question;
+            Assert.True(control.Focus());
+            window.KeyTextInput(question);
+            Assert.Equal(question, control.Text);
             control.Text = string.Empty;
+            Assert.True(control.CanUndo);
             Undo(control);
+            Assert.True(control.CanRedo);
             Assert.Equal(question, control.Text);
 
             vm.SelectedProvider = vm.Providers.Single();
@@ -199,6 +209,7 @@ public sealed partial class LocalChatPanelHeadlessTests
         finally
         {
             window.Close();
+            if (theme is not null) styles.Remove(theme);
             root.Delete(true);
         }
     }
