@@ -156,7 +156,17 @@ public sealed class OllamaEmbeddingAdapter : ILocalEmbeddingProvider, IDisposabl
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var property in element.EnumerateObject())
         {
-            if (knownNames.Contains(property.Name) && !seen.Add(property.Name)) return true;
+            string propertyName;
+            try
+            {
+                propertyName = property.Name;
+            }
+            catch (InvalidOperationException)
+            {
+                return true;
+            }
+
+            if (knownNames.Contains(propertyName) && !seen.Add(propertyName)) return true;
         }
         return false;
     }

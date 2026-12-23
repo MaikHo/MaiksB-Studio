@@ -129,6 +129,81 @@ public sealed class LocalEmbeddingProbeTests
     }
 
     [Theory]
+    [InlineData("tags-root", @"\ud800", 0)]
+    [InlineData("tags-root", @"\udfff", 0)]
+    [InlineData("tags-model", @"\ud800", 0)]
+    [InlineData("tags-model", @"\udfff", 0)]
+    [InlineData("show", @"\ud800", 0)]
+    [InlineData("show", @"\udfff", 0)]
+    [InlineData("embed", @"\ud800", 1)]
+    [InlineData("embed", @"\udfff", 1)]
+    public async Task AdapterMapsIsolatedSurrogatePropertyNamesToInvalidResponse(
+        string phase,
+        string escapedName,
+        int expectedEmbedCalls)
+    {
+        var embedCalls = 0;
+        using var adapter = new OllamaEmbeddingAdapter(Profile, new DelegateHandler((request, _) =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            var malformedProperty = "\"" + escapedName + "\":true";
+            if (path == "/api/tags")
+            {
+                var tags = phase switch
+                {
+                    "tags-root" => "{" + malformedProperty +
+                        ",\"models\":[{\"model\":\"embeddinggemma:latest\",\"name\":\"embeddinggemma:latest\"}]}",
+                    "tags-model" => "{\"models\":[{" + malformedProperty +
+                        ",\"model\":\"embeddinggemma:latest\",\"name\":\"embeddinggemma:latest\"}]}",
+                    _ => """{"models":[{"model":"embeddinggemma:latest","name":"embeddinggemma:latest"}]}"""
+                };
+                return Task.FromResult(Json(tags));
+            }
+            if (path == "/api/show")
+            {
+                var show = phase == "show"
+                    ? "{" + malformedProperty + ",\"capabilities\":[\"embedding\"]}"
+                    : """{"capabilities":["embedding"]}""";
+                return Task.FromResult(Json(show));
+            }
+
+            embedCalls++;
+            var embed = phase == "embed"
+                ? "{\"model\":\"embeddinggemma:latest\",\"embeddings\":[[1,2,3]]," + malformedProperty + "}"
+                : """{"model":"embeddinggemma:latest","embeddings":[[1,2,3]]}""";
+            return Task.FromResult(Json(embed));
+        }));
+
+        var error = await Assert.ThrowsAsync<EmbeddingProviderException>(() =>
+            new LocalEmbeddingProbe(adapter).ExecuteAsync("embeddinggemma:latest", ["synthetic"], dimensions: 3));
+
+        Assert.Equal(EmbeddingProviderErrorKind.InvalidResponse, error.Kind);
+        Assert.Equal("The local embedding provider returned an invalid response.", error.Message);
+        Assert.Equal(expectedEmbedCalls, embedCalls);
+    }
+
+    [Fact]
+    public async Task AdapterAllowsWellFormedSupplementaryAndLiteralReplacementExtensionNames()
+    {
+        using var adapter = new OllamaEmbeddingAdapter(Profile, new DelegateHandler((request, _) =>
+        {
+            var body = request.RequestUri!.AbsolutePath switch
+            {
+                "/api/tags" => """{"models":[{"model":"embeddinggemma:latest","name":"embeddinggemma:latest","ext-\ud83d\ude00":1,"ext-�":2}],"ext-\ud83d\ude00":true,"ext-�":false}""",
+                "/api/show" => """{"capabilities":["embedding"],"ext-\ud83d\ude00":1,"ext-�":2}""",
+                "/api/embed" => """{"model":"embeddinggemma:latest","embeddings":[[1,2,3]],"ext-\ud83d\ude00":1,"ext-�":2}""",
+                _ => throw new InvalidOperationException("Unexpected in-process request.")
+            };
+            return Task.FromResult(Json(body));
+        }));
+
+        var result = await new LocalEmbeddingProbe(adapter).ExecuteAsync("embeddinggemma:latest", ["synthetic"], dimensions: 3);
+
+        Assert.Single(result.Vectors);
+        Assert.Equal(new[] { 1f, 2f, 3f }, result.Vectors[0]);
+    }
+
+    [Theory]
     [InlineData("""{"model":"other","embeddings":[[1,2,3]]}""", EmbeddingProviderErrorKind.InvalidResponse)]
     [InlineData("""{"model":"embeddinggemma:latest","embeddings":[]}""", EmbeddingProviderErrorKind.InvalidResponse)]
     [InlineData("""{"model":"embeddinggemma:latest","embeddings":[[1,2]]}""", EmbeddingProviderErrorKind.InvalidResponse)]
