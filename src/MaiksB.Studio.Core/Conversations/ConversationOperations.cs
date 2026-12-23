@@ -41,8 +41,12 @@ public sealed class ConversationOperations
     public async Task<ConversationExportResult> ExportJsonAsync(WorkspaceId selectedWorkspace,
         IWorkspaceConversationStore store, string conversationId, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var read = await GetAsync(selectedWorkspace, store, conversationId, cancellationToken).ConfigureAwait(false);
-        return new(read.Status, read.Conversation?.ToStorageJson());
+        cancellationToken.ThrowIfCancellationRequested();
+        var payload = read.Conversation?.ToStorageJson();
+        cancellationToken.ThrowIfCancellationRequested();
+        return new(read.Status, payload);
     }
 
     private static bool Matches(WorkspaceId selectedWorkspace, IWorkspaceConversationStore store) =>

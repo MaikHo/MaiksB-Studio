@@ -127,4 +127,64 @@ public sealed class WorkspaceConversationExportTests
         }
         finally { Directory.Delete(root, recursive: true); }
     }
+
+    [Fact]
+    [Trait("Suite", "Integration")]
+    public async Task ExportAlreadyCancelledDoesNotReadCapability()
+    {
+        var capability = new DelayedConversationCapability(WorkspaceId.Create().Value);
+        capability.CompleteRead(null);
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            new ConversationOperations().ExportJsonAsync(WorkspaceId.Parse(capability.WorkspaceId), capability,
+                "00000000000000000000000000000001", cancellation.Token));
+
+        Assert.Equal(0, capability.ReadCount);
+    }
+
+    [Fact]
+    [Trait("Suite", "Integration")]
+    public async Task ExportCancellationDuringCapabilityReadCannotPublishPayload()
+    {
+        var workspace = WorkspaceId.Create();
+        Assert.True(WorkspaceConversation.TryCreate(workspace,
+            [new ConversationMessage(ConversationSpeaker.User, "synthetic question café"),
+             new ConversationMessage(ConversationSpeaker.Assistant, "synthetic answer 🙂")], out var conversation));
+        var capability = new DelayedConversationCapability(workspace.Value);
+        using var cancellation = new CancellationTokenSource();
+        var export = new ConversationOperations().ExportJsonAsync(workspace, capability, conversation!.Id,
+            cancellation.Token);
+
+        await capability.ReadStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        cancellation.Cancel();
+        capability.CompleteRead(conversation.ToStorageJson());
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => export);
+        Assert.Equal(1, capability.ReadCount);
+    }
+
+    private sealed class DelayedConversationCapability(string workspaceId) : IWorkspaceConversationStore
+    {
+        private readonly TaskCompletionSource<string?> _read = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _readCount;
+
+        public string WorkspaceId { get; } = workspaceId;
+        public TaskCompletionSource ReadStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public int ReadCount => Volatile.Read(ref _readCount);
+
+        public Task<bool> SaveConversationAsync(WorkspaceConversation conversation,
+            CancellationToken cancellationToken = default) => throw new InvalidOperationException("Unexpected write.");
+
+        public Task<string?> GetConversationJsonAsync(string conversationId,
+            CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref _readCount);
+            ReadStarted.TrySetResult();
+            return _read.Task;
+        }
+
+        public void CompleteRead(string? json) => _read.TrySetResult(json);
+    }
 }
