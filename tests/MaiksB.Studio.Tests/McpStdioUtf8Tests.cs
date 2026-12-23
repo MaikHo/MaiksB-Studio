@@ -220,6 +220,7 @@ public sealed class McpStdioUtf8Tests
     private sealed class ChunkedReadStream(params byte[][] chunks) : Stream
     {
         private readonly Queue<byte[]> _chunks = new(chunks);
+        private int _offset;
 
         public override bool CanRead => true;
         public override bool CanSeek => false;
@@ -231,10 +232,17 @@ public sealed class McpStdioUtf8Tests
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (_chunks.Count == 0) return ValueTask.FromResult(0);
-            var chunk = _chunks.Dequeue();
-            if (chunk.Length > buffer.Length) throw new InvalidOperationException("Test read buffer was too small.");
-            chunk.CopyTo(buffer);
-            return ValueTask.FromResult(chunk.Length);
+            var chunk = _chunks.Peek();
+            var count = Math.Min(buffer.Length, chunk.Length - _offset);
+            chunk.AsMemory(_offset, count).CopyTo(buffer);
+            _offset += count;
+            if (_offset == chunk.Length)
+            {
+                _chunks.Dequeue();
+                _offset = 0;
+            }
+
+            return ValueTask.FromResult(count);
         }
 
         public override int Read(byte[] buffer, int offset, int count)
