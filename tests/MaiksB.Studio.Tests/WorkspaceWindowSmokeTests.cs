@@ -15,6 +15,7 @@ using Avalonia.VisualTree;
 using Avalonia.ReactiveUI;
 using Avalonia.Input;
 using Avalonia.Styling;
+using Avalonia.Themes.Fluent;
 using Avalonia.Automation;
 using MaiksB.Studio.ViewModels;
 using MaiksB.Studio.Core.Workspaces;
@@ -573,6 +574,8 @@ public sealed class WorkspaceWindowSmokeTests
     public void SourceTrustNoticeAndImportRemainReachableAtMinimumWindowSizeWithLongSourceList()
     {
         SetupHeadless();
+        if (Application.Current?.Styles.OfType<FluentTheme>().Any() != true)
+            Application.Current!.Styles.Add(new FluentTheme());
         var modules = WorkspaceViewModelFixture.Create();
         var picker = new ControlledFolderPicker(null);
         var window = new MainWindow(modules.Workspace, modules.Search, modules.Document, modules.SourceManager, picker);
@@ -581,23 +584,12 @@ public sealed class WorkspaceWindowSmokeTests
         try
         {
             var sourceView = window.FindControl<SourceManagerView>("SourceManagerView")!;
-            // Preserve the measured 560×400-DIP minimum-window allocation for this pane.
-            sourceView.Width = 190;
-            sourceView.Height = 116;
             var sourceList = FindSourceControl<ListBox>(window, "SourceListBox");
             var notice = FindSourceControl<TextBlock>(window, "SourceTrustNotice");
             var importButton = FindSourceControl<Button>(window, "ImportButton");
             var sourceManagerScrollViewer = FindSourceControl<ScrollViewer>(window, "SourceManagerScrollViewer");
             var reindexButton = FindSourceControl<Button>(window, "ReindexButton");
             var revokeButton = FindSourceControl<Button>(window, "RevokeButton");
-            // The headless window stub omits Fluent's ScrollViewer template; keep Avalonia's real presenter so this test measures actual viewport scrolling.
-            sourceManagerScrollViewer.Template = new FuncControlTemplate<ScrollViewer>((scrollViewer, _) => new ScrollContentPresenter
-            {
-                Name = "PART_ContentPresenter",
-                Content = scrollViewer.Content,
-                CanVerticallyScroll = true,
-                CanHorizontallyScroll = false
-            });
             window.Show();
             LayoutWindow(window);
             sourceManagerScrollViewer.ApplyTemplate();
