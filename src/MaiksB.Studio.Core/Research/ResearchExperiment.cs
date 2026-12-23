@@ -1,3 +1,5 @@
+using System.Text;
+
 namespace MaiksB.Studio.Core.Research;
 
 /// <summary>Identifies how an experiment record should be interpreted.</summary>
@@ -111,16 +113,16 @@ public sealed class ResearchExperiment
             !HasText(question) || !HasText(setup) || !HasText(softwareVersion) || !HasText(dataVersion) ||
             !TryCopyText(reproductionSteps, out var steps) ||
             !TryCopyText(sourceReferences, out var sources) ||
-            !TryCopyMeasures(measures, out var copiedMeasures) || rawObservations is null ||
-            rawObservations.Length > MaximumRawObservationsLength)
+            !TryCopyMeasures(measures, out var copiedMeasures) || !IsValidRawObservations(rawObservations))
             return false;
 
         experiment = new ResearchExperiment(id!, kind, question!, setup!, softwareVersion!, dataVersion!,
-            Array.AsReadOnly(steps), Array.AsReadOnly(sources), Array.AsReadOnly(copiedMeasures), rawObservations);
+            Array.AsReadOnly(steps), Array.AsReadOnly(sources), Array.AsReadOnly(copiedMeasures), rawObservations!);
         return true;
     }
 
-    private static bool TryCopyText(IEnumerable<string>? values, out string[] copied)
+    /// <summary>Snapshots a nonempty list of required, well-formed text values in input order.</summary>
+    public static bool TryCopyText(IEnumerable<string>? values, out string[] copied)
     {
         copied = [];
         if (values is null) return false;
@@ -134,10 +136,28 @@ public sealed class ResearchExperiment
         copied = [];
         if (values is null) return false;
         copied = values.ToArray();
-        return copied.Length > 0 && copied.All(measure => measure is not null &&
-            HasText(measure.Name) && HasText(measure.Value) &&
-            (measure.Unit is null || HasText(measure.Unit)));
+        return copied.Length > 0 && copied.All(IsValidMeasure);
     }
 
-    private static bool HasText(string? value) => !string.IsNullOrWhiteSpace(value);
+    /// <summary>Checks the required label and value and any supplied unit before JSON serialization.</summary>
+    public static bool IsValidMeasure(ResearchExperimentMeasure? measure) =>
+        measure is not null && HasText(measure.Name) && HasText(measure.Value) &&
+        (measure.Unit is null || HasText(measure.Unit));
+
+    /// <summary>Accepts nonblank, well-formed UTF-16 without normalizing or replacing input.</summary>
+    public static bool HasText(string? value) => !string.IsNullOrWhiteSpace(value) && IsWellFormed(value);
+
+    /// <summary>Allows empty observations and whitespace within the UTF-16 limit.</summary>
+    public static bool IsValidRawObservations(string? value) =>
+        value is not null && value.Length <= MaximumRawObservationsLength && IsWellFormed(value);
+
+    private static bool IsWellFormed(string value)
+    {
+        for (var index = 0; index < value.Length;)
+        {
+            if (!Rune.TryGetRuneAt(value, index, out var rune)) return false;
+            index += rune.Utf16SequenceLength;
+        }
+        return true;
+    }
 }

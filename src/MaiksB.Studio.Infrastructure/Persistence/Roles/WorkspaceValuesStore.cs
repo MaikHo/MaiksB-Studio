@@ -705,7 +705,7 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
         ArgumentNullException.ThrowIfNull(experiment);
         if (!ResearchExperiment.TryRestore(experiment.Id, experiment.Kind, experiment.Question, experiment.Setup,
                 experiment.SoftwareVersion, experiment.DataVersion, experiment.ReproductionSteps,
-                experiment.SourceReferences, experiment.Measures, out _))
+                experiment.SourceReferences, experiment.Measures, experiment.RawObservations, out _))
             throw new ArgumentException("Ungültiges Forschungsexperiment.", nameof(experiment));
 
         cancellationToken.ThrowIfCancellationRequested();
@@ -735,15 +735,19 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
     }
 
     internal Task<ResearchExperiment?> UpdateResearchExperimentQuestionAsync(string experimentId, string question,
-        CancellationToken cancellationToken) =>
-        UpdateExperimentAsync(experimentId, record => record[nameof(ResearchExperiment.Question)] = question, cancellationToken);
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!ResearchExperiment.HasText(question))
+            throw new ArgumentException("Ungültige Experimentänderung.");
+        return UpdateExperimentAsync(experimentId, record => record[nameof(ResearchExperiment.Question)] = question, cancellationToken);
+    }
 
     internal Task<ResearchExperiment?> UpdateResearchExperimentRawObservationsAsync(string experimentId,
         string expectedRawObservations, string rawObservations,
         CancellationToken cancellationToken)
     {
-        if (expectedRawObservations is null || rawObservations is null ||
-            rawObservations.Length > ResearchExperiment.MaximumRawObservationsLength)
+        if (expectedRawObservations is null || !ResearchExperiment.IsValidRawObservations(rawObservations))
             throw new ArgumentException("Ungültige Rohbeobachtungen.", nameof(rawObservations));
         return Task.Run(() =>
         {
@@ -791,30 +795,46 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
     }
 
     internal Task<ResearchExperiment?> UpdateResearchExperimentSetupAsync(string experimentId, string setup,
-        CancellationToken cancellationToken) =>
-        UpdateExperimentAsync(experimentId, record => record[nameof(ResearchExperiment.Setup)] = setup, cancellationToken);
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!ResearchExperiment.HasText(setup))
+            throw new ArgumentException("Ungültige Experimentänderung.");
+        return UpdateExperimentAsync(experimentId, record => record[nameof(ResearchExperiment.Setup)] = setup, cancellationToken);
+    }
 
     internal Task<ResearchExperiment?> UpdateResearchExperimentVersionsAsync(string experimentId,
-        string softwareVersion, string dataVersion, CancellationToken cancellationToken) =>
-        UpdateExperimentAsync(experimentId, record =>
+        string softwareVersion, string dataVersion, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!ResearchExperiment.HasText(softwareVersion) || !ResearchExperiment.HasText(dataVersion))
+            throw new ArgumentException("Ungültige Experimentänderung.");
+        return UpdateExperimentAsync(experimentId, record =>
         {
             record[nameof(ResearchExperiment.SoftwareVersion)] = softwareVersion;
             record[nameof(ResearchExperiment.DataVersion)] = dataVersion;
         }, cancellationToken);
+    }
 
     internal Task<ResearchExperiment?> UpdateResearchExperimentReproductionStepsAsync(string experimentId,
-        IReadOnlyList<string> reproductionSteps, CancellationToken cancellationToken) =>
-        UpdateExperimentAsync(experimentId, record =>
-            record[nameof(ResearchExperiment.ReproductionSteps)] = JsonSerializer.SerializeToNode(reproductionSteps, ResearchJsonOptions),
+        IReadOnlyList<string> reproductionSteps, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!ResearchExperiment.TryCopyText(reproductionSteps, out var snapshot))
+            throw new ArgumentException("Ungültige Experimentänderung.");
+        return UpdateExperimentAsync(experimentId, record =>
+            record[nameof(ResearchExperiment.ReproductionSteps)] = JsonSerializer.SerializeToNode(snapshot, ResearchJsonOptions),
             cancellationToken);
+    }
 
     internal Task<ResearchExperiment?> UpdateResearchExperimentSourceReferencesAsync(string experimentId,
         IReadOnlyList<string> sourceReferences, CancellationToken cancellationToken)
     {
-        if (sourceReferences is null || sourceReferences.Count == 0 || sourceReferences.Any(string.IsNullOrWhiteSpace))
-            throw new ArgumentException("Ungültige Quellenhinweise.", nameof(sourceReferences));
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!ResearchExperiment.TryCopyText(sourceReferences, out var snapshot))
+            throw new ArgumentException("Ungültige Experimentänderung.");
         return UpdateExperimentAsync(experimentId, record =>
-            record[nameof(ResearchExperiment.SourceReferences)] = JsonSerializer.SerializeToNode(sourceReferences, ResearchJsonOptions),
+            record[nameof(ResearchExperiment.SourceReferences)] = JsonSerializer.SerializeToNode(snapshot, ResearchJsonOptions),
             cancellationToken);
     }
 
@@ -823,6 +843,8 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
         CancellationToken cancellationToken) => Task.Run(() =>
     {
         cancellationToken.ThrowIfCancellationRequested();
+        if (!ResearchExperiment.IsValidMeasure(measure))
+            throw new ArgumentException("Ungültige Messgröße.", nameof(measure));
         using var connection = database.Open();
         using var transaction = connection.BeginTransaction(deferred: false);
         try
@@ -877,10 +899,7 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (string.IsNullOrWhiteSpace(experimentId) || expectedSnapshot is null || measureSnapshot is null ||
-                expectedSnapshot.Any(item => item is null || string.IsNullOrWhiteSpace(item.Name) || string.IsNullOrWhiteSpace(item.Value) ||
-                    item.Unit is not null && string.IsNullOrWhiteSpace(item.Unit)) ||
-                string.IsNullOrWhiteSpace(measureSnapshot.Name) || string.IsNullOrWhiteSpace(measureSnapshot.Value) ||
-                measureSnapshot.Unit is not null && string.IsNullOrWhiteSpace(measureSnapshot.Unit))
+                !expectedSnapshot.All(ResearchExperiment.IsValidMeasure) || !ResearchExperiment.IsValidMeasure(measureSnapshot))
                 throw new ArgumentException("Ungültige Messgrößen.");
             using var connection = database.Open();
             using var transaction = connection.BeginTransaction(deferred: false);
