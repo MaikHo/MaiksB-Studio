@@ -80,6 +80,81 @@ public sealed class ResearchDesktopLifecycleHeadlessTests
         }
     }
 
+    [AvaloniaTheory]
+    [InlineData(false, "success")]
+    [InlineData(false, "error")]
+    [InlineData(false, "cancel")]
+    [InlineData(true, "success")]
+    [InlineData(true, "error")]
+    [InlineData(true, "cancel")]
+    [Trait("Suite", "Headless")]
+    public async Task ControlledShutdownVetoesPendingWriteUntilExplicitRetry(bool save, string outcome)
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        using var services = DesktopServices.CreateProvider();
+        var window = services.GetRequiredService<MainWindow>();
+        var shell = window.ViewModel!;
+        var store = new DelayedResearchSession(WorkspaceId.Create().Value);
+        var shutdown = new DesktopShutdownCoordinator(shell.Operations,
+            () => shell.Presentation.CaptureOwner().Resources, services.GetRequiredService<IUiDispatcher>(),
+            TimeSpan.FromSeconds(2));
+        var next = Directory.CreateTempSubdirectory();
+        Task? write = null;
+        try
+        {
+            window.Show();
+            shell.Presentation.AdoptWorkspace(store, null, []);
+            shell.ApplyResearchWorkspace();
+            var toggle = window.FindControl<Button>("ResearchToggle")!;
+            Click(window, toggle);
+            await WaitForAsync(() => shell.Research?.CanCreate == true);
+            var editor = shell.Research!;
+            EnterValidDraft(editor);
+            editor.QuestionDraft = "changed";
+            write = save ? editor.SaveQuestionCommand.Execute().ToTask() : editor.CreateCommand.Execute().ToTask();
+            await store.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await WaitForAsync(() => !toggle.IsEffectivelyEnabled);
+            Click(window, toggle);
+            await shell.ToggleResearchCommand.Execute().ToTask();
+            await shell.Workspace.OpenWorkspaceAsync(next.FullName);
+            window.Close();
+            Assert.True(window.IsVisible);
+            Assert.Same(editor, shell.Research);
+            Assert.Same(store, shell.Presentation.CaptureOwner().Session);
+
+            var result = await shutdown.RequestShutdownAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(DesktopShutdownResult.WaitingForCleanup, result);
+            Assert.True(shell.Operations.IsActive);
+            Assert.False(store.Finished.Task.IsCompleted);
+            if (outcome == "success") store.Release.SetResult();
+            else if (outcome == "cancel") store.Release.SetCanceled();
+            else store.ReleaseWithError.SetResult(new IOException("synthetic"));
+            await write.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(store.Finished.Task.IsCompleted);
+            Assert.False(editor.HasPendingOperation);
+            Assert.True(window.IsVisible);
+            Assert.Same(editor, shell.Research);
+            if (save) Assert.Equal(outcome == "success" ? "changed" : "original", editor.SelectedExperiment!.Question);
+            else Assert.Equal(outcome == "success" ? 2 : 1, editor.Experiments.Count);
+
+            Assert.Equal(DesktopShutdownResult.ReadyToExit, await shutdown.RequestShutdownAsync());
+            editor.QuestionDraft = "too late";
+            await editor.SaveQuestionCommand.Execute().ToTask();
+            await editor.CreateCommand.Execute().ToTask();
+            Assert.Equal(1, store.WriteCalls);
+            window.ApproveClose();
+            window.Close();
+            Assert.False(window.IsVisible);
+        }
+        finally
+        {
+            store.Release.TrySetResult();
+            if (write is not null) await write.WaitAsync(TimeSpan.FromSeconds(5));
+            window.Close();
+            next.Delete(recursive: true);
+        }
+    }
+
     private sealed class DelayedResearchSession(string id) : DelayedCreateResearchStore(id), IWorkspaceSession
     {
         public string Id => WorkspaceId;
@@ -151,15 +226,18 @@ public sealed class ResearchDesktopLifecycleHeadlessTests
     private class DelayedCreateResearchStore(string workspaceId) : IWorkspaceResearchExperimentStore
     {
         public string WorkspaceId { get; } = workspaceId;
-        public int CreateCalls { get; private set; }
+        public int WriteCalls { get; private set; }
         public int ListCalls { get; private set; }
         public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource<Exception> ReleaseWithError { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource Finished { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public async Task CreateResearchExperimentAsync(ResearchExperiment experiment, CancellationToken cancellationToken = default)
+        public Task CreateResearchExperimentAsync(ResearchExperiment experiment, CancellationToken cancellationToken = default) =>
+            DelayWriteAsync();
+
+        private async Task DelayWriteAsync()
         {
-            CreateCalls++;
+            WriteCalls++;
             Started.TrySetResult();
             try
             {
@@ -169,7 +247,21 @@ public sealed class ResearchDesktopLifecycleHeadlessTests
             }
             finally { Finished.TrySetResult(); }
         }
-        public Task<ResearchExperiment?> UpdateResearchExperimentQuestionAsync(string experimentId, string question, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        private readonly string _id = Guid.NewGuid().ToString("N");
+
+        private ResearchExperiment Experiment(string question)
+        {
+            Assert.True(ResearchExperiment.TryRestore(_id, ResearchExperimentKind.Measurement, question, "setup",
+                "tool", "data", ["step"], ["source"], [new("measure", "1")], out var experiment));
+            return experiment!;
+        }
+
+        public async Task<ResearchExperiment?> UpdateResearchExperimentQuestionAsync(string experimentId, string question,
+            CancellationToken cancellationToken = default)
+        {
+            await DelayWriteAsync();
+            return Experiment(question);
+        }
         public Task<ResearchExperiment?> UpdateResearchExperimentVersionsAsync(string experimentId,
             string softwareVersion, string dataVersion, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<ResearchExperiment?> UpdateResearchExperimentSetupAsync(string experimentId, string setup, CancellationToken cancellationToken = default) => throw new NotSupportedException();
@@ -180,7 +272,7 @@ public sealed class ResearchDesktopLifecycleHeadlessTests
         public Task<ResearchExperiment?> UpdateResearchExperimentReproductionStepsAsync(string experimentId,
             IReadOnlyList<string> reproductionSteps, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<ResearchExperiment>> ListResearchExperimentsAsync(CancellationToken cancellationToken = default)
-        { ListCalls++; return Task.FromResult<IReadOnlyList<ResearchExperiment>>([]); }
+        { ListCalls++; return Task.FromResult<IReadOnlyList<ResearchExperiment>>([Experiment("original")]); }
     }
 
 }

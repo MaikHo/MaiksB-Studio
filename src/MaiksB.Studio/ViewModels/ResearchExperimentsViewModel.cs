@@ -75,6 +75,7 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
     private bool _isActive;
     private bool _isBusy;
     private int _operationAdmitted;
+    internal WorkspaceOperationLifecycle? WindowOperations { get; init; }
     private bool _refreshRequiredBeforeCreate;
     private bool _requiresExplicitDraftUse;
     private ResearchExperimentKind? _newKind;
@@ -998,6 +999,8 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
         var generation = Volatile.Read(ref _activation);
         if (SelectedItem is not { } row) return;
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(commandToken, ActiveToken);
+        using var write = WindowOperations?.TryBeginResearchWrite();
+        if (WindowOperations is not null && write is null) return;
         if (!TryAdmit(generation, linked.Token)) return;
         try
         {
@@ -1178,6 +1181,8 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
             return null;
         }
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(commandToken, ActiveToken);
+        using var write = WindowOperations?.TryBeginResearchWrite();
+        if (WindowOperations is not null && write is null) return null;
         if (!TryAdmit(generation, linked.Token)) return null;
         var storeCallStarted = false;
         var resultPresented = false;

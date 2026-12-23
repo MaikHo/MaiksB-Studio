@@ -39,7 +39,10 @@ public sealed class DesktopShellViewModel : ReactiveObject
             {
                 IsNotesPanelOpen = false;
                 IsLocalProviderPanelOpen = false;
-                Research = new ResearchExperimentsViewModel(capability.Id, capability.Store, Workspace.Language);
+                Research = new ResearchExperimentsViewModel(capability.Id, capability.Store, Workspace.Language)
+                {
+                    WindowOperations = Operations
+                };
             }
         }, canToggleResearch);
         ToggleLocalProviderPanelCommand = ReactiveCommand.Create(() =>
