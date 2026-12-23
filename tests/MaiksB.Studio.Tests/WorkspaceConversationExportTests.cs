@@ -185,6 +185,9 @@ public sealed class WorkspaceConversationExportTests
             return _read.Task;
         }
 
+        public Task<ConversationDeleteStoreStatus> DeleteConversationAsync(WorkspaceConversation snapshot,
+            CancellationToken cancellationToken = default) => throw new InvalidOperationException("Unexpected delete.");
+
         public void CompleteRead(string? json) => _read.TrySetResult(json);
     }
 }

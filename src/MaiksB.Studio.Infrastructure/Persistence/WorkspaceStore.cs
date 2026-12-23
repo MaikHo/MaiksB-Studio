@@ -26,6 +26,8 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IWorkspaceNoteStore, I
     internal Action? NoteExportStagedCheckpointOverride { get; set; }
     internal Action? NoteExportCleanupCheckpointOverride { get; set; }
     internal Action? SnapshotValidatedCheckpointOverride { get; set; }
+    internal Action? ConversationDeleteBeforeCommitOverride { get; set; }
+    internal Action? ConversationDeleteAfterCommitOverride { get; set; }
 
     private WorkspaceStore(WorkspaceDatabaseFiles databases, WorkspaceId workspaceId)
     {
@@ -55,6 +57,11 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IWorkspaceNoteStore, I
 
     Task<string?> IWorkspaceConversationStore.GetConversationJsonAsync(string conversationId,
         CancellationToken cancellationToken) => _values.GetConversationJsonAsync(conversationId, cancellationToken);
+
+    Task<ConversationDeleteStoreStatus> IWorkspaceConversationStore.DeleteConversationAsync(
+        WorkspaceConversation snapshot, CancellationToken cancellationToken) =>
+        _values.DeleteConversationAsync(snapshot, _workspaceId, cancellationToken,
+            ConversationDeleteBeforeCommitOverride, ConversationDeleteAfterCommitOverride);
 
     /// <summary>Returns the Markdown export capability bound to this workspace.</summary>
     public IWorkspaceNoteMarkdownExportStore NoteMarkdownExport => this;

@@ -147,4 +147,131 @@ public sealed class WorkspaceConversationTests
         }
         finally { Directory.Delete(root, recursive: true); }
     }
+
+    [Fact]
+    [Trait("Suite", "Integration")]
+    public async Task DeleteIsWorkspaceBoundSnapshotExactAndCancellationSafe()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "MaiksB-conversation-" + Guid.NewGuid().ToString("N"));
+        var snapshotRoot = Path.Combine(Path.GetTempPath(), "MaiksB-conversation-snapshot-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        Directory.CreateDirectory(snapshotRoot);
+        try
+        {
+            var workspaceId = WorkspaceId.Create();
+            var otherId = WorkspaceId.Create();
+            var store = await WorkspaceStore.OpenAsync(root, workspaceId);
+            var other = await WorkspaceStore.OpenAsync(root, otherId);
+            var operations = new ConversationOperations();
+            var saved = await operations.SaveAsync(workspaceId, store.Conversations,
+                [new(ConversationSpeaker.User, "synthetic selected"),
+                 new(ConversationSpeaker.Assistant, "synthetic answer")]);
+            var snapshot = Assert.IsType<WorkspaceConversation>(saved.Conversation);
+
+            Assert.Equal(ConversationOperationStatus.WorkspaceMismatch,
+                await operations.DeleteAsync(workspaceId, other.Conversations, snapshot));
+            Assert.Equal(ConversationOperationStatus.WorkspaceMismatch,
+                await operations.DeleteAsync(otherId, store.Conversations, snapshot));
+
+            using (var cancelledBefore = new CancellationTokenSource())
+            {
+                cancelledBefore.Cancel();
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => operations.DeleteAsync(
+                    workspaceId, store.Conversations, snapshot, cancelledBefore.Token));
+            }
+            Assert.Equal(ConversationOperationStatus.Completed,
+                (await operations.GetAsync(workspaceId, store.Conversations, snapshot.Id)).Status);
+
+            using (var cancelledAfterDeleteStatement = new CancellationTokenSource())
+            {
+                store.ConversationDeleteBeforeCommitOverride = cancelledAfterDeleteStatement.Cancel;
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => operations.DeleteAsync(
+                    workspaceId, store.Conversations, snapshot, cancelledAfterDeleteStatement.Token));
+                store.ConversationDeleteBeforeCommitOverride = null;
+            }
+            Assert.Equal(ConversationOperationStatus.Completed,
+                (await operations.GetAsync(workspaceId, store.Conversations, snapshot.Id)).Status);
+
+            var postCommitSaved = await operations.SaveAsync(workspaceId, store.Conversations,
+                [new(ConversationSpeaker.User, "synthetic cancel after commit"),
+                 new(ConversationSpeaker.Assistant, "committed before cancellation")]);
+            var postCommitSnapshot = postCommitSaved.Conversation!;
+            using (var cancelledAfterCommit = new CancellationTokenSource())
+            {
+                store.ConversationDeleteAfterCommitOverride = cancelledAfterCommit.Cancel;
+                Assert.Equal(ConversationOperationStatus.Completed, await operations.DeleteAsync(
+                    workspaceId, store.Conversations, postCommitSnapshot, cancelledAfterCommit.Token));
+                store.ConversationDeleteAfterCommitOverride = null;
+            }
+            Assert.Equal(ConversationOperationStatus.NotFound,
+                (await operations.GetAsync(workspaceId, store.Conversations, postCommitSnapshot.Id)).Status);
+
+            var withUnknownField = await operations.SaveAsync(workspaceId, store.Conversations,
+                [new(ConversationSpeaker.User, "synthetic future field"),
+                 new(ConversationSpeaker.Assistant, "still parseable")]);
+            var unknownFieldSnapshot = withUnknownField.Conversation!;
+            using (var connection = SqliteTestConnectionFactory.Open(store.WorkspaceFilePath))
+            using (var command = connection.CreateCommand())
+            {
+                command.CommandText = "UPDATE workspace_values SET value=$value WHERE key=$key;";
+                command.Parameters.AddWithValue("$value", unknownFieldSnapshot.ToStorageJson()[..^1] + ",\"futureField\":\"synthetic\"}");
+                command.Parameters.AddWithValue("$key", "chat.conversation.v1:" + unknownFieldSnapshot.Id);
+                Assert.Equal(1, command.ExecuteNonQuery());
+            }
+            var tolerantRead = await operations.GetAsync(workspaceId, store.Conversations, unknownFieldSnapshot.Id);
+            Assert.Equal(ConversationOperationStatus.Completed, tolerantRead.Status);
+            Assert.Equal(unknownFieldSnapshot.Id, tolerantRead.Conversation!.Id);
+            Assert.Equal(unknownFieldSnapshot.WorkspaceId, tolerantRead.Conversation.WorkspaceId);
+            Assert.Equal(unknownFieldSnapshot.CreatedAtUtc, tolerantRead.Conversation.CreatedAtUtc);
+            Assert.Equal(unknownFieldSnapshot.Messages, tolerantRead.Conversation.Messages);
+            Assert.Equal(ConversationOperationStatus.Conflict,
+                await operations.DeleteAsync(workspaceId, store.Conversations, unknownFieldSnapshot));
+            Assert.Equal(ConversationOperationStatus.Completed,
+                (await operations.GetAsync(workspaceId, store.Conversations, unknownFieldSnapshot.Id)).Status);
+
+            var secondSaved = await operations.SaveAsync(workspaceId, store.Conversations,
+                [new(ConversationSpeaker.User, "synthetic keep"),
+                 new(ConversationSpeaker.Assistant, "still saved")]);
+            var second = secondSaved.Conversation!;
+            var changed = WorkspaceConversation.TryCreateStored(second.Id, workspaceId.Value,
+                second.CreatedAtUtc.UtcTicks + 1,
+                [new(ConversationSpeaker.User, "synthetic changed"),
+                 new(ConversationSpeaker.Assistant, "replacement")], out var replacement);
+            Assert.True(changed);
+            using (var connection = SqliteTestConnectionFactory.Open(store.WorkspaceFilePath))
+            using (var command = connection.CreateCommand())
+            {
+                command.CommandText = "UPDATE workspace_values SET value=$value WHERE key=$key;";
+                command.Parameters.AddWithValue("$value", replacement!.ToStorageJson());
+                command.Parameters.AddWithValue("$key", "chat.conversation.v1:" + second.Id);
+                Assert.Equal(1, command.ExecuteNonQuery());
+            }
+            Assert.Equal(ConversationOperationStatus.Conflict,
+                await operations.DeleteAsync(workspaceId, store.Conversations, second));
+            Assert.Equal(ConversationOperationStatus.Completed,
+                await operations.DeleteAsync(workspaceId, store.Conversations, snapshot));
+            Assert.Equal(ConversationOperationStatus.NotFound,
+                await operations.DeleteAsync(workspaceId, store.Conversations, snapshot));
+            Assert.Equal(ConversationOperationStatus.Completed,
+                (await operations.GetAsync(workspaceId, store.Conversations, second.Id)).Status);
+
+            var snapshotPath = Path.Combine(snapshotRoot, "synthetic-conversation-snapshot.sqlite");
+            var snapshotResult = await ((IWorkspaceSnapshotStore)store).CreateSnapshotAsync(workspaceId.Value,
+                snapshotPath, CancellationToken.None);
+            Assert.Equal(WorkspaceSnapshotStatus.Created, snapshotResult.Status);
+            WorkspaceDatabaseFiles.ValidateWorkspaceSnapshotReadOnly(snapshotPath, workspaceId);
+            using var snapshotConnection = SqliteTestConnectionFactory.Open(snapshotPath);
+            using var snapshotCommand = snapshotConnection.CreateCommand();
+            snapshotCommand.CommandText = "SELECT COUNT(*) FROM workspace_values WHERE key=$key;";
+            snapshotCommand.Parameters.AddWithValue("$key", "chat.conversation.v1:" + second.Id);
+            Assert.Equal(1L, (long)snapshotCommand.ExecuteScalar()!);
+            snapshotCommand.Parameters["$key"].Value = "chat.conversation.v1:" + snapshot.Id;
+            Assert.Equal(0L, (long)snapshotCommand.ExecuteScalar()!);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+            Directory.Delete(snapshotRoot, recursive: true);
+        }
+    }
 }

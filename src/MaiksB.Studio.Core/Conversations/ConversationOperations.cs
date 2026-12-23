@@ -49,6 +49,30 @@ public sealed class ConversationOperations
         return new(read.Status, payload);
     }
 
+    /// <summary>Deletes one explicitly selected saved snapshot only while its exact validated value still matches.</summary>
+    public async Task<ConversationOperationStatus> DeleteAsync(WorkspaceId selectedWorkspace,
+        IWorkspaceConversationStore store, WorkspaceConversation snapshot,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(snapshot);
+        if (!Matches(selectedWorkspace, store) ||
+            !string.Equals(snapshot.WorkspaceId, selectedWorkspace.Value, StringComparison.Ordinal))
+            return ConversationOperationStatus.WorkspaceMismatch;
+        if (!WorkspaceConversation.TryCreateStored(snapshot.Id, snapshot.WorkspaceId,
+                snapshot.CreatedAtUtc.UtcTicks, snapshot.Messages, out var validated) ||
+            !string.Equals(validated!.ToStorageJson(), snapshot.ToStorageJson(), StringComparison.Ordinal))
+            return ConversationOperationStatus.Invalid;
+        cancellationToken.ThrowIfCancellationRequested();
+        var result = await store.DeleteConversationAsync(validated, cancellationToken).ConfigureAwait(false);
+        return result switch
+        {
+            ConversationDeleteStoreStatus.Deleted => ConversationOperationStatus.Completed,
+            ConversationDeleteStoreStatus.NotFound => ConversationOperationStatus.NotFound,
+            _ => ConversationOperationStatus.Conflict
+        };
+    }
+
     private static bool Matches(WorkspaceId selectedWorkspace, IWorkspaceConversationStore store) =>
         string.Equals(selectedWorkspace.Value, store.WorkspaceId, StringComparison.Ordinal);
 }

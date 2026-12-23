@@ -761,6 +761,44 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
         return command.ExecuteScalar() as string;
     }, cancellationToken);
 
+    internal Task<ConversationDeleteStoreStatus> DeleteConversationAsync(WorkspaceConversation snapshot,
+        WorkspaceId workspaceId, CancellationToken cancellationToken, Action? beforeCommit = null,
+        Action? afterCommit = null) => Task.Run(() =>
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+        if (!string.Equals(snapshot.WorkspaceId, workspaceId.Value, StringComparison.Ordinal) ||
+            !WorkspaceConversation.TryParseStorageJson(snapshot.ToStorageJson(), out _))
+            return ConversationDeleteStoreStatus.Conflict;
+        cancellationToken.ThrowIfCancellationRequested();
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        try
+        {
+            using var read = connection.CreateCommand();
+            read.Transaction = transaction;
+            read.CommandText = "SELECT value FROM workspace_values WHERE key=$key;";
+            read.Parameters.AddWithValue("$key", ConversationKeyPrefix + snapshot.Id);
+            var current = read.ExecuteScalar() as string;
+            if (current is null) return ConversationDeleteStoreStatus.NotFound;
+            var expected = snapshot.ToStorageJson();
+            if (!string.Equals(current, expected, StringComparison.Ordinal))
+                return ConversationDeleteStoreStatus.Conflict;
+            cancellationToken.ThrowIfCancellationRequested();
+            using var delete = connection.CreateCommand();
+            delete.Transaction = transaction;
+            delete.CommandText = "DELETE FROM workspace_values WHERE key=$key AND value=$value;";
+            delete.Parameters.AddWithValue("$key", ConversationKeyPrefix + snapshot.Id);
+            delete.Parameters.AddWithValue("$value", expected);
+            if (delete.ExecuteNonQuery() != 1) return ConversationDeleteStoreStatus.Conflict;
+            beforeCommit?.Invoke();
+            cancellationToken.ThrowIfCancellationRequested();
+            transaction.Commit();
+            afterCommit?.Invoke();
+            return ConversationDeleteStoreStatus.Deleted;
+        }
+        catch { transaction.Rollback(); throw; }
+    }, cancellationToken);
+
     internal ResearchExperiment? GetResearchExperiment(string experimentId, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
