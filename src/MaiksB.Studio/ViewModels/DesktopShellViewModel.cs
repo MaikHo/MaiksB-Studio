@@ -3,6 +3,7 @@ using MaiksB.Studio.Core.Workspaces;
 using MaiksB.Studio.Localization;
 using ReactiveUI;
 using System.Reactive;
+using System.Reactive.Linq;
 
 namespace MaiksB.Studio.ViewModels;
 
@@ -25,8 +26,14 @@ public sealed class DesktopShellViewModel : ReactiveObject
         Bookmarks = bookmarks;
         LocalProviders = localProviders;
         Notes = notes;
+        var researchBusy = this.WhenAnyValue(shell => shell.Research)
+            .Select(editor => editor is null ? Observable.Return(false) : editor.WhenAnyValue(vm => vm.IsBusy))
+            .Switch();
+        var canToggleResearch = this.WhenAnyValue(shell => shell.HasResearch)
+            .CombineLatest(researchBusy, (hasResearch, busy) => hasResearch && !busy);
         ToggleResearchCommand = ReactiveCommand.Create(() =>
         {
+            if (!CanLeaveResearch) return;
             if (Research is not null) Research = null;
             else if (CurrentResearch is { } capability)
             {
@@ -34,7 +41,7 @@ public sealed class DesktopShellViewModel : ReactiveObject
                 IsLocalProviderPanelOpen = false;
                 Research = new ResearchExperimentsViewModel(capability.Id, capability.Store, Workspace.Language);
             }
-        }, this.WhenAnyValue(shell => shell.HasResearch));
+        }, canToggleResearch);
         ToggleLocalProviderPanelCommand = ReactiveCommand.Create(() =>
         {
             IsLocalProviderPanelOpen = !IsLocalProviderPanelOpen;
@@ -67,6 +74,9 @@ public sealed class DesktopShellViewModel : ReactiveObject
 
     /// <summary>Whether the research panel replaces the document area.</summary>
     public bool IsResearchOpen => Research is not null;
+
+    /// <summary>Do not detach a research editor while an admitted store operation can still finish.</summary>
+    internal bool CanLeaveResearch => Research?.HasPendingOperation != true;
 
     private (WorkspaceId Id, IWorkspaceResearchExperimentStore Store)? CurrentResearch
     {

@@ -656,6 +656,8 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
     public bool IsActive => _isActive;
     /// <summary>Whether a list operation is in progress.</summary>
     public bool IsBusy => _isBusy;
+    /// <summary>Whether an admitted store operation still owns this editor, including time before UI busy publication.</summary>
+    internal bool HasPendingOperation => Volatile.Read(ref _operationAdmitted) != 0;
     /// <summary>Whether the captured workspace and store capability match.</summary>
     public bool HasMatchingWorkspace => string.Equals(_workspaceId.Value, _store.WorkspaceId, StringComparison.Ordinal);
     /// <summary>Whether the active panel can reload.</summary>

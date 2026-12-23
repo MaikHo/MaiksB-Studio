@@ -80,10 +80,10 @@ public static class DesktopServices
             var workspace = new WorkspaceViewModel(provider.GetRequiredService<OpenWorkspace>(), presentation,
                 operations, dispatcher, opened => ApplyWorkspaceAdoption(opened, document, search,
                     sourceManager, bookmarks, notes, resetResearch));
-            workspace.SetWorkspaceSwitchGuard(notes.CanSwitchWorkspace);
             var window = new MainWindow(workspace, search, document, sourceManager,
                 provider.GetRequiredService<LocalModelProviderViewModel>(), notes);
             resetResearch = window.ViewModel!.ApplyResearchWorkspace;
+            workspace.SetWorkspaceSwitchGuard(() => window.ViewModel.CanLeaveResearch && notes.CanSwitchWorkspace());
             return window;
         });
         return services.BuildServiceProvider(new ServiceProviderOptions

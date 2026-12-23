@@ -141,6 +141,11 @@ public sealed partial class MainWindow : ReactiveWindow<DesktopShellViewModel>
 
     private void OnClosing(object? sender, WindowClosingEventArgs args)
     {
+        if (!_closeApproved && ViewModel?.CanLeaveResearch == false)
+        {
+            args.Cancel = true;
+            return;
+        }
         if (ViewModel is not null) ViewModel.IsLocalProviderPanelOpen = false;
         if (ViewModel is not null) ViewModel.IsNotesPanelOpen = false;
         if (ViewModel is not null) ViewModel.Research = null;
