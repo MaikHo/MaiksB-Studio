@@ -83,11 +83,15 @@ public static class DesktopServices
             var notes = new NotesViewModel(new NoteOperations(), presentation, operations, dispatcher, bookmarks);
             var chat = new LocalChatPanelViewModel(provider.GetRequiredService<StreamTextModelRequest>(),
                 provider.GetRequiredService<TextModelProviderCatalog>(), dispatcher, manualModelEntry: true);
+            Action? resetResearch = null;
             var workspace = new WorkspaceViewModel(provider.GetRequiredService<OpenWorkspace>(), presentation,
-                operations, dispatcher, opened => ApplyWorkspaceAdoption(opened, document, search, sourceManager, bookmarks, notes, chat, presentation.CaptureOwner().Session));
-            workspace.SetWorkspaceSwitchGuard(() => notes.CanSwitchWorkspace() && !chat.IsStorageOperationPending);
-            return new MainWindow(workspace, search, document, sourceManager,
+                operations, dispatcher, opened => ApplyWorkspaceAdoption(opened, document, search,
+                    sourceManager, bookmarks, notes, chat, presentation.CaptureOwner().Session, resetResearch));
+            var window = new MainWindow(workspace, search, document, sourceManager,
                 provider.GetRequiredService<LocalModelProviderViewModel>(), notes, chat);
+            resetResearch = window.ViewModel!.ApplyResearchWorkspace;
+            workspace.SetWorkspaceSwitchGuard(() => window.ViewModel.CanLeavePanels && notes.CanSwitchWorkspace());
+            return window;
         });
         return services.BuildServiceProvider(new ServiceProviderOptions
         {
@@ -99,7 +103,8 @@ public static class DesktopServices
     /// <summary>Resets each workspace-scoped presentation even if one module's synchronous observer throws.</summary>
     internal static void ApplyWorkspaceAdoption(WorkspaceOpenPresentation opened,
         DocumentViewModel document, SearchViewModel search, SourceManagerViewModel sourceManager,
-        BookmarkViewModel? bookmarks = null, NotesViewModel? notes = null, LocalChatPanelViewModel? chat = null, IWorkspaceSession? session = null)
+        BookmarkViewModel? bookmarks = null, NotesViewModel? notes = null, LocalChatPanelViewModel? chat = null,
+        IWorkspaceSession? session = null, Action? resetResearch = null)
     {
         List<Exception>? failures = null;
         try
@@ -116,6 +121,8 @@ public static class DesktopServices
                 chat.BindConversationWorkspace(workspace, store);
             }
         }
+        catch (Exception error) { (failures ??= []).Add(error); }
+        try { resetResearch?.Invoke(); }
         catch (Exception error) { (failures ??= []).Add(error); }
         try { document.Browser?.ApplyWorkspaceAdoption(opened); }
         catch (Exception error) { (failures ??= []).Add(error); }

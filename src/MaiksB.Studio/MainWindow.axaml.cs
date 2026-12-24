@@ -109,6 +109,14 @@ public sealed partial class MainWindow : ReactiveWindow<DesktopShellViewModel>
         _folderPicker = folderPickerFactory(this);
         this.WhenActivated(disposables =>
         {
+            var host = this.FindControl<ContentControl>("ResearchHost")!;
+            workspace.Presentation.WhenAnyValue(owner => owner.Language)
+                .Subscribe(ViewModel!.ApplyResearchLanguage).DisposeWith(disposables);
+            ViewModel.WhenAnyValue(shell => shell.Research)
+                .Subscribe(editor => host.Content = editor is null ? null :
+                    new ResearchExperimentsView { DataContext = editor })
+                .DisposeWith(disposables);
+            Disposable.Create(() => host.Content = null).DisposeWith(disposables);
             ViewModel!.WhenAnyValue(shell => shell.ThemeMode)
                 .Subscribe(ApplyThemeMode)
                 .DisposeWith(disposables);
@@ -141,10 +149,11 @@ public sealed partial class MainWindow : ReactiveWindow<DesktopShellViewModel>
 
     private void OnClosing(object? sender, WindowClosingEventArgs args)
     {
-        if (ViewModel?.CanLeaveChat == false) { args.Cancel = true; return; }
+        if (ViewModel?.CanLeavePanels == false) { args.Cancel = true; return; }
         if (ViewModel is not null) ViewModel.IsLocalProviderPanelOpen = false;
         if (ViewModel is not null) ViewModel.IsNotesPanelOpen = false;
         ViewModel?.Chat?.ClosePanel();
+        if (ViewModel is not null) ViewModel.Research = null;
         ViewModel?.LocalProviders?.CancelPendingOperation();
         if (_closeApproved) return;
         if (CloseRequested is null)

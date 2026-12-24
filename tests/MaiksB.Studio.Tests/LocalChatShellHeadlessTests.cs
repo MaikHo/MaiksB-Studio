@@ -201,14 +201,19 @@ public sealed class LocalChatShellHeadlessTests
             held = new HeldRead(id.Value);
             chat.BindConversationWorkspace(id, held);
             var toggle = window.FindControl<Button>("ChatToggle")!;
+            var researchToggle = window.FindControl<Button>("ResearchToggle")!;
             Press(window, toggle);
             chat.ConversationId = Guid.NewGuid().ToString("N");
             pending = chat.OpenConversationCommand.Execute().ToTask();
             await held.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
             Dispatcher.UIThread.RunJobs();
             Assert.False(toggle.IsEffectivelyEnabled);
+            Assert.True(researchToggle.IsEffectivelyVisible);
+            Assert.False(researchToggle.IsEffectivelyEnabled);
             Assert.False(window.FindControl<Button>("NotesToggle")!.IsEffectivelyEnabled);
             Assert.False(window.FindControl<Button>("LocalProviderToggle")!.IsEffectivelyEnabled);
+            shell.ToggleResearchCommand.Execute().Subscribe();
+            Assert.Null(shell.Research);
             shell.IsNotesPanelOpen = true;
             shell.IsLocalProviderPanelOpen = true;
             Assert.False(shell.IsNotesPanelOpen);
@@ -223,6 +228,13 @@ public sealed class LocalChatShellHeadlessTests
             Assert.False(chat.IsStorageOperationPending);
             Press(window, toggle);
             Assert.False(chat.IsEnabled);
+            await UntilAsync(() => researchToggle.IsEffectivelyEnabled);
+            Press(window, researchToggle);
+            await UntilAsync(() => shell.Research is { IsBusy: false });
+            Assert.False(chat.IsEnabled);
+            await shell.ToggleChatCommand.Execute().ToTask();
+            Assert.Null(shell.Research);
+            Assert.True(chat.IsEnabled);
         }
         finally
         {
