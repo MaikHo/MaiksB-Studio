@@ -713,7 +713,7 @@ public sealed class WorkspaceWindowSmokeTests
             Assert.Equal("Backup wurde gespeichert.", status.Text);
             using (var snapshot = SqliteTestConnectionFactory.Open(destination, SqliteOpenMode.ReadOnly))
             {
-                Assert.Equal(8L, Convert.ToInt64(ExecuteSnapshotScalar(snapshot, "PRAGMA user_version;")));
+                Assert.Equal(9L, Convert.ToInt64(ExecuteSnapshotScalar(snapshot, "PRAGMA user_version;")));
                 Assert.Equal(learningPath.Id, ExecuteSnapshotScalar(snapshot, "SELECT path_id FROM learning_paths;"));
                 Assert.Equal(learningPath.Name, ExecuteSnapshotScalar(snapshot, "SELECT name FROM learning_paths;"));
                 Assert.Equal(note.Id, ExecuteSnapshotScalar(snapshot, "SELECT note_id FROM notes;"));
@@ -1276,7 +1276,7 @@ public sealed class WorkspaceWindowSmokeTests
         await ((ISourceGrantStore)workspaceBStore).GrantSourceAsync(workspaceBId.Value, sourceBId, sourceB.Path, CancellationToken.None);
         var scanB = await new MarkdownSourceScanner().ScanAsync(sourceB.Path);
         Assert.Equal(ScanStatus.Complete, scanB.Status);
-        await ((ISourceIndexer)workspaceBStore).IndexCompleteSourceAsync(workspaceBId.Value, sourceBId, scanB, CancellationToken.None);
+        await workspaceBStore.IndexCompleteSourceAsync(sourceBId, scanB);
         await File.WriteAllTextAsync(Path.Combine(workspaceB.Path, ".maiksb-workspace-id"), workspaceBId.Value);
 
         var picker = new ControlledFolderPicker(sourceA.Path);

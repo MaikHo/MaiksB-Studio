@@ -98,6 +98,8 @@ public sealed class GenerateAnswerFromSelectedContextTests
     [InlineData("missing")]
     [InlineData("duplicate")]
     [InlineData("read-failed")]
+    [InlineData("regranted")]
+    [InlineData("format-changed")]
     public async Task GrantChangedDuringApprovalNeverCallsProvider(string change)
     {
         var grants = new List<SourceGrant> { s_grant };
@@ -110,6 +112,8 @@ public sealed class GenerateAnswerFromSelectedContextTests
             if (change == "relocated") grants.Add(new(Source, Root + "-other", true));
             if (change == "duplicate") grants.AddRange([s_grant, s_grant]);
             if (change == "read-failed") reader.FailRead = true;
+            if (change == "regranted") grants.Add(s_grant with { Generation = s_grant.Generation + 1 });
+            if (change == "format-changed") grants.Add(s_grant with { Formats = SourceFormats.MarkdownAndText });
             return SelectedContextTransferApprovalDecision.Allow;
         });
         var result = await CreateUseCase(Body, provider, approval).ExecuteAsync(reader, Workspace, [Hit(Body)],

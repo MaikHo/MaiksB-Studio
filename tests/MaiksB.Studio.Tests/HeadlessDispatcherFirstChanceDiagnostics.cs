@@ -12,6 +12,8 @@ internal static class HeadlessDispatcherFirstChanceDiagnostics
     private const int RingCapacity = 16;
     private const int MaximumSignals = 8_192;
     private const int MaximumDumps = 4;
+    private const int MaximumLatePumpChecks = 64;
+    private const int MaximumLatePumpDumps = 4;
     private const int MaximumTypeNameLength = 128;
 
     private static readonly object StateLock = new();
@@ -20,6 +22,8 @@ internal static class HeadlessDispatcherFirstChanceDiagnostics
     private static int _ringCount;
     private static int _signalCount;
     private static int _dumpCount;
+    private static int _latePumpCheckCount;
+    private static int _latePumpDumpCount;
     private static long _sequence;
 
     [ThreadStatic]
@@ -39,41 +43,49 @@ internal static class HeadlessDispatcherFirstChanceDiagnostics
         _insideObserver = true;
         try
         {
+            var exception = args.Exception;
+            bool ringBudgetExhausted;
             lock (StateLock)
             {
-                if (_signalCount >= MaximumSignals)
-                {
-                    return;
-                }
+                ringBudgetExhausted = _signalCount >= MaximumSignals;
+            }
+            if (ringBudgetExhausted)
+            {
+                ObserveLatePumpSignal(exception);
+                return;
             }
 
-            var exception = args.Exception;
             var exceptionType = GetBoundedTypeName(exception);
             var isDispatcherPumpSignal = IsDispatcherPumpSignal(exception);
-            long observedSequence;
+            long observedSequence = 0;
             Observation[]? snapshot = null;
             var dumpNumber = 0;
 
             lock (StateLock)
             {
-                if (_signalCount >= MaximumSignals)
+                // A concurrent observer might consume the last ring slot while we inspect the stack.
+                ringBudgetExhausted = _signalCount >= MaximumSignals;
+                if (!ringBudgetExhausted)
                 {
-                    return;
-                }
+                    observedSequence = ++_sequence;
+                    _signalCount++;
+                    Ring[_ringNext] = new Observation(observedSequence, exceptionType);
+                    _ringNext = (_ringNext + 1) % RingCapacity;
+                    _ringCount = Math.Min(_ringCount + 1, RingCapacity);
 
-                observedSequence = ++_sequence;
-                _signalCount++;
-                Ring[_ringNext] = new Observation(observedSequence, exceptionType);
-                _ringNext = (_ringNext + 1) % RingCapacity;
-                _ringCount = Math.Min(_ringCount + 1, RingCapacity);
-
-                if (isDispatcherPumpSignal && _dumpCount < MaximumDumps)
-                {
-                    dumpNumber = ++_dumpCount;
-                    snapshot = SnapshotThrough(observedSequence);
+                    if (isDispatcherPumpSignal && _dumpCount < MaximumDumps)
+                    {
+                        dumpNumber = ++_dumpCount;
+                        snapshot = SnapshotThrough(observedSequence);
+                    }
                 }
             }
 
+            if (ringBudgetExhausted)
+            {
+                ObserveLatePumpSignal(exception);
+                return;
+            }
             if (snapshot is not null)
             {
                 WriteSnapshot(snapshot, observedSequence, dumpNumber);
@@ -87,6 +99,45 @@ internal static class HeadlessDispatcherFirstChanceDiagnostics
         {
             _insideObserver = false;
         }
+    }
+
+    // After the general ring budget, preserve a separate bounded opportunity to observe the
+    // exact PlatformNotSupportedException signature seen in the CI dispatcher failures.
+    // Do not label the frozen early ring as preceding context for a much later signal.
+    private static void ObserveLatePumpSignal(Exception exception)
+    {
+        if (exception is not PlatformNotSupportedException)
+        {
+            return;
+        }
+
+        int checkNumber;
+        lock (StateLock)
+        {
+            if (_latePumpCheckCount >= MaximumLatePumpChecks || _latePumpDumpCount >= MaximumLatePumpDumps)
+            {
+                return;
+            }
+            checkNumber = ++_latePumpCheckCount;
+        }
+
+        if (!IsDispatcherPumpSignal(exception))
+        {
+            return;
+        }
+
+        int dumpNumber;
+        lock (StateLock)
+        {
+            if (_latePumpDumpCount >= MaximumLatePumpDumps)
+            {
+                return;
+            }
+            dumpNumber = ++_latePumpDumpCount;
+        }
+
+        Console.Error.WriteLine(FormattableString.Invariant(
+            $"[HEADLESS-FIRST-CHANCE] {DateTimeOffset.UtcNow:O}; category=dispatcher-pump-late; ring-budget=exhausted/{MaximumSignals}; check={checkNumber}/{MaximumLatePumpChecks}; dump={dumpNumber}/{MaximumLatePumpDumps}; records=0; type={GetBoundedTypeName(exception)}"));
     }
 
     private static string GetBoundedTypeName(Exception exception)

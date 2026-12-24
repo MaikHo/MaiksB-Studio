@@ -8,7 +8,7 @@ public sealed class WorkspaceGrantCancellationTests
 {
     [Fact]
     [Trait("Suite", "Integration")]
-    public async Task EnableGrant_CancellationDuringOpenLeavesGrantDisabled()
+    public async Task CommitGrant_CancellationDuringOpenLeavesGrantDisabled()
     {
         var root = Path.Combine(Path.GetTempPath(), "maiksb-workspace-tests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
@@ -26,7 +26,8 @@ public sealed class WorkspaceGrantCancellationTests
             var opener = new CancellationDuringOpenWorkspaceDatabaseOpener(databases.Workspace, cancellation);
             var values = new WorkspaceValuesStore(opener);
 
-            Assert.Throws<OperationCanceledException>(() => values.EnableGrant(sourceId, sourceRoot, cancellation.Token));
+            Assert.Throws<OperationCanceledException>(() => values.CommitGrant(sourceId, sourceRoot, 512,
+                MaiksB.Studio.Core.Sources.SourceFormats.Markdown, null, false, () => Assert.Fail("Index cleanup after cancellation"), cancellation.Token));
 
             var observer = new WorkspaceValuesStore(databases.Workspace);
             Assert.False(observer.IsGrantEnabled(sourceId));

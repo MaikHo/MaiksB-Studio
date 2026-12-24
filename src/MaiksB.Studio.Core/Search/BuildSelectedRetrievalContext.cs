@@ -165,7 +165,7 @@ public sealed class BuildSelectedRetrievalContext
     {
         if (!actual.IsEnabled || !string.Equals(expected.SourceId, actual.SourceId, StringComparison.Ordinal))
             return false;
-        try { return SourcePathRules.SamePath(expected.Root, actual.Root); }
+        try { return expected.SameVersion(actual) && SourcePathRules.SamePath(expected.Root, actual.Root); }
         catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException)
         { return false; }
     }

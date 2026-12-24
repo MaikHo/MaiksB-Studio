@@ -32,8 +32,8 @@ public sealed class WorkspaceMigrationTests
             using (var command = connection.CreateCommand()) { command.CommandText = "PRAGMA user_version=6;"; command.ExecuteNonQuery(); }
 
             var store = await WorkspaceStore.OpenAsync(root, id);
-            Assert.Equal(8, ReadVersion(workspacePath));
-            Assert.Equal(8, ReadVersion(indexPath));
+            Assert.Equal(9, ReadVersion(workspacePath));
+            Assert.Equal(9, ReadVersion(indexPath));
             var note = Assert.Single(await store.Notes.ListNotesAsync());
             Assert.Equal("v5 note survives", note.Content);
             Assert.Equal(0, note.Revision);
@@ -54,7 +54,7 @@ public sealed class WorkspaceMigrationTests
                 {
                     if (action == SQLitePCL.raw.SQLITE_TRANSACTION && first == "COMMIT" && observedCommit)
                         return SQLitePCL.raw.SQLITE_DENY;
-                    if (action == SQLitePCL.raw.SQLITE_PRAGMA && first == "user_version" && second == "8") observedCommit = true;
+                    if (action == SQLitePCL.raw.SQLITE_PRAGMA && first == "user_version" && second == "9") observedCommit = true;
                     return SQLitePCL.raw.SQLITE_OK;
                 });
                 Assert.Equal(SQLitePCL.raw.SQLITE_OK, SQLitePCL.raw.sqlite3_set_authorizer(connection.Handle, authorizer, null));
@@ -64,7 +64,7 @@ public sealed class WorkspaceMigrationTests
             Assert.Equal(6, ReadVersion(retryPath));
             Assert.DoesNotContain("source_workspace_id", ReadColumns(retryPath, "notes"));
             var recovered = await WorkspaceStore.OpenAsync(root, retryId);
-            Assert.Equal(8, ReadVersion(retryPath));
+            Assert.Equal(9, ReadVersion(retryPath));
             Assert.Null(Assert.Single(await recovered.Notes.ListNotesAsync()).SourceReference);
         }
         finally { Directory.Delete(root, recursive: true); }
@@ -189,8 +189,8 @@ public sealed class WorkspaceMigrationTests
 
             Assert.Equal("schema-three-value", await store.GetAsync("profile"));
             Assert.Equal("derived-value", await store.GetIndexEntryAsync("old-index"));
-            Assert.Equal(8, ReadVersion(workspacePath));
-            Assert.Equal(8, ReadVersion(indexPath));
+            Assert.Equal(9, ReadVersion(workspacePath));
+            Assert.Equal(9, ReadVersion(indexPath));
             Assert.True(ObjectExists(workspacePath, "bookmarks"));
             Assert.True(ObjectExists(workspacePath, "notes"));
             Assert.False(ObjectExists(indexPath, "bookmarks"));
@@ -201,7 +201,7 @@ public sealed class WorkspaceMigrationTests
             store = await WorkspaceStore.OpenAsync(dataRoot, id);
             Assert.Equal("schema-three-value", await store.GetAsync("profile"));
             Assert.Equal(1L, ReadScalar(workspacePath, "SELECT COUNT(*) FROM source_grants WHERE enabled=1;"));
-            Assert.Equal(8, ReadVersion(workspacePath));
+            Assert.Equal(9, ReadVersion(workspacePath));
         }
         finally
         {
@@ -231,8 +231,8 @@ public sealed class WorkspaceMigrationTests
             Assert.Equal("retained-v4-index", await store.GetIndexEntryAsync("index-key"));
             Assert.Equal(1L, ReadScalar(workspacePath, "SELECT COUNT(*) FROM source_grants WHERE source_id='" + sourceId + "';"));
             Assert.Equal(1L, ReadScalar(workspacePath, "SELECT COUNT(*) FROM bookmarks;"));
-            Assert.Equal(8, ReadVersion(workspacePath));
-            Assert.Equal(8, ReadVersion(indexPath));
+            Assert.Equal(9, ReadVersion(workspacePath));
+            Assert.Equal(9, ReadVersion(indexPath));
             Assert.True(ObjectExists(workspacePath, "notes"));
             Assert.False(ObjectExists(indexPath, "notes"));
 
@@ -249,7 +249,7 @@ public sealed class WorkspaceMigrationTests
                 var authorizer = new SQLitePCL.strdelegate_authorizer((_, action, first, second, _, _) =>
                 {
                     if (action == SQLitePCL.raw.SQLITE_CREATE_TABLE && first == "notes") observedCreate = true;
-                    if (action == SQLitePCL.raw.SQLITE_PRAGMA && first == "user_version" && second == "8") observedVersion = true;
+                    if (action == SQLitePCL.raw.SQLITE_PRAGMA && first == "user_version" && second == "9") observedVersion = true;
                     if (action == SQLitePCL.raw.SQLITE_TRANSACTION && first == "COMMIT" && observedCreate && observedVersion)
                     {
                         deniedCommit = true;
@@ -271,7 +271,7 @@ public sealed class WorkspaceMigrationTests
 
             var recovered = await WorkspaceStore.OpenAsync(dataRoot, rollbackId);
             Assert.Equal("retained-v4-authority", await recovered.GetAsync("profile"));
-            Assert.Equal(8, ReadVersion(rollbackPath));
+            Assert.Equal(9, ReadVersion(rollbackPath));
             Assert.True(ObjectExists(rollbackPath, "notes"));
         }
         finally { Directory.Delete(dataRoot, recursive: true); }
@@ -298,8 +298,8 @@ public sealed class WorkspaceMigrationTests
             var migrated = await WorkspaceStore.OpenAsync(dataRoot, id);
             Assert.Equal("retained-v5-authority", await migrated.GetAsync("profile"));
             Assert.Equal("retained-v5-index", await migrated.GetIndexEntryAsync("index-key"));
-            Assert.Equal(8, ReadVersion(workspacePath));
-            Assert.Equal(8, ReadVersion(indexPath));
+            Assert.Equal(9, ReadVersion(workspacePath));
+            Assert.Equal(9, ReadVersion(indexPath));
             AssertMigratedRole(workspacePath, id, "workspace");
             AssertMigratedRole(indexPath, id, "index");
             Assert.Equal(1L, ReadScalar(workspacePath, "SELECT COUNT(*) FROM source_grants WHERE source_id='" + sourceId + "';"));
@@ -314,7 +314,7 @@ public sealed class WorkspaceMigrationTests
             var snapshotPath = Path.Combine(snapshotDirectory, "migrated-v6.sqlite");
             Assert.Equal(WorkspaceSnapshotStatus.Created,
                 (await new CreateWorkspaceSnapshot().ExecuteAsync(id, (IWorkspaceSnapshotStore)migrated, snapshotPath)).Status);
-            Assert.Equal(8L, ReadScalar(snapshotPath, "PRAGMA user_version;"));
+            Assert.Equal(9L, ReadScalar(snapshotPath, "PRAGMA user_version;"));
             Assert.Equal(noteId, ReadStringScalar(snapshotPath, "SELECT note_id FROM notes;"));
             Assert.Equal(0L, ReadScalar(snapshotPath, "SELECT revision FROM notes WHERE note_id='" + noteId + "';"));
 
@@ -332,7 +332,7 @@ public sealed class WorkspaceMigrationTests
                 var authorizer = new SQLitePCL.strdelegate_authorizer((_, action, first, second, _, _) =>
                 {
                     if (action == SQLitePCL.raw.SQLITE_ALTER_TABLE && second == "notes") observedAlter = true;
-                    if (action == SQLitePCL.raw.SQLITE_PRAGMA && first == "user_version" && second == "8") observedVersion = true;
+                    if (action == SQLitePCL.raw.SQLITE_PRAGMA && first == "user_version" && second == "9") observedVersion = true;
                     if (action == SQLitePCL.raw.SQLITE_TRANSACTION && first == "COMMIT" && observedAlter && observedVersion)
                     {
                         deniedCommit = true;
@@ -354,7 +354,7 @@ public sealed class WorkspaceMigrationTests
             Assert.Equal("retained-v5-authority", ReadLegacyValue(rollbackPath, "workspace_values", "profile"));
 
             var recovered = await WorkspaceStore.OpenAsync(dataRoot, rollbackId);
-            Assert.Equal(8, ReadVersion(rollbackPath));
+            Assert.Equal(9, ReadVersion(rollbackPath));
             var recoveredNote = Assert.Single(await recovered.Notes.ListNotesAsync());
             Assert.Equal(rollbackNoteId, recoveredNote.Id);
             Assert.Equal("v5 note survives", recoveredNote.Content);
@@ -523,7 +523,7 @@ public sealed class WorkspaceMigrationTests
                         observed.Add("create-bookmarks");
                     if (action == SQLitePCL.raw.SQLITE_CREATE_TABLE && first == "notes")
                         observed.Add("create-notes");
-                    if (action == SQLitePCL.raw.SQLITE_PRAGMA && first == "user_version" && second == "8")
+                    if (action == SQLitePCL.raw.SQLITE_PRAGMA && first == "user_version" && second == "9")
                         observed.Add("set-version");
                     if (action == SQLitePCL.raw.SQLITE_TRANSACTION && first == "COMMIT" &&
                         observed.Contains("alter-identity") && observed.Contains("assign-role") &&
@@ -598,7 +598,7 @@ public sealed class WorkspaceMigrationTests
 
     private static void AssertMigratedRole(string path, WorkspaceId id, string expectedRole)
     {
-        Assert.Equal(8, ReadVersion(path));
+        Assert.Equal(9, ReadVersion(path));
         using var connection = SqliteTestConnectionFactory.Open(path, SqliteOpenMode.ReadOnly);
         using var command = connection.CreateCommand();
         command.CommandText = "SELECT id, kind FROM workspace_identity;";

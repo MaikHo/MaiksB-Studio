@@ -60,6 +60,11 @@ public sealed class MarkdownDocumentPresenter : ContentControl
             change.Property == RenderLimitReachedProperty || change.Property == ImageNotLoadedProperty ||
             change.Property == LinkUnavailableProperty || change.Property == LinkCommandProperty || change.Property == LinkContextProperty)
         {
+            if (Document is { } text && text.RelativePath.EndsWith(".txt", StringComparison.OrdinalIgnoreCase))
+            {
+                Content = new TextBlock { Text = text.Content, TextWrapping = Avalonia.Media.TextWrapping.Wrap };
+                return;
+            }
             Content = Document is { } document
                 ? new MarkdownDocumentRenderer(UnsupportedContent, RenderLimitReached, ImageNotLoaded,
                     LinkUnavailable, LinkCommand, LinkContext).Create(document.Content)

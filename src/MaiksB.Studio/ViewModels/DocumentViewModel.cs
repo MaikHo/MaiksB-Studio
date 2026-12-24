@@ -121,7 +121,7 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
     }
 
     private static bool SameSource(SourceGrant? left, SourceGrant? right) => left is null ? right is null : right is not null &&
-        left.IsEnabled == right.IsEnabled && left.SourceId == right.SourceId && SourcePathRules.SamePath(left.Root, right.Root);
+        left.SameVersion(right) && left.IsEnabled == right.IsEnabled && left.SourceId == right.SourceId && SourcePathRules.SamePath(left.Root, right.Root);
 
     private static bool IsScanForSource(MarkdownScanResult? scan, SourceGrant? source)
     {
@@ -392,7 +392,7 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
                 if (requestGeneration != Volatile.Read(ref _openHitRequestGeneration) || !_operations.CanApply(session, token) ||
                     !_presentation.IsSourceProjectionCurrent(capture.Resources, capture.Session,
                         hit.SourceId, capture.SourceEpoch, requireVisible: true) || !_isSelectedHit(hit) ||
-                    !_presentation.Sources.Any(source => source.SourceId == hit.SourceId && SourcePathRules.SamePath(source.Root, grant.Root))) return;
+                    !_presentation.Sources.Any(source => source.SourceId == hit.SourceId && source.SameVersion(grant) && SourcePathRules.SamePath(source.Root, grant.Root))) return;
                 SetScan(scan, false); _lastCompleteScan = scan;
                 this.RaisePropertyChanged(nameof(LastCompleteScan)); SetExplicitlyOpenedDocument(hit.SourceId, document, opened.OpenedDocumentIdentity);
                 _backlinks = backlinks;

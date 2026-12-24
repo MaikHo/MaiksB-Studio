@@ -10,13 +10,25 @@ public sealed partial class MarkdownSourceScanner : IMarkdownSourceScanner, IMar
     private static readonly HashSet<string> ExcludedDirectories = new(StringComparer.OrdinalIgnoreCase)
         { ".git", ".ssh", ".aws", ".azure", ".gnupg", ".config", ".secrets" };
     private static readonly HashSet<string> ExcludedFiles = new(StringComparer.OrdinalIgnoreCase)
-        { ".env", "id_rsa", "id_ed25519", "credentials", "secrets.md", "secret.md" };
+        { ".env", "id_rsa", "id_ed25519", "credentials", "secrets.md", "secret.md",
+            "id_rsa.txt", "id_ed25519.txt", "credentials.txt", "secrets.txt", "secret.txt" };
     private readonly MarkdownScanLimits _limits;
+    private readonly SourceFormats _formatSupport;
 
     /// <summary>Creates a scanner with conservative defaults or caller supplied test limits.</summary>
     public MarkdownSourceScanner(MarkdownScanLimits? limits = null)
+        : this(limits, SourceFormats.Markdown) { }
+
+    IMarkdownSourceScanner IMarkdownSourceScanner.ForFormats(SourceFormats formats) => ForFormats(formats);
+    IMarkdownSourceBrowser IMarkdownSourceBrowser.ForFormats(SourceFormats formats) => ForFormats(formats);
+    private MarkdownSourceScanner ForFormats(SourceFormats formats) =>
+        formats == _formatSupport ? this : new MarkdownSourceScanner(_limits, formats);
+
+    internal MarkdownSourceScanner(MarkdownScanLimits? limits, SourceFormats formatSupport)
     {
+        if (!Enum.IsDefined(formatSupport)) throw new ArgumentOutOfRangeException(nameof(formatSupport));
         _limits = limits ?? new MarkdownScanLimits();
+        _formatSupport = formatSupport;
         if (_limits.MaxDepth < 0 || _limits.MaxDirectories < 1 || _limits.MaxFiles < 1 ||
             _limits.MaxFileBytes < 1 || _limits.MaxTotalBytes < 1 || _limits.MaxInspectedEntries < 1)
             throw new ArgumentOutOfRangeException(nameof(limits), "Scan limits must be positive (depth may be zero).");
@@ -87,7 +99,7 @@ public sealed partial class MarkdownSourceScanner : IMarkdownSourceScanner, IMar
                 }
                 // On supported runtimes, Device represents non-regular Unix objects such as FIFOs/sockets.
                 if ((attributes & FileAttributes.Device) != 0 || !IsRegularFile(entry, attributes)) continue;
-                if (!AllowedExtensions.Contains(Path.GetExtension(entry)) || ExcludedFiles.Contains(name) || name.StartsWith(".env.", StringComparison.OrdinalIgnoreCase)) continue;
+                if (!SupportsExtension(Path.GetExtension(entry)) || ExcludedFiles.Contains(name) || name.StartsWith(".env.", StringComparison.OrdinalIgnoreCase)) continue;
                 if (++files > _limits.MaxFiles) throw new LimitException("file-count-limit");
                 var (content, byteCount) = await ReadBounded(entry, _limits.MaxFileBytes, _limits.MaxTotalBytes - totalBytes, cancellationToken);
                 totalBytes += byteCount;
@@ -95,6 +107,17 @@ public sealed partial class MarkdownSourceScanner : IMarkdownSourceScanner, IMar
             }
         }
     }
+
+    internal static bool AllowsPath(string path, SourceFormats formats) =>
+        SourceDocumentPathRules.TryCanonicalizeNativeScanPath(path, out var canonical) &&
+        !Path.GetFileName(canonical).StartsWith(".env.", StringComparison.OrdinalIgnoreCase) &&
+        !canonical.Split('/').Any(ExcludedDirectories.Contains) && !ExcludedFiles.Contains(Path.GetFileName(canonical)) &&
+        (AllowedExtensions.Contains(Path.GetExtension(path)) || formats == SourceFormats.MarkdownAndText &&
+            string.Equals(Path.GetExtension(path), ".txt", StringComparison.OrdinalIgnoreCase));
+
+    private bool SupportsExtension(string extension) => AllowedExtensions.Contains(extension) ||
+        _formatSupport == SourceFormats.MarkdownAndText &&
+        string.Equals(extension, ".txt", StringComparison.OrdinalIgnoreCase);
 
     private async Task<(string Content, long Bytes)> ReadBounded(string path, long perFileLimit, long totalRemaining, CancellationToken cancellationToken)
     {

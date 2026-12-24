@@ -63,7 +63,7 @@ public sealed partial class MarkdownSourceScanner
                     continue;
                 }
                 if ((attributes & FileAttributes.Device) != 0 || !IsRegularFile(entry, attributes) ||
-                    !AllowedExtensions.Contains(Path.GetExtension(entry)) ||
+                    !SupportsExtension(Path.GetExtension(entry)) ||
                     ExcludedFiles.Contains(name) || name.StartsWith(".env.", StringComparison.OrdinalIgnoreCase)) continue;
                 var relative = Path.GetRelativePath(fullRoot!, entry);
                 if (!IsSafeNativeRelativeCandidate(relative)) continue;
@@ -90,7 +90,7 @@ public sealed partial class MarkdownSourceScanner
         EnsureRegularPath(path);
         var attributes = File.GetAttributes(path);
         if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint | FileAttributes.Device)) != 0 || !IsRegularFile(path, attributes)) return null;
-        if (!AllowedExtensions.Contains(Path.GetExtension(path))) return null;
+        if (!SupportsExtension(Path.GetExtension(path))) return null;
         var info = new FileInfo(path);
         if (info.Length != candidate.Length || info.Length > _limits.MaxFileBytes || info.Length > _limits.MaxTotalBytes) return null;
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 8192, FileOptions.SequentialScan);

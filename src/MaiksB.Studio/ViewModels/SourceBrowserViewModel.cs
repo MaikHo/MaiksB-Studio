@@ -544,7 +544,7 @@ public sealed class SourceBrowserViewModel : ReactiveObject, IActivatableViewMod
         _presentation.IsSourceProjectionCurrent(capture.Resources, capture.Session, source.SourceId,
             capture.SourceEpoch, requireVisible: true) &&
         capture.Scope.Any(grant => grant.IsEnabled && grant.SourceId == source.SourceId &&
-            SourcePathRules.SamePath(grant.Root, source.Root));
+            grant.SameVersion(source) && SourcePathRules.SamePath(grant.Root, source.Root));
 
     private bool IsCurrentBacklinkProposal(MarkdownBacklinkProposal proposal) =>
         ReferenceEquals(proposal.Presentation, _activeLinkContext) &&
@@ -649,7 +649,7 @@ public sealed class SourceBrowserViewModel : ReactiveObject, IActivatableViewMod
         _presentation.IsCurrent(capture.Session, capture.WorkspaceEpoch) &&
         _presentation.IsSourceProjectionCurrent(capture.Resources, capture.Session, source.SourceId, capture.SourceEpoch, true) &&
         _presentation.Sources.Any(item => item.IsEnabled && item.SourceId == source.SourceId &&
-            SourcePathRules.SamePath(item.Root, source.Root));
+            item.SameVersion(source) && SourcePathRules.SamePath(item.Root, source.Root));
 
     private bool IsCurrent(SourceGrant source, long listingGeneration, long selectionGeneration) =>
         listingGeneration == _listingGeneration && selectionGeneration == _selectionGeneration && SameSource(_source, source);
@@ -821,7 +821,7 @@ public sealed class SourceBrowserViewModel : ReactiveObject, IActivatableViewMod
     }
 
     private static bool SameSource(SourceGrant? left, SourceGrant? right) => left is null ? right is null : right is not null &&
-        left.IsEnabled == right.IsEnabled && left.SourceId == right.SourceId && SourcePathRules.SamePath(left.Root, right.Root);
+        left.SameVersion(right) && left.IsEnabled == right.IsEnabled && left.SourceId == right.SourceId && SourcePathRules.SamePath(left.Root, right.Root);
 
     private static IReadOnlyList<SourceBrowserTreeNode> BuildTree(IReadOnlyList<MarkdownDocumentCandidate> candidates)
     {

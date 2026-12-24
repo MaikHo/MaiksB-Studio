@@ -70,7 +70,7 @@ public sealed class MarkdownSourceReconciler : ISourceReconciler
         {
             ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
             if (!string.Equals(expectedGrant.SourceId, _grant.SourceId, StringComparison.Ordinal) ||
-                !SourcePathRules.SamePath(expectedGrant.Root, _grant.Root))
+                !expectedGrant.SameVersion(_grant) || !SourcePathRules.SamePath(expectedGrant.Root, _grant.Root))
                 return new(SourceReconciliationDisposition.InvalidBinding);
             return await _reconcileSource.ExecuteAsync(_session, _workspaceId, expectedGrant, operation.Token)
                 .ConfigureAwait(false);

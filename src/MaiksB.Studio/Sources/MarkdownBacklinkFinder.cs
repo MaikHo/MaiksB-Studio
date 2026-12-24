@@ -78,6 +78,8 @@ public static class MarkdownBacklinkFinder
     internal static IEnumerable<string> EnumerateResolvedTargets(string markdown, string originPath,
         IReadOnlyList<MarkdownDocumentCandidate> candidates, CancellationToken cancellationToken)
     {
+        // TXT sources are literal text, including when a graph or backlink finder calls this shared parser.
+        if (originPath.EndsWith(".txt", StringComparison.OrdinalIgnoreCase)) yield break;
         var parsed = Markdown.Parse(markdown, Pipeline);
         foreach (var target in EnumerateResolvedTargets(parsed, originPath, candidates, cancellationToken))
             yield return target;

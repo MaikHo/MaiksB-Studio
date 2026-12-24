@@ -108,7 +108,7 @@ public sealed class RevokeSource
         }
 
         var storedGrant = grants.FirstOrDefault(grant => string.Equals(grant.SourceId, selectedGrant.SourceId, StringComparison.Ordinal));
-        if (storedGrant is null || !SourcePathRules.SamePath(storedGrant.Root, selectedGrant.Root))
+        if (storedGrant is null || (storedGrant.IsEnabled && !storedGrant.SameVersion(selectedGrant)) || !SourcePathRules.SamePath(storedGrant.Root, selectedGrant.Root))
             return new(SourceRevocationCommitState.NotAttempted, SourceRevocationCleanupState.NotAttempted,
                 SourceRevocationFailureKind.None, ScopeMatched: false);
         if (!selectedGrant.IsEnabled && storedGrant.IsEnabled)
@@ -123,7 +123,10 @@ public sealed class RevokeSource
         {
             try
             {
-                await session.DisableSourceAsync(selectedGrant.SourceId, cancellationToken).ConfigureAwait(false);
+                if (session is IVersionedSourceGrantStore versioned)
+                    await versioned.DisableGrantAsync(storedGrant, cancellationToken).ConfigureAwait(false);
+                else
+                    await session.DisableSourceAsync(selectedGrant.SourceId, cancellationToken).ConfigureAwait(false);
                 commitState = SourceRevocationCommitState.Confirmed;
             }
             catch (Exception error)

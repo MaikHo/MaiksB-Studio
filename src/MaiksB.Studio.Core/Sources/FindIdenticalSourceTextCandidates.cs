@@ -177,7 +177,7 @@ public sealed class FindIdenticalSourceTextCandidates(BrowseSourceDocuments brow
     {
         if (left.IsEnabled != right.IsEnabled || string.IsNullOrWhiteSpace(left.Root) ||
             string.IsNullOrWhiteSpace(right.Root)) return false;
-        try { return SourcePathRules.SamePath(left.Root, right.Root); }
+        try { return left.SameVersion(right) && SourcePathRules.SamePath(left.Root, right.Root); }
         catch (Exception error) when (error is ArgumentException or IOException) { return false; }
     }
 

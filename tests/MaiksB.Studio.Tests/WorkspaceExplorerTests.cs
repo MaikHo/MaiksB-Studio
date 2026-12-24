@@ -95,10 +95,12 @@ public sealed class WorkspaceExplorerTests
             Assert.Empty(await SearchScopeAsync(a, "revised"));
             await a.GrantSourceAsync(idA, sourceA);
             Assert.Empty(await SearchScopeAsync(a, "revised"));
-            var owner = new WorkspaceResourcesFactory(new MarkdownSourceScanner()).Create(a,
-                [new SourceGrant(idA, sourceA, true)], CancellationToken.None);
-            var revoked = await new MaiksB.Studio.Core.Sources.RevokeSource().ExecuteAsync(a, owner,
+            var current = Assert.Single(await WorkspaceTestGrantReader.ReadEnabledAsync(a));
+            var owner = new WorkspaceResourcesFactory(new MarkdownSourceScanner()).Create(a, [current], CancellationToken.None);
+            var stale = await new RevokeSource().ExecuteAsync(a, owner,
                 new SourceGrant(idA, sourceA, true), _ => Task.CompletedTask);
+            Assert.False(stale.ScopeMatched);
+            var revoked = await new RevokeSource().ExecuteAsync(a, owner, current, _ => Task.CompletedTask);
             Assert.Equal(MaiksB.Studio.Core.Sources.SourceRevocationCleanupState.Completed, revoked.CleanupState);
             await owner.DisposeAsync();
             Assert.Empty(await SearchScopeAsync(a, "revised"));
@@ -164,7 +166,9 @@ public sealed class WorkspaceExplorerTests
             await store.DisableSourceAsync(sourceId);
             await store.GrantSourceAsync(sourceId, source); // Reactivation clears old rows before enabling the same immutable ID.
             await File.WriteAllTextAsync(Path.Combine(source, "note.md"), "new authorization content");
-            await store.IndexCompleteSourceAsync(sourceId, await CompleteScan(source));
+            var renewed = Assert.Single(await WorkspaceTestGrantReader.ReadEnabledAsync(store));
+            Assert.Equal(SourceReconciliationDisposition.Indexed,
+                (await new ReconcileSource(new MarkdownSourceScanner()).ExecuteAsync(store, store.Id, renewed)).Disposition);
 
             await store.CleanupRevokedSourceAsync(sourceId);
 
@@ -798,7 +802,9 @@ public sealed class WorkspaceExplorerTests
             Assert.Equal(sourceId, id);
             await inner.GrantSourceAsync(sourceId, sourceRoot, cancellationToken);
             await File.WriteAllTextAsync(Path.Combine(sourceRoot, "note.md"), "fresh authorization survives");
-            await inner.IndexCompleteSourceAsync(sourceId, await CompleteScan(sourceRoot), cancellationToken);
+            var renewed = Assert.Single(await WorkspaceTestGrantReader.ReadEnabledAsync(inner));
+            Assert.Equal(SourceReconciliationDisposition.Indexed,
+                (await new ReconcileSource(new MarkdownSourceScanner()).ExecuteAsync(inner, inner.Id, renewed, cancellationToken)).Disposition);
             ReauthorizedDuringCleanup = true;
             return await inner.CleanupRevokedSourceAsync(id, cancellationToken);
         }

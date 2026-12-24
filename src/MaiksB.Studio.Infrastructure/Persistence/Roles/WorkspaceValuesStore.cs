@@ -1555,19 +1555,28 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
     private static bool IsNoteId(string? noteId) => Guid.TryParseExact(noteId, "N", out var parsed) &&
         string.Equals(parsed.ToString("N"), noteId, StringComparison.Ordinal);
 
-    internal (string Root, bool Existed) BeginGrant(string sourceId, string root, int maxSources,
-        CancellationToken cancellationToken)
+    internal SourceGrant? CommitGrant(string sourceId, string root, int maxSources,
+        SourceFormats formats, SourceGrant? expected, bool compare, Action clearIndex, CancellationToken cancellationToken)
     {
+        if (!Enum.IsDefined(formats)) throw new ArgumentOutOfRangeException(nameof(formats));
         if (!Guid.TryParseExact(sourceId, "N", out _) || string.IsNullOrWhiteSpace(root))
             throw new ArgumentException("Ungültige Quellenidentität oder Wurzel.");
         var fullRoot = Path.GetFullPath(root);
         cancellationToken.ThrowIfCancellationRequested();
         using var connection = database.Open();
         using var transaction = connection.BeginTransaction(deferred: false);
-        using var lookup = connection.CreateCommand(); lookup.Transaction = transaction;
-        lookup.CommandText = "SELECT root FROM source_grants WHERE source_id=$id;";
-        lookup.Parameters.AddWithValue("$id", sourceId);
-        var previousRoot = lookup.ExecuteScalar() as string;
+        var previous = ReadGrant(connection, transaction, sourceId);
+        if (compare)
+        {
+            if (previous != expected || previous is { IsEnabled: true }) return null;
+            using var roots = connection.CreateCommand();
+            roots.Transaction = transaction;
+            roots.CommandText = "SELECT root FROM source_grants WHERE enabled=1;";
+            using var reader = roots.ExecuteReader();
+            while (reader.Read())
+                if (SourcePathRules.Overlaps(reader.GetString(0), fullRoot)) return null;
+        }
+        var previousRoot = previous?.Root;
         if (previousRoot is not null)
         {
             if (!MaiksB.Studio.Core.Sources.SourcePathRules.SamePath(previousRoot, fullRoot))
@@ -1583,33 +1592,66 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
                 throw new InvalidOperationException("Der Arbeitsbereich hat die maximale Anzahl an aktiven Quellen erreicht.");
         }
         cancellationToken.ThrowIfCancellationRequested();
-        using var command = connection.CreateCommand(); command.Transaction = transaction;
-        command.CommandText = previousRoot is not null
-            ? "UPDATE source_grants SET enabled=0 WHERE source_id=$id;"
-            : "INSERT INTO source_grants(source_id,root,enabled) VALUES($id,$root,1);";
-        command.Parameters.AddWithValue("$id", sourceId); command.Parameters.AddWithValue("$root", fullRoot);
+        // Keep the workspace writer reservation until old derived rows are gone.
+        // A failed regrant can leave an empty index, never a new grant over stale rows.
+        var generation = previous is null ? 0 : checked(previous.Generation + 1);
+        clearIndex();
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            INSERT INTO source_grants(source_id,root,enabled,formats,generation) VALUES($id,$root,1,$formats,$generation)
+            ON CONFLICT(source_id) DO UPDATE SET enabled=1, formats=excluded.formats, generation=excluded.generation;
+            """;
+        command.Parameters.AddWithValue("$id", sourceId);
+        command.Parameters.AddWithValue("$root", fullRoot);
+        command.Parameters.AddWithValue("$formats", (int)formats);
+        command.Parameters.AddWithValue("$generation", generation);
         command.ExecuteNonQuery();
         cancellationToken.ThrowIfCancellationRequested();
         transaction.Commit();
-        return (fullRoot, previousRoot is not null);
+        return new(sourceId, fullRoot, true, formats, generation);
     }
 
-    internal void EnableGrant(string sourceId, string root, CancellationToken cancellationToken)
+    private static SourceGrant? ReadGrant(SqliteConnection connection, SqliteTransaction transaction, string sourceId)
     {
-        cancellationToken.ThrowIfCancellationRequested();
-        using var connection = database.Open(); using var command = connection.CreateCommand();
-        command.CommandText = "UPDATE source_grants SET enabled=1 WHERE source_id=$id AND root=$root;";
-        command.Parameters.AddWithValue("$id", sourceId); command.Parameters.AddWithValue("$root", root);
-        cancellationToken.ThrowIfCancellationRequested();
-        command.ExecuteNonQuery();
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT root,enabled,formats,generation FROM source_grants WHERE source_id=$id;";
+        command.Parameters.AddWithValue("$id", sourceId);
+        using var reader = command.ExecuteReader();
+        return reader.Read() ? new(sourceId, reader.GetString(0), reader.GetInt32(1) == 1,
+            (SourceFormats)reader.GetInt32(2), reader.GetInt64(3)) : null;
     }
 
-    internal void DisableGrant(string sourceId)
+    internal void PublishWhileAuthorized(SourceGrant expected, Action publish)
+    {
+        // Same lock order as grant changes: workspace first, then derived index.
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        if (!expected.IsEnabled || ReadGrant(connection, transaction, expected.SourceId) != expected)
+            throw new InvalidOperationException("Veraltete Quellenfreigabe.");
+        publish();
+        transaction.Commit();
+    }
+
+    internal bool CleanupIfDisabled(string sourceId, Action cleanup)
     {
         using var connection = database.Open();
         using var transaction = connection.BeginTransaction(deferred: false);
+        if (ReadGrant(connection, transaction, sourceId) is { IsEnabled: true }) return false;
+        cleanup();
+        transaction.Commit();
+        return true;
+    }
+
+    internal void DisableGrant(string sourceId, SourceGrant? expected = null)
+    {
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        if (expected is not null && ReadGrant(connection, transaction, sourceId) != expected)
+            throw new WorkspaceDatabaseException("Veraltete Quellenfreigabe.");
         using var command = connection.CreateCommand(); command.Transaction = transaction;
-        command.CommandText = "UPDATE source_grants SET enabled=0 WHERE source_id=$id;";
+        command.CommandText = "UPDATE source_grants SET enabled=0,generation=generation+1 WHERE source_id=$id AND enabled=1;";
         command.Parameters.AddWithValue("$id", sourceId); command.ExecuteNonQuery(); transaction.Commit();
     }
 
@@ -1618,14 +1660,6 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
         using var connection = database.Open(); using var command = connection.CreateCommand();
         command.CommandText = "SELECT 1 FROM source_grants WHERE source_id=$id AND enabled=1 LIMIT 1;";
         command.Parameters.AddWithValue("$id", sourceId); return command.ExecuteScalar() is not null;
-    }
-
-    internal string GetEnabledRoot(string sourceId)
-    {
-        using var connection = database.Open(); using var command = connection.CreateCommand();
-        command.CommandText = "SELECT root FROM source_grants WHERE source_id=$id AND enabled=1;";
-        command.Parameters.AddWithValue("$id", sourceId);
-        return command.ExecuteScalar() as string ?? throw new InvalidOperationException("Quelle ist nicht freigegeben.");
     }
 
     internal IReadOnlyList<string> GetEnabledSourceIds(int limit, CancellationToken cancellationToken)
@@ -1651,14 +1685,15 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
         cancellationToken.ThrowIfCancellationRequested();
         using var connection = database.Open(); using var command = connection.CreateCommand();
         command.CommandText = includeDisabled
-            ? "SELECT source_id,root,enabled FROM source_grants ORDER BY source_id;"
-            : "SELECT source_id,root,enabled FROM source_grants WHERE enabled=1 ORDER BY source_id;";
+            ? "SELECT source_id,root,enabled,formats,generation FROM source_grants ORDER BY source_id;"
+            : "SELECT source_id,root,enabled,formats,generation FROM source_grants WHERE enabled=1 ORDER BY source_id;";
         using var reader = command.ExecuteReader(); var grants = new List<MaiksB.Studio.Core.Sources.SourceGrant>();
         while (reader.Read())
         {
             afterRead?.Invoke();
             cancellationToken.ThrowIfCancellationRequested();
-            grants.Add(new(reader.GetString(0), reader.GetString(1), reader.GetInt32(2) == 1));
+            grants.Add(new(reader.GetString(0), reader.GetString(1), reader.GetInt32(2) == 1,
+                (SourceFormats)reader.GetInt32(3), reader.GetInt64(4)));
         }
         return grants;
     }

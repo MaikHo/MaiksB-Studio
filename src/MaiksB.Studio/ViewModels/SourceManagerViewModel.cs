@@ -55,7 +55,8 @@ public sealed class SourceManagerViewModel : ReactiveObject, IActivatableViewMod
         var idle = _operations.WhenAnyValue(owner => owner.IsBusy).Select(busy => !busy);
         var hasSelection = this.WhenAnyValue(owner => owner.SelectedSource).Select(source => source is not null);
         var hasCleanup = this.WhenAnyValue(owner => owner.HasPendingRevocationCleanup);
-        ImportSourceCommand = ReactiveCommand.CreateFromTask(ImportFromPickerAsync, idle);
+        ImportSourceCommand = ReactiveCommand.CreateFromTask(token => ImportFromPickerAsync(token, SourceFormats.Markdown), idle);
+        ImportTextCommand = ReactiveCommand.CreateFromTask(token => ImportFromPickerAsync(token, SourceFormats.MarkdownAndText), idle);
         ReindexCommand = ReactiveCommand.CreateFromTask(token => RunOperationAsync(
             (ct, session) => ReindexCoreAsync(ct, session), token), idle.CombineLatest(hasSelection, (a, b) => a && b));
         RevokeCommand = ReactiveCommand.CreateFromTask(token => RunOperationAsync(
@@ -97,6 +98,13 @@ public sealed class SourceManagerViewModel : ReactiveObject, IActivatableViewMod
     public string SourcesLabel => Copy.Sources;
     /// <summary>Localized action to choose and import a source folder.</summary>
     public string ImportLabel => Copy.ImportFolder;
+    /// <summary>One explicit folder choice, never retained for later imports.</summary>
+    public ReactiveCommand<Unit, Unit> ImportTextCommand { get; }
+    /// <summary>Only workspace-bound imports can authorize text.</summary>
+    public bool CanImportText => _workspace.CaptureOwner().Session is IVersionedSourceGrantStore;
+    /// <summary>Localized format-specific import action.</summary>
+    public string ImportTextLabel => _workspace.Language == UiLanguage.Deutsch
+        ? "Ordner mit Markdown und TXT freigeben" : "Allow Markdown and TXT in a folder";
     /// <summary>Localized source trust reminder shown before the native folder picker.</summary>
     public string SourceTrustNotice => Copy.SourceTrustNotice;
     /// <summary>Localized action to reconcile the selected source.</summary>
@@ -149,6 +157,7 @@ public sealed class SourceManagerViewModel : ReactiveObject, IActivatableViewMod
         }
         Publish(() => this.RaisePropertyChanged(nameof(Status)));
         Publish(() => this.RaisePropertyChanged(nameof(Sources)));
+        Publish(() => this.RaisePropertyChanged(nameof(CanImportText)));
 
         if (failures is null) return;
         if (failures.Count == 1) ExceptionDispatchInfo.Capture(failures[0]).Throw();
@@ -183,7 +192,7 @@ public sealed class SourceManagerViewModel : ReactiveObject, IActivatableViewMod
         if (owner is not null) await owner.StopWatchersAsync().ConfigureAwait(false);
     }
 
-    private Task ImportFromPickerAsync(CancellationToken commandToken) => RunOperationAsync(async (token, session) =>
+    private Task ImportFromPickerAsync(CancellationToken commandToken, SourceFormats formats) => RunOperationAsync(async (token, session) =>
     {
         var capture = await OnUiAsync(() => CaptureImport(token));
         using (capture)
@@ -194,7 +203,7 @@ public sealed class SourceManagerViewModel : ReactiveObject, IActivatableViewMod
                     async () => await PickFolder.Handle(new SourcePickerRequest(token)), token, session.Token);
                 token.ThrowIfCancellationRequested();
                 if (folder is null || !_workspace.IsCurrent(capture.Store, capture.Epoch)) return;
-                await ImportFolderCoreAsync(folder, token, session, capture);
+                await ImportFolderCoreAsync(folder, token, session, capture, formats);
             }
             catch (OperationCanceledException) when (capture.Token.IsCancellationRequested)
             {
@@ -223,14 +232,15 @@ public sealed class SourceManagerViewModel : ReactiveObject, IActivatableViewMod
     }, commandToken);
 
     private async Task ImportFolderCoreAsync(string folder, CancellationToken operationToken,
-        WorkspaceOperationSession? operationSession, ImportCapture? suppliedCapture = null)
+        WorkspaceOperationSession? operationSession, ImportCapture? suppliedCapture = null,
+        SourceFormats formats = SourceFormats.Markdown)
     {
         var capture = suppliedCapture ?? await OnUiAsync(() => CaptureImport(operationToken));
         var ownsCapture = suppliedCapture is null;
         try
         {
             var result = await _import.ExecuteAsync(capture.Store?.Id, capture.Store is null ? null : capture.Root,
-                folder, capture.Store, capture.Store, capture.Token, _scanProgress).ConfigureAwait(false);
+                folder, capture.Store, capture.Store, capture.Token, _scanProgress, formats).ConfigureAwait(false);
             if (!CanApplyImport(operationSession, operationToken, capture.Token) || !_workspace.IsCurrent(capture.Store, capture.Epoch)) return;
             var root = Path.GetFullPath(folder);
             await OnUiAsync(() =>
@@ -239,7 +249,7 @@ public sealed class SourceManagerViewModel : ReactiveObject, IActivatableViewMod
                 int? sourceEpoch = null;
                 if (result.SourceId is not null && capture.Store is not null)
                 {
-                    var grant = new SourceGrant(result.SourceId, root, true);
+                    var grant = result.Grant ?? new SourceGrant(result.SourceId, root, true);
                     if (_workspace.AddVisibleSource(grant)) this.RaisePropertyChanged(nameof(Sources));
                     _workspace.TryAddReconciler(grant);
                     sourceEpoch = _workspace.SourceEpoch(grant.SourceId);
@@ -512,6 +522,7 @@ public sealed class SourceManagerViewModel : ReactiveObject, IActivatableViewMod
     private void RaiseLocalizedProperties()
     {
         this.RaisePropertyChanged(nameof(SourcesLabel)); this.RaisePropertyChanged(nameof(ImportLabel));
+        this.RaisePropertyChanged(nameof(ImportTextLabel));
         this.RaisePropertyChanged(nameof(SourceTrustNotice));
         this.RaisePropertyChanged(nameof(ReindexLabel)); this.RaisePropertyChanged(nameof(RevokeLabel));
         this.RaisePropertyChanged(nameof(RetryCleanupLabel)); this.RaisePropertyChanged(nameof(CancelLabel));

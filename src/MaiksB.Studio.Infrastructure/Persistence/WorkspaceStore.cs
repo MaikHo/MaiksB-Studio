@@ -11,7 +11,7 @@ using MaiksB.Studio.Core.Conversations;
 namespace MaiksB.Studio.Persistence;
 
 /// <summary>Small local store with separate authoritative workspace and rebuildable index files.</summary>
-internal sealed class WorkspaceStore : IWorkspaceSession, IWorkspaceNoteStore, IWorkspaceConversationStore, IWorkspaceNoteMarkdownExportStore, IWorkspaceSnapshotStore, IWorkspaceLearningPathStore, IWorkspaceLearningLessonStore, IWorkspaceLearningExerciseStore, IWorkspaceLearningFlashcardStore, IWorkspaceResearchExperimentStore, IWorkspaceIndexWriteRetirement
+internal sealed class WorkspaceStore : IWorkspaceSession, IVersionedSourceGrantStore, IWorkspaceNoteStore, IWorkspaceConversationStore, IWorkspaceNoteMarkdownExportStore, IWorkspaceSnapshotStore, IWorkspaceLearningPathStore, IWorkspaceLearningLessonStore, IWorkspaceLearningExerciseStore, IWorkspaceLearningFlashcardStore, IWorkspaceResearchExperimentStore, IWorkspaceIndexWriteRetirement
 {
     private const int MaxSourcesPerWorkspace = 512;
     private readonly WorkspaceDatabaseFiles _databases;
@@ -463,12 +463,22 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IWorkspaceNoteStore, I
     /// <summary>Explicitly grants one source root in authoritative workspace storage.</summary>
     public Task GrantSourceAsync(string sourceId, string root, CancellationToken cancellationToken = default) => Task.Run(() =>
     {
-        var grant = _values.BeginGrant(sourceId, root, MaxSourcesPerWorkspace, cancellationToken);
-        if (!grant.Existed) return;
-        cancellationToken.ThrowIfCancellationRequested();
-        _derivedIndex.DeleteSearchRows(sourceId);
-        cancellationToken.ThrowIfCancellationRequested();
-        _values.EnableGrant(sourceId, grant.Root, cancellationToken);
+        _values.CommitGrant(sourceId, root, MaxSourcesPerWorkspace, SourceFormats.Markdown, null, false,
+            () => _derivedIndex.DeleteSearchRows(sourceId), cancellationToken);
+    }, cancellationToken);
+
+    public Task<SourceGrant?> TryGrantAsync(string workspaceId, SourceGrant? expected, string sourceId, string root,
+        SourceFormats formats, CancellationToken cancellationToken) => Task.Run(() =>
+    {
+        EnsureWorkspace(workspaceId);
+        return _values.CommitGrant(sourceId, root, MaxSourcesPerWorkspace, formats, expected, true,
+            () => _derivedIndex.DeleteSearchRows(sourceId), cancellationToken);
+    }, cancellationToken);
+
+    public Task DisableGrantAsync(SourceGrant expected, CancellationToken cancellationToken) => Task.Run(() =>
+    {
+        try { cancellationToken.ThrowIfCancellationRequested(); _values.DisableGrant(expected.SourceId, expected); }
+        catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
     }, cancellationToken);
 
     /// <summary>Disables one source in the authoritative workspace database.</summary>
@@ -485,9 +495,8 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IWorkspaceNoteStore, I
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (_values.IsGrantEnabled(sourceId)) return SourceIndexCleanupDisposition.SkippedAfterReauthorization;
-            _derivedIndex.DeleteSearchRows(sourceId);
-            return SourceIndexCleanupDisposition.Completed;
+            return _values.CleanupIfDisabled(sourceId, () => _derivedIndex.DeleteSearchRows(sourceId))
+                ? SourceIndexCleanupDisposition.Completed : SourceIndexCleanupDisposition.SkippedAfterReauthorization;
         }
         catch (WorkspaceDatabaseException) { throw; }
         catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
@@ -504,12 +513,17 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IWorkspaceNoteStore, I
     }, cancellationToken);
 
     /// <summary>Replaces one source's derived records only after a complete scan of that same root.</summary>
-    public Task IndexCompleteSourceAsync(string sourceId, MarkdownScanResult scan, CancellationToken cancellationToken = default) => Task.Run(() =>
+    private Task IndexCompleteSourceAsync(string sourceId, MarkdownScanResult scan, CancellationToken cancellationToken = default) => Task.Run(() =>
     {
         if (scan.Status != ScanStatus.Complete || scan.SourcePath is null) throw new InvalidOperationException("Nur ein vollständiger Scan darf abgeglichen werden.");
-        var root = _values.GetEnabledRoot(sourceId);
-        if (!SourcePathRules.SamePath(root, scan.SourcePath)) throw new InvalidOperationException("Scan und Freigabequelle stimmen nicht überein.");
-        _derivedIndex.IndexCompleteSource(sourceId, scan, cancellationToken, _indexWriteAdmission.AdmitTransaction);
+        if (scan.Grant is not { } grant || scan.WorkspaceId != Id || grant.SourceId != sourceId ||
+            !SourcePathRules.SamePath(grant.Root, scan.SourcePath))
+            throw new InvalidOperationException("Scan und Freigabequelle stimmen nicht überein.");
+        var snapshot = scan with { Documents = Array.AsReadOnly(scan.Documents.ToArray()) };
+        if (snapshot.Documents.Any(document => !MaiksB.Studio.Infrastructure.Sources.MarkdownSourceScanner.AllowsPath(document.RelativePath, grant.Formats)))
+            throw new InvalidOperationException("Ungültiger Dokumentpfad.");
+        _values.PublishWhileAuthorized(grant, () =>
+            _derivedIndex.IndexCompleteSource(sourceId, snapshot, cancellationToken, _indexWriteAdmission.AdmitTransaction));
     }, cancellationToken);
 
     Task<IReadOnlyList<SourceGrant>> ISourceGrantStore.GetSourceGrantsAsync(string workspaceId,
@@ -554,12 +568,14 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IWorkspaceNoteStore, I
         SearchQueryRules.ValidateLimit(limit);
         var scope = sourceScope.ToHashSet(StringComparer.Ordinal);
         if (scope.Count == 0) return Array.Empty<SearchHit>();
-        var initiallyEnabled = GetEnabledSourceIds(cancellationToken).Where(scope.Contains).ToArray();
+        var initial = _values.GetEnabledGrants(cancellationToken).Where(g => scope.Contains(g.SourceId)).ToHashSet();
+        var initiallyEnabled = initial.Select(g => g.SourceId).ToArray();
         if (initiallyEnabled.Length == 0) return Array.Empty<SearchHit>();
         var hits = _derivedIndex.Search(_workspaceId.Value, expression, limit, initiallyEnabled);
         if (SearchQueryCompletedOverride is { } queryCompleted)
             await queryCompleted(cancellationToken).ConfigureAwait(false);
-        var currentlyEnabled = GetEnabledSourceIds(cancellationToken).ToHashSet(StringComparer.Ordinal);
+        var currentlyEnabled = _values.GetEnabledGrants(cancellationToken).Where(initial.Contains)
+            .Select(g => g.SourceId).ToHashSet(StringComparer.Ordinal);
         return hits.Where(hit => scope.Contains(hit.SourceId) && currentlyEnabled.Contains(hit.SourceId)).Take(limit).ToArray();
     }, cancellationToken);
 
