@@ -61,8 +61,7 @@ public static class MarkdownBacklinkFinder
         foreach (var item in documents)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (item.RelativePath.EndsWith(".txt", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(item.RelativePath, openedDocument.RelativePath, StringComparison.Ordinal) ||
+            if (string.Equals(item.RelativePath, openedDocument.RelativePath, StringComparison.Ordinal) ||
                 !SourceDocumentPathRules.IsCanonicalIdentityPath(item.RelativePath)) continue;
             if (EnumerateResolvedTargets(item.Document.Content, item.RelativePath, candidates, cancellationToken)
                 .Any(target => string.Equals(target, openedDocument.RelativePath, StringComparison.Ordinal)))
@@ -79,6 +78,8 @@ public static class MarkdownBacklinkFinder
     internal static IEnumerable<string> EnumerateResolvedTargets(string markdown, string originPath,
         IReadOnlyList<MarkdownDocumentCandidate> candidates, CancellationToken cancellationToken)
     {
+        // TXT sources are literal text, including when a graph or backlink finder calls this shared parser.
+        if (originPath.EndsWith(".txt", StringComparison.OrdinalIgnoreCase)) yield break;
         var parsed = Markdown.Parse(markdown, Pipeline);
         foreach (var target in EnumerateResolvedTargets(parsed, originPath, candidates, cancellationToken))
             yield return target;

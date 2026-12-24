@@ -3,6 +3,7 @@ using MaiksB.Studio.Core.Search;
 using MaiksB.Studio.Core.Workspaces;
 using MaiksB.Studio.Infrastructure.Sources;
 using MaiksB.Studio.Persistence;
+using MaiksB.Studio.Sources;
 using Xunit;
 
 namespace MaiksB.Studio.Tests;
@@ -240,6 +241,34 @@ public sealed class PlainTextSourceTests
         Assert.Empty(oversizedScan.Documents);
         Assert.Equal(ScanStatus.Failed, invalidScan.Status);
         Assert.Null(await scanner.OpenAsync(invalidRoot, invalidCandidate));
+    }
+
+    [Theory, Trait("Suite", "Integration")]
+    [InlineData("literal.txt")]
+    [InlineData("literal.TXT")]
+    public async Task LiteralTextIsNotAnOutgoingGraphLink(string fileName)
+    {
+        using var fixture = new TestDirectory();
+        var source = Directory.CreateDirectory(Path.Combine(fixture.Path, "source")).FullName;
+        var data = Directory.CreateDirectory(Path.Combine(fixture.Path, "data")).FullName;
+        File.WriteAllText(Path.Combine(source, "target.md"), "targetmarker");
+        File.WriteAllText(Path.Combine(source, fileName), "[not a Markdown link](target.md)");
+        File.WriteAllText(Path.Combine(source, "origin.md"), "[actual link](target.md)");
+        var store = await WorkspaceStore.OpenAsync(data, WorkspaceId.Create());
+        var scanner = new MarkdownSourceScanner();
+        var imported = await new ImportMarkdownSource(scanner).ExecuteAsync(store.Id, data, source, store, store,
+            formats: SourceFormats.MarkdownAndText);
+        var grant = Assert.IsType<SourceGrant>(imported.Grant);
+        var hit = Assert.Single(await store.SearchAsync(store.Id, "targetmarker", 10, [grant.SourceId], default));
+        var opened = await new OpenSearchHit(scanner).ExecuteAsync(store, store.Id, hit, [grant]);
+        Assert.Equal(OpenSearchHitDisposition.Opened, opened.Disposition);
+        var scan = Assert.IsType<MarkdownScanResult>(opened.Scan);
+        var identity = Assert.IsType<OpenedSourceDocumentIdentity>(opened.OpenedDocumentIdentity);
+        var active = Assert.IsType<SourceGrant>(opened.Grant);
+        Assert.Equal("origin.md", Assert.Single(MarkdownBacklinkFinder.Find(scan, store.Id, active, identity)).RelativePath);
+        var graph = MarkdownExplicitLinkGraphFinder.Find(scan, store.Id, active, identity);
+        Assert.Contains(graph.Edges, e => e.FromPath == "origin.md" && e.ToPath == "target.md");
+        Assert.DoesNotContain(graph.Edges, e => e.FromPath == fileName);
     }
 
     private sealed class SyntheticGrantReader(string workspaceId, SourceGrant grant) : IWorkspaceSourceGrantReader
