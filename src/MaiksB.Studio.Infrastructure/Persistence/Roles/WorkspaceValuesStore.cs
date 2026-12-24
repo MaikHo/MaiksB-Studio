@@ -141,6 +141,75 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
         return flashcards;
     }
 
+    internal Task<LearningFlashcardEditStoreResult> UpdateFlashcardAsync(string workspaceId,
+        LearningFlashcardEditBaseline baseline, string front, string back, CancellationToken cancellationToken) => Task.Run(() =>
+    {
+        ArgumentNullException.ThrowIfNull(baseline);
+        if (!string.Equals(workspaceId, baseline.WorkspaceId, StringComparison.Ordinal))
+            return new LearningFlashcardEditStoreResult(LearningFlashcardOperationStatus.WorkspaceMismatch, null);
+        if (!WorkspaceLearningFlashcard.TryCreateStored(baseline.FlashcardId, baseline.LessonId, baseline.Front,
+                baseline.Back, DateTimeOffset.UtcNow.UtcTicks, out _) ||
+            !WorkspaceLearningFlashcard.TryCreateStored(baseline.FlashcardId, baseline.LessonId, front, back,
+                DateTimeOffset.UtcNow.UtcTicks, out _))
+            return new LearningFlashcardEditStoreResult(LearningFlashcardOperationStatus.InvalidFlashcard, null);
+        cancellationToken.ThrowIfCancellationRequested();
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        try
+        {
+            var key = LearningFlashcardKey(baseline.FlashcardId);
+            string? json;
+            using (var read = connection.CreateCommand())
+            {
+                read.Transaction = transaction; read.CommandText = "SELECT value FROM workspace_values WHERE key=$key;";
+                read.Parameters.AddWithValue("$key", key); json = read.ExecuteScalar() as string;
+            }
+            if (json is null) { transaction.Commit(); return new(LearningFlashcardOperationStatus.NotFound, null); }
+            var current = RestoreFlashcard(key, json);
+            if (!string.Equals(current.LessonId, baseline.LessonId, StringComparison.Ordinal))
+            { transaction.Commit(); return new(LearningFlashcardOperationStatus.LessonMismatch, null); }
+            using (var parent = connection.CreateCommand())
+            {
+                parent.Transaction = transaction; parent.CommandText = "SELECT value FROM workspace_values WHERE key=$key;";
+                parent.Parameters.AddWithValue("$key", LearningLessonKey(current.LessonId));
+                var parentJson = parent.ExecuteScalar() as string;
+                if (parentJson is null) { transaction.Commit(); return new(LearningFlashcardOperationStatus.LessonNotFound, null); }
+                _ = RestoreLesson(LearningLessonKey(current.LessonId), parentJson);
+            }
+            if (!string.Equals(current.Front, baseline.Front, StringComparison.Ordinal) ||
+                !string.Equals(current.Back, baseline.Back, StringComparison.Ordinal))
+            { transaction.Commit(); return new(LearningFlashcardOperationStatus.Stale, null); }
+            var updated = current.WithEditableText(front, back);
+            var record = ParseFlashcardObjectForEdit(json);
+            record[nameof(WorkspaceLearningFlashcard.Front)] = updated.Front;
+            record[nameof(WorkspaceLearningFlashcard.Back)] = updated.Back;
+            var updatedJson = record.ToJsonString();
+            _ = RestoreFlashcard(key, updatedJson);
+            cancellationToken.ThrowIfCancellationRequested();
+            using (var write = connection.CreateCommand())
+            {
+                write.Transaction = transaction; write.CommandText = "UPDATE workspace_values SET value=$value WHERE key=$key;";
+                write.Parameters.AddWithValue("$key", key); write.Parameters.AddWithValue("$value", updatedJson);
+                if (write.ExecuteNonQuery() != 1) { transaction.Commit(); return new(LearningFlashcardOperationStatus.NotFound, null); }
+            }
+            cancellationToken.ThrowIfCancellationRequested(); transaction.Commit();
+            return new LearningFlashcardEditStoreResult(LearningFlashcardOperationStatus.Completed, updated);
+        }
+        catch { transaction.Rollback(); throw; }
+    }, cancellationToken);
+
+    private static JsonObject ParseFlashcardObjectForEdit(string json)
+    {
+        try
+        {
+            var record = JsonNode.Parse(json) as JsonObject ?? throw new WorkspaceDatabaseException("Ungültige Karteikarte.");
+            _ = record.Count;
+            return record;
+        }
+        catch (ArgumentException) { throw new WorkspaceDatabaseException("Ungültige Karteikarte."); }
+        catch (JsonException) { throw new WorkspaceDatabaseException("Ungültige Karteikarte."); }
+    }
+
     private static int CountFlashcardsForLesson(SqliteConnection connection, SqliteTransaction transaction,
         string lessonId, CancellationToken cancellationToken)
     {
