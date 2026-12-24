@@ -9,11 +9,11 @@ namespace MaiksB.Studio.ViewModels;
 public sealed class WorkspaceSetupViewModel : ReactiveObject
 {
     private readonly WorkspaceViewModel _workspace;
-    private readonly Action _closeTransientPanels;
+    private readonly Func<bool> _closeTransientPanels;
     private bool _isOpen;
     private bool _isSourceStep;
 
-    internal WorkspaceSetupViewModel(WorkspaceViewModel workspace, Action closeTransientPanels,
+    internal WorkspaceSetupViewModel(WorkspaceViewModel workspace, Func<bool> closeTransientPanels,
         IObservable<bool>? canOpen = null)
     {
         _workspace = workspace ?? throw new ArgumentNullException(nameof(workspace));
@@ -58,7 +58,7 @@ public sealed class WorkspaceSetupViewModel : ReactiveObject
 
     private void Open()
     {
-        _closeTransientPanels();
+        if (_workspace.Operations.IsBusy || IsOpen || !_closeTransientPanels()) return;
         IsSourceStep = false;
         IsOpen = true;
     }

@@ -38,10 +38,12 @@ public sealed class DesktopShellViewModel : ReactiveObject
             !chatPending && !researchPending);
         Setup = new WorkspaceSetupViewModel(Workspace, () =>
         {
+            if (!CanLeaveTransientPanels) return false;
             IsLocalProviderPanelOpen = false;
             IsNotesPanelOpen = false;
             Chat?.ClosePanel();
             Research = null;
+            return true;
         }, canLeaveTransientPanels);
         var canLeavePanels = canLeaveTransientPanels.CombineLatest(
             this.WhenAnyValue(shell => shell.Setup.IsClosed),
@@ -101,7 +103,8 @@ public sealed class DesktopShellViewModel : ReactiveObject
 
     internal bool CanLeaveChat => Chat?.IsStorageOperationPending != true;
     internal bool CanLeaveResearch => Research?.HasPendingOperation != true;
-    internal bool CanLeavePanels => CanLeaveChat && CanLeaveResearch && Setup.IsClosed;
+    internal bool CanLeaveTransientPanels => CanLeaveChat && CanLeaveResearch;
+    internal bool CanLeavePanels => CanLeaveTransientPanels && Setup.IsClosed;
 
     /// <summary>Localized entry in the window footer.</summary>
     public string ResearchLabel => ResearchExperimentsCopy.For(Workspace.Language).Heading;
