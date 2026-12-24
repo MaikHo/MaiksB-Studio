@@ -4,9 +4,11 @@
                          xmlns:vm="using:MaiksB.Studio.ViewModels"
                          x:Class="MaiksB.Studio.Views.SourceManagerView"
                          x:DataType="vm:SourceManagerViewModel">
-  <Grid ClipToBounds="True" RowDefinitions="*,Auto,Auto" RowSpacing="4">
+  <Grid ClipToBounds="True">
     <ScrollViewer x:Name="SourceManagerScrollViewer" VerticalScrollBarVisibility="Auto">
       <StackPanel Spacing="4">
+        <TextBlock x:Name="SourceTrustNotice" Text="{Binding SourceTrustNotice}" TextWrapping="Wrap" />
+        <Button x:Name="ImportButton" Command="{Binding ImportSourceCommand}"><TextBlock Text="{Binding ImportLabel}" /></Button>
         <TextBlock x:Name="SourcesHeading" Text="{Binding SourcesLabel}" FontWeight="SemiBold" />
         <ListBox x:Name="SourceListBox" x:CompileBindings="False" Height="56"
                  ScrollViewer.VerticalScrollBarVisibility="Auto"
@@ -27,7 +29,5 @@
                    IsVisible="{Binding HasOperationError}" />
       </StackPanel>
     </ScrollViewer>
-    <TextBlock Grid.Row="1" x:Name="SourceTrustNotice" Text="{Binding SourceTrustNotice}" TextWrapping="Wrap" />
-    <Button Grid.Row="2" x:Name="ImportButton" Command="{Binding ImportSourceCommand}"><TextBlock Text="{Binding ImportLabel}" /></Button>
   </Grid>
 </rxui:ReactiveUserControl>
