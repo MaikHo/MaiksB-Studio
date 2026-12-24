@@ -12,7 +12,7 @@
                      Height="620"
                      MinWidth="560"
                      MinHeight="400">
-  <Grid RowDefinitions="Auto,Auto,*,Auto" Margin="16" RowSpacing="8">
+  <Grid RowDefinitions="Auto,Auto,*,Auto" Margin="12" RowSpacing="8">
     <WrapPanel x:Name="ShellHeader" ItemSpacing="16" LineSpacing="8" IsEnabled="{Binding Setup.IsClosed}">
       <TextBlock x:Name="AppTitle" MaxWidth="300" TextWrapping="Wrap" FontSize="22" FontWeight="SemiBold"
                  Text="{Binding Workspace.Copy.AppTitle}" />

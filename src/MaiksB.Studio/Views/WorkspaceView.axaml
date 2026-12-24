@@ -10,6 +10,37 @@
             AutomationProperties.Name="{Binding OpenWorkspaceLabel}">
       <TextBlock Text="{Binding OpenWorkspaceLabel}" />
     </Button>
+    <Button x:Name="WorkspaceBackupRestoreToggle"
+            AutomationProperties.Name="{Binding WorkspaceBackupRestoreLabel}">
+      <TextBlock Text="{Binding WorkspaceBackupRestoreLabel}" TextTrimming="CharacterEllipsis" />
+      <Button.Flyout>
+        <Flyout Placement="Bottom">
+          <Border MaxWidth="320" MaxHeight="260" Padding="10"
+                  BorderThickness="1" BorderBrush="{DynamicResource ThemeBorderLowBrush}"
+                  Background="{DynamicResource ThemeControlLowBrush}">
+            <ScrollViewer MaxHeight="240" VerticalScrollBarVisibility="Auto">
+              <StackPanel Spacing="4">
+                <Button x:Name="SaveWorkspaceSnapshotButton" Command="{Binding SaveWorkspaceSnapshotCommand}"
+                        IsVisible="{Binding IsWorkspaceOpen}" AutomationProperties.Name="{Binding SaveWorkspaceSnapshotLabel}">
+                  <TextBlock Text="{Binding SaveWorkspaceSnapshotLabel}" TextWrapping="Wrap" />
+                </Button>
+                <TextBlock x:Name="WorkspaceSnapshotStatus" Text="{Binding SnapshotStatus}" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding RestoreWorkspaceFolderNameLabel}" TextWrapping="Wrap" />
+                <TextBox x:Name="RestoreWorkspaceFolderNameInput"
+                         Text="{Binding RestoreWorkspaceFolderName, Mode=TwoWay}"
+                         AutomationProperties.Name="{Binding RestoreWorkspaceFolderNameLabel}" />
+                <TextBlock Text="{Binding RestoreWorkspaceFolderNameHint}" TextWrapping="Wrap" />
+                <Button x:Name="RestoreWorkspaceSnapshotButton" Command="{Binding RestoreWorkspaceSnapshotCommand}"
+                        AutomationProperties.Name="{Binding RestoreWorkspaceSnapshotLabel}">
+                  <TextBlock Text="{Binding RestoreWorkspaceSnapshotLabel}" TextWrapping="Wrap" />
+                </Button>
+                <TextBlock x:Name="WorkspaceRestoreStatus" Text="{Binding RestoreWorkspaceStatus}" TextWrapping="Wrap" />
+              </StackPanel>
+            </ScrollViewer>
+          </Border>
+        </Flyout>
+      </Button.Flyout>
+    </Button>
     <StackPanel IsVisible="{Binding HasRecentWorkspaces}" Spacing="2">
       <TextBlock Text="{Binding RecentWorkspacesLabel}" />
       <ComboBox x:Name="RecentWorkspaceSelector"
