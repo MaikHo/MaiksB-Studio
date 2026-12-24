@@ -64,6 +64,57 @@ public sealed class LearningLessonPersistenceTests
         finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
     }
 
+    [Theory]
+    [Trait("Suite", "Integration")]
+    [InlineData("title")]
+    [InlineData("text")]
+    [InlineData("completion")]
+    public async Task ValidLessonPatchesPreserveAllUnknownPropertiesAndLegacyFields(string action)
+    {
+        var root = NewRoot();
+        try
+        {
+            var workspace = WorkspaceId.Create();
+            var store = await WorkspaceStore.OpenAsync(root, workspace);
+            var path = WorkspaceLearningPath.Create("Path");
+            await store.CreateLearningPathAsync(path);
+            var lessons = (IWorkspaceLearningLessonStore)store;
+            var lesson = WorkspaceLearningLesson.Create(path.Id, "Original", "Original text");
+            await lessons.CreateLessonAsync(lesson);
+            // Legacy entry has no IsCompleted; unknown properties include a nested value and a repeated
+            // unknown name, intentionally retained without giving it any product meaning.
+            var legacy = System.Text.Json.JsonSerializer.Serialize(new
+            {
+                lesson.Id, lesson.PathId, lesson.Title, lesson.Text,
+                CreatedAtUtcTicks = lesson.CreatedAtUtc.UtcTicks
+            });
+            SetLessonJson(store.WorkspaceFilePath, lesson.Id,
+                legacy[..^1] + ",\"Future\":{\"nested\":[1,null,true]},\"Future\":\"kept\"}");
+            var updated = action switch
+            {
+                "title" => await lessons.UpdateLessonTitleAsync(path.Id, lesson.Id, " New title "),
+                "text" => await lessons.UpdateLessonTextAsync(path.Id, lesson.Id, "  "),
+                "completion" => await lessons.UpdateLessonCompletionAsync(path.Id, lesson.Id, true),
+                _ => throw new InvalidOperationException()
+            };
+            Assert.NotNull(updated);
+            using var json = System.Text.Json.JsonDocument.Parse(ReadLessonJson(store.WorkspaceFilePath, lesson.Id));
+            var value = json.RootElement;
+            var unknown = value.EnumerateObject().Where(p => p.Name == "Future").Select(p => p.Value.GetRawText()).ToArray();
+            Assert.Equal(new[] { "{\"nested\":[1,null,true]}", "\"kept\"" }, unknown);
+            Assert.Equal(action == "title" ? "New title" : lesson.Title, value.GetProperty("Title").GetString());
+            Assert.Equal(action == "text" ? null : lesson.Text, value.GetProperty("Text").GetString());
+            Assert.Equal(action == "completion", value.TryGetProperty("IsCompleted", out var completed));
+            if (action == "completion") Assert.True(completed.GetBoolean());
+            Assert.Equal(lesson.Id, value.GetProperty("Id").GetString());
+            Assert.Equal(lesson.PathId, value.GetProperty("PathId").GetString());
+            Assert.Equal(lesson.CreatedAtUtc.UtcTicks, value.GetProperty("CreatedAtUtcTicks").GetInt64());
+            var reopened = (IWorkspaceLearningLessonStore)await WorkspaceStore.OpenAsync(root, workspace);
+            Assert.Equal(updated, await reopened.GetLessonAsync(lesson.Id));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
     [Fact]
     [Trait("Suite", "Integration")]
     public async Task RenameUpdatesOnlySelectedExistingLessonAndSurvivesReopen()
@@ -403,6 +454,75 @@ public sealed class LearningLessonPersistenceTests
 
             var actual = await capability.ListLessonsAsync(path.Id);
             Assert.Equal(new[] { first.Id, second.Id }.Order(StringComparer.Ordinal), actual.Select(item => item.Id));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait("Suite", "Integration")]
+    public async Task MalformedUtf16IsRejectedWithoutReplacingStoredLesson(bool highSurrogate)
+    {
+        var root = NewRoot();
+        try
+        {
+            var workspaceId = WorkspaceId.Create();
+            var store = await WorkspaceStore.OpenAsync(root, workspaceId);
+            var lessons = (IWorkspaceLearningLessonStore)store;
+            var path = WorkspaceLearningPath.Create("Path");
+            await store.CreateLearningPathAsync(path);
+            var operations = new LearningLessonOperations();
+            var malformed = "invalid " + (highSurrogate ? (char)0xd800 : (char)0xdc00);
+            Assert.Equal(LearningLessonOperationStatus.InvalidLesson,
+                (await operations.CreateAsync(workspaceId, lessons, path.Id, malformed, "valid")).Status);
+            Assert.Equal(LearningLessonOperationStatus.InvalidLesson,
+                (await operations.CreateAsync(workspaceId, lessons, path.Id, "valid", malformed)).Status);
+            Assert.Empty(await lessons.ListLessonsAsync(path.Id));
+
+            const string valid = "Grüße \U0001F680 <test>";
+            var lesson = Assert.IsType<WorkspaceLearningLesson>((await operations.CreateAsync(
+                workspaceId, lessons, path.Id, valid, valid)).Lesson);
+            var before = ReadLessonJson(store.WorkspaceFilePath, lesson.Id);
+            Assert.Equal(LearningLessonOperationStatus.InvalidLesson,
+                (await operations.RenameAsync(workspaceId, lessons, path.Id, lesson.Id, malformed)).Status);
+            Assert.Equal(LearningLessonOperationStatus.InvalidLesson,
+                (await operations.UpdateTextAsync(workspaceId, lessons, path.Id, lesson.Id, malformed)).Status);
+            Assert.Equal(before, ReadLessonJson(store.WorkspaceFilePath, lesson.Id));
+            var reopened = await WorkspaceStore.OpenAsync(root, workspaceId);
+            Assert.Equal(lesson, await ((IWorkspaceLearningLessonStore)reopened).GetLessonAsync(lesson.Id));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Theory]
+    [InlineData("Title", "\"Other title\"")]
+    [InlineData("Text", "\"Other text\"")]
+    [InlineData("IsCompleted", "true")]
+    [InlineData("CreatedAtUtcTicks", "638000000000000000")]
+    [Trait("Suite", "Integration")]
+    public async Task DuplicateKnownLessonFieldCannotBeReadOrSilentlyOverwritten(string field, string value)
+    {
+        var root = NewRoot();
+        try
+        {
+            var workspaceId = WorkspaceId.Create();
+            var store = await WorkspaceStore.OpenAsync(root, workspaceId);
+            var lessons = (IWorkspaceLearningLessonStore)store;
+            var path = WorkspaceLearningPath.Create("Path");
+            await store.CreateLearningPathAsync(path);
+            var lesson = WorkspaceLearningLesson.Create(path.Id, "Title", "Text");
+            await lessons.CreateLessonAsync(lesson);
+            var original = ReadLessonJson(store.WorkspaceFilePath, lesson.Id);
+            var ambiguous = original[..^1] + ",\"" + field + "\":" + value + "}";
+            SetLessonJson(store.WorkspaceFilePath, lesson.Id, ambiguous);
+
+            await Assert.ThrowsAsync<WorkspaceDatabaseException>(() => lessons.GetLessonAsync(lesson.Id));
+            await Assert.ThrowsAsync<WorkspaceDatabaseException>(() => lessons.ListLessonsAsync(path.Id));
+            await Assert.ThrowsAsync<WorkspaceDatabaseException>(() => lessons.UpdateLessonTitleAsync(path.Id, lesson.Id, "No write"));
+            await Assert.ThrowsAsync<WorkspaceDatabaseException>(() => lessons.UpdateLessonTextAsync(path.Id, lesson.Id, "No write"));
+            await Assert.ThrowsAsync<WorkspaceDatabaseException>(() => lessons.UpdateLessonCompletionAsync(path.Id, lesson.Id, true));
+            Assert.Equal(ambiguous, ReadLessonJson(store.WorkspaceFilePath, lesson.Id));
         }
         finally { Directory.Delete(root, recursive: true); }
     }

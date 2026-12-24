@@ -554,13 +554,15 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
             }
             var key = LearningLessonKey(lessonId);
             WorkspaceLearningLesson current;
+            string json;
             using (var read = connection.CreateCommand())
             {
                 read.Transaction = transaction;
                 read.CommandText = "SELECT value FROM workspace_values WHERE key=$key;";
                 read.Parameters.AddWithValue("$key", key);
-                var json = read.ExecuteScalar() as string;
-                if (json is null) { transaction.Commit(); return null; }
+                var storedJson = read.ExecuteScalar() as string;
+                if (storedJson is null) { transaction.Commit(); return null; }
+                json = storedJson;
                 current = RestoreLesson(key, json);
                 if (!string.Equals(current.PathId, pathId, StringComparison.Ordinal))
                 { transaction.Commit(); return null; }
@@ -569,7 +571,7 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
             using var update = connection.CreateCommand(); update.Transaction = transaction;
             update.CommandText = "UPDATE workspace_values SET value=$value WHERE key=$key;";
             update.Parameters.AddWithValue("$key", key);
-            update.Parameters.AddWithValue("$value", JsonSerializer.Serialize(StoredLearningLesson.From(renamed)));
+            update.Parameters.AddWithValue("$value", PatchLessonField(json, nameof(WorkspaceLearningLesson.Title), JsonSerializer.SerializeToElement(renamed.Title)));
             var updated = update.ExecuteNonQuery() == 1;
             cancellationToken.ThrowIfCancellationRequested();
             transaction.Commit();
@@ -601,13 +603,15 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
             }
             var key = LearningLessonKey(lessonId);
             WorkspaceLearningLesson current;
+            string json;
             using (var read = connection.CreateCommand())
             {
                 read.Transaction = transaction;
                 read.CommandText = "SELECT value FROM workspace_values WHERE key=$key;";
                 read.Parameters.AddWithValue("$key", key);
-                var json = read.ExecuteScalar() as string;
-                if (json is null) { transaction.Commit(); return null; }
+                var storedJson = read.ExecuteScalar() as string;
+                if (storedJson is null) { transaction.Commit(); return null; }
+                json = storedJson;
                 current = RestoreLesson(key, json);
                 if (!string.Equals(current.PathId, pathId, StringComparison.Ordinal))
                 { transaction.Commit(); return null; }
@@ -616,7 +620,7 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
             using var update = connection.CreateCommand(); update.Transaction = transaction;
             update.CommandText = "UPDATE workspace_values SET value=$value WHERE key=$key;";
             update.Parameters.AddWithValue("$key", key);
-            update.Parameters.AddWithValue("$value", JsonSerializer.Serialize(StoredLearningLesson.From(updatedLesson)));
+            update.Parameters.AddWithValue("$value", PatchLessonField(json, nameof(WorkspaceLearningLesson.Text), JsonSerializer.SerializeToElement(updatedLesson.Text)));
             var updated = update.ExecuteNonQuery() == 1;
             cancellationToken.ThrowIfCancellationRequested();
             transaction.Commit();
@@ -658,14 +662,11 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
             if (!string.Equals(current.PathId, pathId, StringComparison.Ordinal))
             { transaction.Commit(); return null; }
 
-            var root = JsonNode.Parse(json) as JsonObject
-                ?? throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält eine ungültige Lektion.");
-            root[nameof(WorkspaceLearningLesson.IsCompleted)] = isCompleted;
             using var update = connection.CreateCommand();
             update.Transaction = transaction;
             update.CommandText = "UPDATE workspace_values SET value=$value WHERE key=$key;";
             update.Parameters.AddWithValue("$key", key);
-            update.Parameters.AddWithValue("$value", root.ToJsonString());
+            update.Parameters.AddWithValue("$value", PatchLessonField(json, nameof(WorkspaceLearningLesson.IsCompleted), JsonSerializer.SerializeToElement(isCompleted)));
             var updated = update.ExecuteNonQuery() == 1;
             cancellationToken.ThrowIfCancellationRequested();
             transaction.Commit();
@@ -673,6 +674,37 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
         }
         catch { transaction.Rollback(); throw; }
     }, cancellationToken);
+
+    // Called only after RestoreLesson has validated the whole known contract. Copy rather than
+    // reconstruct unknown properties, including repeated unknown names, with no last-wins interpretation.
+    private static string PatchLessonField(string json, string name, JsonElement replacement)
+    {
+        using var document = JsonDocument.Parse(json);
+        using var output = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(output))
+        {
+            writer.WriteStartObject();
+            var replaced = false;
+            foreach (var property in document.RootElement.EnumerateObject())
+            {
+                if (property.NameEquals(name))
+                {
+                    writer.WritePropertyName(name);
+                    replacement.WriteTo(writer);
+                    replaced = true;
+                }
+                else
+                    property.WriteTo(writer);
+            }
+            if (!replaced)
+            {
+                writer.WritePropertyName(name);
+                replacement.WriteTo(writer);
+            }
+            writer.WriteEndObject();
+        }
+        return System.Text.Encoding.UTF8.GetString(output.ToArray());
+    }
 
     internal WorkspaceLearningLesson? GetLesson(string lessonId, CancellationToken cancellationToken)
     {
@@ -739,6 +771,19 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
                 root.TryGetProperty(nameof(WorkspaceLearningLesson.IsCompleted), out var completedElement) &&
                 completedElement.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
                 throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält eine ungültige Lektion.");
+            // Match snapshot restore: no last-wins interpretation of known lesson fields.
+            var knownNames = new HashSet<string>(StringComparer.Ordinal)
+            {
+                nameof(StoredLearningLesson.Id), nameof(StoredLearningLesson.PathId),
+                nameof(StoredLearningLesson.Title), nameof(StoredLearningLesson.Text),
+                nameof(StoredLearningLesson.IsCompleted), nameof(StoredLearningLesson.CreatedAtUtcTicks)
+            };
+            var seenKnownNames = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var property in root.EnumerateObject())
+            {
+                if (knownNames.Contains(property.Name) && !seenKnownNames.Add(property.Name))
+                    throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält eine mehrdeutige Lektion.");
+            }
             var stored = JsonSerializer.Deserialize<StoredLearningLesson>(json);
             if (stored is null || !string.Equals(key, LearningLessonKey(stored.Id ?? ""), StringComparison.Ordinal) ||
                 !WorkspaceLearningLesson.TryCreateStored(stored.Id ?? "", stored.PathId ?? "", stored.Title ?? "",
