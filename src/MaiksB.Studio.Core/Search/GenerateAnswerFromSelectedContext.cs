@@ -64,7 +64,7 @@ public sealed record SelectedAnswerResult(SelectedAnswerStatus Status, string? A
 
 /// <summary>
 /// Revalidates explicit hits, serializes the bounded untrusted source data into one prompt, and maps only
-/// run-offered reference keys from a complete model response. This is an unregistered Core slice, not a host path.
+/// run-offered reference keys from a complete model response. The host supplies an explicit transfer decision.
 /// </summary>
 public sealed class GenerateAnswerFromSelectedContext
 {

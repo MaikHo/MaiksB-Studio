@@ -350,7 +350,12 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
     public Task<bool> OpenSelectedHitAsync(SearchHit hit, CancellationToken cancellationToken = default) =>
         OpenSelectedHitCoreAsync(hit, cancellationToken, null);
 
-    private async Task<bool> OpenSelectedHitCoreAsync(SearchHit hit, CancellationToken token, WorkspaceOperationSession? session)
+    // A citation must never silently open a different revision after a stale hit is reconciled.
+    internal Task<bool> OpenReferencedSearchHitAsync(SearchHit hit, CancellationToken cancellationToken) =>
+        OpenSelectedHitCoreAsync(hit, cancellationToken, null, reconcileStale: false);
+
+    private async Task<bool> OpenSelectedHitCoreAsync(SearchHit hit, CancellationToken token, WorkspaceOperationSession? session,
+        bool reconcileStale = true)
     {
         var requestGeneration = Interlocked.Increment(ref _openHitRequestGeneration);
         var capture = await _uiDispatcher.InvokeAsync(() =>
@@ -396,7 +401,7 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
             });
             return committed;
         }
-        if (opened.Disposition == OpenSearchHitDisposition.Stale && opened.Grant is { } stale &&
+        if (reconcileStale && opened.Disposition == OpenSearchHitDisposition.Stale && opened.Grant is { } stale &&
             await ReconcileStaleHitAsync(hit, stale, capture.Session, capture.Resources, capture.WorkspaceEpoch, capture.SourceEpoch, session, token))
             return false;
         if (opened.Disposition == OpenSearchHitDisposition.Unavailable && opened.ScanStatus is { } status && status != ScanStatus.Cancelled)
