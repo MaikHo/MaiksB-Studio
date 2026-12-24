@@ -111,14 +111,8 @@ public sealed class LearningExerciseAttemptPersistenceTests
             Assert.Equal(WorkspaceSnapshotStatus.Created,
                 (await new CreateWorkspaceSnapshot().ExecuteAsync(oldId, (IWorkspaceSnapshotStore)live, snapshot)).Status);
             var before = await File.ReadAllBytesAsync(snapshot);
-            Exception? rejection = null;
-            var restorer = new WorkspaceSnapshotRestorer { ObserveRejection = error => rejection = error };
-            var result = await new RestoreWorkspaceSnapshot().ExecuteAsync(restorer, snapshot, restoredRoot);
-            var diagnostic = rejection is null ? "no adapter exception" :
-                $"{rejection.GetType().Name} HResult={rejection.HResult}: " +
-                (rejection is WorkspaceDatabaseException ? rejection.Message : string.Empty) +
-                new System.Diagnostics.StackTrace(rejection, false);
-            Assert.True(result.Status == WorkspaceRestoreStatus.Restored, $"Restore returned {result.Status}: {diagnostic}");
+            var result = await new RestoreWorkspaceSnapshot().ExecuteAsync(new WorkspaceSnapshotRestorer(), snapshot, restoredRoot);
+            Assert.Equal(WorkspaceRestoreStatus.Restored, result.Status);
             var newId = Assert.IsType<WorkspaceId>(result.WorkspaceId);
             Assert.NotEqual(oldId, newId);
             var restored = (IWorkspaceLearningExerciseAttemptStore)await new WorkspaceStoreFactory().OpenAsync(restoredRoot, newId, default);
@@ -447,6 +441,16 @@ public sealed class LearningExerciseAttemptPersistenceTests
             WorkspaceLearningExerciseAttemptStore.ReadAttemptRows(connection, null, default).ToArray());
     }
 
-    private static string NewRoot() => Path.Combine(Path.GetTempPath(),
-        "maiksb-learning-attempt-" + Guid.NewGuid().ToString("N"));
+    private static string NewRoot()
+    {
+        // Match WorkspaceSnapshotRestorerTests: macOS exposes the temp directory under /var,
+        // which is a system symlink. The production explicit-root policy must keep rejecting it.
+        var tempRoot = OperatingSystem.IsMacOS() && Directory.Exists("/private/tmp")
+            ? "/private/tmp"
+            : Path.GetTempPath();
+        var root = Path.Combine(tempRoot, "maiksb-learning-attempt-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        MaiksB.Studio.Infrastructure.Sources.MarkdownSourceScanner.ValidateExplicitRoot(root);
+        return root;
+    }
 }

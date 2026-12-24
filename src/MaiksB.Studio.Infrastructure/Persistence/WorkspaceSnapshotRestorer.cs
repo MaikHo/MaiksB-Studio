@@ -16,8 +16,6 @@ public sealed class WorkspaceSnapshotRestorer : IWorkspaceSnapshotRestorer
     private const string MarkerName = ".maiksb-workspace-id";
     private const string ConversationPrefix = "chat.conversation.v1:";
     private readonly Action<string, string>? _beforePublish;
-    // Test-only diagnostic: production uses the default null observer and retains the same safe public outcome.
-    internal Action<Exception>? ObserveRejection { get; init; }
 
     /// <summary>Creates a restorer using the platform's native no-replace publication support.</summary>
     public WorkspaceSnapshotRestorer() { }
@@ -100,7 +98,6 @@ public sealed class WorkspaceSnapshotRestorer : IWorkspaceSnapshotRestorer
                                           KeyNotFoundException or FormatException or JsonException or DllNotFoundException or
                                           EntryPointNotFoundException or BadImageFormatException)
         {
-            ObserveRejection?.Invoke(error);
             return new WorkspaceRestoreResult(WorkspaceRestoreStatus.Rejected);
         }
         finally
