@@ -83,6 +83,7 @@ public static class DesktopServices
             var notes = new NotesViewModel(new NoteOperations(), presentation, operations, dispatcher, bookmarks);
             var chat = new LocalChatPanelViewModel(provider.GetRequiredService<StreamTextModelRequest>(),
                 provider.GetRequiredService<TextModelProviderCatalog>(), dispatcher, manualModelEntry: true);
+            chat.WindowOperations = operations;
             Action? resetResearch = null;
             var workspace = new WorkspaceViewModel(provider.GetRequiredService<OpenWorkspace>(), presentation,
                 operations, dispatcher, opened => ApplyWorkspaceAdoption(opened, document, search,

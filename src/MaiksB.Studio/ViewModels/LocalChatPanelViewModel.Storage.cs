@@ -121,6 +121,9 @@ public sealed partial class LocalChatPanelViewModel
     {
         EnsureUiThread();
         if (!(save ? CanSaveConversation : CanOpenConversation)) return;
+        var windowOperations = WindowOperations;
+        using var admission = windowOperations?.TryBeginShutdownProtectedOperation();
+        if (windowOperations is not null && admission is null) return;
         var workspace = _workspace;
         var store = _store!;
         var id = _id;

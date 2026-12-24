@@ -45,6 +45,9 @@ public sealed partial class LocalChatPanelViewModel : ReactiveObject, IDisposabl
     private int _epoch;
     private int _disposeRequested;
 
+    /// <summary>Optional window admission guarding explicit persistence during controlled shutdown.</summary>
+    internal WorkspaceOperationLifecycle? WindowOperations { get; set; }
+
     /// <summary>Creates the panel without contacting a provider.</summary>
     public LocalChatPanelViewModel(StreamTextModelRequest request, TextModelProviderCatalog catalog,
         IUiDispatcher dispatcher, UiLanguage language = UiLanguage.Deutsch, bool manualModelEntry = false)

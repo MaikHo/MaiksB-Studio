@@ -8,6 +8,7 @@ using Avalonia.Threading;
 using MaiksB.Studio.Core.Models;
 using MaiksB.Studio.Core.Conversations;
 using MaiksB.Studio.Core.Workspaces;
+using MaiksB.Studio.ViewModels;
 using System.Reactive.Threading.Tasks;
 using MaiksB.Studio.Views;
 using Microsoft.Extensions.DependencyInjection;
@@ -247,6 +248,186 @@ public sealed class LocalChatShellHeadlessTests
         }
     }
 
+    [AvaloniaTheory, Trait("Suite", "Headless")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ControlledShutdownVetoesPendingChatSaveUntilItSettles(bool failSave)
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var provider = new ControlledProvider(false);
+        using var services = DesktopServices.CreateProvider(provider);
+        var window = services.GetRequiredService<MainWindow>();
+        var root = Directory.CreateTempSubdirectory();
+        var shell = window.ViewModel!;
+        var chat = shell.Chat!;
+        HeldConversationStore? store = null;
+        Task? save = null;
+        try
+        {
+            window.Show();
+            await shell.Workspace.OpenWorkspaceAsync(root.FullName);
+            var workspace = WorkspaceId.Parse(shell.Presentation.CaptureOwner().Session!.Id);
+            var held = new HeldConversationStore(workspace.Value) { FailSave = failSave };
+            store = held;
+            chat.BindConversationWorkspace(workspace, held);
+            shell.ToggleChatCommand.Execute().Subscribe();
+            await PrepareCompletedChat(chat, provider);
+            var coordinator = new DesktopShutdownCoordinator(shell.Operations,
+                () => shell.Presentation.CaptureOwner().Resources, services.GetRequiredService<IUiDispatcher>(),
+                TimeSpan.FromSeconds(2));
+
+            save = chat.SaveConversationCommand.Execute().ToTask();
+            await held.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Null(held.SavedConversation);
+            Assert.True(chat.IsStorageOperationPending);
+
+            Assert.Equal(DesktopShutdownResult.WaitingForCleanup,
+                await coordinator.RequestShutdownAsync().WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.True(shell.Operations.IsActive);
+            Assert.True(window.IsVisible);
+            window.Close();
+            Assert.True(window.IsVisible);
+
+            held.Release.TrySetResult();
+            await save.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.False(chat.IsStorageOperationPending);
+            Assert.Equal(!failSave, held.SavedConversation is not null);
+            Assert.Equal(!failSave, chat.CanOpenConversation);
+
+            Assert.Equal(DesktopShutdownResult.ReadyToExit,
+                await coordinator.RequestShutdownAsync().WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.False(shell.Operations.IsActive);
+            window.ApproveClose();
+            window.Close();
+            Assert.False(window.IsVisible);
+        }
+        finally
+        {
+            store?.Release.TrySetResult();
+            if (save is not null) await save.WaitAsync(TimeSpan.FromSeconds(5));
+            if (window.IsVisible) window.Close();
+            var resources = shell.Presentation.CaptureOwner().Resources;
+            if (resources is not null) await resources.DisposeAsync();
+            root.Delete(true);
+        }
+    }
+
+    [AvaloniaFact, Trait("Suite", "Headless")]
+    public async Task ControlledShutdownVetoesPendingChatReadUntilUserReselects()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        using var services = DesktopServices.CreateProvider(new ControlledProvider(false));
+        var window = services.GetRequiredService<MainWindow>();
+        var root = Directory.CreateTempSubdirectory();
+        var shell = window.ViewModel!;
+        var chat = shell.Chat!;
+        HeldConversationStore? store = null;
+        Task? read = null;
+        try
+        {
+            window.Show();
+            await shell.Workspace.OpenWorkspaceAsync(root.FullName);
+            var workspace = WorkspaceId.Parse(shell.Presentation.CaptureOwner().Session!.Id);
+            Assert.True(WorkspaceConversation.TryCreate(workspace,
+                [new(ConversationSpeaker.User, "question"), new(ConversationSpeaker.Assistant, "answer")], out var snapshot));
+            store = new HeldConversationStore(workspace.Value) { ReadJson = snapshot!.ToStorageJson() };
+            chat.BindConversationWorkspace(workspace, store);
+            shell.ToggleChatCommand.Execute().Subscribe();
+            chat.ConversationId = snapshot.Id;
+            read = chat.OpenConversationCommand.Execute().ToTask();
+            await store.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            var shutdown = new DesktopShutdownCoordinator(shell.Operations,
+                () => shell.Presentation.CaptureOwner().Resources, services.GetRequiredService<IUiDispatcher>(),
+                TimeSpan.FromSeconds(2));
+
+            Assert.Equal(DesktopShutdownResult.WaitingForCleanup, await shutdown.RequestShutdownAsync());
+            Assert.True(shell.Operations.IsActive);
+            chat.ConversationId = Guid.NewGuid().ToString("N");
+            await read.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(store.ReadCancelled);
+            Assert.False(chat.IsStorageOperationPending);
+            Assert.Empty(chat.Transcript);
+            Assert.Equal(DesktopShutdownResult.ReadyToExit, await shutdown.RequestShutdownAsync());
+            window.ApproveClose();
+            window.Close();
+            Assert.False(window.IsVisible);
+        }
+        finally
+        {
+            store?.Release.TrySetResult();
+            if (read is not null) await read.WaitAsync(TimeSpan.FromSeconds(5));
+            if (window.IsVisible) window.Close();
+            var resources = shell.Presentation.CaptureOwner().Resources;
+            if (resources is not null) await resources.DisposeAsync();
+            root.Delete(true);
+        }
+    }
+
+    [AvaloniaFact, Trait("Suite", "Headless")]
+    public async Task AcceptedShutdownRejectsNewChatSaveAndReadAdmission()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var provider = new ControlledProvider(false);
+        using var services = DesktopServices.CreateProvider(provider);
+        var window = services.GetRequiredService<MainWindow>();
+        var root = Directory.CreateTempSubdirectory();
+        var shell = window.ViewModel!;
+        var chat = shell.Chat!;
+        HeldConversationStore? store = null;
+        Task? save = null;
+        Task? read = null;
+        try
+        {
+            window.Show();
+            await shell.Workspace.OpenWorkspaceAsync(root.FullName);
+            var workspace = WorkspaceId.Parse(shell.Presentation.CaptureOwner().Session!.Id);
+            store = new HeldConversationStore(workspace.Value);
+            chat.BindConversationWorkspace(workspace, store);
+            shell.ToggleChatCommand.Execute().Subscribe();
+            await PrepareCompletedChat(chat, provider);
+            var shutdown = new DesktopShutdownCoordinator(shell.Operations,
+                () => shell.Presentation.CaptureOwner().Resources, services.GetRequiredService<IUiDispatcher>(),
+                TimeSpan.FromSeconds(2));
+
+            Assert.Equal(DesktopShutdownResult.ReadyToExit, await shutdown.RequestShutdownAsync());
+            save = chat.SaveConversationCommand.Execute().ToTask();
+            await UntilAsync(() => save.IsCompleted || store.SaveCalls != 0);
+            Assert.Equal(0, store.SaveCalls);
+            Assert.False(chat.IsStorageOperationPending);
+            await save.WaitAsync(TimeSpan.FromSeconds(5));
+
+            Assert.True(WorkspaceConversation.TryCreate(workspace,
+                [new(ConversationSpeaker.User, "question"), new(ConversationSpeaker.Assistant, "answer")], out var snapshot));
+            chat.ConversationId = snapshot!.Id;
+            store.ReadJson = snapshot.ToStorageJson();
+            read = chat.OpenConversationCommand.Execute().ToTask();
+            await UntilAsync(() => read.IsCompleted || store.ReadCalls != 0);
+            Assert.Equal(0, store.ReadCalls);
+            Assert.False(chat.IsStorageOperationPending);
+            await read.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        finally
+        {
+            store?.Release.TrySetResult();
+            if (save is not null) await save.WaitAsync(TimeSpan.FromSeconds(5));
+            if (read is not null) await read.WaitAsync(TimeSpan.FromSeconds(5));
+            if (window.IsVisible) window.Close();
+            var resources = shell.Presentation.CaptureOwner().Resources;
+            if (resources is not null) await resources.DisposeAsync();
+            root.Delete(true);
+        }
+    }
+
+    private static async Task PrepareCompletedChat(LocalChatPanelViewModel chat, ControlledProvider provider)
+    {
+        chat.SelectedProviderId = "ollama";
+        chat.ModelId = "synthetic-model";
+        chat.Prompt = "synthetic prompt";
+        provider.Release.TrySetResult();
+        await chat.SendCommand.Execute().ToTask();
+        await UntilAsync(() => chat.CanSaveConversation);
+    }
+
     private sealed class HeldRead(string workspaceId) : IWorkspaceConversationStore
     {
         public string WorkspaceId => workspaceId;
@@ -259,6 +440,41 @@ public sealed class LocalChatShellHeadlessTests
         }
         public Task<bool> SaveConversationAsync(WorkspaceConversation conversation, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<ConversationDeleteStoreStatus> DeleteConversationAsync(WorkspaceConversation snapshot, CancellationToken cancellationToken) => throw new NotSupportedException();
+    }
+
+    private sealed class HeldConversationStore(string workspaceId) : IWorkspaceConversationStore
+    {
+        public string WorkspaceId => workspaceId;
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public int SaveCalls { get; private set; }
+        public int ReadCalls { get; private set; }
+        public bool FailSave { get; init; }
+        public bool ReadCancelled { get; private set; }
+        public string? ReadJson { get; set; }
+        public WorkspaceConversation? SavedConversation { get; private set; }
+
+        public async Task<bool> SaveConversationAsync(WorkspaceConversation conversation, CancellationToken cancellationToken)
+        {
+            SaveCalls++;
+            Started.TrySetResult();
+            await Release.Task.WaitAsync(cancellationToken);
+            if (FailSave) throw new IOException("synthetic storage failure");
+            SavedConversation = conversation;
+            return true;
+        }
+
+        public async Task<string?> GetConversationJsonAsync(string conversationId, CancellationToken cancellationToken)
+        {
+            ReadCalls++;
+            Started.TrySetResult();
+            try { await Release.Task.WaitAsync(cancellationToken); }
+            catch (OperationCanceledException) { ReadCancelled = true; throw; }
+            return ReadJson;
+        }
+
+        public Task<ConversationDeleteStoreStatus> DeleteConversationAsync(WorkspaceConversation snapshot,
+            CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 
     private static async Task UntilAsync(Func<bool> ready)
