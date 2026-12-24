@@ -4,11 +4,22 @@
     <TextBlock FontSize="18" FontWeight="SemiBold" Text="{Binding Labels.Title}" />
     <TextBlock Text="{Binding Labels.Notice}" TextWrapping="Wrap" />
     <ComboBox x:Name="ChatProviderSelector" IsEnabled="{Binding !IsStorageOperationPending}" ItemsSource="{Binding Providers}" SelectedItem="{Binding SelectedProvider, Mode=TwoWay}" AutomationProperties.Name="{Binding Labels.Provider}"><ComboBox.ItemTemplate><DataTemplate x:DataType="vm:LocalTextModelProviderChoice"><TextBlock Text="{Binding DisplayName}" /></DataTemplate></ComboBox.ItemTemplate></ComboBox>
-    <TextBox x:Name="ChatModelId" IsUndoEnabled="False" IsEnabled="{Binding CanEditManualModel}" IsVisible="{Binding ManualModelEntry}" MaxLength="256"
+    <CheckBox x:Name="ChatPrivateLanToggle" IsEnabled="{Binding !IsStorageOperationPending}" IsChecked="{Binding UseExplicitLanProfile, Mode=TwoWay}" Content="{Binding Labels.UsePrivateLan}" AutomationProperties.Name="{Binding Labels.UsePrivateLan}" />
+    <TextBlock Text="{Binding Labels.LanPrivacyNotice}" IsVisible="{Binding UseExplicitLanProfile}" TextWrapping="Wrap" />
+    <TextBox x:Name="ChatLanTargetAddress" IsUndoEnabled="False" IsEnabled="{Binding !IsStorageOperationPending}" IsVisible="{Binding UseExplicitLanProfile}"
+             Watermark="{Binding Labels.TargetAddress}" Text="{Binding LanEndpoint, Mode=TwoWay}" AutomationProperties.Name="{Binding Labels.TargetAddress}" />
+    <CheckBox x:Name="ChatLanCleartextAcknowledgement" IsEnabled="{Binding !IsStorageOperationPending}" IsVisible="{Binding RequiresCleartextAcknowledgement}"
+              IsChecked="{Binding AcknowledgeUnencryptedLan, Mode=TwoWay}" Content="{Binding Labels.CleartextAcknowledgement}" AutomationProperties.Name="{Binding Labels.CleartextAcknowledgement}" />
+    <Button x:Name="ChatActivateLanTargetButton" IsVisible="{Binding UseExplicitLanProfile}"
+            Command="{Binding ActivatePrivateLanProfileCommand}" Content="{Binding Labels.ActivateTarget}" />
+    <TextBlock Text="{Binding Labels.ActiveTarget}" IsVisible="{Binding IsLanProfileActive}" />
+    <TextBlock x:Name="ChatActiveLanTarget" Text="{Binding ActiveTargetAddress}" IsVisible="{Binding IsLanProfileActive}" TextWrapping="Wrap" />
+    <Button x:Name="ChatCheckConnectionButton" Command="{Binding CheckConnectionCommand}" Content="{Binding Labels.CheckConnection}" />
+    <TextBox x:Name="ChatModelId" IsUndoEnabled="False" IsEnabled="{Binding CanEditManualModel}" IsVisible="{Binding UsesManualModelEntry}" MaxLength="256"
              Watermark="{Binding Labels.Model}" AutomationProperties.Name="{Binding Labels.Model}"
              Text="{Binding ModelId, Mode=TwoWay}" />
-    <Button x:Name="ChatLoadModelsButton" IsVisible="{Binding !ManualModelEntry}" Command="{Binding LoadModelsCommand}" Content="{Binding Labels.Model}" />
-    <ComboBox x:Name="ChatModelSelector" IsEnabled="{Binding !IsStorageOperationPending}" IsVisible="{Binding !ManualModelEntry}" ItemsSource="{Binding Models}" SelectedItem="{Binding SelectedModel, Mode=TwoWay}" AutomationProperties.Name="{Binding Labels.Model}"><ComboBox.ItemTemplate><DataTemplate x:DataType="models:TextModel"><TextBlock Text="{Binding DisplayName}" /></DataTemplate></ComboBox.ItemTemplate></ComboBox>
+    <Button x:Name="ChatLoadModelsButton" IsVisible="{Binding !UsesManualModelEntry}" Command="{Binding LoadModelsCommand}" Content="{Binding Labels.LoadModels}" />
+    <ComboBox x:Name="ChatModelSelector" IsEnabled="{Binding !IsStorageOperationPending}" IsVisible="{Binding !UsesManualModelEntry}" ItemsSource="{Binding Models}" SelectedItem="{Binding SelectedModel, Mode=TwoWay}" AutomationProperties.Name="{Binding Labels.Model}"><ComboBox.ItemTemplate><DataTemplate x:DataType="models:TextModel"><TextBlock Text="{Binding DisplayName}" /></DataTemplate></ComboBox.ItemTemplate></ComboBox>
     <TextBox x:Name="ChatPromptInput" IsEnabled="{Binding !IsStorageOperationPending}" IsUndoEnabled="False" AcceptsReturn="True" MinHeight="80" TextWrapping="Wrap" Watermark="{Binding Labels.Prompt}" Text="{Binding Prompt, Mode=TwoWay}" AutomationProperties.Name="{Binding Labels.Prompt}" />
     <WrapPanel ItemSpacing="6"><Button x:Name="ChatSendButton" Command="{Binding SendCommand}" Content="{Binding Labels.Send}" /><Button x:Name="ChatCancelButton" Command="{Binding CancelCommand}" Content="{Binding Labels.Cancel}" /></WrapPanel>
     <TextBlock x:Name="ChatStatus" Text="{Binding StatusText}" TextWrapping="Wrap" />

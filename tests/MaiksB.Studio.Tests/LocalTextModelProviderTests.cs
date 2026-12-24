@@ -122,6 +122,30 @@ public sealed class LocalTextModelProviderTests
         Assert.False(handler.AllowAutoRedirect);
     }
 
+    [Fact]
+    public void CatalogCreatesIndependentLanAdaptersWithoutMutatingItsRegisteredLoopbackAdapters()
+    {
+        using var ollama = new OllamaTextModelProvider(Profile);
+        using var lmStudio = new LmStudioTextModelProvider(new LocalModelProviderProfile(
+            new Uri("http://127.0.0.1:1234/"), TimeSpan.FromSeconds(2)));
+        var catalog = new TextModelProviderCatalog([ollama, lmStudio]);
+
+        var lanOllama = catalog.CreatePrivateLanProvider("ollama", new Uri("https://10.23.4.5:11434/"), false);
+        var lanLmStudio = catalog.CreatePrivateLanProvider("lm-studio", new Uri("http://[fd12:3456:789a::5]:1234/"), true);
+        using var ollamaLifetime = (IDisposable)lanOllama;
+        using var lmStudioLifetime = (IDisposable)lanLmStudio;
+        var profiledCatalog = catalog.WithProvider(lanOllama);
+
+        Assert.IsType<OllamaTextModelProvider>(lanOllama);
+        Assert.IsType<LmStudioTextModelProvider>(lanLmStudio);
+        Assert.True(profiledCatalog.TryGetProvider("ollama", out var selected));
+        Assert.Same(lanOllama, selected);
+        Assert.True(catalog.TryGetProvider("ollama", out var defaultProvider));
+        Assert.Same(ollama, defaultProvider);
+        Assert.True(catalog.TryGetProvider("lm-studio", out var defaultLmStudio));
+        Assert.Same(lmStudio, defaultLmStudio);
+    }
+
     [Theory]
     [InlineData("api/not-approved")]
     [InlineData("../api/tags")]

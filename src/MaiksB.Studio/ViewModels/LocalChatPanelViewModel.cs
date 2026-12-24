@@ -11,16 +11,19 @@ namespace MaiksB.Studio.ViewModels;
 /// <summary>Explicit, transient single-prompt presentation for an already selected local provider/model.</summary>
 public sealed partial class LocalChatPanelViewModel : ReactiveObject, IDisposable
 {
-    private enum OperationKind { LoadModels, Send }
+    private enum OperationKind { CheckConnection, LoadModels, Send }
 
     /// <summary>Owns its cancellation source from admission through provider drain and terminal presentation.</summary>
-    private sealed class Operation(OperationKind kind, int epoch, string providerId, string? modelId, string? prompt)
+    private sealed class Operation(OperationKind kind, int epoch, string providerId, string? modelId, string? prompt,
+        ITextModelProvider provider, StreamTextModelRequest request)
     {
         public OperationKind Kind { get; } = kind;
         public int Epoch { get; } = epoch;
         public string ProviderId { get; } = providerId;
         public string? ModelId { get; } = modelId;
         public string? Prompt { get; } = prompt;
+        public ITextModelProvider Provider { get; } = provider;
+        public StreamTextModelRequest Request { get; } = request;
         public CancellationTokenSource Cancellation { get; } = new();
         public volatile bool Invalidated;
     }
@@ -30,6 +33,14 @@ public sealed partial class LocalChatPanelViewModel : ReactiveObject, IDisposabl
     private readonly TextModelProviderCatalog _catalog;
     private readonly IUiDispatcher _dispatcher;
     private readonly ObservableCollection<TextModel> _models = [];
+    private readonly object _providerLifetimeLock = new();
+    private readonly HashSet<ITextModelProvider> _retiredProfileProviders = [];
+    private ITextModelProvider? _activeLanProvider;
+    private StreamTextModelRequest? _activeLanRequest;
+    private string? _activeTargetAddress;
+    private string _lanEndpoint = string.Empty;
+    private bool _useExplicitLanProfile;
+    private bool _acknowledgeUnencryptedLan;
     private Operation? _active;
     private TerminalPresentation? _pendingTerminalPresentation;
     private string? _providerId;
@@ -68,13 +79,21 @@ public sealed partial class LocalChatPanelViewModel : ReactiveObject, IDisposabl
         SaveConversationCommand = ReactiveCommand.CreateFromTask(() => PersistAsync(true), this.WhenAnyValue(x => x.CanSaveConversation));
         OpenConversationCommand = ReactiveCommand.CreateFromTask(() => PersistAsync(false), this.WhenAnyValue(x => x.CanOpenConversation));
         var canLoad = this.WhenAnyValue(x => x.SelectedProviderId, x => x.IsBusy, x => x.IsEnabled,
-            (id, busy, enabled) => !ManualModelEntry && id is not null && !busy && enabled && !IsDisposed);
+            x => x.UseExplicitLanProfile, x => x.IsLanProfileActive,
+            (id, busy, enabled, lan, active) => (!ManualModelEntry || lan) && id is not null && (!lan || active) && !busy && enabled && !IsDisposed);
         var canSend = this.WhenAnyValue(x => x.SelectedProviderId, x => x.ModelId, x => x.Prompt,
-            x => x.IsBusy, x => x.IsEnabled,
-            (id, model, prompt, busy, enabled) => id is not null && !string.IsNullOrWhiteSpace(model) &&
-                !string.IsNullOrWhiteSpace(prompt) && !busy && enabled && !IsDisposed);
+            x => x.IsBusy, x => x.IsEnabled, x => x.UseExplicitLanProfile, x => x.IsLanProfileActive,
+            (id, model, prompt, busy, enabled, lan, active) => id is not null && (!lan || active) &&
+                !string.IsNullOrWhiteSpace(model) && !string.IsNullOrWhiteSpace(prompt) && !busy && enabled && !IsDisposed);
+        var canCheck = this.WhenAnyValue(x => x.SelectedProviderId, x => x.IsBusy, x => x.IsEnabled,
+            x => x.UseExplicitLanProfile, x => x.IsLanProfileActive,
+            (id, busy, enabled, lan, active) => id is not null && (!lan || active) && !busy && enabled && !IsDisposed);
+        var canActivateLan = this.WhenAnyValue(x => x.SelectedProviderId, x => x.IsBusy, x => x.IsEnabled, x => x.UseExplicitLanProfile,
+            (id, busy, enabled, lan) => id is not null && lan && !busy && enabled && !IsDisposed);
         var storageIdle = this.WhenAnyValue(x => x.IsStorageOperationPending).Select(pending => !pending);
         LoadModelsCommand = ReactiveCommand.CreateFromTask(LoadModelsAsync, canLoad.CombineLatest(storageIdle, (ready, idle) => ready && idle));
+        CheckConnectionCommand = ReactiveCommand.CreateFromTask(CheckConnectionAsync, canCheck.CombineLatest(storageIdle, (ready, idle) => ready && idle));
+        ActivatePrivateLanProfileCommand = ReactiveCommand.Create(ActivatePrivateLanProfile, canActivateLan.CombineLatest(storageIdle, (ready, idle) => ready && idle));
         SendCommand = ReactiveCommand.CreateFromTask(SendAsync, canSend.CombineLatest(storageIdle, (ready, idle) => ready && idle));
         CancelCommand = ReactiveCommand.Create(Cancel, this.WhenAnyValue(x => x.IsBusy));
     }
@@ -82,14 +101,94 @@ public sealed partial class LocalChatPanelViewModel : ReactiveObject, IDisposabl
     /// <summary>The shell accepts a model ID without fetching a model list.</summary>
     public bool ManualModelEntry { get; }
 
-    /// <summary>Explicit local model choice for the shell only.</summary>
-    public string? ModelId
+    /// <summary>Whether the current user choice requires a freshly activated private-LAN instance.</summary>
+    public bool UseExplicitLanProfile
     {
-        get => ManualModelEntry ? _manualModelId : SelectedModel?.Id;
+        get => _useExplicitLanProfile;
         set
         {
             EnsureUiThread();
-            if (ManualModelEntry && _manualModelId != value)
+            if (_useExplicitLanProfile == value) return;
+            RetireCurrentLanProvider();
+            ResetSnapshot();
+            InvalidateActiveOperation();
+            _useExplicitLanProfile = value;
+            _manualModelId = null;
+            _models.Clear();
+            SelectedModel = null;
+            ModelId = null;
+            this.RaisePropertyChanged();
+            this.RaisePropertyChanged(nameof(ModelId));
+            this.RaisePropertyChanged(nameof(UsesManualModelEntry));
+            this.RaisePropertyChanged(nameof(IsLanProfileActive));
+            this.RaisePropertyChanged(nameof(RequiresCleartextAcknowledgement));
+        }
+    }
+
+    /// <summary>Gets or sets the exact numeric endpoint text to be validated by the selected adapter.</summary>
+    public string LanEndpoint
+    {
+        get => _lanEndpoint;
+        set
+        {
+            EnsureUiThread();
+            if (_lanEndpoint == value) return;
+            RetireCurrentLanProvider();
+            ResetSnapshot();
+            InvalidateActiveOperation();
+            _models.Clear();
+            SelectedModel = null;
+            if (_acknowledgeUnencryptedLan)
+            {
+                _acknowledgeUnencryptedLan = false;
+                this.RaisePropertyChanged(nameof(AcknowledgeUnencryptedLan));
+            }
+            this.RaiseAndSetIfChanged(ref _lanEndpoint, value);
+            this.RaisePropertyChanged(nameof(IsLanProfileActive));
+            this.RaisePropertyChanged(nameof(RequiresCleartextAcknowledgement));
+        }
+    }
+
+    /// <summary>Explicitly acknowledges cleartext HTTP to a private-LAN endpoint.</summary>
+    public bool AcknowledgeUnencryptedLan
+    {
+        get => _acknowledgeUnencryptedLan;
+        set
+        {
+            EnsureUiThread();
+            if (_acknowledgeUnencryptedLan == value) return;
+            RetireCurrentLanProvider();
+            ResetSnapshot();
+            InvalidateActiveOperation();
+            _models.Clear();
+            SelectedModel = null;
+            this.RaiseAndSetIfChanged(ref _acknowledgeUnencryptedLan, value);
+            this.RaisePropertyChanged(nameof(IsLanProfileActive));
+        }
+    }
+
+    /// <summary>Gets whether an immutable private-LAN provider instance is currently active.</summary>
+    public bool IsLanProfileActive => _useExplicitLanProfile && Volatile.Read(ref _activeLanProvider) is not null;
+
+    /// <summary>Whether the entered endpoint uses cleartext HTTP and needs the visible acknowledgement.</summary>
+    public bool RequiresCleartextAcknowledgement => _useExplicitLanProfile &&
+        Uri.TryCreate(_lanEndpoint, UriKind.Absolute, out var endpoint) &&
+        string.Equals(endpoint.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Gets the exact normalized address of the active profile, or null while no profile is active.</summary>
+    public string? ActiveTargetAddress => IsLanProfileActive ? _activeTargetAddress : null;
+
+    /// <summary>Whether the model ID is entered manually for the default provider path.</summary>
+    public bool UsesManualModelEntry => ManualModelEntry && !_useExplicitLanProfile;
+
+    /// <summary>Explicit local model choice for the shell only.</summary>
+    public string? ModelId
+    {
+        get => UsesManualModelEntry ? _manualModelId : SelectedModel?.Id;
+        set
+        {
+            EnsureUiThread();
+            if (UsesManualModelEntry && _manualModelId != value)
             {
                 ResetSnapshot();
                 this.RaiseAndSetIfChanged(ref _manualModelId, value);
@@ -119,10 +218,13 @@ public sealed partial class LocalChatPanelViewModel : ReactiveObject, IDisposabl
             if (_providerId == value) return;
             if (value is not null && !_catalog.TryGetProvider(value, out _))
                 throw new ArgumentException("Provider is not registered.", nameof(value));
+            RetireCurrentLanProvider();
             ResetSnapshot();
             _providerId = value;
             this.RaisePropertyChanged();
             this.RaisePropertyChanged(nameof(SelectedProvider));
+            this.RaisePropertyChanged(nameof(IsLanProfileActive));
+            this.RaisePropertyChanged(nameof(ActiveTargetAddress));
             if (Volatile.Read(ref _active) is null) _epoch++;
             InvalidateActiveOperation();
             _models.Clear();
@@ -160,7 +262,10 @@ public sealed partial class LocalChatPanelViewModel : ReactiveObject, IDisposabl
     /// <summary>Safe localized status corresponding to the current operation state.</summary>
     public string StatusText { get => _statusText; private set => this.RaiseAndSetIfChanged(ref _statusText, value); }
     /// <summary>Localized labels.</summary>
-    public LocalChatLabels Labels => new(Text("Title"), Text("Provider"), Text(ManualModelEntry ? "ModelId" : "Model"), Text("Prompt"), Text("Send"), Text("Cancel"), Text("Notice"));
+    public LocalChatLabels Labels => new(Text("Title"), Text("Provider"), Text(UsesManualModelEntry ? "ModelId" : "Model"),
+        Text("Prompt"), Text("Send"), Text("Cancel"), Text("Notice"), Text("UsePrivateLan"), Text("TargetAddress"),
+        Text("ActivateTarget"), Text("CheckConnection"), Text("LoadModels"), Text("CleartextAcknowledgement"),
+        Text("LanPrivacyNotice"), Text("ActiveTarget"));
     /// <summary>Changes UI language without changing operation status.</summary>
     public UiLanguage Language
     {
@@ -198,7 +303,7 @@ public sealed partial class LocalChatPanelViewModel : ReactiveObject, IDisposabl
             try { this.RaiseAndSetIfChanged(ref _enabled, value); }
             finally
             {
-                if (!value) { ResetSnapshot(); InvalidateActiveOperation(); }
+                if (!value) { RetireCurrentLanProvider(); ResetSnapshot(); InvalidateActiveOperation(); }
                 else SynchronizePresentationAfterReactivation();
                 NotifyStorage();
             }
@@ -206,12 +311,96 @@ public sealed partial class LocalChatPanelViewModel : ReactiveObject, IDisposabl
     }
     /// <summary>Loads model choices from the explicitly selected provider.</summary>
     public ReactiveCommand<Unit, Unit> LoadModelsCommand { get; }
+    /// <summary>Checks the currently selected provider target without sending a prompt.</summary>
+    public ReactiveCommand<Unit, Unit> CheckConnectionCommand { get; }
+    /// <summary>Creates a new private-LAN instance without connecting or changing the registered default.</summary>
+    public ReactiveCommand<Unit, Unit> ActivatePrivateLanProfileCommand { get; }
     /// <summary>Submits the current prompt only after an explicit command invocation.</summary>
     public ReactiveCommand<Unit, Unit> SendCommand { get; }
     /// <summary>Requests cooperative cancellation; admission remains closed until provider work drains.</summary>
     public ReactiveCommand<Unit, Unit> CancelCommand { get; }
 
     private bool IsDisposed => Volatile.Read(ref _disposeRequested) != 0;
+
+    private ITextModelProvider? CurrentProvider => _useExplicitLanProfile
+        ? IsLanProfileActive ? Volatile.Read(ref _activeLanProvider) : null
+        : _providerId is not null && _catalog.TryGetProvider(_providerId, out var provider) ? provider : null;
+
+    private StreamTextModelRequest? CurrentRequest => _useExplicitLanProfile ? _activeLanRequest : _request;
+
+    private void ActivatePrivateLanProfile()
+    {
+        EnsureUiThread();
+        if (IsBusy || IsDisposed || !_enabled || !_useExplicitLanProfile || _providerId is null) return;
+        ITextModelProvider? provider = null;
+        try
+        {
+            if (!Uri.TryCreate(_lanEndpoint, UriKind.Absolute, out var endpoint))
+            {
+                SetStatus("InvalidLanProfile");
+                return;
+            }
+            provider = _catalog.CreatePrivateLanProvider(_providerId, endpoint, _acknowledgeUnencryptedLan);
+            var profileCatalog = _catalog.WithProvider(provider);
+            _activeLanProvider = provider;
+            _activeLanRequest = new StreamTextModelRequest(profileCatalog);
+            _activeTargetAddress = endpoint.GetLeftPart(UriPartial.Authority) + "/";
+            provider = null;
+            _models.Clear();
+            SelectedModel = null;
+            ModelId = null;
+            ResetSnapshot();
+            this.RaisePropertyChanged(nameof(IsLanProfileActive));
+            this.RaisePropertyChanged(nameof(ActiveTargetAddress));
+            this.RaisePropertyChanged(nameof(ModelId));
+            this.RaisePropertyChanged(nameof(UsesManualModelEntry));
+            SetStatus("ProfileActivated");
+        }
+        catch (ArgumentException) { SetStatus("InvalidLanProfile"); }
+        catch (Exception) { SetStatus("Failed"); }
+        finally { if (provider is IDisposable disposable) disposable.Dispose(); }
+    }
+
+    private void RetireCurrentLanProvider(bool notify = true)
+    {
+        IDisposable? dispose = null;
+        lock (_providerLifetimeLock)
+        {
+            var provider = Interlocked.Exchange(ref _activeLanProvider, null);
+            if (provider is null) return;
+            _activeLanRequest = null;
+            _activeTargetAddress = null;
+            if (provider is IDisposable disposable)
+            {
+                var operation = Volatile.Read(ref _active);
+                if (operation is not null && ReferenceEquals(operation.Provider, provider))
+                    _retiredProfileProviders.Add(provider);
+                else
+                    dispose = disposable;
+            }
+        }
+        if (notify)
+        {
+            this.RaisePropertyChanged(nameof(IsLanProfileActive));
+            this.RaisePropertyChanged(nameof(ActiveTargetAddress));
+        }
+        try { dispose?.Dispose(); } catch (Exception) { }
+    }
+
+    private async Task CheckConnectionAsync()
+    {
+        var operation = await TryStartOperationAsync(OperationKind.CheckConnection).ConfigureAwait(false);
+        if (operation is null) return;
+        var terminal = "Failed";
+        try
+        {
+            var status = await operation.Provider.CheckConnectionAsync(operation.Cancellation.Token).ConfigureAwait(false);
+            terminal = status.IsAvailable ? "Connected" : "Unavailable";
+        }
+        catch (OperationCanceledException) when (operation.Cancellation.IsCancellationRequested) { }
+        catch (Exception) { terminal = "Failed"; }
+        finally { await FinishOperationAsync(operation, terminal).ConfigureAwait(false); }
+    }
 
     private async Task LoadModelsAsync()
     {
@@ -220,8 +409,7 @@ public sealed partial class LocalChatPanelViewModel : ReactiveObject, IDisposabl
         string terminal = "Failed";
         try
         {
-            if (!_catalog.TryGetProvider(operation.ProviderId, out var provider) || provider is null) return;
-            var models = await provider.ListModelsAsync(operation.Cancellation.Token).ConfigureAwait(false);
+            var models = await operation.Provider.ListModelsAsync(operation.Cancellation.Token).ConfigureAwait(false);
             if (models is null || models.Count > 128) return;
             terminal = "ModelsLoaded";
             await _dispatcher.InvokeAsync(() =>
@@ -245,7 +433,7 @@ public sealed partial class LocalChatPanelViewModel : ReactiveObject, IDisposabl
         string terminal = "Failed";
         try
         {
-            await foreach (var item in _request.ExecuteAsync(operation.ProviderId, operation.ModelId,
+            await foreach (var item in operation.Request.ExecuteAsync(operation.ProviderId, operation.ModelId,
                                operation.Prompt, operation.Cancellation.Token).ConfigureAwait(false))
             {
                 if (operation.Cancellation.IsCancellationRequested) break;
@@ -289,14 +477,17 @@ public sealed partial class LocalChatPanelViewModel : ReactiveObject, IDisposabl
         {
             await _dispatcher.InvokeAsync(() =>
             {
-                if (ManualModelEntry && kind == OperationKind.LoadModels) return;
+                if (UsesManualModelEntry && kind == OperationKind.LoadModels) return;
                 if (IsDisposed || !_enabled || _providerId is null || IsStorageOperationPending ||
                     Volatile.Read(ref _pendingTerminalPresentation) is not null || Volatile.Read(ref _active) is not null) return;
+                var provider = CurrentProvider;
+                var request = CurrentRequest;
+                if (provider is null || request is null) return;
                 if (kind == OperationKind.Send && (string.IsNullOrWhiteSpace(ModelId) ||
-                    (!ManualModelEntry && (_model is null || !_models.Contains(_model))) || string.IsNullOrWhiteSpace(_prompt))) return;
+                    (!UsesManualModelEntry && (_model is null || !_models.Contains(_model))) || string.IsNullOrWhiteSpace(_prompt))) return;
                 var candidate = new Operation(kind, _epoch, _providerId,
                     kind == OperationKind.Send ? ModelId : null,
-                    kind == OperationKind.Send ? _prompt : null);
+                    kind == OperationKind.Send ? _prompt : null, provider, request);
                 if (Interlocked.CompareExchange(ref _active, candidate, null) is not null)
                 {
                     candidate.Cancellation.Dispose();
@@ -367,12 +558,21 @@ public sealed partial class LocalChatPanelViewModel : ReactiveObject, IDisposabl
             try { _dispatcher.Post(SynchronizePresentationAfterReactivation); }
             catch (Exception) { /* A real panel reattachment retries this synchronization. */ }
         }
-        finally { ReleaseOperation(operation); }
+        finally
+        {
+            ReleaseOperation(operation);
+        }
     }
 
     private void ReleaseOperation(Operation operation)
     {
-        Interlocked.CompareExchange(ref _active, null, operation);
+        IDisposable? dispose = null;
+        lock (_providerLifetimeLock)
+        {
+            Interlocked.CompareExchange(ref _active, null, operation);
+            if (_retiredProfileProviders.Remove(operation.Provider)) dispose = operation.Provider as IDisposable;
+        }
+        try { dispose?.Dispose(); } catch (Exception) { }
         try { operation.Cancellation.Dispose(); } catch (ObjectDisposedException) { }
     }
 
@@ -466,7 +666,7 @@ public sealed partial class LocalChatPanelViewModel : ReactiveObject, IDisposabl
         {
             try { this.RaisePropertyChanged(nameof(IsEnabled)); }
             catch (Exception) { }
-            finally { ClearWorkspaceContent(); InvalidateActiveOperation(); }
+            finally { RetireCurrentLanProvider(); ClearWorkspaceContent(); InvalidateActiveOperation(); }
         }
         if (_dispatcher.CheckAccess()) CloseOnUi();
         else
@@ -474,6 +674,7 @@ public sealed partial class LocalChatPanelViewModel : ReactiveObject, IDisposabl
             try { _dispatcher.Post(CloseOnUi); }
             catch (Exception)
             {
+                RetireCurrentLanProvider(notify: false);
                 var operation = Volatile.Read(ref _active);
                 try { operation?.Cancellation.Cancel(); } catch (Exception) { }
             }
@@ -482,4 +683,6 @@ public sealed partial class LocalChatPanelViewModel : ReactiveObject, IDisposabl
 }
 
 /// <summary>Localized control labels for the standalone local chat panel.</summary>
-public sealed record LocalChatLabels(string Title, string Provider, string Model, string Prompt, string Send, string Cancel, string Notice);
+public sealed record LocalChatLabels(string Title, string Provider, string Model, string Prompt, string Send, string Cancel,
+    string Notice, string UsePrivateLan, string TargetAddress, string ActivateTarget, string CheckConnection,
+    string LoadModels, string CleartextAcknowledgement, string LanPrivacyNotice, string ActiveTarget);
