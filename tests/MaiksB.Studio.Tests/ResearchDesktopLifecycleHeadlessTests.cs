@@ -50,11 +50,15 @@ public sealed class ResearchDesktopLifecycleHeadlessTests
             Assert.False(store.Finished.Task.IsCompleted);
             Assert.True(old.IsBusy);
             await WaitForAsync(() => !toggle.IsEffectivelyEnabled);
+            var chatToggle = window.FindControl<Button>("ChatToggle")!;
+            Assert.False(chatToggle.IsEffectivelyEnabled);
             Click(window, toggle);
             Assert.Same(old, shell.Research);
             // Direct command calls must also respect the admission boundary.
             shell.ToggleResearchCommand.Execute(Unit.Default).Subscribe();
+            shell.ToggleChatCommand.Execute(Unit.Default).Subscribe();
             Assert.Same(old, shell.Research);
+            Assert.False(shell.Chat!.IsEnabled);
             await shell.Workspace.OpenWorkspaceAsync(next.FullName);
             Assert.Same(store, shell.Presentation.CaptureOwner().Session);
             Assert.Same(old, shell.Research);

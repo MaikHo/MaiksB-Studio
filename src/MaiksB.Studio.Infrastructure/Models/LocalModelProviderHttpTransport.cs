@@ -11,17 +11,19 @@ internal sealed class LocalModelProviderHttpTransport : IDisposable
     internal const int MaxStreamLineCharacters = 64 * 1024;
     private readonly HttpClient _client;
     private readonly TimeSpan _timeout;
+    private readonly TimeProvider _clock;
 
     internal LocalModelProviderHttpTransport(LocalModelProviderProfile profile)
         : this(profile, CreateHandler(profile?.Timeout ?? throw new ArgumentNullException(nameof(profile))))
     {
     }
 
-    internal LocalModelProviderHttpTransport(LocalModelProviderProfile profile, HttpMessageHandler handler)
+    internal LocalModelProviderHttpTransport(LocalModelProviderProfile profile, HttpMessageHandler handler, TimeProvider? clock = null)
     {
         ArgumentNullException.ThrowIfNull(profile);
         ArgumentNullException.ThrowIfNull(handler);
         _timeout = profile.Timeout;
+        _clock = clock ?? TimeProvider.System;
         _client = new HttpClient(handler, disposeHandler: true)
         {
             BaseAddress = profile.BaseAddress,
@@ -36,7 +38,7 @@ internal sealed class LocalModelProviderHttpTransport : IDisposable
         ConnectTimeout = timeout
     };
 
-    internal Operation BeginOperation(CancellationToken cancellationToken) => new(cancellationToken, _timeout);
+    internal Operation BeginOperation(CancellationToken cancellationToken) => new(cancellationToken, _timeout, _clock);
 
     internal async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, Operation operation)
     {
@@ -147,18 +149,33 @@ internal sealed class LocalModelProviderHttpTransport : IDisposable
     internal sealed class Operation : IDisposable
     {
         private readonly CancellationToken _callerToken;
+        private readonly TimeProvider _clock;
+        private readonly long _started;
+        private readonly TimeSpan _timeout;
         private readonly CancellationTokenSource _timeoutSource = new();
         private readonly CancellationTokenSource _linkedSource;
 
-        internal Operation(CancellationToken callerToken, TimeSpan timeout)
+        internal Operation(CancellationToken callerToken, TimeSpan timeout, TimeProvider clock)
         {
             _callerToken = callerToken;
+            _clock = clock;
+            _started = clock.GetTimestamp();
+            _timeout = timeout;
             _linkedSource = CancellationTokenSource.CreateLinkedTokenSource(callerToken, _timeoutSource.Token);
             _timeoutSource.CancelAfter(timeout);
         }
 
         internal CancellationToken Token => _linkedSource.Token;
         internal bool TimedOut => _timeoutSource.IsCancellationRequested && !_callerToken.IsCancellationRequested;
+
+        // The cancellation timer is cooperative. A consumer can resume after the deadline
+        // before the timer callback runs, so terminal classification also checks elapsed time.
+        internal void ThrowIfTerminalDeadlineExceeded()
+        {
+            _callerToken.ThrowIfCancellationRequested();
+            if (TimedOut || _clock.GetElapsedTime(_started) >= _timeout)
+                throw new TextModelProviderException(TextModelProviderErrorKind.TimedOut);
+        }
 
         public void Dispose()
         {
