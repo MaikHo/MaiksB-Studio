@@ -17,7 +17,11 @@ public sealed class WorkspaceSnapshotRestorer : IWorkspaceSnapshotRestorer
     private const string ConversationPrefix = "chat.conversation.v1:";
     private readonly Action<string, string>? _beforePublish;
 
-    internal WorkspaceSnapshotRestorer(Action<string, string>? beforePublish = null) => _beforePublish = beforePublish;
+    /// <summary>Creates a restorer using the platform's native no-replace publication support.</summary>
+    public WorkspaceSnapshotRestorer() { }
+
+    internal WorkspaceSnapshotRestorer(Action<string, string> beforePublish) =>
+        _beforePublish = beforePublish ?? throw new ArgumentNullException(nameof(beforePublish));
 
     /// <inheritdoc />
     public async Task<WorkspaceRestoreResult> RestoreAsync(string snapshotPath, string targetRoot,
@@ -91,7 +95,8 @@ public sealed class WorkspaceSnapshotRestorer : IWorkspaceSnapshotRestorer
         catch (Exception error) when (error is ArgumentException or IOException or UnauthorizedAccessException or
                                           WorkspaceDatabaseException or WorkspaceOpenRejectedException or SqliteException or
                                           NotSupportedException or System.Security.SecurityException or InvalidOperationException or
-                                          KeyNotFoundException or FormatException or JsonException)
+                                          KeyNotFoundException or FormatException or JsonException or DllNotFoundException or
+                                          EntryPointNotFoundException or BadImageFormatException)
         {
             return new WorkspaceRestoreResult(WorkspaceRestoreStatus.Rejected);
         }

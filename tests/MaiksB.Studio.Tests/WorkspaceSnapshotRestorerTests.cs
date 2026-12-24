@@ -20,6 +20,7 @@ public sealed class WorkspaceSnapshotRestorerTests
     [Trait("Suite", "Integration")]
     public async Task CoreRestorePreservesAuthoritativeDataWithNewIdentityAndPassiveReferences()
     {
+        Assert.NotNull(typeof(WorkspaceSnapshotRestorer).GetConstructor(Type.EmptyTypes));
         var root = NewRoot();
         var liveRoot = Path.Combine(root, "live");
         var snapshotPath = Path.Combine(root, "snapshot.sqlite");
@@ -360,6 +361,23 @@ public sealed class WorkspaceSnapshotRestorerTests
             Assert.Equal(WorkspaceRestoreStatus.Cancelled, cancelledPublish.Status);
             Assert.False(Directory.Exists(cancelledPublishTarget));
             Assert.Empty(Directory.EnumerateDirectories(root, ".cancelled-at-publish.restore-*.tmp"));
+
+            var beforeMissingBinding = await File.ReadAllBytesAsync(snapshotPath);
+            foreach (var missingBinding in new Exception[]
+                     {
+                         new DllNotFoundException("synthetic missing native library"),
+                         new EntryPointNotFoundException("synthetic missing native entry point")
+                     })
+            {
+                var missingBindingTarget = Path.Combine(root, "missing-binding-" + Guid.NewGuid().ToString("N"));
+                var missingBindingResult = await new RestoreWorkspaceSnapshot().ExecuteAsync(
+                    new WorkspaceSnapshotRestorer((_, _) => throw missingBinding), snapshotPath, missingBindingTarget);
+                Assert.Equal(WorkspaceRestoreStatus.Rejected, missingBindingResult.Status);
+                Assert.False(Directory.Exists(missingBindingTarget));
+                Assert.Equal(beforeMissingBinding, await File.ReadAllBytesAsync(snapshotPath));
+                Assert.Empty(Directory.EnumerateDirectories(root,
+                    "." + Path.GetFileName(missingBindingTarget) + ".restore-*.tmp"));
+            }
 
             using var cancelled = new CancellationTokenSource();
             cancelled.Cancel();
