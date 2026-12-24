@@ -112,6 +112,13 @@ public sealed partial class LocalChatPanelHeadlessTests
             Assert.Equal("http://192.168.10.5:11434/", vm.ActiveTargetAddress);
             Assert.Equal("Profil aktiviert. Es wurde noch keine Verbindung hergestellt.", vm.StatusText);
             Assert.Equal(0, provider.CheckCalls);
+            var activeProfile = provider.ProfileInstances.Single();
+            await ((ReactiveCommand<Unit, Unit>)activate.Command!).Execute().ToTask();
+            Assert.Equal(1, provider.CreatedProfiles);
+            Assert.Single(provider.ProfileInstances);
+            Assert.Same(activeProfile, provider.ProfileInstances.Single());
+            Assert.Equal(0, activeProfile.DisposeCalls);
+            Assert.False(await vm.ActivatePrivateLanProfileCommand.CanExecute.FirstAsync().ToTask());
 
             await vm.CheckConnectionCommand.Execute().ToTask();
             Assert.Equal(1, provider.ProfileInstances.Single().ConnectionCalls);

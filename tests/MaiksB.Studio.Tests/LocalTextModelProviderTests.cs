@@ -54,6 +54,7 @@ public sealed class LocalTextModelProviderTests
     [InlineData("http://[::ffff:10.23.4.5]:11434/", true, true)]
     [InlineData("http://[FD12:3456:789A::5]:1234/", true, true)]
     [InlineData("http://10.023.4.5:11434/", true, true)]
+    [InlineData("http://10.23.4.5:0/", true, true)]
     [InlineData("http://user@10.23.4.5:11434/", true, true)]
     [InlineData("http://10.23.4.5:11434/api/", true, true)]
     [InlineData("http://10.23.4.5:11434/../", true, true)]

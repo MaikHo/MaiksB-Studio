@@ -22,7 +22,8 @@ public sealed record LocalModelProviderProfile
     public LocalModelProviderProfile(Uri baseAddress, TimeSpan timeout, bool allowPrivateLan, bool allowUnencryptedLan = false)
     {
         ArgumentNullException.ThrowIfNull(baseAddress);
-        if (!baseAddress.IsAbsoluteUri || baseAddress.UserInfo.Length != 0 || baseAddress.Query.Length != 0 ||
+        if (!baseAddress.IsAbsoluteUri || baseAddress.Port is < 1 or > 65535 ||
+            baseAddress.UserInfo.Length != 0 || baseAddress.Query.Length != 0 ||
             baseAddress.Fragment.Length != 0 || baseAddress.AbsolutePath != "/" || !HasOriginOnlyOriginal(baseAddress))
             throw new ArgumentException("A provider requires an origin-only IP endpoint without credentials.", nameof(baseAddress));
 

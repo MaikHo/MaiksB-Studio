@@ -88,8 +88,9 @@ public sealed partial class LocalChatPanelViewModel : ReactiveObject, IDisposabl
         var canCheck = this.WhenAnyValue(x => x.SelectedProviderId, x => x.IsBusy, x => x.IsEnabled,
             x => x.UseExplicitLanProfile, x => x.IsLanProfileActive,
             (id, busy, enabled, lan, active) => id is not null && (!lan || active) && !busy && enabled && !IsDisposed);
-        var canActivateLan = this.WhenAnyValue(x => x.SelectedProviderId, x => x.IsBusy, x => x.IsEnabled, x => x.UseExplicitLanProfile,
-            (id, busy, enabled, lan) => id is not null && lan && !busy && enabled && !IsDisposed);
+        var canActivateLan = this.WhenAnyValue(x => x.SelectedProviderId, x => x.IsBusy, x => x.IsEnabled,
+            x => x.UseExplicitLanProfile, x => x.IsLanProfileActive,
+            (id, busy, enabled, lan, active) => id is not null && lan && !active && !busy && enabled && !IsDisposed);
         var storageIdle = this.WhenAnyValue(x => x.IsStorageOperationPending).Select(pending => !pending);
         LoadModelsCommand = ReactiveCommand.CreateFromTask(LoadModelsAsync, canLoad.CombineLatest(storageIdle, (ready, idle) => ready && idle));
         CheckConnectionCommand = ReactiveCommand.CreateFromTask(CheckConnectionAsync, canCheck.CombineLatest(storageIdle, (ready, idle) => ready && idle));
@@ -331,7 +332,7 @@ public sealed partial class LocalChatPanelViewModel : ReactiveObject, IDisposabl
     private void ActivatePrivateLanProfile()
     {
         EnsureUiThread();
-        if (IsBusy || IsDisposed || !_enabled || !_useExplicitLanProfile || _providerId is null) return;
+        if (IsBusy || IsDisposed || !_enabled || !_useExplicitLanProfile || IsLanProfileActive || _providerId is null) return;
         ITextModelProvider? provider = null;
         try
         {
