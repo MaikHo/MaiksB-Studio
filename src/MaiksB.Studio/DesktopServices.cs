@@ -9,6 +9,7 @@ using MaiksB.Studio.Core.Workspaces;
 using MaiksB.Studio.Core.Sources;
 using MaiksB.Studio.Core.Bookmarks;
 using MaiksB.Studio.Core.Notes;
+using MaiksB.Studio.Core.Conversations;
 using MaiksB.Studio.Views;
 using System.Runtime.ExceptionServices;
 using ReactiveUI;
@@ -22,7 +23,9 @@ public static class DesktopServices
 {
     /// <summary>Creates the disposable root provider for one application lifetime.</summary>
     /// <returns>A validated provider owning shared services for one desktop application lifetime.</returns>
-    public static ServiceProvider CreateProvider()
+    public static ServiceProvider CreateProvider() => CreateProvider(null);
+
+    internal static ServiceProvider CreateProvider(ITextModelProvider? testProvider)
     {
         var services = new ServiceCollection();
         services.AddSingleton<MarkdownSourceScanner>();
@@ -47,7 +50,9 @@ public static class DesktopServices
             new LocalModelProviderProfile(new Uri("http://127.0.0.1:11434/"), TimeSpan.FromSeconds(30))));
         services.AddSingleton<ITextModelProvider>(_ => new LmStudioTextModelProvider(
             new LocalModelProviderProfile(new Uri("http://127.0.0.1:1234/"), TimeSpan.FromSeconds(30))));
-        services.AddSingleton(provider => new TextModelProviderCatalog(provider.GetServices<ITextModelProvider>()));
+        services.AddSingleton(provider => new TextModelProviderCatalog(
+            testProvider is null ? provider.GetServices<ITextModelProvider>() : [testProvider]));
+        services.AddSingleton<StreamTextModelRequest>();
         services.AddTransient<LocalModelProviderViewModel>();
         services.AddTransient<MainWindow>(provider =>
         {
@@ -76,14 +81,17 @@ public static class DesktopServices
                 document.ApplyBrowsedDocument, () => document.SelectedDocument?.RelativePath,
                 bookmarks.SetCurrentDocument));
             var notes = new NotesViewModel(new NoteOperations(), presentation, operations, dispatcher, bookmarks);
+            var chat = new LocalChatPanelViewModel(provider.GetRequiredService<StreamTextModelRequest>(),
+                provider.GetRequiredService<TextModelProviderCatalog>(), dispatcher, manualModelEntry: true);
+            chat.WindowOperations = operations;
             Action? resetResearch = null;
             var workspace = new WorkspaceViewModel(provider.GetRequiredService<OpenWorkspace>(), presentation,
                 operations, dispatcher, opened => ApplyWorkspaceAdoption(opened, document, search,
-                    sourceManager, bookmarks, notes, resetResearch));
+                    sourceManager, bookmarks, notes, chat, presentation.CaptureOwner().Session, resetResearch));
             var window = new MainWindow(workspace, search, document, sourceManager,
-                provider.GetRequiredService<LocalModelProviderViewModel>(), notes);
+                provider.GetRequiredService<LocalModelProviderViewModel>(), notes, chat);
             resetResearch = window.ViewModel!.ApplyResearchWorkspace;
-            workspace.SetWorkspaceSwitchGuard(() => window.ViewModel.CanLeaveResearch && notes.CanSwitchWorkspace());
+            workspace.SetWorkspaceSwitchGuard(() => window.ViewModel.CanLeavePanels && notes.CanSwitchWorkspace());
             return window;
         });
         return services.BuildServiceProvider(new ServiceProviderOptions
@@ -96,9 +104,25 @@ public static class DesktopServices
     /// <summary>Resets each workspace-scoped presentation even if one module's synchronous observer throws.</summary>
     internal static void ApplyWorkspaceAdoption(WorkspaceOpenPresentation opened,
         DocumentViewModel document, SearchViewModel search, SourceManagerViewModel sourceManager,
-        BookmarkViewModel? bookmarks = null, NotesViewModel? notes = null, Action? resetResearch = null)
+        BookmarkViewModel? bookmarks = null, NotesViewModel? notes = null, LocalChatPanelViewModel? chat = null,
+        IWorkspaceSession? session = null, Action? resetResearch = null)
     {
         List<Exception>? failures = null;
+        try
+        {
+            if (chat is not null)
+            {
+                chat.ClosePanel();
+                IWorkspaceConversationStore? store = null;
+                if (WorkspaceId.TryParse(session?.Id, out var workspace))
+                {
+                    try { store = session!.Conversations; }
+                    catch (NotSupportedException) { }
+                }
+                chat.BindConversationWorkspace(workspace, store);
+            }
+        }
+        catch (Exception error) { (failures ??= []).Add(error); }
         try { resetResearch?.Invoke(); }
         catch (Exception error) { (failures ??= []).Add(error); }
         try { document.Browser?.ApplyWorkspaceAdoption(opened); }

@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Reactive;
+using System.Reactive.Linq;
 using System.Text;
 using MaiksB.Studio.Core.Models;
 using MaiksB.Studio.Localization;
@@ -8,7 +9,7 @@ using ReactiveUI;
 namespace MaiksB.Studio.ViewModels;
 
 /// <summary>Explicit, transient single-prompt presentation for an already selected local provider/model.</summary>
-public sealed class LocalChatPanelViewModel : ReactiveObject, IDisposable
+public sealed partial class LocalChatPanelViewModel : ReactiveObject, IDisposable
 {
     private enum OperationKind { LoadModels, Send }
 
@@ -33,6 +34,7 @@ public sealed class LocalChatPanelViewModel : ReactiveObject, IDisposable
     private TerminalPresentation? _pendingTerminalPresentation;
     private string? _providerId;
     private TextModel? _model;
+    private string? _manualModelId;
     private string _prompt = string.Empty;
     private string _response = string.Empty;
     private string _statusText;
@@ -43,13 +45,18 @@ public sealed class LocalChatPanelViewModel : ReactiveObject, IDisposable
     private int _epoch;
     private int _disposeRequested;
 
+    /// <summary>Optional window admission guarding explicit persistence during controlled shutdown.</summary>
+    internal WorkspaceOperationLifecycle? WindowOperations { get; set; }
+
     /// <summary>Creates the panel without contacting a provider.</summary>
     public LocalChatPanelViewModel(StreamTextModelRequest request, TextModelProviderCatalog catalog,
-        IUiDispatcher dispatcher, UiLanguage language = UiLanguage.Deutsch)
+        IUiDispatcher dispatcher, UiLanguage language = UiLanguage.Deutsch, bool manualModelEntry = false)
     {
         _request = request ?? throw new ArgumentNullException(nameof(request));
         _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
+        ManualModelEntry = manualModelEntry;
+        _enabled = !manualModelEntry;
         _language = language;
         _statusText = Text(_statusKey);
         Providers = Array.AsReadOnly(catalog.Providers.Select(provider =>
@@ -58,15 +65,44 @@ public sealed class LocalChatPanelViewModel : ReactiveObject, IDisposable
                 "ollama" => "Ollama", "lm-studio" => "LM Studio", _ => provider.ProviderId
             })).ToArray());
         Models = new ReadOnlyObservableCollection<TextModel>(_models);
+        SaveConversationCommand = ReactiveCommand.CreateFromTask(() => PersistAsync(true), this.WhenAnyValue(x => x.CanSaveConversation));
+        OpenConversationCommand = ReactiveCommand.CreateFromTask(() => PersistAsync(false), this.WhenAnyValue(x => x.CanOpenConversation));
         var canLoad = this.WhenAnyValue(x => x.SelectedProviderId, x => x.IsBusy, x => x.IsEnabled,
-            (id, busy, enabled) => id is not null && !busy && enabled && !IsDisposed);
-        var canSend = this.WhenAnyValue(x => x.SelectedProviderId, x => x.SelectedModel, x => x.Prompt,
+            (id, busy, enabled) => !ManualModelEntry && id is not null && !busy && enabled && !IsDisposed);
+        var canSend = this.WhenAnyValue(x => x.SelectedProviderId, x => x.ModelId, x => x.Prompt,
             x => x.IsBusy, x => x.IsEnabled,
-            (id, model, prompt, busy, enabled) => id is not null && model is not null &&
+            (id, model, prompt, busy, enabled) => id is not null && !string.IsNullOrWhiteSpace(model) &&
                 !string.IsNullOrWhiteSpace(prompt) && !busy && enabled && !IsDisposed);
-        LoadModelsCommand = ReactiveCommand.CreateFromTask(LoadModelsAsync, canLoad);
-        SendCommand = ReactiveCommand.CreateFromTask(SendAsync, canSend);
+        var storageIdle = this.WhenAnyValue(x => x.IsStorageOperationPending).Select(pending => !pending);
+        LoadModelsCommand = ReactiveCommand.CreateFromTask(LoadModelsAsync, canLoad.CombineLatest(storageIdle, (ready, idle) => ready && idle));
+        SendCommand = ReactiveCommand.CreateFromTask(SendAsync, canSend.CombineLatest(storageIdle, (ready, idle) => ready && idle));
         CancelCommand = ReactiveCommand.Create(Cancel, this.WhenAnyValue(x => x.IsBusy));
+    }
+
+    /// <summary>The shell accepts a model ID without fetching a model list.</summary>
+    public bool ManualModelEntry { get; }
+
+    /// <summary>Explicit local model choice for the shell only.</summary>
+    public string? ModelId
+    {
+        get => ManualModelEntry ? _manualModelId : SelectedModel?.Id;
+        set
+        {
+            EnsureUiThread();
+            if (ManualModelEntry && _manualModelId != value)
+            {
+                ResetSnapshot();
+                this.RaiseAndSetIfChanged(ref _manualModelId, value);
+            }
+        }
+    }
+
+    internal void ClosePanel()
+    {
+        IsEnabled = false;
+        SelectedProviderId = null;
+        ModelId = null;
+        ClearWorkspaceContent();
     }
 
     /// <summary>Provider choices from the existing catalog; choosing one makes no request.</summary>
@@ -83,6 +119,7 @@ public sealed class LocalChatPanelViewModel : ReactiveObject, IDisposable
             if (_providerId == value) return;
             if (value is not null && !_catalog.TryGetProvider(value, out _))
                 throw new ArgumentException("Provider is not registered.", nameof(value));
+            ResetSnapshot();
             _providerId = value;
             this.RaisePropertyChanged();
             this.RaisePropertyChanged(nameof(SelectedProvider));
@@ -90,6 +127,7 @@ public sealed class LocalChatPanelViewModel : ReactiveObject, IDisposable
             InvalidateActiveOperation();
             _models.Clear();
             SelectedModel = null;
+            ModelId = null;
             Prompt = string.Empty;
             Response = string.Empty;
             if (Volatile.Read(ref _active) is null) SetStatus("Ready");
@@ -110,17 +148,19 @@ public sealed class LocalChatPanelViewModel : ReactiveObject, IDisposable
             EnsureUiThread();
             if (value is not null && !_models.Contains(value))
                 throw new ArgumentException("Model is not in the current list.", nameof(value));
+            if (_model != value) ResetSnapshot();
             this.RaiseAndSetIfChanged(ref _model, value);
+            this.RaisePropertyChanged(nameof(ModelId));
         }
     }
     /// <summary>Prompt submitted only by the explicit send command.</summary>
-    public string Prompt { get => _prompt; set { EnsureUiThread(); this.RaiseAndSetIfChanged(ref _prompt, value); } }
+    public string Prompt { get => _prompt; set { EnsureUiThread(); if (_prompt != value) ResetSnapshot(); this.RaiseAndSetIfChanged(ref _prompt, value); } }
     /// <summary>Plain text response only; no Markdown/HTML/link navigation is applied.</summary>
     public string Response { get => _response; private set => this.RaiseAndSetIfChanged(ref _response, value); }
     /// <summary>Safe localized status corresponding to the current operation state.</summary>
     public string StatusText { get => _statusText; private set => this.RaiseAndSetIfChanged(ref _statusText, value); }
     /// <summary>Localized labels.</summary>
-    public LocalChatLabels Labels => new(Text("Title"), Text("Provider"), Text("Model"), Text("Prompt"), Text("Send"), Text("Cancel"), Text("Notice"));
+    public LocalChatLabels Labels => new(Text("Title"), Text("Provider"), Text(ManualModelEntry ? "ModelId" : "Model"), Text("Prompt"), Text("Send"), Text("Cancel"), Text("Notice"));
     /// <summary>Changes UI language without changing operation status.</summary>
     public UiLanguage Language
     {
@@ -132,12 +172,15 @@ public sealed class LocalChatPanelViewModel : ReactiveObject, IDisposable
             if (_language == value) return;
             this.RaiseAndSetIfChanged(ref _language, value);
             this.RaisePropertyChanged(nameof(Labels));
+            NotifyStorage();
             if (Volatile.Read(ref _pendingTerminalPresentation) is not null) SynchronizePresentationAfterReactivation();
             else StatusText = Text(_statusKey);
         }
     }
     /// <summary>Indicates an admitted provider operation, including cancellation drain, is still active.</summary>
-    public bool IsBusy { get => _busy; private set => this.RaiseAndSetIfChanged(ref _busy, value); }
+    public bool IsBusy { get => _busy; private set { this.RaiseAndSetIfChanged(ref _busy, value); NotifyStorage(); } }
+    /// <summary>Manual model entry is editable only outside provider and storage operations.</summary>
+    public bool CanEditManualModel => !IsBusy && !IsStorageOperationPending;
     /// <summary>Whether a drained operation still needs UI-thread reconciliation before another admission.</summary>
     public bool IsPresentationSynchronizationPending => Volatile.Read(ref _pendingTerminalPresentation) is not null;
     /// <summary>Whether the containing panel is currently enabled.</summary>
@@ -155,8 +198,9 @@ public sealed class LocalChatPanelViewModel : ReactiveObject, IDisposable
             try { this.RaiseAndSetIfChanged(ref _enabled, value); }
             finally
             {
-                if (!value) InvalidateActiveOperation();
+                if (!value) { ResetSnapshot(); InvalidateActiveOperation(); }
                 else SynchronizePresentationAfterReactivation();
+                NotifyStorage();
             }
         }
     }
@@ -245,11 +289,13 @@ public sealed class LocalChatPanelViewModel : ReactiveObject, IDisposable
         {
             await _dispatcher.InvokeAsync(() =>
             {
-                if (IsDisposed || !_enabled || _providerId is null ||
+                if (ManualModelEntry && kind == OperationKind.LoadModels) return;
+                if (IsDisposed || !_enabled || _providerId is null || IsStorageOperationPending ||
                     Volatile.Read(ref _pendingTerminalPresentation) is not null || Volatile.Read(ref _active) is not null) return;
-                if (kind == OperationKind.Send && (_model is null || !_models.Contains(_model) || string.IsNullOrWhiteSpace(_prompt))) return;
+                if (kind == OperationKind.Send && (string.IsNullOrWhiteSpace(ModelId) ||
+                    (!ManualModelEntry && (_model is null || !_models.Contains(_model))) || string.IsNullOrWhiteSpace(_prompt))) return;
                 var candidate = new Operation(kind, _epoch, _providerId,
-                    kind == OperationKind.Send ? _model!.Id : null,
+                    kind == OperationKind.Send ? ModelId : null,
                     kind == OperationKind.Send ? _prompt : null);
                 if (Interlocked.CompareExchange(ref _active, candidate, null) is not null)
                 {
@@ -259,6 +305,8 @@ public sealed class LocalChatPanelViewModel : ReactiveObject, IDisposable
                 admitted = candidate;
                 try
                 {
+                    ResetSnapshot();
+                    _sendRevision = _revision;
                     IsBusy = true;
                     if (kind == OperationKind.Send) Response = string.Empty;
                     SetStatus(kind == OperationKind.Send ? "Running" : "Loading");
@@ -397,6 +445,8 @@ public sealed class LocalChatPanelViewModel : ReactiveObject, IDisposable
     private void SetStatus(string key)
     {
         EnsureUiThread();
+        if (key == "Completed" && _sendRevision == _revision && !string.IsNullOrWhiteSpace(Response))
+            _completed = true;
         _statusKey = key;
         StatusText = Text(key);
     }
@@ -416,7 +466,7 @@ public sealed class LocalChatPanelViewModel : ReactiveObject, IDisposable
         {
             try { this.RaisePropertyChanged(nameof(IsEnabled)); }
             catch (Exception) { }
-            finally { InvalidateActiveOperation(); }
+            finally { ClearWorkspaceContent(); InvalidateActiveOperation(); }
         }
         if (_dispatcher.CheckAccess()) CloseOnUi();
         else

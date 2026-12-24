@@ -50,7 +50,7 @@
     </Border>
     <ContentControl Grid.Row="2" x:Name="ResearchHost" IsVisible="{Binding IsResearchOpen}" HorizontalContentAlignment="Stretch"
                     VerticalContentAlignment="Stretch" />
-    <Grid Grid.Row="3" ColumnDefinitions="*,Auto" ColumnSpacing="12">
+    <Grid Grid.Row="3" ColumnDefinitions="*,*,Auto" ColumnSpacing="12">
       <WrapPanel VerticalAlignment="Center">
         <ToggleButton x:Name="ResearchToggle" Margin="0,0,6,0" Content="{Binding ResearchLabel}"
                       AutomationProperties.Name="{Binding ResearchLabel}"
@@ -67,6 +67,9 @@
         </StackPanel>
       </WrapPanel>
       <TextBlock x:Name="ShutdownStatus" Grid.Column="1" IsVisible="False" TextWrapping="Wrap" />
+      <Button Grid.Column="2" x:Name="ChatToggle" Command="{Binding ToggleChatCommand}"
+              IsVisible="{Binding Chat, Converter={x:Static ObjectConverters.IsNotNull}}"
+              Content="{Binding Chat.Labels.Title}" AutomationProperties.Name="{Binding Chat.Labels.Title}" />
     </Grid>
     <Border x:Name="LocalProviderPanel" Grid.Row="0" Grid.RowSpan="3"
             HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,44,0,0"
@@ -77,6 +80,10 @@
       <ScrollViewer MaxHeight="410" VerticalScrollBarVisibility="Auto">
         <views:LocalModelProviderView x:Name="LocalProviderView" />
       </ScrollViewer>
+    </Border>
+    <Border x:Name="ChatPanel" Grid.Row="1" Grid.RowSpan="2" HorizontalAlignment="Right" MaxWidth="430" Padding="12"
+            Background="{DynamicResource SystemControlBackgroundChromeMediumLowBrush}" IsVisible="{Binding Chat.IsEnabled, FallbackValue=False}">
+      <views:LocalChatPanelView x:Name="ChatView" />
     </Border>
     <Border x:Name="NotesPanel" Grid.Row="0" Grid.RowSpan="3"
             HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,44,0,0"
