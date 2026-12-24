@@ -50,12 +50,18 @@
         <TextBlock x:Name="DocumentStatus" Text="{Binding DocumentStatus}" TextWrapping="Wrap" />
         <StackPanel Spacing="4" IsVisible="{Binding HasBacklinks}">
           <TextBlock Text="{Binding BacklinksHeading}" FontWeight="SemiBold" />
-          <ItemsControl x:CompileBindings="False" ItemsSource="{Binding Backlinks}">
+          <ItemsControl x:CompileBindings="False" x:Name="BacklinksList" ItemsSource="{Binding Backlinks}">
             <ItemsControl.ItemTemplate>
               <DataTemplate>
                 <StackPanel Spacing="2" Margin="0,0,0,4">
                   <TextBlock Text="{Binding RelativePath}" TextWrapping="Wrap" />
                   <TextBlock Text="{Binding Revision}" FontSize="11" TextWrapping="Wrap" />
+                  <Button x:CompileBindings="False" x:Name="OpenBacklinkButton"
+                          AutomationProperties.Name="{Binding BacklinkOpenLabel, ElementName=DocumentRoot}"
+                          Command="{Binding DataContext.OpenBacklinkCommand, RelativeSource={RelativeSource AncestorType=views:DocumentView}}"
+                          CommandParameter="{Binding .}">
+                    <TextBlock Text="{Binding BacklinkOpenLabel, ElementName=DocumentRoot}" />
+                  </Button>
                 </StackPanel>
               </DataTemplate>
             </ItemsControl.ItemTemplate>

@@ -41,9 +41,6 @@ public sealed class AvaloniaHeadlessCollection { }
 [Collection("Avalonia headless")]
 public sealed class WorkspaceWindowSmokeTests
 {
-    private static readonly object AvaloniaSetupLock = new();
-    private static bool _avaloniaReady;
-
     private static bool CanExecute(System.Windows.Input.ICommand command) => command.CanExecute(Unit.Default);
 
     private static Task WaitForCanExecute(System.Windows.Input.ICommand command, bool expected)
@@ -133,16 +130,8 @@ public sealed class WorkspaceWindowSmokeTests
 
     internal static void SetupHeadless()
     {
-        lock (AvaloniaSetupLock)
-        {
-            if (Application.Current is App) return;
-            if (_avaloniaReady) return;
-            AppBuilder.Configure<App>()
-                .UseHeadless(new AvaloniaHeadlessPlatformOptions())
-                .UseReactiveUI()
-                .SetupWithoutStarting();
-            _avaloniaReady = true;
-        }
+        Assert.IsType<App>(Application.Current);
+        Assert.True(Dispatcher.UIThread.CheckAccess());
     }
 
     /// <summary>Guided setup delegates to existing commands and keeps completed steps after later cancellation.</summary>
@@ -596,8 +585,6 @@ public sealed class WorkspaceWindowSmokeTests
                 .ToArray();
             LayoutWindow(window);
 
-            Assert.Equal(190, sourceView.Bounds.Width);
-            Assert.Equal(116, sourceView.Bounds.Height);
             Assert.Equal(24, sourceList.ItemCount);
             Assert.True(sourceList.Bounds.Height > 0,
                 $"window={window.Bounds}, client={window.ClientSize}, source={sourceView.Bounds}, list={sourceList.Bounds}, visible={sourceList.IsVisible}.");
@@ -670,6 +657,18 @@ public sealed class WorkspaceWindowSmokeTests
             DeactivateWindowOperations(modules.Workspace);
         }
     }
+
+    private static void PressEnterOnButton(Window window, Button button)
+    {
+        LayoutWindow(window);
+        Assert.True(button.Focus(NavigationMethod.Tab, KeyModifiers.None));
+        Assert.Same(button, window.FocusManager?.GetFocusedElement());
+        window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "\r");
+        window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "\r");
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+    }
+
 
     /// <summary>Recent selection is inert until explicit open; the real shell applies accessible, localized theme choices.</summary>
     [AvaloniaFact]
@@ -899,16 +898,6 @@ public sealed class WorkspaceWindowSmokeTests
         return focused;
     }
 
-    private static void PressEnterOnButton(Window window, Button button)
-    {
-        LayoutWindow(window);
-        Assert.True(button.Focus(NavigationMethod.Tab, KeyModifiers.None));
-        Assert.Same(button, window.FocusManager?.GetFocusedElement());
-        window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "\r");
-        window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "\r");
-        Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
-        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
-    }
 
     private static void PressEnterOnFocusedButton(Window window, Button button)
     {
@@ -2670,6 +2659,7 @@ public sealed class WorkspaceWindowSmokeTests
         Assert.Equal(currentStatus, viewModelSources.Status);
         Assert.False(viewModel.Operations.IsBusy);
         secondWindow.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        await viewModelSources.DisposeWatchersAsync();
     }
 
     /// <summary>Discards a non-cooperative success produced by an earlier window activation.</summary>

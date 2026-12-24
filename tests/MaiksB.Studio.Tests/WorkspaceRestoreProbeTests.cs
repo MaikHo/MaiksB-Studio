@@ -1,4 +1,5 @@
 using MaiksB.Studio.Core.Sources;
+using MaiksB.Studio.Core.Conversations;
 using MaiksB.Studio.Core.Notes;
 using MaiksB.Studio.Core.Bookmarks;
 using MaiksB.Studio.Core.Workspaces;
@@ -29,7 +30,17 @@ public sealed class WorkspaceRestoreProbeTests
         {
             var workspaceId = WorkspaceId.Create();
             var live = await WorkspaceStore.OpenAsync(liveRoot, workspaceId);
+            var secondWorkspaceId = WorkspaceId.Create();
+            var secondWorkspace = await WorkspaceStore.OpenAsync(liveRoot, secondWorkspaceId);
             await live.SetAsync("profile", "snapshot-value");
+            var snapshotConversation = await new ConversationOperations().SaveAsync(workspaceId,
+                live.Conversations,
+                [new ConversationMessage(ConversationSpeaker.User, "snapshot question café"),
+                 new ConversationMessage(ConversationSpeaker.Assistant, "snapshot answer 🙂")]);
+            var secondWorkspaceConversation = await new ConversationOperations().SaveAsync(secondWorkspaceId,
+                secondWorkspace.Conversations,
+                [new ConversationMessage(ConversationSpeaker.User, "other workspace question"),
+                 new ConversationMessage(ConversationSpeaker.Assistant, "other workspace answer")]);
             var createdNote = await new NoteOperations().CreateAsync(workspaceId,
                 live.Notes, "synthetic note retained by snapshot probe");
             var snapshotNote = Assert.IsType<WorkspaceNote>(createdNote.Note);
@@ -44,6 +55,11 @@ public sealed class WorkspaceRestoreProbeTests
             var snapshot = await new CreateWorkspaceSnapshot().ExecuteAsync(workspaceId,
                 (IWorkspaceSnapshotStore)live, snapshotPath);
             Assert.Equal(WorkspaceSnapshotStatus.Created, snapshot.Status);
+
+            var laterConversation = await new ConversationOperations().SaveAsync(workspaceId,
+                live.Conversations,
+                [new ConversationMessage(ConversationSpeaker.User, "later question"),
+                 new ConversationMessage(ConversationSpeaker.Assistant, "later answer")]);
 
             var originalWorkspaceBytes = await File.ReadAllBytesAsync(live.WorkspaceFilePath);
             var snapshotBytes = await File.ReadAllBytesAsync(snapshotPath);
@@ -118,6 +134,17 @@ public sealed class WorkspaceRestoreProbeTests
 
             var target = await WorkspaceStore.OpenAsync(restoredRoot, workspaceId);
             Assert.Equal("snapshot-value", await target.GetAsync("profile"));
+            var conversationOperations = new ConversationOperations();
+            var copiedConversation = await conversationOperations.GetAsync(workspaceId, target.Conversations,
+                snapshotConversation.Conversation!.Id);
+            Assert.Equal(ConversationOperationStatus.Completed, copiedConversation.Status);
+            Assert.Equal(snapshotConversation.Conversation.Messages, copiedConversation.Conversation!.Messages);
+            Assert.Equal(ConversationOperationStatus.NotFound,
+                (await conversationOperations.GetAsync(workspaceId, target.Conversations,
+                    laterConversation.Conversation!.Id)).Status);
+            Assert.Equal(ConversationOperationStatus.NotFound,
+                (await conversationOperations.GetAsync(workspaceId, target.Conversations,
+                    secondWorkspaceConversation.Conversation!.Id)).Status);
             var restoredNote = Assert.Single(await target.Notes.ListNotesAsync());
             Assert.Equal(snapshotNote.Id, restoredNote.Id);
             Assert.Equal(snapshotNote.Content, restoredNote.Content);

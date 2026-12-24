@@ -15,6 +15,8 @@ public sealed class WorkspaceOperationLifecycle : ReactiveObject
     private WorkspaceOperationSession? _session;
     private CancellationTokenSource? _activeOperation;
     private Task _nativePickerCompletion = Task.CompletedTask;
+    private bool _shutdownRequested;
+    private int _shutdownProtectedOperations;
     private bool _isDeactivating;
     private bool _isBusy;
 
@@ -36,6 +38,36 @@ public sealed class WorkspaceOperationLifecycle : ReactiveObject
 
     internal event Action? CancellationCallbackFailed;
     internal WorkspaceOperationSession? CurrentSession => _session;
+
+    // Protected storage operations veto close until their outcome settles, so shutdown
+    // cannot dispose the owner while a write may still be committing.
+    internal IDisposable? TryBeginShutdownProtectedOperation()
+    {
+        lock (_drainingSessionsGate)
+        {
+            if (_shutdownRequested) return null;
+            _shutdownProtectedOperations++;
+        }
+        return System.Reactive.Disposables.Disposable.Create(() =>
+        {
+            lock (_drainingSessionsGate) _shutdownProtectedOperations--;
+        });
+    }
+
+    internal bool TryBeginShutdown()
+    {
+        lock (_drainingSessionsGate)
+        {
+            if (_shutdownProtectedOperations != 0) return false;
+            _shutdownRequested = true;
+            return true;
+        }
+    }
+
+    internal void ResumeAfterShutdownVeto()
+    {
+        lock (_drainingSessionsGate) _shutdownRequested = false;
+    }
 
     internal void Activate()
     {

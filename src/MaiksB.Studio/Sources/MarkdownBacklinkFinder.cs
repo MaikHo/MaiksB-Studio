@@ -63,9 +63,8 @@ public static class MarkdownBacklinkFinder
             cancellationToken.ThrowIfCancellationRequested();
             if (string.Equals(item.RelativePath, openedDocument.RelativePath, StringComparison.Ordinal) ||
                 !SourceDocumentPathRules.IsCanonicalIdentityPath(item.RelativePath)) continue;
-            var parsed = Markdown.Parse(item.Document.Content, Pipeline);
-            cancellationToken.ThrowIfCancellationRequested();
-            if (ContainsTarget(parsed, item.RelativePath, openedDocument.RelativePath, candidates, cancellationToken))
+            if (EnumerateResolvedTargets(item.Document.Content, item.RelativePath, candidates, cancellationToken)
+                .Any(target => string.Equals(target, openedDocument.RelativePath, StringComparison.Ordinal)))
                 backlinks.Add(new MarkdownBacklink(item.RelativePath, DocumentRevision.Compute(item.Document.Content)));
         }
         return Array.AsReadOnly(backlinks.OrderBy(item => item.RelativePath, StringComparer.Ordinal).ToArray());
@@ -76,34 +75,41 @@ public static class MarkdownBacklinkFinder
         SourceGrant grant, OpenedSourceDocumentIdentity openedDocument, CancellationToken cancellationToken = default) =>
         Task.Run(() => Find(scan, workspaceId, grant, openedDocument, cancellationToken), CancellationToken.None);
 
-    private static bool ContainsTarget(ContainerBlock blocks, string originPath, string targetPath,
+    internal static IEnumerable<string> EnumerateResolvedTargets(string markdown, string originPath,
+        IReadOnlyList<MarkdownDocumentCandidate> candidates, CancellationToken cancellationToken)
+    {
+        var parsed = Markdown.Parse(markdown, Pipeline);
+        foreach (var target in EnumerateResolvedTargets(parsed, originPath, candidates, cancellationToken))
+            yield return target;
+    }
+
+    private static IEnumerable<string> EnumerateResolvedTargets(ContainerBlock blocks, string originPath,
         IReadOnlyList<MarkdownDocumentCandidate> candidates, CancellationToken cancellationToken)
     {
         foreach (var block in blocks)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (block is LeafBlock { Inline: { } inline } &&
-                ContainsTarget(inline, originPath, targetPath, candidates, cancellationToken))
-                return true;
-            if (block is ContainerBlock nested && ContainsTarget(nested, originPath, targetPath, candidates, cancellationToken))
-                return true;
+            if (block is LeafBlock { Inline: { } inline })
+                foreach (var target in EnumerateResolvedTargets(inline, originPath, candidates, cancellationToken))
+                    yield return target;
+            if (block is ContainerBlock nested)
+                foreach (var target in EnumerateResolvedTargets(nested, originPath, candidates, cancellationToken))
+                    yield return target;
         }
-        return false;
     }
 
-    private static bool ContainsTarget(Inline inline, string originPath, string targetPath,
+    private static IEnumerable<string> EnumerateResolvedTargets(Inline inline, string originPath,
         IReadOnlyList<MarkdownDocumentCandidate> candidates, CancellationToken cancellationToken)
     {
         for (Inline? current = inline; current is not null; current = current.NextSibling)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (current is LinkInline { IsImage: false, Url: { } url } &&
-                BrowseSourceDocuments.ResolveRelativeTarget(originPath, url, candidates) is { } resolved &&
-                string.Equals(resolved.RelativePath, targetPath, StringComparison.Ordinal))
-                return true;
+                BrowseSourceDocuments.ResolveRelativeTarget(originPath, url, candidates) is { } resolved)
+                yield return resolved.RelativePath;
             if (current is ContainerInline container && container.FirstChild is { } child &&
-                ContainsTarget(child, originPath, targetPath, candidates, cancellationToken)) return true;
+                EnumerateResolvedTargets(child, originPath, candidates, cancellationToken) is { } targets)
+                foreach (var target in targets) yield return target;
         }
-        return false;
     }
 }

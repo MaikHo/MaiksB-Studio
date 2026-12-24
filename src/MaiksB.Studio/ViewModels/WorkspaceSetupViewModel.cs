@@ -13,7 +13,8 @@ public sealed class WorkspaceSetupViewModel : ReactiveObject
     private bool _isOpen;
     private bool _isSourceStep;
 
-    internal WorkspaceSetupViewModel(WorkspaceViewModel workspace, Action closeTransientPanels)
+    internal WorkspaceSetupViewModel(WorkspaceViewModel workspace, Action closeTransientPanels,
+        IObservable<bool>? canOpen = null)
     {
         _workspace = workspace ?? throw new ArgumentNullException(nameof(workspace));
         _closeTransientPanels = closeTransientPanels ?? throw new ArgumentNullException(nameof(closeTransientPanels));
@@ -24,7 +25,8 @@ public sealed class WorkspaceSetupViewModel : ReactiveObject
         FinishCommand = ReactiveCommand.Create(Close,
             _workspace.Operations.WhenAnyValue(operations => operations.IsBusy).Select(busy => !busy));
         OpenCommand = ReactiveCommand.Create(Open,
-            _workspace.Operations.WhenAnyValue(operations => operations.IsBusy).Select(busy => !busy));
+            _workspace.Operations.WhenAnyValue(operations => operations.IsBusy)
+                .CombineLatest(canOpen ?? Observable.Return(true), (busy, panelsCanClose) => !busy && panelsCanClose));
         this.WhenAnyValue(vm => vm.IsSourceStep)
             .Subscribe(_ => this.RaisePropertyChanged(nameof(IsWorkspaceStep)));
         this.WhenAnyValue(vm => vm.IsOpen)

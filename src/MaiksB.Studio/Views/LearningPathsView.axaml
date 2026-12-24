@@ -110,6 +110,36 @@
                     Command="{Binding CreateExerciseCommand}" IsEnabled="{Binding CanCreateExercise}" />
           </StackPanel>
         </Border>
+        <Border x:Name="LearningFlashcardsPanel" BorderThickness="1" BorderBrush="#808080" Padding="8" Margin="0,6,0,0">
+          <StackPanel Spacing="6">
+            <TextBlock Text="{Binding Copy.FlashcardsHeading}" FontSize="16" FontWeight="SemiBold" />
+            <Button x:Name="LearningFlashcardsRefreshButton" Content="{Binding Copy.RefreshFlashcards}"
+                    Command="{Binding RefreshFlashcardsCommand}" IsEnabled="{Binding CanRefreshFlashcards}" />
+            <ListBox x:CompileBindings="False" x:Name="LearningFlashcardsList" ItemsSource="{Binding Flashcards}"
+                     MinHeight="64" MaxHeight="180">
+              <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="paths:WorkspaceLearningFlashcard">
+                  <Border BorderThickness="0,0,0,1" BorderBrush="#808080" Padding="4">
+                    <StackPanel Spacing="3">
+                      <TextBlock Text="{Binding Front}" TextWrapping="Wrap" />
+                      <TextBlock Text="{Binding Back}" TextWrapping="Wrap" />
+                    </StackPanel>
+                  </Border>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+            <TextBox x:Name="LearningFlashcardFrontInput" Text="{Binding FlashcardFront, Mode=TwoWay}"
+                     Watermark="{Binding Copy.FlashcardFrontPlaceholder}" AcceptsReturn="True" TextWrapping="Wrap"
+                     MaxLength="4000" MinHeight="56" IsEnabled="{Binding CanEditFlashcardDraft}" />
+            <TextBox x:Name="LearningFlashcardBackInput" Text="{Binding FlashcardBack, Mode=TwoWay}"
+                     Watermark="{Binding Copy.FlashcardBackPlaceholder}" AcceptsReturn="True" TextWrapping="Wrap"
+                     MaxLength="4000" MinHeight="56" IsEnabled="{Binding CanEditFlashcardDraft}" />
+            <TextBlock x:Name="LearningFlashcardValidation" Text="{Binding FlashcardValidationStatus}" TextWrapping="Wrap" />
+            <Button x:Name="LearningFlashcardCreateButton" Content="{Binding Copy.CreateFlashcard}"
+                    Command="{Binding CreateFlashcardCommand}" IsEnabled="{Binding CanCreateFlashcard}" />
+            <TextBlock x:Name="LearningFlashcardsStatus" Text="{Binding FlashcardStatus}" TextWrapping="Wrap" />
+          </StackPanel>
+        </Border>
       </StackPanel>
     </Border>
   </StackPanel>

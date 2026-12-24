@@ -2,9 +2,9 @@
                      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                      xmlns:rxui="using:Avalonia.ReactiveUI"
                      xmlns:primitives="using:Avalonia.Controls.Primitives"
+                     xmlns:input="using:Avalonia.Input"
                      xmlns:vm="using:MaiksB.Studio.ViewModels"
                      xmlns:views="using:MaiksB.Studio.Views"
-                     xmlns:input="using:Avalonia.Input"
                      x:Class="MaiksB.Studio.MainWindow"
                      x:DataType="vm:DesktopShellViewModel"
                      Title="Maik’s B-Studio"
@@ -41,7 +41,7 @@
         <ProgressBar Height="3" VerticalAlignment="Bottom" IsIndeterminate="True" IsVisible="{Binding Operations.IsBusy}" />
       </Grid>
     </Grid>
-    <Border Grid.Row="2" Padding="10" CornerRadius="12"
+    <Border IsVisible="{Binding !IsResearchOpen}" Grid.Row="2" Padding="10" CornerRadius="12"
             BorderThickness="1" BorderBrush="{DynamicResource ThemeBorderLowBrush}"
             IsEnabled="{Binding Setup.IsClosed}">
       <Grid ColumnDefinitions="190,*" ColumnSpacing="14">
@@ -49,21 +49,32 @@
         <views:DocumentView x:Name="DocumentView" Grid.Column="1" />
       </Grid>
     </Border>
-    <Grid Grid.Row="3" ColumnDefinitions="Auto,*" ColumnSpacing="12" IsEnabled="{Binding Setup.IsClosed}">
-      <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-        <TextBlock VerticalAlignment="Center" Text="{Binding Workspace.Copy.ThemeLabel}" />
-        <ComboBox x:Name="ThemeModeSelector" Width="150" SelectedIndex="{Binding SelectedThemeIndex, Mode=TwoWay}"
-                  AutomationProperties.Name="{Binding Workspace.Copy.ThemeLabel}">
-          <ComboBoxItem Content="{Binding Workspace.Copy.ThemeSystem}" />
-          <ComboBoxItem Content="{Binding Workspace.Copy.ThemeLight}" />
-          <ComboBoxItem Content="{Binding Workspace.Copy.ThemeDark}" />
-        </ComboBox>
-        <Button x:Name="SetupEntryButton" Command="{Binding Setup.OpenCommand}"
-                AutomationProperties.Name="{Binding Workspace.Copy.SetupEntry}">
-          <TextBlock Text="{Binding Workspace.Copy.SetupEntry}" />
-        </Button>
-      </StackPanel>
+    <ContentControl Grid.Row="2" x:Name="ResearchHost" IsVisible="{Binding IsResearchOpen}" HorizontalContentAlignment="Stretch"
+                    VerticalContentAlignment="Stretch" IsEnabled="{Binding Setup.IsClosed}" />
+    <Grid Grid.Row="3" ColumnDefinitions="*,*,Auto" ColumnSpacing="12" IsEnabled="{Binding Setup.IsClosed}">
+      <WrapPanel VerticalAlignment="Center">
+        <ToggleButton x:Name="ResearchToggle" Margin="0,0,6,0" Content="{Binding ResearchLabel}"
+                      AutomationProperties.Name="{Binding ResearchLabel}"
+                      IsChecked="{Binding IsResearchOpen, Mode=OneWay}"
+                      IsVisible="{Binding HasResearch}" Command="{Binding ToggleResearchCommand}" />
+        <StackPanel Orientation="Horizontal" Spacing="6">
+          <TextBlock VerticalAlignment="Center" Text="{Binding Workspace.Copy.ThemeLabel}" />
+          <ComboBox x:Name="ThemeModeSelector" Width="150" SelectedIndex="{Binding SelectedThemeIndex, Mode=TwoWay}"
+                    AutomationProperties.Name="{Binding Workspace.Copy.ThemeLabel}">
+            <ComboBoxItem Content="{Binding Workspace.Copy.ThemeSystem}" />
+            <ComboBoxItem Content="{Binding Workspace.Copy.ThemeLight}" />
+            <ComboBoxItem Content="{Binding Workspace.Copy.ThemeDark}" />
+          </ComboBox>
+          <Button x:Name="SetupEntryButton" Command="{Binding Setup.OpenCommand}"
+                  AutomationProperties.Name="{Binding Workspace.Copy.SetupEntry}">
+            <TextBlock Text="{Binding Workspace.Copy.SetupEntry}" />
+          </Button>
+        </StackPanel>
+      </WrapPanel>
       <TextBlock x:Name="ShutdownStatus" Grid.Column="1" IsVisible="False" TextWrapping="Wrap" />
+      <Button Grid.Column="2" x:Name="ChatToggle" Command="{Binding ToggleChatCommand}"
+              IsVisible="{Binding Chat, Converter={x:Static ObjectConverters.IsNotNull}}"
+              Content="{Binding Chat.Labels.Title}" AutomationProperties.Name="{Binding Chat.Labels.Title}" />
     </Grid>
     <Grid x:Name="ShellOverlayHost" Grid.RowSpan="4" ZIndex="10">
       <Border x:Name="SetupOverlay" IsVisible="{Binding Setup.IsOpen}"
@@ -126,24 +137,30 @@
           </Grid>
         </Border>
       </Border>
-      <Border x:Name="LocalProviderPanel" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,44,0,0"
-              MaxWidth="430" MaxHeight="440" Padding="12" CornerRadius="10"
-              Background="{DynamicResource ThemeControlLowBrush}"
-              BorderThickness="1" BorderBrush="{DynamicResource ThemeBorderLowBrush}"
-              IsVisible="{Binding IsLocalProviderPanelOpen}">
-        <ScrollViewer MaxHeight="410" VerticalScrollBarVisibility="Auto">
-          <views:LocalModelProviderView x:Name="LocalProviderView" />
-        </ScrollViewer>
-      </Border>
-      <Border x:Name="NotesPanel" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,44,0,0"
-              MaxWidth="430" MaxHeight="500" Padding="12" CornerRadius="10"
-              Background="{DynamicResource ThemeControlLowBrush}"
-              BorderThickness="1" BorderBrush="{DynamicResource ThemeBorderLowBrush}"
-              IsVisible="{Binding IsNotesPanelOpen}">
-        <ScrollViewer MaxHeight="470" VerticalScrollBarVisibility="Auto">
-          <views:NotesView x:Name="NotesView" />
-        </ScrollViewer>
-      </Border>
+      <Border x:Name="LocalProviderPanel" Grid.Row="0" Grid.RowSpan="3"
+            HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,44,0,0"
+            MaxWidth="430" MaxHeight="440" Padding="12" CornerRadius="10"
+            Background="{DynamicResource ThemeControlLowBrush}"
+            BorderThickness="1" BorderBrush="{DynamicResource ThemeBorderLowBrush}"
+            IsVisible="{Binding IsLocalProviderPanelOpen}">
+      <ScrollViewer MaxHeight="410" VerticalScrollBarVisibility="Auto">
+        <views:LocalModelProviderView x:Name="LocalProviderView" />
+      </ScrollViewer>
+    </Border>
+    <Border x:Name="ChatPanel" Grid.Row="1" Grid.RowSpan="2" HorizontalAlignment="Right" MaxWidth="430" Padding="12"
+            Background="{DynamicResource SystemControlBackgroundChromeMediumLowBrush}" IsVisible="{Binding Chat.IsEnabled, FallbackValue=False}">
+      <views:LocalChatPanelView x:Name="ChatView" />
+    </Border>
+    <Border x:Name="NotesPanel" Grid.Row="0" Grid.RowSpan="3"
+            HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,44,0,0"
+            MaxWidth="430" MaxHeight="500" Padding="12" CornerRadius="10"
+            Background="{DynamicResource ThemeControlLowBrush}"
+            BorderThickness="1" BorderBrush="{DynamicResource ThemeBorderLowBrush}"
+            IsVisible="{Binding IsNotesPanelOpen}">
+      <ScrollViewer MaxHeight="470" VerticalScrollBarVisibility="Auto">
+        <views:NotesView x:Name="NotesView" />
+      </ScrollViewer>
+    </Border>
     </Grid>
   </Grid>
 </rxui:ReactiveWindow>

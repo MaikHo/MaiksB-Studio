@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace MaiksB.Studio.Tests;
 
+[Trait("Suite", "Integration")]
 public sealed class LocalTextModelProviderTests
 {
     private static readonly LocalModelProviderProfile Profile = new(new Uri("http://127.0.0.1:11434/"), TimeSpan.FromSeconds(2));
@@ -231,7 +232,7 @@ public sealed class LocalTextModelProviderTests
                 return Json("""{"capabilities":["completion"]}""");
             requestBody = await request.Content!.ReadAsStringAsync();
             return StreamResponse("{\"message\":{\"role\":\"assistant\",\"content\":\"hi\"},\"done\":false}\n" +
-                "{\"message\":{\"content\":\"!\"},\"done\":true}\n");
+                "{\"message\":{\"content\":\"!\"},\"done\":true,\"done_reason\":\"stop\"}\n");
         }));
 
         var events = await Collect(provider.StreamAsync("chat", "synthetic prompt", CancellationToken.None));
@@ -240,6 +241,199 @@ public sealed class LocalTextModelProviderTests
         using var body = JsonDocument.Parse(requestBody!);
         Assert.Equal("synthetic prompt", body.RootElement.GetProperty("messages")[0].GetProperty("content").GetString());
         Assert.True(body.RootElement.GetProperty("stream").GetBoolean());
+    }
+
+    [Fact]
+    public async Task OllamaLengthFinishIsResponseLimitFailureInProviderAndCoreRequest()
+    {
+        using var provider = new OllamaTextModelProvider(Profile, new DelegateHandler(request => Task.FromResult(
+            request.RequestUri!.AbsolutePath switch
+            {
+                "/api/tags" => Json("""{"models":[{"model":"chat","name":"Chat"}]}"""),
+                "/api/show" => Json("""{"capabilities":["completion"]}"""),
+                _ => StreamResponse("{\"message\":{\"content\":\"partial\"},\"done\":false}\n" +
+                    "{\"message\":{\"content\":\"tail\"},\"done\":true,\"done_reason\":\"length\"}\n")
+            })));
+
+        var providerEvents = new List<TextModelStreamEvent>();
+        var providerFailure = await Assert.ThrowsAsync<TextModelProviderException>(async () =>
+        {
+            await foreach (var item in provider.StreamAsync("chat", "prompt", CancellationToken.None)) providerEvents.Add(item);
+        });
+        Assert.Equal(TextModelProviderErrorKind.ResponseLimitExceeded, providerFailure.Kind);
+        Assert.Equal(new TextModelStreamEvent[] { new TextModelTextDelta("partial"), new TextModelTextDelta("tail") }, providerEvents);
+        Assert.DoesNotContain(providerEvents, item => item is TextModelStreamCompleted);
+
+        var requestEvents = new List<TextModelRequestEvent>();
+        await foreach (var item in new StreamTextModelRequest(new TextModelProviderCatalog([provider]))
+                           .ExecuteAsync("ollama", "chat", "prompt")) requestEvents.Add(item);
+        Assert.Equal(new TextModelRequestEvent[]
+        {
+            new TextModelRequestStreamEvent(new TextModelTextDelta("partial")),
+            new TextModelRequestStreamEvent(new TextModelTextDelta("tail")),
+            new TextModelRequestFailed(TextModelProviderErrorKind.ResponseLimitExceeded)
+        }, requestEvents);
+        Assert.DoesNotContain(requestEvents, item => item is TextModelRequestStreamEvent { StreamEvent: TextModelStreamCompleted });
+        Assert.DoesNotContain("done_reason", string.Join("", requestEvents), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("stop")]
+    [InlineData(null)]
+    [InlineData("other")]
+    public async Task OllamaStopMissingAndOtherDoneReasonsCompleteInProviderAndCoreRequest(string? doneReason)
+    {
+        using var provider = new OllamaTextModelProvider(Profile, new DelegateHandler(request => Task.FromResult(
+            request.RequestUri!.AbsolutePath switch
+            {
+                "/api/tags" => Json("""{"models":[{"model":"chat","name":"Chat"}]}"""),
+                "/api/show" => Json("""{"capabilities":["completion"]}"""),
+                _ => StreamResponse("{\"message\":{\"content\":\"first\"},\"done\":false}\n" +
+                    (doneReason is null
+                        ? "{\"message\":{\"content\":\"last\"},\"done\":true}\n"
+                        : $"{{\"message\":{{\"content\":\"last\"}},\"done\":true,\"done_reason\":{JsonSerializer.Serialize(doneReason)}}}\n"))
+            })));
+
+        var providerEvents = await Collect(provider.StreamAsync("chat", "prompt", CancellationToken.None));
+        Assert.Equal(new TextModelStreamEvent[]
+        {
+            new TextModelTextDelta("first"),
+            new TextModelTextDelta("last"),
+            new TextModelStreamCompleted()
+        }, providerEvents);
+
+        var requestEvents = new List<TextModelRequestEvent>();
+        await foreach (var item in new StreamTextModelRequest(new TextModelProviderCatalog([provider]))
+                           .ExecuteAsync("ollama", "chat", "prompt")) requestEvents.Add(item);
+        Assert.Equal(new TextModelRequestEvent[]
+        {
+            new TextModelRequestStreamEvent(new TextModelTextDelta("first")),
+            new TextModelRequestStreamEvent(new TextModelTextDelta("last")),
+            new TextModelRequestStreamEvent(new TextModelStreamCompleted())
+        }, requestEvents);
+    }
+
+    [Fact]
+    public async Task OllamaLengthFinishDoesNotOverrideCancellationAfterFinalDelta()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var timeout = TimeSpan.FromSeconds(30);
+        var clock = new ManualTimestampProvider();
+        using var provider = CreateOllamaLengthFinishProvider(timeout, clock);
+        var seen = new List<TextModelStreamEvent>();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+        {
+            await foreach (var item in provider.StreamAsync("chat", "prompt", cancellation.Token))
+            {
+                seen.Add(item);
+                if (item is TextModelTextDelta { Text: "tail" }) { clock.Advance(timeout); cancellation.Cancel(); }
+            }
+        });
+
+        Assert.Equal(new TextModelStreamEvent[] { new TextModelTextDelta("partial"), new TextModelTextDelta("tail") }, seen);
+        using var coreCancellation = new CancellationTokenSource();
+        var coreClock = new ManualTimestampProvider();
+        using var coreProvider = CreateOllamaLengthFinishProvider(timeout, coreClock);
+        var requestEvents = new List<TextModelRequestEvent>();
+        await foreach (var item in new StreamTextModelRequest(new TextModelProviderCatalog([coreProvider]))
+                           .ExecuteAsync("ollama", "chat", "prompt", coreCancellation.Token))
+        {
+            requestEvents.Add(item);
+            if (item is TextModelRequestStreamEvent { StreamEvent: TextModelTextDelta { Text: "tail" } })
+                { coreClock.Advance(timeout); coreCancellation.Cancel(); }
+        }
+        Assert.Equal(new TextModelRequestEvent[]
+        {
+            new TextModelRequestStreamEvent(new TextModelTextDelta("partial")),
+            new TextModelRequestStreamEvent(new TextModelTextDelta("tail")),
+            new TextModelRequestCancelled()
+        }, requestEvents);
+    }
+
+    [Theory]
+    [InlineData("length")]
+    [InlineData("stop")]
+    public async Task OllamaTerminalFrameDoesNotOverrideElapsedDeadlineAfterFinalDelta(string reason)
+    {
+        var timeout = TimeSpan.FromSeconds(30);
+        var clock = new ManualTimestampProvider();
+        using var provider = CreateOllamaLengthFinishProvider(timeout, clock, reason);
+        var providerEvents = new List<TextModelStreamEvent>();
+        var providerFailure = await Assert.ThrowsAsync<TextModelProviderException>(async () =>
+        {
+            await foreach (var item in provider.StreamAsync("chat", "prompt", CancellationToken.None))
+            {
+                providerEvents.Add(item);
+                if (item is TextModelTextDelta { Text: "tail" }) clock.Advance(timeout);
+            }
+        });
+        Assert.Equal(TextModelProviderErrorKind.TimedOut, providerFailure.Kind);
+        Assert.Equal(new TextModelStreamEvent[] { new TextModelTextDelta("partial"), new TextModelTextDelta("tail") }, providerEvents);
+
+        var coreClock = new ManualTimestampProvider();
+        using var coreProvider = CreateOllamaLengthFinishProvider(timeout, coreClock, reason);
+        var requestEvents = new List<TextModelRequestEvent>();
+        await foreach (var item in new StreamTextModelRequest(new TextModelProviderCatalog([coreProvider]))
+                           .ExecuteAsync("ollama", "chat", "prompt"))
+        {
+            requestEvents.Add(item);
+            if (item is TextModelRequestStreamEvent { StreamEvent: TextModelTextDelta { Text: "tail" } })
+                coreClock.Advance(timeout);
+        }
+        Assert.Equal(new TextModelRequestEvent[]
+        {
+            new TextModelRequestStreamEvent(new TextModelTextDelta("partial")),
+            new TextModelRequestStreamEvent(new TextModelTextDelta("tail")),
+            new TextModelRequestFailed(TextModelProviderErrorKind.TimedOut)
+        }, requestEvents);
+    }
+
+    private sealed class ManualTimestampProvider : TimeProvider
+    {
+        private long _timestamp;
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+        public override long GetTimestamp() => _timestamp;
+        public void Advance(TimeSpan elapsed) => _timestamp += elapsed.Ticks;
+    }
+
+    [Fact]
+    public async Task OllamaUnpairedSurrogateDoneReasonIsTypedInvalidResponse()
+    {
+        using var provider = new OllamaTextModelProvider(Profile, new DelegateHandler(request => Task.FromResult(
+            request.RequestUri!.AbsolutePath switch
+            {
+                "/api/tags" => Json("""{"models":[{"model":"chat","name":"Chat"}]}"""),
+                "/api/show" => Json("""{"capabilities":["completion"]}"""),
+                _ => StreamResponse("{\"message\":{\"content\":\"partial\"},\"done\":false}\n" +
+                    "{\"message\":{\"content\":\"tail\"},\"done\":true,\"done_reason\":\"\\ud800\"}\n")
+            })));
+
+        var seen = new List<TextModelStreamEvent>();
+        var failure = await Assert.ThrowsAsync<TextModelProviderException>(async () =>
+        {
+            await foreach (var item in provider.StreamAsync("chat", "prompt", CancellationToken.None)) seen.Add(item);
+        });
+        Assert.Equal(TextModelProviderErrorKind.InvalidResponse, failure.Kind);
+        Assert.Equal(new TextModelStreamEvent[] { new TextModelTextDelta("partial"), new TextModelTextDelta("tail") }, seen);
+
+        using var coreProvider = new OllamaTextModelProvider(Profile, new DelegateHandler(request => Task.FromResult(
+            request.RequestUri!.AbsolutePath switch
+            {
+                "/api/tags" => Json("""{"models":[{"model":"chat","name":"Chat"}]}"""),
+                "/api/show" => Json("""{"capabilities":["completion"]}"""),
+                _ => StreamResponse("{\"message\":{\"content\":\"partial\"},\"done\":false}\n" +
+                    "{\"message\":{\"content\":\"tail\"},\"done\":true,\"done_reason\":\"\\ud800\"}\n")
+            })));
+        var requestEvents = new List<TextModelRequestEvent>();
+        await foreach (var item in new StreamTextModelRequest(new TextModelProviderCatalog([coreProvider]))
+                           .ExecuteAsync("ollama", "chat", "prompt")) requestEvents.Add(item);
+        Assert.Equal(new TextModelRequestEvent[]
+        {
+            new TextModelRequestStreamEvent(new TextModelTextDelta("partial")),
+            new TextModelRequestStreamEvent(new TextModelTextDelta("tail")),
+            new TextModelRequestFailed(TextModelProviderErrorKind.InvalidResponse)
+        }, requestEvents);
     }
 
     [Fact]
@@ -410,6 +604,16 @@ public sealed class LocalTextModelProviderTests
         await foreach (var item in stream) result.Add(item);
         return result;
     }
+
+    private static OllamaTextModelProvider CreateOllamaLengthFinishProvider(TimeSpan timeout, TimeProvider? clock = null, string reason = "length") =>
+        new(new LocalModelProviderProfile(new Uri("http://127.0.0.1:11434/"), timeout), new DelegateHandler(request =>
+            Task.FromResult(request.RequestUri!.AbsolutePath switch
+            {
+                "/api/tags" => Json("""{"models":[{"model":"chat","name":"Chat"}]}"""),
+                "/api/show" => Json("""{"capabilities":["completion"]}"""),
+                _ => StreamResponse("{\"message\":{\"content\":\"partial\"},\"done\":false}\n" +
+                    "{\"message\":{\"content\":\"tail\"},\"done\":true,\"done_reason\":\"" + reason + "\"}\n")
+            })), clock);
 
     internal sealed class DelegateHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> callback) : HttpMessageHandler
     {
