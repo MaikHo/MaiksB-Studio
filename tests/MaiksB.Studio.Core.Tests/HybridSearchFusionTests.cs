@@ -119,6 +119,31 @@ public sealed class HybridSearchFusionTests
     }
 
     [Fact]
+    public void Execute_SemanticEnumerationCannotBroadenInitialSourceOrRevisionScope()
+    {
+        var first = Hit("allowed.md", "r1");
+        var wrongSource = new SearchHit("workspace", "other", "other.md", "r2", "synthetic");
+        var wrongRevision = Hit("allowed.md", "r2");
+        var sources = new HashSet<string>(StringComparer.Ordinal) { "source" };
+        var expected = new HashSet<SearchDocumentKey> { KeyOf(first) };
+        var context = new HybridSearchContext("workspace", sources, "model-a", "model-rev-1", expected);
+        var candidates = new CountingSemanticCandidates([
+            new(KeyOf(wrongSource), "synthetic"), new(KeyOf(wrongRevision), "synthetic")], _ =>
+        {
+            sources.Add("other");
+            expected.Add(KeyOf(wrongSource));
+            expected.Add(KeyOf(wrongRevision));
+        });
+        var semantic = new SemanticRankList("workspace", "model-a", "model-rev-1", true, candidates);
+
+        var result = _fusion.Execute(context, [first], semantic, 10);
+
+        Assert.Contains("other", sources);
+        Assert.Contains(KeyOf(wrongRevision), expected);
+        Assert.Equal(new[] { first }, result.Hits.Select(x => x.Hit));
+    }
+
+    [Fact]
     public void Execute_CancellationDuringSemanticSnapshotPublishesNoHitsOrFtsEnumeration()
     {
         using var cancellation = new CancellationTokenSource();

@@ -92,11 +92,10 @@ public sealed class HybridSearchFusion
             throw new ArgumentException("Explicit workspace and model context are required.", nameof(context));
         if (cancellationToken.IsCancellationRequested) return CancelledResult();
 
-        var (semanticStatus, semanticSnapshot) = CaptureSemanticSnapshot(context, semantic, cancellationToken);
-        if (semanticStatus == SemanticRankingStatus.Cancelled) return CancelledResult();
-
         var allowedSources = context.AuthorizedSourceIds.ToHashSet(StringComparer.Ordinal);
         var expectedSemanticDocuments = context.ExpectedSemanticDocuments.ToHashSet();
+        var (semanticStatus, semanticSnapshot) = CaptureSemanticSnapshot(context, semantic, cancellationToken);
+        if (semanticStatus == SemanticRankingStatus.Cancelled) return CancelledResult();
         var fullTextSnapshot = fullTextHits.Take(MaximumInputCandidates).ToArray();
         var entries = new Dictionary<SearchDocumentKey, Accumulator>();
         var fullTextRank = 0;
