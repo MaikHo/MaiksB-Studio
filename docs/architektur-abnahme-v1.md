@@ -161,10 +161,10 @@ sequenceDiagram
   Ports->>Infra: gebundene Marker-/SQLite-/Owneradapter
   Infra-->>UC: Identität, Session, Grants, passive Resources
   UC->>UC: überlappende aktive Grants ggf. deaktivieren
-  Note over UC,Infra: Vorbereitung kann Marker/Stores erzeugen und autoritative Grants ändern; kein Rollbackversprechen
+  Note over UC,Infra: Vorbereitung kann Marker/Stores erzeugen und autoritative Grants ändern. Kein Rollbackversprechen
   UC-->>VM: WorkspaceOpenPreparation
-  VM->>Dispatcher: OnUiAsync; nur nach Attempt-/Session-/Cancelprüfung
-  Dispatcher->>Context: Ressourcen übertragen; AdoptWorkspace(Session, Owner, Snapshot)
+  VM->>Dispatcher: OnUiAsync (nur nach Attempt-/Session-/Cancelprüfung)
+  Dispatcher->>Context: Ressourcen übertragen, AdoptWorkspace(Session, Owner, Snapshot)
   Context->>OldOwner: Retire vor Publikation, kein Drain im Dispatcher
   Context-->>VM: vorheriger Owner + neuer Workspace-Epoch
   VM->>Compose: ApplyWorkspaceAdoption(Preparation)
