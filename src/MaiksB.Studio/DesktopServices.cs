@@ -100,7 +100,7 @@ public static class DesktopServices
             var window = new MainWindow(workspace, search, document, sourceManager,
                 provider.GetRequiredService<LocalModelProviderViewModel>(), notes, chat);
             resetResearch = window.ViewModel!.ApplyResearchWorkspace;
-            workspace.SetWorkspaceSwitchGuard(() => window.ViewModel.CanLeavePanels && notes.CanSwitchWorkspace());
+            workspace.SetWorkspaceSwitchGuard(() => window.ViewModel.CanLeaveTransientPanels && notes.CanSwitchWorkspace());
             return window;
         });
         return services.BuildServiceProvider(new ServiceProviderOptions
