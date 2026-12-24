@@ -7,7 +7,7 @@ public interface IWorkspaceConversationStore
     string WorkspaceId { get; }
     /// <summary>Inserts a new conversation snapshot without replacing an existing value.</summary>
     Task<bool> SaveConversationAsync(WorkspaceConversation conversation, CancellationToken cancellationToken = default);
-    /// <summary>Reads the stored JSON for one canonical conversation ID, or null when it does not exist.</summary>
+    /// <summary>Reads bounded stored JSON for one canonical ID; null means missing, empty means the stored row was rejected.</summary>
     Task<string?> GetConversationJsonAsync(string conversationId, CancellationToken cancellationToken = default);
     /// <summary>Deletes only the exact saved snapshot supplied from this workspace; reports missing or changed values.</summary>
     Task<ConversationDeleteStoreStatus> DeleteConversationAsync(WorkspaceConversation snapshot,

@@ -92,7 +92,10 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IVersionedSourceGrantS
                 return ConversationFileExportStatus.Conflict;
             // Keep the existing export exclusion policy; neither a relative path nor a source identifier
             // may become an output destination. Mounted paths and physical aliases remain outside its guarantee.
-            if (!Path.IsPathFullyQualified(destinationPath)) return ConversationFileExportStatus.Failed;
+            if (string.IsNullOrWhiteSpace(destinationPath) || !Path.IsPathFullyQualified(destinationPath))
+                return ConversationFileExportStatus.Failed;
+            if (OperatingSystem.IsWindows() && !WorkspaceDatabaseFiles.IsNormalWindowsDrivePath(destinationPath))
+                return ConversationFileExportStatus.DestinationNotAllowed;
             var grants = _values.GetGrants(cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             return _databases.PublishWorkspaceText(payload, destinationPath, grants, cancellationToken,

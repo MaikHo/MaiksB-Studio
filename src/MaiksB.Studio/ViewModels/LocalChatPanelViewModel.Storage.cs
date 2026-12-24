@@ -317,15 +317,19 @@ public sealed partial class LocalChatPanelViewModel
                 case StorageAction.ExportFile:
                     if (windowOperations is null || session is null ||
                         store is not IWorkspaceConversationFileExportStore fileStore) break;
-                    var destination = await windowOperations.PickFolderAsync(
-                        async () => await PickConversationFile.Handle(
-                            new ConversationFilePickerRequest(Text("ExportFileTitle"), owner.Token)),
-                        owner.Token, session.Token);
-                    if (!await _dispatcher.InvokeAsync(() => Current() &&
-                        windowOperations.CanApply(session, owner.Token))) return;
-                    fileStatus = destination is null ? ConversationFileExportStatus.Cancelled :
-                        await new ExportWorkspaceConversationFile().ExecuteAsync(workspace, fileStore,
-                            selected!, destination, owner.Token);
+                    using (var fileLifetime = CancellationTokenSource.CreateLinkedTokenSource(owner.Token, session.Token))
+                    {
+                        var token = fileLifetime.Token;
+                        var destination = await windowOperations.PickFolderAsync(
+                            async () => await PickConversationFile.Handle(
+                                new ConversationFilePickerRequest(Text("ExportFileTitle"), token)),
+                            token, session.Token);
+                        if (!await _dispatcher.InvokeAsync(() => Current() &&
+                            windowOperations.CanApply(session, token))) return;
+                        fileStatus = destination is null ? ConversationFileExportStatus.Cancelled :
+                            await new ExportWorkspaceConversationFile().ExecuteAsync(workspace, fileStore,
+                                selected!, destination, token);
+                    }
                     break;
                 case StorageAction.Delete:
                     status = await _conversations.DeleteAsync(workspace, store, selected!, owner.Token);

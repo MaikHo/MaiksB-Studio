@@ -129,6 +129,25 @@ public sealed class WorkspaceConversationFileExportTests
         finally { Directory.Delete(root, true); }
     }
 
+    [Theory]
+    [Trait("Suite", "Unit")]
+    [InlineData(@"\server\share\file.json", false, false)]
+    [InlineData(@"\\server\share\file.json", false, true)]
+    [InlineData(@"\/server/share/file.json", false, true)]
+    [InlineData(@"/\server/share/file.json", false, true)]
+    [InlineData(@"//server/share/file.json", false, true)]
+    [InlineData(@"\\?\C:\file.json", false, true)]
+    [InlineData(@"\\.\C:\file.json", false, true)]
+    [InlineData(@"C:relative.json", false, false)]
+    [InlineData(@"C:\file.txt:stream.json", false, false)]
+    [InlineData(@"C:\folder\file.json", true, false)]
+    [InlineData(@"D:/folder/file.json", true, false)]
+    public void WindowsDestinationGuardIsLexicalAndDoesNotResolveOrContactHosts(string path, bool normal, bool unc)
+    {
+        Assert.Equal(normal, WorkspaceDatabaseFiles.IsNormalWindowsDrivePath(path));
+        Assert.Equal(unc, WorkspaceDatabaseFiles.HasWindowsUncOrDevicePrefix(path));
+    }
+
     private static string NewRoot() => Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "MaiksB-convfile-" + Guid.NewGuid().ToString("N"))).FullName;
     private static async Task<WorkspaceConversation> Save(WorkspaceId id, WorkspaceStore store, string text) =>
         Assert.IsType<WorkspaceConversation>((await new ConversationOperations().SaveAsync(id, store.Conversations,

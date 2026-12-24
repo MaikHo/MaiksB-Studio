@@ -169,6 +169,17 @@ internal sealed class WorkspaceDatabaseFiles
             _ => WorkspaceNoteMarkdownExportStatus.Failed
         });
 
+    // Windows accepts both separators in UNC roots, including mixed forms.
+    // These are rejected lexically, without resolving or contacting a network host.
+    internal static bool HasWindowsUncOrDevicePrefix(string path) =>
+        path.Length >= 2 && IsWindowsPathSeparator(path[0]) && IsWindowsPathSeparator(path[1]);
+
+    internal static bool IsNormalWindowsDrivePath(string path) =>
+        path.Length >= 3 && char.IsAsciiLetter(path[0]) && path[1] == ':' &&
+        IsWindowsPathSeparator(path[2]) && path.AsSpan(2).IndexOf(':') < 0;
+
+    private static bool IsWindowsPathSeparator(char character) => character is '/' or '\\';
+
     /// <summary>Publishes validated local text into one explicitly selected file without replacement.</summary>
     internal TextFilePublicationStatus PublishWorkspaceText(string text, string destinationPath,
         IReadOnlyList<SourceGrant> grants, CancellationToken cancellationToken, string[] extensions,
@@ -184,7 +195,8 @@ internal sealed class WorkspaceDatabaseFiles
 
             // Network shares are not an export route. Mounted filesystems cannot be identified reliably here.
             if (destinationPath.StartsWith("\\\\", StringComparison.Ordinal) ||
-                destinationPath.StartsWith("//", StringComparison.Ordinal))
+                destinationPath.StartsWith("//", StringComparison.Ordinal) ||
+                (OperatingSystem.IsWindows() && HasWindowsUncOrDevicePrefix(destinationPath)))
                 return TextFilePublicationStatus.DestinationNotAllowed;
 
             var fullDestination = Path.GetFullPath(destinationPath);

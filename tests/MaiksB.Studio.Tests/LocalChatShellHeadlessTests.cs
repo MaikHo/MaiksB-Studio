@@ -522,6 +522,61 @@ public sealed class LocalChatShellHeadlessTests
             CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 
+    [AvaloniaFact, Trait("Suite", "Headless")]
+    public async Task WindowSessionRetirementCancelsConversationFilePublicationAfterStaging()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var provider = new ControlledProvider(false);
+        using var services = DesktopServices.CreateProvider(provider);
+        var window = services.GetRequiredService<MainWindow>();
+        var root = Directory.CreateTempSubdirectory();
+        var shell = window.ViewModel!;
+        var chat = shell.Chat!;
+        using var release = new ManualResetEventSlim();
+        var staged = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            window.Show();
+            await shell.Workspace.OpenWorkspaceAsync(root.CreateSubdirectory("first").FullName);
+            var session = Assert.IsType<MaiksB.Studio.Persistence.WorkspaceStore>(
+                shell.Presentation.CaptureOwner().Session);
+            var workspace = WorkspaceId.Parse(session.Id);
+            var first = (await new ConversationOperations().SaveAsync(workspace, session.Conversations,
+                [new(ConversationSpeaker.User, "one"), new(ConversationSpeaker.Assistant, "first")])).Conversation!;
+            var view = window.FindControl<LocalChatPanelView>("ChatView")!;
+            var destination = Path.Combine(root.FullName, "retired.json");
+            var picker = new ConversationFilePicker { Path = destination };
+            view.SavePickerFactory = _ => picker;
+            session.ConversationExportStagedCheckpointOverride = () =>
+            {
+                staged.TrySetResult();
+                if (!release.Wait(TimeSpan.FromSeconds(10))) throw new TimeoutException("Test staging gate");
+            };
+            Press(window, window.FindControl<Button>("ChatToggle")!);
+            view.FindControl<TextBox>("ChatConversationId")!.Text = first.Id;
+            Press(window, view.FindControl<Button>("ChatOpen")!);
+            await UntilAsync(() => chat.CanExportFile);
+            Press(window, view.FindControl<Button>("ChatExportFile")!);
+            await staged.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            // Independent window-session retirement, without cancelling the chat owner directly.
+            shell.Operations.Deactivate();
+            release.Set();
+            await UntilAsync(() => !chat.IsStorageOperationPending);
+            Assert.False(File.Exists(destination));
+            Assert.Empty(Directory.GetFiles(root.FullName, ".maiksb-conversation-export-*.tmp"));
+            Assert.Equal(first.ToStorageJson(), await session.Conversations.GetConversationJsonAsync(first.Id));
+        }
+        finally
+        {
+            release.Set();
+            provider.Release.TrySetResult();
+            if (window.IsVisible) window.Close();
+            var resources = shell.Presentation.CaptureOwner().Resources;
+            if (resources is not null) await resources.DisposeAsync();
+            root.Delete(true);
+        }
+    }
+
     private sealed class ConversationFilePicker : IConversationJsonSaveFilePicker
     {
         internal string? Path { get; set; }
