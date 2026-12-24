@@ -92,6 +92,54 @@ public sealed class GenerateAnswerFromSelectedContextTests
         Assert.Equal(0, provider.Calls);
     }
 
+    [Theory]
+    [InlineData("revoked")]
+    [InlineData("relocated")]
+    [InlineData("missing")]
+    [InlineData("duplicate")]
+    [InlineData("read-failed")]
+    public async Task GrantChangedDuringApprovalNeverCallsProvider(string change)
+    {
+        var grants = new List<SourceGrant> { s_grant };
+        var reader = new GrantReader(grants);
+        var provider = new StubProvider(Response("must not escape"));
+        var approval = new RecordingApproval(_ =>
+        {
+            grants.Clear();
+            if (change == "revoked") grants.Add(new(Source, Root, false));
+            if (change == "relocated") grants.Add(new(Source, Root + "-other", true));
+            if (change == "duplicate") grants.AddRange([s_grant, s_grant]);
+            if (change == "read-failed") reader.FailRead = true;
+            return SelectedContextTransferApprovalDecision.Allow;
+        });
+        var result = await CreateUseCase(Body, provider, approval).ExecuteAsync(reader, Workspace, [Hit(Body)],
+            [s_grant], "synthetic", "fixed-model", "question");
+        Assert.Equal(SelectedAnswerStatus.TransferNotApproved, result.Status);
+        Assert.Null(result.AnswerText);
+        Assert.Empty(result.References);
+        Assert.Equal(1, approval.Calls);
+        Assert.Equal(0, provider.Calls);
+    }
+
+    [Fact]
+    public async Task CancellationDuringLateGrantReadbackNeverCallsProvider()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var reader = new GrantReader([s_grant]);
+        var provider = new StubProvider(Response("must not escape"));
+        var approval = new RecordingApproval(_ =>
+        {
+            reader.BeforeRead = cancellation.Cancel;
+            return SelectedContextTransferApprovalDecision.Allow;
+        });
+        var result = await CreateUseCase(Body, provider, approval).ExecuteAsync(reader, Workspace, [Hit(Body)],
+            [s_grant], "synthetic", "fixed-model", "question", cancellation.Token);
+        Assert.Equal(SelectedAnswerStatus.Cancelled, result.Status);
+        Assert.Null(result.AnswerText);
+        Assert.Equal(4, reader.ReadCount);
+        Assert.Equal(0, provider.Calls);
+    }
+
     [Fact]
     public async Task WorkspaceSwitchOrStaleSelectedRouteCannotPassApproval()
     {
@@ -325,10 +373,14 @@ public sealed class GenerateAnswerFromSelectedContextTests
     {
         public string WorkspaceId { get; set; } = Workspace;
         public int ReadCount { get; private set; }
+        public bool FailRead { get; set; }
+        public Action? BeforeRead { get; set; }
         public Task<IReadOnlyList<SourceGrant>> ReadSourceGrantsAsync(string workspaceId, CancellationToken cancellationToken)
         {
             ReadCount++;
+            BeforeRead?.Invoke();
             cancellationToken.ThrowIfCancellationRequested();
+            if (FailRead) throw new InvalidOperationException("synthetic late read failure");
             return Task.FromResult<IReadOnlyList<SourceGrant>>(workspaceId == Workspace ? grants : []);
         }
     }

@@ -38,6 +38,7 @@ public static class DesktopServices
         services.AddSingleton<ReconcileSource>();
         services.AddSingleton<SearchDocuments>();
         services.AddSingleton<OpenSearchHit>();
+        services.AddSingleton<BuildSelectedRetrievalContext>();
         services.AddSingleton<IUiDispatcher, AvaloniaUiDispatcher>();
         services.AddSingleton<IWorkspaceIdentityResolver, WorkspaceIdentityResolver>();
         services.AddSingleton<IWorkspaceSessionFactory, WorkspaceStoreFactory>();
@@ -87,6 +88,8 @@ public static class DesktopServices
             var chat = new LocalChatPanelViewModel(provider.GetRequiredService<StreamTextModelRequest>(),
                 provider.GetRequiredService<TextModelProviderCatalog>(), dispatcher, manualModelEntry: true);
             chat.WindowOperations = operations;
+            chat.BindSelectedHitHost(new SelectedHitChatHost(search, presentation, operations,
+                provider.GetRequiredService<BuildSelectedRetrievalContext>(), dispatcher, document));
             Action? resetResearch = null;
             var workspace = new WorkspaceViewModel(provider.GetRequiredService<OpenWorkspace>(),
                 provider.GetRequiredService<CreateWorkspaceSnapshot>(),

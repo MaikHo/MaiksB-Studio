@@ -11,11 +11,11 @@ namespace MaiksB.Studio.ViewModels;
 /// <summary>Explicit, transient single-prompt presentation for an already selected local provider/model.</summary>
 public sealed partial class LocalChatPanelViewModel : ReactiveObject, IDisposable
 {
-    private enum OperationKind { CheckConnection, LoadModels, Send }
+    private enum OperationKind { CheckConnection, LoadModels, Send, SendWithContext, OpenReference }
 
     /// <summary>Owns its cancellation source from admission through provider drain and terminal presentation.</summary>
     private sealed class Operation(OperationKind kind, int epoch, string providerId, string? modelId, string? prompt,
-        ITextModelProvider provider, StreamTextModelRequest request)
+        ITextModelProvider provider, StreamTextModelRequest request, SelectedHitChatSelection? selection = null)
     {
         public OperationKind Kind { get; } = kind;
         public int Epoch { get; } = epoch;
@@ -24,6 +24,7 @@ public sealed partial class LocalChatPanelViewModel : ReactiveObject, IDisposabl
         public string? Prompt { get; } = prompt;
         public ITextModelProvider Provider { get; } = provider;
         public StreamTextModelRequest Request { get; } = request;
+        public SelectedHitChatSelection? Selection { get; } = selection;
         public CancellationTokenSource Cancellation { get; } = new();
         public volatile bool Invalidated;
     }
@@ -76,8 +77,14 @@ public sealed partial class LocalChatPanelViewModel : ReactiveObject, IDisposabl
                 "ollama" => "Ollama", "lm-studio" => "LM Studio", _ => provider.ProviderId
             })).ToArray());
         Models = new ReadOnlyObservableCollection<TextModel>(_models);
-        SaveConversationCommand = ReactiveCommand.CreateFromTask(() => PersistAsync(true), this.WhenAnyValue(x => x.CanSaveConversation));
-        OpenConversationCommand = ReactiveCommand.CreateFromTask(() => PersistAsync(false), this.WhenAnyValue(x => x.CanOpenConversation));
+        SaveConversationCommand = ReactiveCommand.CreateFromTask(() => PersistAsync(StorageAction.Save), this.WhenAnyValue(x => x.CanSaveConversation));
+        OpenConversationCommand = ReactiveCommand.CreateFromTask(() => PersistAsync(StorageAction.Open), this.WhenAnyValue(x => x.CanOpenConversation));
+        var selected = this.WhenAnyValue(x => x.CanUseSnapshot);
+        ExportConversationCommand = ReactiveCommand.CreateFromTask(() => PersistAsync(StorageAction.Export), selected);
+        RequestDeleteCommand = ReactiveCommand.Create(RequestDelete, selected);
+        ConfirmDeleteCommand = ReactiveCommand.CreateFromTask(() => PersistAsync(StorageAction.Delete),
+            this.WhenAnyValue(x => x.CanConfirmDelete));
+        CancelDeleteCommand = ReactiveCommand.Create(CancelDelete, this.WhenAnyValue(x => x.IsConfirmingDelete));
         var canLoad = this.WhenAnyValue(x => x.SelectedProviderId, x => x.IsBusy, x => x.IsEnabled,
             x => x.UseExplicitLanProfile, x => x.IsLanProfileActive,
             (id, busy, enabled, lan, active) => (!ManualModelEntry || lan) && id is not null && (!lan || active) && !busy && enabled && !IsDisposed);
@@ -96,7 +103,11 @@ public sealed partial class LocalChatPanelViewModel : ReactiveObject, IDisposabl
         CheckConnectionCommand = ReactiveCommand.CreateFromTask(CheckConnectionAsync, canCheck.CombineLatest(storageIdle, (ready, idle) => ready && idle));
         ActivatePrivateLanProfileCommand = ReactiveCommand.Create(ActivatePrivateLanProfile, canActivateLan.CombineLatest(storageIdle, (ready, idle) => ready && idle));
         SendCommand = ReactiveCommand.CreateFromTask(SendAsync, canSend.CombineLatest(storageIdle, (ready, idle) => ready && idle));
-        CancelCommand = ReactiveCommand.Create(Cancel, this.WhenAnyValue(x => x.IsBusy));
+        SelectContextCommand = ReactiveCommand.Create(SelectContext, this.WhenAnyValue(x => x.IsBusy, x => x.IsEnabled, (busy, enabled) => !busy && enabled).CombineLatest(storageIdle, (ready, idle) => ready && idle));
+        SendWithContextCommand = ReactiveCommand.CreateFromTask(SendWithContextAsync, canSend.CombineLatest(storageIdle, (ready, idle) => ready && idle).CombineLatest(this.WhenAnyValue(x => x.HasSelectedContext, x => x.UseExplicitLanProfile, (selected, lan) => selected && !lan), (ready, context) => ready && context));
+        OpenContextReferenceCommand = ReactiveCommand.CreateFromTask(OpenContextReferenceAsync, this.WhenAnyValue(x => x.HasMappedContextReference, x => x.IsBusy, x => x.IsEnabled, (mapped, busy, enabled) => mapped && !busy && enabled).CombineLatest(storageIdle, (ready, idle) => ready && idle));
+        CancelCommand = ReactiveCommand.Create(Cancel,
+            this.WhenAnyValue(x => x.IsBusy, x => x.IsStorageOperationPending, (busy, pending) => busy || pending));
     }
 
     /// <summary>The shell accepts a model ID without fetching a model list.</summary>
@@ -278,6 +289,7 @@ public sealed partial class LocalChatPanelViewModel : ReactiveObject, IDisposabl
             if (_language == value) return;
             this.RaiseAndSetIfChanged(ref _language, value);
             this.RaisePropertyChanged(nameof(Labels));
+            NotifyContext();
             NotifyStorage();
             if (Volatile.Read(ref _pendingTerminalPresentation) is not null) SynchronizePresentationAfterReactivation();
             else StatusText = Text(_statusKey);
@@ -304,7 +316,7 @@ public sealed partial class LocalChatPanelViewModel : ReactiveObject, IDisposabl
             try { this.RaiseAndSetIfChanged(ref _enabled, value); }
             finally
             {
-                if (!value) { RetireCurrentLanProvider(); ResetSnapshot(); InvalidateActiveOperation(); }
+                if (!value) { RetireCurrentLanProvider(); ResetSnapshot(); ClearSelectedContext(); InvalidateActiveOperation(); }
                 else SynchronizePresentationAfterReactivation();
                 NotifyStorage();
             }
@@ -484,11 +496,20 @@ public sealed partial class LocalChatPanelViewModel : ReactiveObject, IDisposabl
                 var provider = CurrentProvider;
                 var request = CurrentRequest;
                 if (provider is null || request is null) return;
-                if (kind == OperationKind.Send && (string.IsNullOrWhiteSpace(ModelId) ||
+                var sends = kind is OperationKind.Send or OperationKind.SendWithContext;
+                var selection = kind is OperationKind.SendWithContext or OperationKind.OpenReference ? _selectedContext : null;
+                if (kind is OperationKind.SendWithContext or OperationKind.OpenReference &&
+                    (_useExplicitLanProfile || selection is null || _contextHost?.IsCurrent(selection) != true ||
+                    kind == OperationKind.OpenReference && !HasMappedContextReference))
+                {
+                    ClearSelectedContext();
+                    SetStatus("ContextRejected");
+                    return;
+                }
+                if (sends && (string.IsNullOrWhiteSpace(ModelId) ||
                     (!UsesManualModelEntry && (_model is null || !_models.Contains(_model))) || string.IsNullOrWhiteSpace(_prompt))) return;
                 var candidate = new Operation(kind, _epoch, _providerId,
-                    kind == OperationKind.Send ? ModelId : null,
-                    kind == OperationKind.Send ? _prompt : null, provider, request);
+                    sends ? ModelId : null, sends ? _prompt : null, provider, request, selection);
                 if (Interlocked.CompareExchange(ref _active, candidate, null) is not null)
                 {
                     candidate.Cancellation.Dispose();
@@ -500,8 +521,9 @@ public sealed partial class LocalChatPanelViewModel : ReactiveObject, IDisposabl
                     ResetSnapshot();
                     _sendRevision = _revision;
                     IsBusy = true;
-                    if (kind == OperationKind.Send) Response = string.Empty;
-                    SetStatus(kind == OperationKind.Send ? "Running" : "Loading");
+                    ClearContextResult();
+                    if (sends) Response = string.Empty;
+                    SetStatus(sends ? "Running" : "Loading");
                 }
                 catch
                 {
@@ -529,7 +551,8 @@ public sealed partial class LocalChatPanelViewModel : ReactiveObject, IDisposabl
             !Volatile.Read(ref _enabled) || IsDisposed;
         var terminalKey = invalidated ? "Cancelled" : terminal;
         var pending = new TerminalPresentation(operation, terminalKey,
-            invalidated || operation.Kind == OperationKind.Send && terminalKey != "Completed");
+            invalidated || operation.Kind == OperationKind.Send && terminalKey != "Completed" ||
+            operation.Kind == OperationKind.SendWithContext && terminalKey != "ContextCompleted");
         Volatile.Write(ref _pendingTerminalPresentation, pending);
         try
         {
@@ -537,15 +560,17 @@ public sealed partial class LocalChatPanelViewModel : ReactiveObject, IDisposabl
             {
                 if (!ReferenceEquals(Volatile.Read(ref _pendingTerminalPresentation), pending) ||
                     !ReferenceEquals(Volatile.Read(ref _active), operation)) return;
-                var stale = operation.Invalidated || operation.Epoch != _epoch || !IsEnabled || IsDisposed;
+                var stale = operation.Invalidated || operation.Epoch != _epoch || !IsEnabled || IsDisposed ||
+                    operation.Kind == OperationKind.SendWithContext && !IsContextSendCurrent(operation);
                 if (stale)
                 {
                     Response = string.Empty;
+                    ClearContextResult();
                     SetStatus(operation.Invalidated || !IsEnabled || IsDisposed ? "Cancelled" : "Ready");
                 }
                 else
                 {
-                    if (pending.ClearResponse) Response = string.Empty;
+                    if (pending.ClearResponse) { Response = string.Empty; ClearContextResult(); }
                     SetStatus(terminal);
                 }
                 IsBusy = false;
@@ -601,10 +626,11 @@ public sealed partial class LocalChatPanelViewModel : ReactiveObject, IDisposabl
         }
         if (active is not null) return;
 
-        var stale = pending.Owner.Invalidated || pending.Owner.Epoch != _epoch || !IsEnabled || IsDisposed;
+        var stale = pending.Owner.Invalidated || pending.Owner.Epoch != _epoch || !IsEnabled || IsDisposed ||
+            pending.Owner.Kind == OperationKind.SendWithContext && !IsContextSendCurrent(pending.Owner);
         try
         {
-            if (pending.ClearResponse || stale) Response = string.Empty;
+            if (pending.ClearResponse || stale) { Response = string.Empty; ClearContextResult(); }
             SetStatus(pending.Owner.Invalidated || !IsEnabled || IsDisposed
                 ? "Cancelled" : pending.Owner.Epoch != _epoch ? "Ready" : pending.StatusKey);
             IsBusy = false;
@@ -622,7 +648,8 @@ public sealed partial class LocalChatPanelViewModel : ReactiveObject, IDisposabl
             try { _dispatcher.Post(Cancel); } catch (Exception) { }
             return;
         }
-        InvalidateActiveOperation();
+        if (IsStorageOperationPending) InvalidateStorage();
+        else InvalidateActiveOperation();
     }
 
     private void InvalidateActiveOperation()
@@ -634,9 +661,9 @@ public sealed partial class LocalChatPanelViewModel : ReactiveObject, IDisposabl
         {
             operation.Invalidated = true;
             _epoch++;
-            if (operation.Kind == OperationKind.Send)
+            if (operation.Kind is OperationKind.Send or OperationKind.SendWithContext)
             {
-                try { Response = string.Empty; } catch (Exception) { }
+                try { Response = string.Empty; ClearContextResult(); } catch (Exception) { }
             }
         }
         try { SetStatus("Cancelling"); } catch (Exception) { }
