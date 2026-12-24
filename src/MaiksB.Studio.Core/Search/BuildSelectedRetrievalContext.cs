@@ -30,7 +30,11 @@ public sealed record RetrievalContextItem(RetrievalProvenance Provenance, string
 /// <summary>All-or-nothing result. Items are nonempty only when every selection was reopened and fit the limits.</summary>
 /// <param name="Status">The safe all-or-nothing outcome.</param>
 /// <param name="Items">The immutable bounded input, or an empty list for rejection and cancellation.</param>
-public sealed record RetrievalContextResult(RetrievalContextStatus Status, IReadOnlyList<RetrievalContextItem> Items);
+public sealed record RetrievalContextResult(RetrievalContextStatus Status, IReadOnlyList<RetrievalContextItem> Items)
+{
+    // Authority is retained only inside Core for the late transfer readback, not in model-visible provenance.
+    internal IReadOnlyList<SourceGrant> ConfirmedGrants { get; init; } = Array.Empty<SourceGrant>();
+}
 
 /// <summary>
 /// Builds a small transient retrieval input from explicit selections. Every item is reopened through
@@ -115,49 +119,43 @@ public sealed class BuildSelectedRetrievalContext
                 identity.RelativePath, identity.Revision), opened.Document.Content));
         }
 
-        if (cancellationToken.IsCancellationRequested) return Empty(RetrievalContextStatus.Cancelled);
-        if (!string.Equals(session.WorkspaceId, workspaceId, StringComparison.Ordinal))
-            return Empty(RetrievalContextStatus.Rejected);
+        var grantSnapshot = Array.AsReadOnly(confirmedGrants.Values.ToArray());
+        var validation = await RevalidateGrantsAsync(session, workspaceId, grantSnapshot, cancellationToken)
+            .ConfigureAwait(false);
+        return validation == RetrievalContextStatus.Ready
+            ? new RetrievalContextResult(RetrievalContextStatus.Ready, Array.AsReadOnly(items.ToArray()))
+                { ConfirmedGrants = grantSnapshot }
+            : Empty(validation);
+    }
 
-        // One final aggregate read rejects if an earlier selected source was revoked while another was opening.
-        IReadOnlyList<SourceGrant> currentGrants;
-        try
-        {
-            currentGrants = await session.ReadSourceGrantsAsync(workspaceId, cancellationToken).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            return Empty(RetrievalContextStatus.Cancelled);
-        }
-        catch
-        {
-            return Empty(RetrievalContextStatus.Rejected);
-        }
-
-        if (cancellationToken.IsCancellationRequested || currentGrants is null ||
-            !string.Equals(session.WorkspaceId, workspaceId, StringComparison.Ordinal))
-            return Empty(cancellationToken.IsCancellationRequested
-                ? RetrievalContextStatus.Cancelled
-                : RetrievalContextStatus.Rejected);
+    // Reuse the same all-or-nothing authority check after a potentially delayed host decision.
+    internal static async Task<RetrievalContextStatus> RevalidateGrantsAsync(IWorkspaceSourceGrantReader session,
+        string workspaceId, IReadOnlyList<SourceGrant> confirmedGrants, CancellationToken cancellationToken)
+    {
+        if (cancellationToken.IsCancellationRequested) return RetrievalContextStatus.Cancelled;
+        if (confirmedGrants.Count == 0 || !string.Equals(session.WorkspaceId, workspaceId, StringComparison.Ordinal))
+            return RetrievalContextStatus.Rejected;
 
         try
         {
-            foreach (var expectedGrant in confirmedGrants.Values)
+            var currentGrants = await session.ReadSourceGrantsAsync(workspaceId, cancellationToken).ConfigureAwait(false);
+            if (cancellationToken.IsCancellationRequested) return RetrievalContextStatus.Cancelled;
+            if (currentGrants is null || !string.Equals(session.WorkspaceId, workspaceId, StringComparison.Ordinal))
+                return RetrievalContextStatus.Rejected;
+            foreach (var expectedGrant in confirmedGrants)
             {
                 var matchingGrants = currentGrants.Where(grant => grant is not null &&
                     string.Equals(grant.SourceId, expectedGrant.SourceId, StringComparison.Ordinal)).Take(2).ToArray();
                 if (matchingGrants.Length != 1 || !SameGrant(expectedGrant, matchingGrants[0]))
-                    return Empty(RetrievalContextStatus.Rejected);
+                    return RetrievalContextStatus.Rejected;
             }
         }
-        catch
-        {
-            return Empty(RetrievalContextStatus.Rejected);
-        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        { return RetrievalContextStatus.Cancelled; }
+        catch { return RetrievalContextStatus.Rejected; }
 
         return cancellationToken.IsCancellationRequested
-            ? Empty(RetrievalContextStatus.Cancelled)
-            : new RetrievalContextResult(RetrievalContextStatus.Ready, Array.AsReadOnly(items.ToArray()));
+            ? RetrievalContextStatus.Cancelled : RetrievalContextStatus.Ready;
     }
 
     private static RetrievalContextResult Empty(RetrievalContextStatus status) =>

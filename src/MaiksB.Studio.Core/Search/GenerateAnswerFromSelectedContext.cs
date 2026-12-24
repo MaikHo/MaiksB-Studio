@@ -20,7 +20,7 @@ public enum SelectedAnswerStatus
     ModelFailed,
     /// <summary>The model returned an invalid answer envelope.</summary>
     InvalidModelResponse,
-    /// <summary>The host denied the transfer or the active workspace changed during its decision.</summary>
+    /// <summary>The host denied the transfer or workspace/source authority failed the late readback.</summary>
     TransferNotApproved,
     /// <summary>The host could not complete its transfer decision.</summary>
     TransferApprovalFailed
@@ -64,7 +64,7 @@ public sealed record SelectedAnswerResult(SelectedAnswerStatus Status, string? A
 
 /// <summary>
 /// Revalidates explicit hits, serializes the bounded untrusted source data into one prompt, and maps only
-/// run-offered reference keys from a complete model response. This is an unregistered Core slice, not a host path.
+/// run-offered reference keys from a complete model response. The host supplies an explicit transfer decision.
 /// </summary>
 public sealed class GenerateAnswerFromSelectedContext
 {
@@ -135,6 +135,16 @@ public sealed class GenerateAnswerFromSelectedContext
         }
         if (cancellationToken.IsCancellationRequested) return Empty(SelectedAnswerStatus.Cancelled);
         if (transferDecision != SelectedContextTransferApprovalDecision.Allow || !workspaceStillCurrent)
+            return Empty(SelectedAnswerStatus.TransferNotApproved);
+
+        // The decision may have waited for a user. An earlier grant readback is not proof
+        // that the same source authority still exists after the decision. Recheck only grants;
+        // never reopen or substitute different source content into an approved prompt.
+        var lateValidation = await BuildSelectedRetrievalContext.RevalidateGrantsAsync(session, workspaceId,
+            context.ConfirmedGrants, cancellationToken).ConfigureAwait(false);
+        if (lateValidation == RetrievalContextStatus.Cancelled || cancellationToken.IsCancellationRequested)
+            return Empty(SelectedAnswerStatus.Cancelled);
+        if (lateValidation != RetrievalContextStatus.Ready)
             return Empty(SelectedAnswerStatus.TransferNotApproved);
 
         var generated = new StringBuilder();

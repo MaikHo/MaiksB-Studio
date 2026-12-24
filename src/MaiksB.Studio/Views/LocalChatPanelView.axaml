@@ -22,14 +22,41 @@
     <ComboBox x:Name="ChatModelSelector" IsEnabled="{Binding !IsStorageOperationPending}" IsVisible="{Binding !UsesManualModelEntry}" ItemsSource="{Binding Models}" SelectedItem="{Binding SelectedModel, Mode=TwoWay}" AutomationProperties.Name="{Binding Labels.Model}"><ComboBox.ItemTemplate><DataTemplate x:DataType="models:TextModel"><TextBlock Text="{Binding DisplayName}" /></DataTemplate></ComboBox.ItemTemplate></ComboBox>
     <TextBox x:Name="ChatPromptInput" IsEnabled="{Binding !IsStorageOperationPending}" IsUndoEnabled="False" AcceptsReturn="True" MinHeight="80" TextWrapping="Wrap" Watermark="{Binding Labels.Prompt}" Text="{Binding Prompt, Mode=TwoWay}" AutomationProperties.Name="{Binding Labels.Prompt}" />
     <WrapPanel ItemSpacing="6"><Button x:Name="ChatSendButton" Command="{Binding SendCommand}" Content="{Binding Labels.Send}" /><Button x:Name="ChatCancelButton" Command="{Binding CancelCommand}" Content="{Binding Labels.Cancel}" /></WrapPanel>
+    <StackPanel IsVisible="{Binding HasContextHost}" Spacing="6">
+      <TextBlock Text="{Binding ContextNotice}" TextWrapping="Wrap" />
+      <Button x:Name="ChatSelectContext" Command="{Binding SelectContextCommand}" Content="{Binding SelectContextLabel}" />
+      <TextBox x:Name="ChatSelectedContext" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" IsVisible="{Binding HasSelectedContext}" Text="{Binding SelectedContextDisplay, Mode=OneWay}" />
+      <Button x:Name="ChatSendContext" Content="{Binding SendContextLabel}" Command="{Binding SendWithContextCommand}" />
+    </StackPanel>
     <TextBlock x:Name="ChatStatus" Text="{Binding StatusText}" TextWrapping="Wrap" />
     <TextBox x:Name="ChatResponse" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" Text="{Binding Response}" AutomationProperties.Name="{Binding Labels.Title}" />
+    <StackPanel IsVisible="{Binding HasContextReferences}">
+      <TextBlock Text="{Binding ContextReferencesLabel}" TextWrapping="Wrap" />
+      <Button x:Name="ChatOpenContextReference" IsVisible="{Binding HasMappedContextReference}" Command="{Binding OpenContextReferenceCommand}" Content="{Binding OpenContextReferenceLabel}" />
+      <TextBox x:Name="ChatContextReferences" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" Text="{Binding ContextReferences, Mode=OneWay}" />
+    </StackPanel>
     <StackPanel IsVisible="{Binding HasConversationWorkspace}" Spacing="6">
       <Button x:Name="ChatSave" Content="{Binding SaveLabel}" Command="{Binding SaveConversationCommand}" />
       <TextBox x:Name="ChatConversationId" IsEnabled="{Binding !IsStorageOperationPending}" IsUndoEnabled="False" Text="{Binding ConversationId, Mode=TwoWay}" Watermark="{Binding IdLabel}" AutomationProperties.Name="{Binding IdLabel}" />
       <Button x:Name="ChatOpen" Content="{Binding OpenLabel}" Command="{Binding OpenConversationCommand}" />
       <TextBlock x:Name="ChatStorageStatus" Text="{Binding StorageStatus}" TextWrapping="Wrap" />
-      <TextBox x:Name="ChatSnapshot" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" Text="{Binding Transcript, Mode=OneWay}" IsVisible="{Binding HasTranscript}" />
+      <TextBox x:Name="ChatSnapshot" IsUndoEnabled="False" MaxHeight="220" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" Text="{Binding Transcript, Mode=OneWay}" IsVisible="{Binding HasTranscript}" />
+      <WrapPanel ItemSpacing="6" IsVisible="{Binding CanUseSnapshot}">
+        <Button x:Name="ChatExport" Content="{Binding SnapshotCopy.Export}" Command="{Binding ExportConversationCommand}" />
+        <Button x:Name="ChatDelete" Content="{Binding SnapshotCopy.Delete}" Command="{Binding RequestDeleteCommand}" />
+      </WrapPanel>
+      <StackPanel Spacing="6" IsVisible="{Binding IsConfirmingDelete}">
+        <TextBlock Text="{Binding SnapshotCopy.DeleteQuestion}" TextWrapping="Wrap" />
+        <WrapPanel ItemSpacing="6">
+          <Button x:Name="ChatKeep" Content="{Binding SnapshotCopy.Keep}" Command="{Binding CancelDeleteCommand}" />
+          <Button x:Name="ChatConfirmDelete" Content="{Binding SnapshotCopy.ConfirmDelete}" Command="{Binding ConfirmDeleteCommand}" />
+        </WrapPanel>
+      </StackPanel>
+      <StackPanel IsVisible="{Binding HasExport}" Spacing="4">
+        <TextBlock Text="{Binding SnapshotCopy.JsonLabel}" TextWrapping="Wrap" />
+        <TextBox x:Name="ChatJson" IsReadOnly="True" IsUndoEnabled="False" MaxHeight="180" TextWrapping="Wrap"
+                 AutomationProperties.Name="{Binding SnapshotCopy.JsonLabel}" Text="{Binding ExportJson, Mode=OneWay}" />
+      </StackPanel>
     </StackPanel>
   </StackPanel>
   </ScrollViewer>

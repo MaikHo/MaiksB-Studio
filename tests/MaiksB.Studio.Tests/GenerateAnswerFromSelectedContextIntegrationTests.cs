@@ -65,6 +65,23 @@ public sealed class GenerateAnswerFromSelectedContextIntegrationTests
     }
 
     [Fact, Trait("Suite", "Integration")]
+    public async Task GrantRevokedDuringExplicitApprovalNeverSendsSourceTextToModel()
+    {
+        using var fixture = await CreateIndexedWorkspaceAsync();
+        var selected = Assert.Single(fixture.Hits, hit => hit.RelativePath == "selected.md");
+        var provider = new RecordingProvider();
+        var approval = new RevokeAtTransferDecision(fixture.Store, fixture.Grant.SourceId);
+        var result = await CreateGenerator(provider, approval).ExecuteAsync(fixture.Store, fixture.Store.Id,
+            [selected], [fixture.Grant], provider.ProviderId, "synthetic-model", "What supports the claim?");
+        Assert.Equal(SelectedAnswerStatus.TransferNotApproved, result.Status);
+        Assert.Null(result.AnswerText);
+        Assert.Empty(result.References);
+        Assert.Equal(1, approval.Calls);
+        Assert.Equal(0, provider.Calls);
+        Assert.Null(provider.LastPrompt);
+    }
+
+    [Fact, Trait("Suite", "Integration")]
     public async Task FileRevisionChangedAfterSqliteSearchNeverSendsSourceTextToModel()
     {
         using var fixture = await CreateIndexedWorkspaceAsync();
@@ -184,6 +201,20 @@ public sealed class GenerateAnswerFromSelectedContextIntegrationTests
             cancellationToken.ThrowIfCancellationRequested();
             Calls++;
             return ValueTask.FromResult(SelectedContextTransferApprovalDecision.Allow);
+        }
+    }
+
+    private sealed class RevokeAtTransferDecision(WorkspaceStore store, string sourceId)
+        : ISelectedContextTransferApproval
+    {
+        public int Calls { get; private set; }
+
+        public async ValueTask<SelectedContextTransferApprovalDecision> DecideAsync(
+            SelectedContextTransferApprovalContext context, CancellationToken cancellationToken)
+        {
+            Calls++;
+            await store.DisableSourceAsync(sourceId, cancellationToken);
+            return SelectedContextTransferApprovalDecision.Allow;
         }
     }
 

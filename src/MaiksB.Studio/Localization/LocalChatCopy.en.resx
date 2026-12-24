@@ -44,4 +44,26 @@
   <data name="User" xml:space="preserve"><value>You</value></data>
   <data name="Assistant" xml:space="preserve"><value>Assistant</value></data>
   <data name="ModelId" xml:space="preserve"><value>Model ID</value></data>
+  <data name="Export" xml:space="preserve"><value>Show JSON</value></data>
+  <data name="JsonLabel" xml:space="preserve"><value>JSON export for manual copying</value></data>
+  <data name="Delete" xml:space="preserve"><value>Delete conversation…</value></data>
+  <data name="DeleteQuestion" xml:space="preserve"><value>Delete this displayed conversation from the current workspace? Existing backups are kept.</value></data>
+  <data name="ConfirmDelete" xml:space="preserve"><value>Delete now</value></data>
+  <data name="Keep" xml:space="preserve"><value>Keep conversation</value></data>
+  <data name="Exporting" xml:space="preserve"><value>Validating JSON…</value></data>
+  <data name="Deleting" xml:space="preserve"><value>Deleting conversation…</value></data>
+  <data name="Deleted" xml:space="preserve"><value>Conversation deleted from the current workspace.</value></data>
+  <data name="Exported" xml:space="preserve"><value>JSON is ready. Nothing was copied.</value></data>
+  <data name="Changed" xml:space="preserve"><value>Conversation changed. Open it again.</value></data>
+  <data name="ExportError" xml:space="preserve"><value>Could not display JSON. Open the conversation again.</value></data>
+  <data name="DeleteError" xml:space="preserve"><value>Deletion could not be confirmed. Open the conversation again.</value></data>
+  <data name="SelectContext" xml:space="preserve"><value>Use selected search result</value></data>
+  <data name="SendContext" xml:space="preserve"><value>Send question with this source</value></data>
+  <data name="ContextNotice" xml:space="preserve"><value>Only this displayed document revision is sent to the selected loopback model after revalidation. LAN context transfer is unavailable. Answers and references remain unverified and are not saved.</value></data>
+  <data name="ContextReferences" xml:space="preserve"><value>Mapped references; content not verified</value></data>
+  <data name="MissingContextEvidence" xml:space="preserve"><value>At least one reference is missing or unmapped.</value></data>
+  <data name="ContextRejected" xml:space="preserve"><value>Source unavailable or transfer not allowed. Select again.</value></data>
+  <data name="ContextCompleted" xml:space="preserve"><value>Answer complete; content not verified.</value></data>
+  <data name="ContextInvalidResponse" xml:space="preserve"><value>The model did not return a valid structured answer.</value></data>
+  <data name="OpenContextReference" xml:space="preserve"><value>Open mapped source (close chat)</value></data>
 </root>
