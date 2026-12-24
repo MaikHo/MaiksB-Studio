@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using System.Text.Json;
 using MaiksB.Studio.Core.Bookmarks;
 using MaiksB.Studio.Core.Conversations;
 using MaiksB.Studio.Core.LearningPaths;
@@ -236,6 +237,71 @@ public sealed class WorkspaceSnapshotRestorerTests
                 update.ExecuteNonQuery();
             }
             malformedInputs.Add(inconsistentLearningPath);
+
+            var overLimitLearningPath = Path.Combine(root, "over-limit-learning.sqlite");
+            File.Copy(snapshotPath, overLimitLearningPath);
+            using (var overLimit = new SqliteConnection(new SqliteConnectionStringBuilder
+                   { DataSource = overLimitLearningPath, Mode = SqliteOpenMode.ReadWrite, Pooling = false }.ToString()))
+            {
+                overLimit.Open();
+                string lessonId;
+                using (var select = overLimit.CreateCommand())
+                {
+                    select.CommandText = "SELECT json_extract(value,'$.LessonId') FROM workspace_values WHERE key LIKE 'learning.exercise.v1:%' LIMIT 1;";
+                    lessonId = Assert.IsType<string>(select.ExecuteScalar());
+                }
+                using (var delete = overLimit.CreateCommand())
+                {
+                    delete.CommandText = "DELETE FROM workspace_values WHERE substr(key,1,length('learning.exercise.v1:'))='learning.exercise.v1:';";
+                    delete.ExecuteNonQuery();
+                }
+                for (var index = 0; index <= WorkspaceLearningExercise.MaximumPerLesson; index++)
+                {
+                    var id = Guid.NewGuid().ToString("N");
+                    var json = JsonSerializer.Serialize(new
+                    {
+                        Id = id,
+                        LessonId = lessonId,
+                        Prompt = index == WorkspaceLearningExercise.MaximumPerLesson ? null : "valid synthetic prompt",
+                        SolutionHint = (string?)null,
+                        CreatedAtUtcTicks = DateTimeOffset.UtcNow.UtcTicks + index
+                    });
+                    using var insert = overLimit.CreateCommand();
+                    insert.CommandText = "INSERT INTO workspace_values(key,value) VALUES($key,$value);";
+                    insert.Parameters.AddWithValue("$key", "learning.exercise.v1:" + id);
+                    insert.Parameters.AddWithValue("$value", json);
+                    insert.ExecuteNonQuery();
+                }
+            }
+            malformedInputs.Add(overLimitLearningPath);
+
+            var duplicateIdentityPath = Path.Combine(root, "duplicate-learning-identity.sqlite");
+            File.Copy(snapshotPath, duplicateIdentityPath);
+            using (var duplicate = new SqliteConnection(new SqliteConnectionStringBuilder
+                   { DataSource = duplicateIdentityPath, Mode = SqliteOpenMode.ReadWrite, Pooling = false }.ToString()))
+            {
+                duplicate.Open();
+                using var select = duplicate.CreateCommand();
+                select.CommandText = "SELECT key,json_extract(value,'$.Id'),json_extract(value,'$.LessonId') FROM workspace_values WHERE key LIKE 'learning.exercise.v1:%' LIMIT 1;";
+                using var reader = select.ExecuteReader();
+                Assert.True(reader.Read());
+                var key = reader.GetString(0);
+                var id = reader.GetString(1);
+                var lessonId = reader.GetString(2);
+                reader.Close();
+                var json = "{\"Id\":" + JsonSerializer.Serialize(id) +
+                           ",\"LessonId\":" + JsonSerializer.Serialize(Guid.NewGuid().ToString("N")) +
+                           ",\"LessonId\":" + JsonSerializer.Serialize(lessonId) +
+                           ",\"Prompt\":\"synthetic duplicate identity\",\"SolutionHint\":null,\"CreatedAtUtcTicks\":" +
+                           DateTimeOffset.UtcNow.UtcTicks.ToString(System.Globalization.CultureInfo.InvariantCulture) + "}";
+                using var update = duplicate.CreateCommand();
+                update.CommandText = "UPDATE workspace_values SET value=$value WHERE key=$key;";
+                update.Parameters.AddWithValue("$value", json);
+                update.Parameters.AddWithValue("$key", key);
+                update.ExecuteNonQuery();
+            }
+            malformedInputs.Add(duplicateIdentityPath);
+
             var malformedBytes = malformedInputs.ToDictionary(path => path, File.ReadAllBytes);
             foreach (var malformed in malformedInputs)
             {
@@ -264,14 +330,36 @@ public sealed class WorkspaceSnapshotRestorerTests
             Assert.Equal(WorkspaceRestoreStatus.TargetExists, collision.Status);
             Assert.Equal("preserve existing target", await File.ReadAllTextAsync(sentinel));
 
+            // Deterministically create a previously absent, empty destination after validation but before publication.
+            // A no-replace directory primitive must leave that exact empty directory in place.
+            var emptyRaceTarget = Path.Combine(root, "empty-race-target");
+            var beforeRaceBytes = await File.ReadAllBytesAsync(snapshotPath);
+            var emptyRace = await new RestoreWorkspaceSnapshot().ExecuteAsync(
+                new WorkspaceSnapshotRestorer((_, destination) => Directory.CreateDirectory(destination)),
+                snapshotPath, emptyRaceTarget);
+            Assert.Equal(WorkspaceRestoreStatus.TargetExists, emptyRace.Status);
+            Assert.Empty(Directory.EnumerateFileSystemEntries(emptyRaceTarget));
+            Assert.Equal(beforeRaceBytes, await File.ReadAllBytesAsync(snapshotPath));
+            Assert.Empty(Directory.EnumerateDirectories(root, ".empty-race-target.restore-*.tmp"));
+
             var raceTarget = Path.Combine(root, "concurrent-target");
-            var races = await Task.WhenAll(
-                new RestoreWorkspaceSnapshot().ExecuteAsync(new WorkspaceSnapshotRestorer(), snapshotPath, raceTarget),
-                new RestoreWorkspaceSnapshot().ExecuteAsync(new WorkspaceSnapshotRestorer(), snapshotPath, raceTarget));
+            using var publicationBarrier = new Barrier(2);
+            var races = await Task.WhenAll(Enumerable.Range(0, 2).Select(_ =>
+                new RestoreWorkspaceSnapshot().ExecuteAsync(
+                    new WorkspaceSnapshotRestorer((_, _) => publicationBarrier.SignalAndWait()), snapshotPath, raceTarget)));
             Assert.Single(races, outcome => outcome.Status == WorkspaceRestoreStatus.Restored);
             Assert.Single(races, outcome => outcome.Status == WorkspaceRestoreStatus.TargetExists);
             Assert.True(File.Exists(Path.Combine(raceTarget, ".maiksb-workspace-id")));
             Assert.Empty(Directory.EnumerateDirectories(root, ".concurrent-target.restore-*.tmp"));
+
+            using var cancelledAtPublish = new CancellationTokenSource();
+            var cancelledPublishTarget = Path.Combine(root, "cancelled-at-publish");
+            var cancelledPublish = await new RestoreWorkspaceSnapshot().ExecuteAsync(
+                new WorkspaceSnapshotRestorer((_, _) => cancelledAtPublish.Cancel()), snapshotPath,
+                cancelledPublishTarget, cancelledAtPublish.Token);
+            Assert.Equal(WorkspaceRestoreStatus.Cancelled, cancelledPublish.Status);
+            Assert.False(Directory.Exists(cancelledPublishTarget));
+            Assert.Empty(Directory.EnumerateDirectories(root, ".cancelled-at-publish.restore-*.tmp"));
 
             using var cancelled = new CancellationTokenSource();
             cancelled.Cancel();
@@ -286,7 +374,12 @@ public sealed class WorkspaceSnapshotRestorerTests
 
     private static string NewRoot()
     {
-        var path = Path.Combine(Path.GetTempPath(), "maiksb-safe-restore-" + Guid.NewGuid().ToString("N"));
+        // The macOS temp path is exposed under /var, whose /var -> /private/var system link is
+        // correctly rejected by the production explicit-root policy. Use its canonical spelling.
+        var tempRoot = OperatingSystem.IsMacOS() && Directory.Exists("/private/tmp")
+            ? "/private/tmp"
+            : Path.GetTempPath();
+        var path = Path.Combine(tempRoot, "maiksb-safe-restore-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(path);
         return path;
     }

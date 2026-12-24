@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using MaiksB.Studio.Core.Conversations;
@@ -14,6 +15,9 @@ public sealed class WorkspaceSnapshotRestorer : IWorkspaceSnapshotRestorer
 {
     private const string MarkerName = ".maiksb-workspace-id";
     private const string ConversationPrefix = "chat.conversation.v1:";
+    private readonly Action<string, string>? _beforePublish;
+
+    internal WorkspaceSnapshotRestorer(Action<string, string>? beforePublish = null) => _beforePublish = beforePublish;
 
     /// <inheritdoc />
     public async Task<WorkspaceRestoreResult> RestoreAsync(string snapshotPath, string targetRoot,
@@ -38,10 +42,13 @@ public sealed class WorkspaceSnapshotRestorer : IWorkspaceSnapshotRestorer
             cancellationToken.ThrowIfCancellationRequested();
 
             var newId = WorkspaceId.Create();
-            stagingRoot = Path.Combine(parent, $".{Path.GetFileName(target)}.restore-{Guid.NewGuid():N}.tmp");
-            CreatePrivateDirectory(stagingRoot);
+            var candidateStagingRoot = Path.Combine(parent, $".{Path.GetFileName(target)}.restore-{Guid.NewGuid():N}.tmp");
+            if (!TryCreatePrivateDirectory(candidateStagingRoot))
+                return new WorkspaceRestoreResult(WorkspaceRestoreStatus.Failed);
+            stagingRoot = candidateStagingRoot;
             var databaseDirectory = Path.Combine(stagingRoot, newId.Value);
-            CreatePrivateDirectory(databaseDirectory);
+            if (!TryCreatePrivateDirectory(databaseDirectory))
+                throw new IOException("Could not exclusively reserve the workspace database directory.");
             var workspaceFile = Path.Combine(databaseDirectory, "workspace.sqlite");
             File.Copy(input, workspaceFile, overwrite: false);
             if (!OperatingSystem.IsWindows())
@@ -70,11 +77,10 @@ public sealed class WorkspaceSnapshotRestorer : IWorkspaceSnapshotRestorer
             await ValidateRestoredSessionAsync(session, newId, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
 
-            try { Directory.Move(stagingRoot, target); }
-            catch (IOException) when (File.Exists(target) || Directory.Exists(target))
-            {
+            _beforePublish?.Invoke(stagingRoot, target);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!NoReplaceDirectoryPublisher.TryPublish(stagingRoot, target))
                 return new WorkspaceRestoreResult(WorkspaceRestoreStatus.TargetExists);
-            }
             stagingRoot = null;
             return new WorkspaceRestoreResult(WorkspaceRestoreStatus.Restored, newId);
         }
@@ -287,16 +293,70 @@ public sealed class WorkspaceSnapshotRestorer : IWorkspaceSnapshotRestorer
         CancellationToken cancellationToken)
     {
         using var connection = Open(workspaceFile, SqliteOpenMode.ReadOnly);
-        ValidateOwnedValues(connection, "learning.lesson.v1:", "PathId", pathIds, cancellationToken);
-        var lessonIds = ReadOwnedIds(connection, "learning.lesson.v1:", "PathId", pathIds, cancellationToken);
-        ValidateOwnedValues(connection, "learning.exercise.v1:", "LessonId", lessonIds, cancellationToken);
-        ValidateOwnedValues(connection, "learning.flashcard.v1:", "LessonId", lessonIds, cancellationToken);
+        var lessonIds = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (key, json) in ReadLearningValues(connection, "learning.lesson.v1:", cancellationToken))
+        {
+            using var document = JsonDocument.Parse(json);
+            var root = document.RootElement;
+            EnsureUniqueLearningProperties(root, nameof(WorkspaceLearningLesson.Id), nameof(WorkspaceLearningLesson.PathId),
+                nameof(WorkspaceLearningLesson.Title), nameof(WorkspaceLearningLesson.Text),
+                nameof(WorkspaceLearningLesson.IsCompleted), "CreatedAtUtcTicks");
+            var id = RequiredString(root, nameof(WorkspaceLearningLesson.Id));
+            var pathId = RequiredString(root, nameof(WorkspaceLearningLesson.PathId));
+            var title = RequiredString(root, nameof(WorkspaceLearningLesson.Title));
+            var text = OptionalString(root, nameof(WorkspaceLearningLesson.Text));
+            var completed = OptionalBoolean(root, nameof(WorkspaceLearningLesson.IsCompleted));
+            var ticks = RequiredInt64(root, "CreatedAtUtcTicks");
+            if (!string.Equals(key, "learning.lesson.v1:" + id, StringComparison.Ordinal) ||
+                !pathIds.Contains(pathId) || !lessonIds.Add(id) ||
+                !WorkspaceLearningLesson.TryCreateStored(id, pathId, title, text, ticks, out _, completed))
+                throw new WorkspaceDatabaseException("Inkonsistente Lernreferenz.");
+        }
+
+        var exerciseCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var (key, json) in ReadLearningValues(connection, "learning.exercise.v1:", cancellationToken))
+        {
+            using var document = JsonDocument.Parse(json);
+            var root = document.RootElement;
+            EnsureUniqueLearningProperties(root, nameof(WorkspaceLearningExercise.Id), nameof(WorkspaceLearningExercise.LessonId),
+                nameof(WorkspaceLearningExercise.Prompt), nameof(WorkspaceLearningExercise.SolutionHint),
+                "CreatedAtUtcTicks");
+            var id = RequiredString(root, nameof(WorkspaceLearningExercise.Id));
+            var lessonId = RequiredString(root, nameof(WorkspaceLearningExercise.LessonId));
+            var prompt = RequiredString(root, nameof(WorkspaceLearningExercise.Prompt));
+            var hint = OptionalString(root, nameof(WorkspaceLearningExercise.SolutionHint));
+            var ticks = RequiredInt64(root, "CreatedAtUtcTicks");
+            if (!string.Equals(key, "learning.exercise.v1:" + id, StringComparison.Ordinal) ||
+                !lessonIds.Contains(lessonId) ||
+                !WorkspaceLearningExercise.TryCreateStored(id, lessonId, prompt, hint, ticks, out _))
+                throw new WorkspaceDatabaseException("Inkonsistente Lernreferenz.");
+            IncrementLearningCount(exerciseCounts, lessonId, WorkspaceLearningExercise.MaximumPerLesson);
+        }
+
+        var flashcardCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var (key, json) in ReadLearningValues(connection, "learning.flashcard.v1:", cancellationToken))
+        {
+            using var document = JsonDocument.Parse(json);
+            var root = document.RootElement;
+            EnsureUniqueLearningProperties(root, nameof(WorkspaceLearningFlashcard.Id), nameof(WorkspaceLearningFlashcard.LessonId),
+                nameof(WorkspaceLearningFlashcard.Front), nameof(WorkspaceLearningFlashcard.Back),
+                "CreatedAtUtcTicks");
+            var id = RequiredString(root, nameof(WorkspaceLearningFlashcard.Id));
+            var lessonId = RequiredString(root, nameof(WorkspaceLearningFlashcard.LessonId));
+            var front = RequiredString(root, nameof(WorkspaceLearningFlashcard.Front));
+            var back = RequiredString(root, nameof(WorkspaceLearningFlashcard.Back));
+            var ticks = RequiredInt64(root, "CreatedAtUtcTicks");
+            if (!string.Equals(key, "learning.flashcard.v1:" + id, StringComparison.Ordinal) ||
+                !lessonIds.Contains(lessonId) ||
+                !WorkspaceLearningFlashcard.TryCreateStored(id, lessonId, front, back, ticks, out _))
+                throw new WorkspaceDatabaseException("Inkonsistente Lernreferenz.");
+            IncrementLearningCount(flashcardCounts, lessonId, WorkspaceLearningFlashcard.MaximumPerLesson);
+        }
     }
 
-    private static HashSet<string> ReadOwnedIds(SqliteConnection connection, string prefix, string ownerProperty,
-        IReadOnlySet<string> owners, CancellationToken cancellationToken)
+    private static IEnumerable<(string Key, string Json)> ReadLearningValues(SqliteConnection connection,
+        string prefix, CancellationToken cancellationToken)
     {
-        var ids = new HashSet<string>(StringComparer.Ordinal);
         using var command = connection.CreateCommand();
         command.CommandText = "SELECT key,value FROM workspace_values WHERE substr(key,1,$length)=$prefix;";
         command.Parameters.AddWithValue("$length", prefix.Length);
@@ -305,21 +365,60 @@ public sealed class WorkspaceSnapshotRestorer : IWorkspaceSnapshotRestorer
         while (reader.Read())
         {
             cancellationToken.ThrowIfCancellationRequested();
-            using var document = JsonDocument.Parse(reader.GetString(1));
-            var root = document.RootElement;
-            var id = root.GetProperty("Id").GetString();
-            var owner = root.GetProperty(ownerProperty).GetString();
-            if (string.IsNullOrEmpty(id) || string.IsNullOrEmpty(owner) ||
-                !string.Equals(reader.GetString(0), prefix + id, StringComparison.Ordinal) || !owners.Contains(owner))
-                throw new WorkspaceDatabaseException("Inkonsistente Lernreferenz.");
-            ids.Add(id);
+            yield return (reader.GetString(0), reader.GetString(1));
         }
-        return ids;
     }
 
-    private static void ValidateOwnedValues(SqliteConnection connection, string prefix, string ownerProperty,
-        IReadOnlySet<string> owners, CancellationToken cancellationToken) =>
-        _ = ReadOwnedIds(connection, prefix, ownerProperty, owners, cancellationToken);
+    private static void EnsureUniqueLearningProperties(JsonElement root, params string[] knownProperties)
+    {
+        if (root.ValueKind != JsonValueKind.Object)
+            throw new WorkspaceDatabaseException("Ungültiger Lernwert.");
+        var known = knownProperties.ToHashSet(StringComparer.Ordinal);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var property in root.EnumerateObject())
+            if (known.Contains(property.Name) && !seen.Add(property.Name))
+                throw new WorkspaceDatabaseException("Mehrdeutige Lernfelder.");
+    }
+
+    private static string RequiredString(JsonElement root, string propertyName)
+    {
+        if (!root.TryGetProperty(propertyName, out var property) || property.ValueKind != JsonValueKind.String ||
+            property.GetString() is not { } value)
+            throw new WorkspaceDatabaseException("Ungültiger Lernwert.");
+        return value;
+    }
+
+    private static string? OptionalString(JsonElement root, string propertyName)
+    {
+        if (!root.TryGetProperty(propertyName, out var property) || property.ValueKind == JsonValueKind.Null) return null;
+        if (property.ValueKind != JsonValueKind.String)
+            throw new WorkspaceDatabaseException("Ungültiger Lernwert.");
+        return property.GetString();
+    }
+
+    private static bool OptionalBoolean(JsonElement root, string propertyName)
+    {
+        if (!root.TryGetProperty(propertyName, out var property)) return false;
+        if (property.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+            throw new WorkspaceDatabaseException("Ungültiger Lernwert.");
+        return property.GetBoolean();
+    }
+
+    private static long RequiredInt64(JsonElement root, string propertyName)
+    {
+        if (!root.TryGetProperty(propertyName, out var property) || property.ValueKind != JsonValueKind.Number ||
+            !property.TryGetInt64(out var value))
+            throw new WorkspaceDatabaseException("Ungültiger Lernwert.");
+        return value;
+    }
+
+    private static void IncrementLearningCount(IDictionary<string, int> counts, string lessonId, int maximum)
+    {
+        counts.TryGetValue(lessonId, out var current);
+        var count = current + 1;
+        if (count > maximum) throw new WorkspaceDatabaseException("Zu viele Lernwerte pro Lektion.");
+        counts[lessonId] = count;
+    }
 
     private static void EnsureIntegrity(string path)
     {
@@ -340,11 +439,34 @@ public sealed class WorkspaceSnapshotRestorer : IWorkspaceSnapshotRestorer
         string.Equals(parsed.ToString("N"), grant.SourceId, StringComparison.Ordinal) &&
         !string.IsNullOrWhiteSpace(grant.Root) && Path.IsPathFullyQualified(grant.Root);
 
-    private static void CreatePrivateDirectory(string path)
+    private static bool TryCreatePrivateDirectory(string path)
     {
-        if (OperatingSystem.IsWindows()) Directory.CreateDirectory(path);
-        else Directory.CreateDirectory(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        if (OperatingSystem.IsWindows())
+        {
+            if (CreateDirectoryWindows(path, IntPtr.Zero)) return true;
+            var error = Marshal.GetLastPInvokeError();
+            if (error is 80 or 183) return false;
+            throw new IOException("Could not exclusively reserve the staging directory.", new System.ComponentModel.Win32Exception(error));
+        }
+        if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+        {
+            if (MakeDirectoryUnix(path, 0x1C0) == 0) return true; // 0700, subject only to a stricter umask.
+            var error = Marshal.GetLastPInvokeError();
+            if (error == 17) return false;
+            throw new IOException("Could not exclusively reserve the staging directory.", new System.ComponentModel.Win32Exception(error));
+        }
+        throw new PlatformNotSupportedException("Exclusive private staging directories are not supported on this platform.");
     }
+
+    // Deliberately use runtime marshalling to avoid enabling unsafe code for generated interop.
+#pragma warning disable SYSLIB1054
+    [System.Runtime.InteropServices.DllImport("libc", EntryPoint = "mkdir", SetLastError = true)]
+    private static extern int MakeDirectoryUnix([System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPUTF8Str)] string path, uint mode);
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", EntryPoint = "CreateDirectoryW", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static extern bool CreateDirectoryWindows(string path, IntPtr securityAttributes);
+#pragma warning restore SYSLIB1054
 
     private static SqliteConnection Open(string path, SqliteOpenMode mode)
     {
