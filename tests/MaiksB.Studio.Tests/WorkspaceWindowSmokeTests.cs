@@ -5,6 +5,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Documents;
+using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Templates;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
@@ -19,6 +20,8 @@ using MaiksB.Studio.ViewModels;
 using MaiksB.Studio.Core.Workspaces;
 using MaiksB.Studio.Core.Sources;
 using MaiksB.Studio.Core.Bookmarks;
+using MaiksB.Studio.Core.LearningPaths;
+using MaiksB.Studio.Core.Notes;
 using MaiksB.Studio.Sources;
 using MaiksB.Studio.Views;
 using Microsoft.Extensions.DependencyInjection;
@@ -133,6 +136,429 @@ public sealed class WorkspaceWindowSmokeTests
         Assert.True(Dispatcher.UIThread.CheckAccess());
     }
 
+    /// <summary>Guided setup delegates to existing commands and keeps completed steps after later cancellation.</summary>
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task GuidedSetupUsesExistingWorkspaceAndSourceCommandsWithoutUndoingCompletedSteps()
+    {
+        SetupHeadless();
+        using var revokedWorkspace = new TemporaryDirectory();
+        using var revokedSource = new TemporaryDirectory();
+        using var activeWorkspace = new TemporaryDirectory();
+        using var newSource = new TemporaryDirectory();
+        var longWorkspacePath = Path.Combine(revokedWorkspace.Path,
+            $"workspace-{new string('w', 36)}", $"area-{new string('a', 36)}", $"project-{new string('p', 36)}");
+        Directory.CreateDirectory(longWorkspacePath);
+        await File.WriteAllTextAsync(Path.Combine(revokedSource.Path, "revoked.md"), "old disabled grant");
+        await File.WriteAllTextAsync(Path.Combine(newSource.Path, "allowed.md"), "new explicit grant");
+
+        var modules = WorkspaceViewModelFixture.Create();
+        var workspace = modules.Workspace;
+        var sources = modules.SourceManager;
+        await workspace.OpenWorkspaceAsync(longWorkspacePath);
+        await sources.ImportFolderAsync(revokedSource.Path);
+        sources.SelectedSource = Assert.Single(sources.Sources);
+        await sources.RevokeSelectedSourceAsync();
+        var revokedOwner = Assert.IsAssignableFrom<IWorkspaceSession>(workspace.Presentation.CaptureOwner().Session);
+        var revokedReader = Assert.IsAssignableFrom<IWorkspaceSourceGrantReader>(revokedOwner);
+        var oldGrant = Assert.Single(await revokedReader.ReadSourceGrantsAsync(revokedOwner.Id, CancellationToken.None));
+        Assert.False(oldGrant.IsEnabled);
+        await workspace.OpenWorkspaceAsync(activeWorkspace.Path);
+
+        var picker = new CancellableFirstFolderPicker(null, longWorkspacePath, null, longWorkspacePath, newSource.Path);
+        var window = new MainWindow(workspace, modules.Search, modules.Document, sources, picker) { Width = 560, Height = 400 };
+        try
+        {
+            window.Show();
+            LayoutWindow(window);
+            var shell = Assert.IsType<DesktopShellViewModel>(window.DataContext);
+            var setup = shell.Setup;
+            var activeBefore = Assert.IsAssignableFrom<IWorkspaceSession>(workspace.Presentation.CaptureOwner().Session);
+            var setupEntry = window.FindControl<Button>("SetupEntryButton")!;
+            AssertControlWithinClient(setupEntry, window);
+            Assert.Equal(workspace.Copy.SetupEntry, AutomationProperties.GetName(setupEntry));
+            PressEnterOnButton(window, setupEntry);
+            LayoutWindow(window);
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+            var setupOverlay = window.FindControl<Border>("SetupOverlay")!;
+            var setupDialog = window.FindControl<Border>("SetupDialog")!;
+            Assert.True(setupOverlay.IsVisible);
+            AssertControlWithinClient(setupOverlay, window);
+            Assert.Equal(workspace.Copy.SetupTitle, window.FindControl<TextBlock>("SetupTitle")!.Text);
+            AssertControlWithinDialog(window.FindControl<TextBlock>("SetupTitle")!, setupDialog);
+            AssertControlWithinDialog(window.FindControl<Button>("SetupLanguageButton")!, setupDialog);
+            Assert.Equal(workspace.Copy.SetupWorkspaceStep, window.FindControl<TextBlock>("SetupWorkspaceHeading")!.Text);
+            AssertVisibleKeyboardFocus(window.FindControl<Button>("SetupChooseWorkspaceButton")!);
+            Assert.Same(activeBefore, workspace.Presentation.CaptureOwner().Session);
+            Assert.Empty(sources.Sources);
+            var setupChooseWorkspace = window.FindControl<Button>("SetupChooseWorkspaceButton")!;
+            Assert.True(setupChooseWorkspace.IsFocused);
+            var setupClose = window.FindControl<Button>("SetupCloseButton")!;
+            var setupLanguage = window.FindControl<Button>("SetupLanguageButton")!;
+            var mainOpenWorkspace = window.FindControl<WorkspaceView>("WorkspaceSelectionView")!
+                .FindControl<Button>("OpenWorkspaceButton")!;
+            window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "\t");
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+            Assert.Same(setupClose, AssertSetupFocusInside(window, setupOverlay));
+            window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "\t");
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+            Assert.Same(setupLanguage, AssertSetupFocusInside(window, setupOverlay));
+            Assert.False(mainOpenWorkspace.IsEffectivelyEnabled);
+            window.KeyPress(Key.Tab, RawInputModifiers.Shift, PhysicalKey.Tab, "\t");
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+            Assert.Same(setupClose, AssertSetupFocusInside(window, setupOverlay));
+            window.KeyPress(Key.Tab, RawInputModifiers.Shift, PhysicalKey.Tab, "\t");
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+            Assert.Same(setupChooseWorkspace, AssertSetupFocusInside(window, setupOverlay));
+
+            var pendingWorkspaceSelection = ExecuteBoundCommand(window.FindControl<Button>("SetupChooseWorkspaceButton")!.Command!);
+            await picker.FirstPickerEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            var cancelActiveOperation = window.FindControl<Button>("SetupCancelOperationButton")!;
+            Assert.True(cancelActiveOperation.IsVisible);
+            await ExecuteBoundCommand(cancelActiveOperation.Command!);
+            await pendingWorkspaceSelection.WaitAsync(TimeSpan.FromSeconds(3));
+            LayoutWindow(window);
+            Assert.False(workspace.Operations.IsBusy);
+            Assert.True(setup.IsWorkspaceStep);
+            Assert.Same(activeBefore, workspace.Presentation.CaptureOwner().Session);
+
+            PressEnterOnButton(window, window.FindControl<Button>("SetupCloseButton")!);
+            LayoutWindow(window);
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+            Assert.False(window.FindControl<Border>("SetupOverlay")!.IsVisible);
+            AssertVisibleKeyboardFocus(setupEntry);
+            Assert.Same(activeBefore, workspace.Presentation.CaptureOwner().Session);
+            Assert.Equal(Path.GetFullPath(activeWorkspace.Path), workspace.WorkspacePath);
+
+            AssertVisibleKeyboardFocus(setupEntry);
+            PressEnterOnFocusedButton(window, setupEntry);
+            var chooseWorkspace = window.FindControl<Button>("SetupChooseWorkspaceButton")!;
+            PressEnterOnButton(window, chooseWorkspace);
+            LayoutWindow(window);
+            Assert.Equal(2, picker.CallCount);
+            Assert.True(setup.IsOpen);
+            Assert.True(setup.IsWorkspaceStep);
+            Assert.Same(activeBefore, workspace.Presentation.CaptureOwner().Session);
+            Assert.Equal(Path.GetFullPath(activeWorkspace.Path), workspace.WorkspacePath);
+
+            await WaitForCanExecute(setup.OpenWorkspaceCommand, expected: true);
+            PressEnterOnButton(window, chooseWorkspace);
+            await setup.WhenAnyValue(setupViewModel => setupViewModel.IsSourceStep)
+                .FirstAsync(isSourceStep => isSourceStep)
+                .ToTask().WaitAsync(TimeSpan.FromSeconds(3));
+            LayoutWindow(window);
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+            Assert.Equal(3, picker.CallCount);
+            Assert.True(setup.IsSourceStep);
+            var sourceStepImportButton = window.FindControl<Button>("SetupImportSourceButton")!;
+            AssertVisibleKeyboardFocus(sourceStepImportButton);
+            Assert.Equal(Path.GetFullPath(longWorkspacePath), workspace.WorkspacePath);
+            Assert.Empty(sources.Sources);
+            var reopened = Assert.IsAssignableFrom<IWorkspaceSession>(workspace.Presentation.CaptureOwner().Session);
+            var reopenedReader = Assert.IsAssignableFrom<IWorkspaceSourceGrantReader>(reopened);
+            var persistedRevokedGrant = Assert.Single(await reopenedReader.ReadSourceGrantsAsync(reopened.Id, CancellationToken.None));
+            Assert.Equal(oldGrant.SourceId, persistedRevokedGrant.SourceId);
+            Assert.False(persistedRevokedGrant.IsEnabled);
+
+            var trustNotice = window.FindControl<TextBlock>("SetupSourceTrustNotice")!;
+            var explanation = window.FindControl<TextBlock>("SetupSourcesExplanation")!;
+            var workspacePathText = window.FindControl<TextBlock>("SetupWorkspacePath")!;
+            var importButton = window.FindControl<Button>("SetupImportSourceButton")!;
+            var setupScrollViewer = window.FindControl<ScrollViewer>("SetupDialogScrollViewer")!;
+            var setupScrollableContent = window.FindControl<StackPanel>("SetupDialogScrollableContent")!;
+            setupScrollViewer.ApplyTemplate();
+            LayoutWindow(window);
+            Assert.Equal(560, window.ClientSize.Width);
+            Assert.Equal(400, window.ClientSize.Height);
+            Assert.Equal(ScrollBarVisibility.Auto, setupScrollViewer.VerticalScrollBarVisibility);
+            Assert.Equal(ScrollBarVisibility.Disabled, setupScrollViewer.HorizontalScrollBarVisibility);
+            Assert.True(setupScrollViewer.Bounds.Height > 0);
+            Assert.True(setupScrollViewer.Bounds.Width > 0);
+            Assert.True(workspacePathText.Bounds.Height > 24,
+                $"Expected the long workspace path to wrap; pathBounds={workspacePathText.Bounds}, viewport={setupScrollViewer.Bounds}.");
+            Assert.True(workspacePathText.Bounds.Width <= setupScrollViewer.Bounds.Width);
+            AssertControlWithinDialog(window.FindControl<TextBlock>("SetupTitle")!, setupDialog);
+            AssertControlWithinDialog(window.FindControl<Button>("SetupLanguageButton")!, setupDialog);
+            AssertControlWithinDialog(window.FindControl<Button>("SetupCloseButton")!, setupDialog);
+            AssertControlWithinDialog(window.FindControl<Button>("SetupFinishButton")!, setupDialog);
+            Assert.DoesNotContain(setupScrollViewer, window.FindControl<TextBlock>("SetupTitle")!.GetVisualAncestors());
+            Assert.DoesNotContain(setupScrollViewer, window.FindControl<Button>("SetupCloseButton")!.GetVisualAncestors());
+            Assert.True(trustNotice.IsVisible);
+            AssertControlWithinClient(trustNotice, window);
+            Assert.Equal(workspace.Copy.SourceTrustNotice, trustNotice.Text);
+            Assert.True(explanation.IsVisible);
+            AssertControlWithinClient(explanation, window);
+            Assert.Contains("nicht zurückgenommen", explanation.Text, StringComparison.Ordinal);
+            Assert.Equal(Path.GetFullPath(longWorkspacePath), workspacePathText.Text);
+            Assert.True(workspacePathText.Text!.Length > 100);
+            Assert.True(importButton.IsFocused);
+            AssertVisibleKeyboardFocus(importButton);
+            Assert.Equal(sources.ImportLabel, AutomationProperties.GetName(importButton));
+            AssertControlWithinClient(importButton, window);
+            AssertControlWithinClient(window.FindControl<Button>("SetupLanguageButton")!, window);
+            var finish = window.FindControl<Button>("SetupFinishButton")!;
+            Assert.True(finish.IsVisible);
+            AssertControlWithinDialog(trustNotice, setupDialog);
+            AssertControlWithinDialog(explanation, setupDialog);
+            AssertControlWithinDialog(workspacePathText, setupDialog);
+            AssertControlWithinDialog(importButton, setupDialog);
+            AssertControlWithinViewport(importButton, setupScrollViewer);
+
+            await ExecuteBoundCommand(window.FindControl<Button>("SetupLanguageButton")!.Command!);
+            LayoutWindow(window);
+            Assert.Equal(UiLanguage.English, workspace.Language);
+            Assert.Equal(workspace.Copy.SetupTitle, window.FindControl<TextBlock>("SetupTitle")!.Text);
+            Assert.Equal(workspace.Copy.SetupSourcesStep, window.FindControl<TextBlock>("SetupSourcesHeading")!.Text);
+            Assert.Equal(workspace.Copy.SetupEntry, AutomationProperties.GetName(setupEntry));
+            Assert.Equal("Only folders you control. Untrusted concurrent writes are not detected or prevented.", trustNotice.Text);
+            Assert.Contains("are not undone", explanation.Text, StringComparison.Ordinal);
+            AssertControlWithinDialog(window.FindControl<TextBlock>("SetupTitle")!, setupDialog);
+            AssertControlWithinDialog(window.FindControl<Button>("SetupLanguageButton")!, setupDialog);
+            AssertControlWithinDialog(window.FindControl<Button>("SetupCloseButton")!, setupDialog);
+            AssertControlWithinDialog(finish, setupDialog);
+            await ExecuteBoundCommand(window.FindControl<Button>("SetupLanguageButton")!.Command!);
+            LayoutWindow(window);
+            Assert.Equal(UiLanguage.Deutsch, workspace.Language);
+            Assert.Equal(workspace.Copy.SourceTrustNotice, trustNotice.Text);
+
+            window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "\t");
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+            Assert.Same(window.FindControl<Button>("SetupCloseButton"), AssertSetupFocusInside(window, setupOverlay));
+            window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "\t");
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+            Assert.Same(finish, AssertSetupFocusInside(window, setupOverlay));
+            window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "\t");
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+            Assert.Same(setupLanguage, AssertSetupFocusInside(window, setupOverlay));
+            window.KeyPress(Key.Tab, RawInputModifiers.Shift, PhysicalKey.Tab, "\t");
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+            Assert.Same(finish, AssertSetupFocusInside(window, setupOverlay));
+            window.KeyPress(Key.Tab, RawInputModifiers.Shift, PhysicalKey.Tab, "\t");
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+            Assert.Same(window.FindControl<Button>("SetupCloseButton"), AssertSetupFocusInside(window, setupOverlay));
+            window.KeyPress(Key.Tab, RawInputModifiers.Shift, PhysicalKey.Tab, "\t");
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+            Assert.Same(importButton, AssertSetupFocusInside(window, setupOverlay));
+
+            await ExecuteBoundCommand(importButton.Command!);
+            await WaitForCanExecute(importButton.Command!, expected: true);
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+            Assert.Equal(4, picker.CallCount);
+            AssertVisibleKeyboardFocus(importButton);
+            window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "\t");
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+            Assert.Same(window.FindControl<Button>("SetupCloseButton"), AssertSetupFocusInside(window, setupOverlay));
+            window.KeyPress(Key.Tab, RawInputModifiers.Shift, PhysicalKey.Tab, "\t");
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+            Assert.Same(importButton, AssertSetupFocusInside(window, setupOverlay));
+            AssertVisibleKeyboardFocus(importButton);
+            Assert.True(setup.IsOpen);
+            Assert.True(setup.IsSourceStep);
+            Assert.Empty(sources.Sources);
+            Assert.Equal(reopened.Id, Assert.IsAssignableFrom<IWorkspaceSession>(workspace.Presentation.CaptureOwner().Session).Id);
+
+            PressEnterOnButton(window, window.FindControl<Button>("SetupCloseButton")!);
+            LayoutWindow(window);
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+            Assert.False(window.FindControl<Border>("SetupOverlay")!.IsVisible);
+            AssertVisibleKeyboardFocus(setupEntry);
+            Assert.Equal(reopened.Id, Assert.IsAssignableFrom<IWorkspaceSession>(workspace.Presentation.CaptureOwner().Session).Id);
+            Assert.Empty(sources.Sources);
+
+            AssertVisibleKeyboardFocus(setupEntry);
+            PressEnterOnFocusedButton(window, setupEntry);
+            var sourceStepWorkspaceButton = window.FindControl<Button>("SetupChooseWorkspaceButton")!;
+            AssertVisibleKeyboardFocus(sourceStepWorkspaceButton);
+            PressEnterOnFocusedButton(window, sourceStepWorkspaceButton);
+            await setup.WhenAnyValue(setupViewModel => setupViewModel.IsSourceStep)
+                .FirstAsync(isSourceStep => isSourceStep)
+                .ToTask().WaitAsync(TimeSpan.FromSeconds(3));
+            LayoutWindow(window);
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+            Assert.Equal(5, picker.CallCount);
+            Assert.True(setup.IsSourceStep);
+            Assert.Equal(reopened.Id, Assert.IsAssignableFrom<IWorkspaceSession>(workspace.Presentation.CaptureOwner().Session).Id);
+
+            await ExecuteBoundCommand(importButton.Command!);
+            await WaitForCanExecute(importButton.Command!, expected: true);
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+            Assert.Equal(6, picker.CallCount);
+            var addedGrant = Assert.Single(sources.Sources);
+            Assert.Equal(Path.GetFullPath(newSource.Path), addedGrant.Root);
+            PressEnterOnButton(window, finish);
+            LayoutWindow(window);
+            Assert.False(window.FindControl<Border>("SetupOverlay")!.IsVisible);
+            AssertVisibleKeyboardFocus(setupEntry);
+            Assert.Equal(reopened.Id, Assert.IsAssignableFrom<IWorkspaceSession>(workspace.Presentation.CaptureOwner().Session).Id);
+            Assert.Equal(addedGrant.SourceId, Assert.Single(sources.Sources).SourceId);
+        }
+        finally
+        {
+            if (window.IsVisible) window.Close();
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            DeactivateWindowOperations(workspace);
+            await sources.DisposeWatchersAsync();
+        }
+    }
+
+    /// <summary>A dismissed first-step picker leaves the visible focus on its opening action.</summary>
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task GuidedSetupKeepsWorkspacePickerButtonFocusedAfterDismissal()
+    {
+        SetupHeadless();
+        using var activeWorkspace = new TemporaryDirectory();
+        var modules = WorkspaceViewModelFixture.Create();
+        var workspace = modules.Workspace;
+        await workspace.OpenWorkspaceAsync(activeWorkspace.Path);
+        var picker = new HeldDismissibleFolderPicker();
+        var window = new MainWindow(workspace, modules.Search, modules.Document, modules.SourceManager, picker)
+        {
+            Width = 560,
+            Height = 400
+        };
+
+        try
+        {
+            window.Show();
+            LayoutWindow(window);
+            var activeBefore = Assert.IsAssignableFrom<IWorkspaceSession>(workspace.Presentation.CaptureOwner().Session);
+            var owner = Assert.IsAssignableFrom<IWorkspaceSession>(workspace.Presentation.CaptureOwner().Session);
+            var grantReader = Assert.IsAssignableFrom<IWorkspaceSourceGrantReader>(owner);
+            Assert.Empty(await grantReader.ReadSourceGrantsAsync(owner.Id, CancellationToken.None));
+
+            var setupEntry = window.FindControl<Button>("SetupEntryButton")!;
+            PressEnterOnButton(window, setupEntry);
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+            var setup = Assert.IsType<DesktopShellViewModel>(window.DataContext).Setup;
+            var chooseWorkspace = window.FindControl<Button>("SetupChooseWorkspaceButton")!;
+            Assert.True(setup.IsOpen);
+            Assert.True(setup.IsWorkspaceStep);
+            AssertVisibleKeyboardFocus(chooseWorkspace);
+
+            PressEnterOnFocusedButton(window, chooseWorkspace);
+            await picker.FirstPickerEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.Equal(1, picker.CallCount);
+
+            picker.DismissFirst();
+            await WaitForCanExecute(setup.OpenWorkspaceCommand, expected: true);
+            LayoutWindow(window);
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Background);
+
+            Assert.True(setup.IsOpen);
+            Assert.True(setup.IsWorkspaceStep);
+            Assert.Same(activeBefore, workspace.Presentation.CaptureOwner().Session);
+            Assert.Same(chooseWorkspace, window.FocusManager?.GetFocusedElement());
+            AssertVisibleKeyboardFocus(chooseWorkspace);
+            Assert.Empty(await grantReader.ReadSourceGrantsAsync(owner.Id, CancellationToken.None));
+
+            PressEnterOnFocusedButton(window, chooseWorkspace);
+            await picker.SecondPickerEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.Equal(2, picker.CallCount);
+            Assert.True(setup.IsOpen);
+            Assert.True(setup.IsWorkspaceStep);
+            Assert.Same(activeBefore, workspace.Presentation.CaptureOwner().Session);
+            Assert.Empty(await grantReader.ReadSourceGrantsAsync(owner.Id, CancellationToken.None));
+
+            picker.DismissSecond();
+            await WaitForCanExecute(setup.OpenWorkspaceCommand, expected: true);
+            LayoutWindow(window);
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Background);
+        }
+        finally
+        {
+            window.Close();
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            DeactivateWindowOperations(workspace);
+            await modules.SourceManager.DisposeWatchersAsync();
+        }
+    }
+
+    /// <summary>Setup keeps its header and actions fixed while oversized content scrolls to a reachable action.</summary>
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public void GuidedSetupKeepsHeaderAndFooterVisibleWhenContentOverflows()
+    {
+        SetupHeadless();
+        var modules = WorkspaceViewModelFixture.Create();
+        var workspace = modules.Workspace;
+        var window = new MainWindow(workspace, modules.Search, modules.Document, modules.SourceManager)
+        {
+            Width = 560,
+            Height = 400
+        };
+        // The headless window stub does not apply the app's Fluent ScrollViewer template.
+        // Use Avalonia's real content presenter here so the overflow assertions exercise scrolling.
+        window.FindControl<ScrollViewer>("SetupDialogScrollViewer")!.Template =
+            new FuncControlTemplate<ScrollViewer>((scrollViewer, _) => new ScrollContentPresenter
+            {
+                Name = "PART_ContentPresenter",
+                Content = scrollViewer.Content,
+                CanVerticallyScroll = true,
+                CanHorizontallyScroll = false
+            });
+        try
+        {
+            var setupScrollViewer = window.FindControl<ScrollViewer>("SetupDialogScrollViewer")!;
+            var setupScrollableContent = window.FindControl<StackPanel>("SetupDialogScrollableContent")!;
+            var chooseWorkspace = window.FindControl<Button>("SetupChooseWorkspaceButton")!;
+            var spacerIndex = setupScrollableContent.Children.IndexOf(chooseWorkspace);
+            Assert.True(spacerIndex >= 0);
+            setupScrollableContent.Children.Insert(spacerIndex, new Border { Height = 500 });
+
+            window.Show();
+            LayoutWindow(window);
+            PressEnterOnButton(window, window.FindControl<Button>("SetupEntryButton")!);
+            LayoutWindow(window);
+
+            var setupDialog = window.FindControl<Border>("SetupDialog")!;
+            var setupTitle = window.FindControl<TextBlock>("SetupTitle")!;
+            var setupClose = window.FindControl<Button>("SetupCloseButton")!;
+            var setupFinish = window.FindControl<Button>("SetupFinishButton")!;
+            setupScrollViewer.ApplyTemplate();
+            LayoutWindow(window);
+            Assert.True(window.FindControl<Border>("SetupOverlay")!.IsVisible);
+            Assert.True(setupScrollViewer.IsVisible,
+                $"dialog={setupDialog.Bounds}, scroll={setupScrollViewer.Bounds}, content={setupScrollableContent.Bounds}.");
+            Assert.Equal(560, window.ClientSize.Width);
+            Assert.Equal(400, window.ClientSize.Height);
+            Assert.True(setupScrollViewer.Extent.Height > setupScrollViewer.Viewport.Height,
+                $"Synthetic setup content should overflow; scroll={setupScrollViewer.Bounds}, viewport={setupScrollViewer.Viewport}, extent={setupScrollViewer.Extent}.");
+            var titlePosition = setupTitle.TranslatePoint(new Point(0, 0), setupDialog);
+            var closePosition = setupClose.TranslatePoint(new Point(0, 0), setupDialog);
+            var finishPosition = setupFinish.TranslatePoint(new Point(0, 0), setupDialog);
+            Assert.True(titlePosition.HasValue);
+            Assert.True(closePosition.HasValue);
+            Assert.True(finishPosition.HasValue);
+
+            setupScrollViewer.ScrollToEnd();
+            LayoutWindow(window);
+            Assert.True(setupScrollViewer.Offset.Y > 0,
+                $"Expected positive vertical scroll movement; offset={setupScrollViewer.Offset}, viewport={setupScrollViewer.Viewport}, extent={setupScrollViewer.Extent}.");
+            Assert.Equal(titlePosition.Value, setupTitle.TranslatePoint(new Point(0, 0), setupDialog));
+            Assert.Equal(closePosition.Value, setupClose.TranslatePoint(new Point(0, 0), setupDialog));
+            Assert.Equal(finishPosition.Value, setupFinish.TranslatePoint(new Point(0, 0), setupDialog));
+            AssertControlWithinDialog(setupTitle, setupDialog);
+            AssertControlWithinDialog(setupClose, setupDialog);
+            AssertControlWithinDialog(setupFinish, setupDialog);
+            AssertControlWithinClient(setupTitle, window);
+            AssertControlWithinClient(setupClose, window);
+            AssertControlWithinClient(setupFinish, window);
+            BringIntoViewport(chooseWorkspace, window, setupScrollViewer);
+            AssertControlWithinViewport(chooseWorkspace, setupScrollViewer);
+            Assert.True(setupScrollViewer.Offset.Y > 0);
+        }
+        finally
+        {
+            if (window.IsVisible) window.Close();
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            DeactivateWindowOperations(workspace);
+            modules.SourceManager.DisposeWatchersAsync().GetAwaiter().GetResult();
+        }
+    }
+
     /// <summary>The source trust reminder is visible before the picker and follows the live language switch.</summary>
     [AvaloniaFact]
     [Trait("Suite", "Headless")]
@@ -231,6 +657,174 @@ public sealed class WorkspaceWindowSmokeTests
             if (window.IsVisible) window.Close();
             Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
             DeactivateWindowOperations(modules.Workspace);
+        }
+    }
+
+    /// <summary>The visible workspace action uses the native-picker boundary and publishes only to the selected target.</summary>
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task WorkspaceBackupButtonHandlesPickerCancellationSuccessAndExistingTarget()
+    {
+        SetupHeadless();
+        using var workspaceRoot = new TemporaryDirectory();
+        using var outputRoot = new TemporaryDirectory();
+        using var sourceRoot = new TemporaryDirectory();
+        var destination = Path.Combine(outputRoot.Path, "selected-backup.sqlite");
+        var modules = WorkspaceViewModelFixture.Create();
+        var window = new MainWindow(modules.Workspace, modules.Search, modules.Document, modules.SourceManager);
+        var view = window.FindControl<WorkspaceView>("WorkspaceSelectionView")!;
+        var nextSelection = (string?)null;
+        view.SnapshotPickerFactory = _ => new TestWorkspaceSnapshotPicker(() => nextSelection);
+        try
+        {
+            window.Show();
+            LayoutWindow(window);
+            ActivateWindowOperations(modules.Workspace);
+            await modules.Workspace.OpenWorkspaceAsync(workspaceRoot.Path);
+            var session = Assert.IsAssignableFrom<IWorkspaceSession>(modules.Workspace.Presentation.CaptureOwner().Session);
+            Assert.True(WorkspaceId.TryParse(session.Id, out var workspaceId));
+            var learningPath = Assert.IsType<WorkspaceLearningPath>((await new LearningPathOperations()
+                .CreateAsync(workspaceId, (IWorkspaceLearningPathStore)session, "Synthetic backup path")).Path);
+            var note = Assert.IsType<WorkspaceNote>((await new NoteOperations()
+                .CreateAsync(workspaceId, session.Notes, "Synthetic note for backup dialog")).Note);
+            var sourceFileText = "Synthetic source file must not enter the backup.";
+            var sourceFile = Path.Combine(sourceRoot.Path, "source.md");
+            await File.WriteAllTextAsync(sourceFile, sourceFileText);
+            var sourceId = Guid.NewGuid().ToString("N");
+            await session.GrantSourceAsync(workspaceId.Value, sourceId, sourceRoot.Path, CancellationToken.None);
+            await session.DisableSourceAsync(sourceId, CancellationToken.None);
+
+            var backupButton = view.FindControl<Button>("SaveWorkspaceSnapshotButton")!;
+            var status = view.FindControl<TextBlock>("WorkspaceSnapshotStatus")!;
+            var backupRestoreToggle = view.FindControl<Button>("WorkspaceBackupRestoreToggle")!;
+            PressEnterOnButton(window, backupRestoreToggle);
+            Assert.True(backupButton.IsVisible);
+            Assert.True(backupButton.Command!.CanExecute(Unit.Default));
+
+            await ExecuteBoundCommand(backupButton.Command);
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(File.Exists(destination));
+            Assert.Equal("Backup abgebrochen.", status.Text);
+
+            nextSelection = destination;
+            await ExecuteBoundCommand(backupButton.Command);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(File.Exists(destination));
+            Assert.Equal("Backup wurde gespeichert.", status.Text);
+            using (var snapshot = SqliteTestConnectionFactory.Open(destination, SqliteOpenMode.ReadOnly))
+            {
+                Assert.Equal(9L, Convert.ToInt64(ExecuteSnapshotScalar(snapshot, "PRAGMA user_version;")));
+                Assert.Equal(learningPath.Id, ExecuteSnapshotScalar(snapshot, "SELECT path_id FROM learning_paths;"));
+                Assert.Equal(learningPath.Name, ExecuteSnapshotScalar(snapshot, "SELECT name FROM learning_paths;"));
+                Assert.Equal(note.Id, ExecuteSnapshotScalar(snapshot, "SELECT note_id FROM notes;"));
+                Assert.Equal(note.Content, ExecuteSnapshotScalar(snapshot, "SELECT content FROM notes;"));
+                Assert.Equal(0L, Convert.ToInt64(ExecuteSnapshotScalar(snapshot,
+                    $"SELECT enabled FROM source_grants WHERE source_id='{sourceId}';")));
+                Assert.Equal(0L, Convert.ToInt64(ExecuteSnapshotScalar(snapshot,
+                    "SELECT count(*) FROM sqlite_schema WHERE name='index_entries';")));
+                Assert.Equal(0L, Convert.ToInt64(ExecuteSnapshotScalar(snapshot,
+                    "SELECT count(*) FROM sqlite_schema WHERE name LIKE 'search_fts%';")));
+            }
+            Assert.DoesNotContain(sourceFileText,
+                System.Text.Encoding.UTF8.GetString(await File.ReadAllBytesAsync(destination)), StringComparison.Ordinal);
+            Assert.Equal(new[] { destination }, Directory.GetFiles(outputRoot.Path));
+
+            var existingBytes = await File.ReadAllBytesAsync(destination);
+            await ExecuteBoundCommand(backupButton.Command);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(existingBytes, await File.ReadAllBytesAsync(destination));
+            Assert.Equal("Die Zieldatei existiert bereits und blieb unverändert.", status.Text);
+
+            nextSelection = Path.Combine(outputRoot.Path, "missing-parent", "failed-backup.sqlite");
+            await ExecuteBoundCommand(backupButton.Command);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("Das Backup konnte nicht gespeichert werden.", status.Text);
+
+            modules.Workspace.Language = UiLanguage.English;
+            Assert.Equal("Save backup", backupButton.Content is TextBlock label ? label.Text : null);
+            Assert.Equal("The backup could not be saved.", status.Text);
+        }
+        finally
+        {
+            if (window.IsVisible) window.Close();
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            DeactivateWindowOperations(modules.Workspace);
+            await modules.SourceManager.DisposeWatchersAsync();
+        }
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task BackupRestoreFlyoutKeepsMinimumWindowUsableAndKeyboardReachable()
+    {
+        SetupHeadless();
+        using var workspaceRoot = new TemporaryDirectory();
+        var modules = WorkspaceViewModelFixture.Create();
+        var window = new MainWindow(modules.Workspace, modules.Search, modules.Document, modules.SourceManager);
+        var workspaceView = window.FindControl<WorkspaceView>("WorkspaceSelectionView")!;
+        var toggle = workspaceView.FindControl<Button>("WorkspaceBackupRestoreToggle")!;
+        window.Width = 560;
+        window.Height = 400;
+        try
+        {
+            window.Show();
+            LayoutWindow(window);
+            ActivateWindowOperations(modules.Workspace);
+            await modules.Workspace.OpenWorkspaceAsync(workspaceRoot.Path);
+            LayoutWindow(window);
+
+            var sourceScrollViewer = FindSourceControl<ScrollViewer>(window, "SourceManagerScrollViewer");
+            var themeSelector = window.FindControl<ComboBox>("ThemeModeSelector")!;
+            var flyout = Assert.IsType<Flyout>(toggle.Flyout);
+            Assert.Equal("Backup und Wiederherstellung", AutomationProperties.GetName(toggle));
+            AssertControlWithinClient(toggle, window);
+            Assert.True(sourceScrollViewer.Bounds.Height > 0,
+                $"window={window.Bounds}, client={window.ClientSize}, workspace={workspaceView.Bounds}, source={window.FindControl<SourceManagerView>("SourceManagerView")!.Bounds}, scroller={sourceScrollViewer.Bounds}.");
+            AssertControlWithinClient(themeSelector, window);
+
+            PressEnterOnButton(window, toggle);
+            Assert.True(flyout.IsOpen, "Enter on the compact entry must open the backup/restore actions.");
+            LayoutWindow(window);
+
+            var backupButton = workspaceView.FindControl<Button>("SaveWorkspaceSnapshotButton")!;
+            var restoreName = workspaceView.FindControl<TextBox>("RestoreWorkspaceFolderNameInput")!;
+            var restoreButton = workspaceView.FindControl<Button>("RestoreWorkspaceSnapshotButton")!;
+            var panel = Assert.IsType<Border>(flyout.Content);
+            Assert.True(panel.Bounds.Width > 0 && panel.Bounds.Width <= 320,
+                $"flyout panel width={panel.Bounds.Width}.");
+            Assert.True(panel.Bounds.Height > 0 && panel.Bounds.Height <= 260,
+                $"flyout panel height={panel.Bounds.Height}.");
+            Assert.True(sourceScrollViewer.Bounds.Height > 0,
+                $"Opening the actions must not collapse the source pane: {sourceScrollViewer.Bounds}.");
+            AssertControlWithinClient(themeSelector, window);
+            Assert.True(backupButton.IsVisible && backupButton.Command!.CanExecute(Unit.Default));
+            Assert.True(restoreName.IsVisible);
+            Assert.Equal("Name des neuen Workspace-Ordners", AutomationProperties.GetName(restoreName));
+
+            window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "\t");
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+            Assert.True(backupButton.IsFocused || restoreName.IsFocused,
+                "Keyboard focus must move from the flyout entry into an available backup/restore action.");
+
+            modules.Workspace.RestoreWorkspaceFolderName = "synthetic-restored-workspace";
+            LayoutWindow(window);
+            Assert.True(restoreButton.IsEnabled && restoreButton.Command!.CanExecute(Unit.Default));
+            Assert.True(restoreName.Focus(NavigationMethod.Tab, KeyModifiers.None));
+            Assert.True(restoreName.IsFocused);
+            Assert.Equal("Name des neuen Workspace-Ordners", AutomationProperties.GetName(restoreName));
+
+            modules.Workspace.Language = UiLanguage.English;
+            LayoutWindow(window);
+            Assert.Equal("Backup and restore", AutomationProperties.GetName(toggle));
+            Assert.Equal("Name for the new workspace folder", AutomationProperties.GetName(restoreName));
+            Assert.Equal("Restore backup", AutomationProperties.GetName(restoreButton));
+        }
+        finally
+        {
+            if (window.IsVisible) window.Close();
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            DeactivateWindowOperations(modules.Workspace);
+            await modules.SourceManager.DisposeWatchersAsync();
         }
     }
 
@@ -359,6 +953,9 @@ public sealed class WorkspaceWindowSmokeTests
             Assert.True(openWorkspaceButton.IsFocused);
             window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "\t");
             Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+            Assert.True(workspaceView.FindControl<Button>("WorkspaceBackupRestoreToggle")!.IsFocused);
+            window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "\t");
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
             Assert.True(recentSelector.IsFocused);
             window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "\t");
             Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
@@ -454,6 +1051,43 @@ public sealed class WorkspaceWindowSmokeTests
             $"{control.Name} bottom={topLeft.Value.Y + control.Bounds.Height}, clientHeight={window.ClientSize.Height}, bounds={control.Bounds}.");
     }
 
+    private static void AssertControlWithinDialog(Control control, Border dialog)
+    {
+        var topLeft = control.TranslatePoint(new Point(0, 0), dialog);
+        Assert.True(topLeft.HasValue);
+        Assert.True(topLeft.Value.X >= 0);
+        Assert.True(topLeft.Value.Y >= 0);
+        Assert.True(topLeft.Value.X + control.Bounds.Width <= dialog.Bounds.Width,
+            $"{control.Name} right={topLeft.Value.X + control.Bounds.Width}, dialogWidth={dialog.Bounds.Width}, bounds={control.Bounds}.");
+        Assert.True(topLeft.Value.Y + control.Bounds.Height <= dialog.Bounds.Height,
+            $"{control.Name} bottom={topLeft.Value.Y + control.Bounds.Height}, dialogHeight={dialog.Bounds.Height}, bounds={control.Bounds}.");
+    }
+
+    private static Control AssertSetupFocusInside(Window window, Border setupOverlay)
+    {
+        var focused = Assert.Single(window.GetVisualDescendants().OfType<Control>(), control => control.IsFocused);
+        Assert.Contains(setupOverlay, focused.GetVisualAncestors());
+        AssertControlWithinClient(focused, window);
+        return focused;
+    }
+
+
+    private static void PressEnterOnFocusedButton(Window window, Button button)
+    {
+        Assert.Same(button, window.FocusManager?.GetFocusedElement());
+        window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "\r");
+        window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "\r");
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+    }
+
+    private static void AssertVisibleKeyboardFocus(Control control)
+    {
+        Assert.True(control.IsFocused);
+        Assert.Contains(":focus", control.Classes);
+        Assert.Contains(":focus-visible", control.Classes);
+    }
+
     private static void AssertControlWithinViewport(Control control, ScrollViewer scrollViewer)
     {
         var topLeft = control.TranslatePoint(new Point(0, 0), scrollViewer);
@@ -463,13 +1097,16 @@ public sealed class WorkspaceWindowSmokeTests
             $"{control.Name} bottom={topLeft.Value.Y + control.Bounds.Height}, viewportHeight={scrollViewer.Bounds.Height}, offset={scrollViewer.Offset.Y}, bounds={control.Bounds}.");
     }
 
-    private static void AssertControlWithinContainer(Control control, Control container)
+    private static void AssertControlWithinContainerBounds(Control control, Control container)
     {
         var topLeft = control.TranslatePoint(new Point(0, 0), container);
         Assert.True(topLeft.HasValue);
+        Assert.True(topLeft.Value.X >= 0);
         Assert.True(topLeft.Value.Y >= 0);
+        Assert.True(topLeft.Value.X + control.Bounds.Width <= container.Bounds.Width,
+            $"{control.Name} right={topLeft.Value.X + control.Bounds.Width}, containerWidth={container.Bounds.Width}, bounds={control.Bounds}.");
         Assert.True(topLeft.Value.Y + control.Bounds.Height <= container.Bounds.Height,
-            $"{control.Name} bottom={topLeft.Value.Y + control.Bounds.Height}, clipHeight={container.Bounds.Height}, bounds={control.Bounds}.");
+            $"{control.Name} bottom={topLeft.Value.Y + control.Bounds.Height}, containerHeight={container.Bounds.Height}, bounds={control.Bounds}.");
     }
 
     private static void BringIntoViewport(Control control, Window window, ScrollViewer scrollViewer)
@@ -482,6 +1119,12 @@ public sealed class WorkspaceWindowSmokeTests
     }
 
     private sealed record SyntheticSourceRow(string Root);
+
+    private sealed class TestWorkspaceSnapshotPicker(Func<string?> selection) : IWorkspaceSnapshotSaveFilePicker
+    {
+        public WorkspaceSnapshotPickerOperation PickFileAsync(string title, CancellationToken cancellationToken) =>
+            new(Task.FromResult(selection()));
+    }
 
     [AvaloniaFact]
     [Trait("Suite", "Headless")]
@@ -766,7 +1409,8 @@ public sealed class WorkspaceWindowSmokeTests
 
         var viewModelConstructors = typeof(WorkspaceViewModel).GetConstructors(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
         var viewModelConstructor = Assert.Single(viewModelConstructors);
-        Assert.Equal(new[] { typeof(OpenWorkspace), typeof(WorkspacePresentationContext),
+        Assert.Equal(new[] { typeof(OpenWorkspace), typeof(CreateWorkspaceSnapshot), typeof(RestoreWorkspaceSnapshot),
+            typeof(IWorkspaceSnapshotRestorer), typeof(WorkspacePresentationContext),
             typeof(WorkspaceOperationLifecycle), typeof(IUiDispatcher), typeof(Action<WorkspaceOpenPresentation>) },
             viewModelConstructor.GetParameters().Select(parameter => parameter.ParameterType));
         var windowConstructor = Assert.Single(typeof(MainWindow).GetConstructors());
@@ -894,6 +1538,146 @@ public sealed class WorkspaceWindowSmokeTests
             window.Close();
             Dispatcher.UIThread.RunJobs(DispatcherPriority.Background);
             await window.ViewModel!.Sources.DisposeWatchersAsync();
+        }
+    }
+
+    /// <summary>The responsive shell header keeps its title and existing actions inside the client at minimum size.</summary>
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task ShellHeaderKeepsEveryProductionActionReachableAtMinimumWindowSize()
+    {
+        SetupHeadless();
+        using var services = DesktopServices.CreateProvider();
+        var window = services.GetRequiredService<MainWindow>();
+        window.Width = 560;
+        window.Height = 400;
+        var shell = window.ViewModel!;
+        var workspace = window.FindControl<WorkspaceView>("WorkspaceSelectionView")!;
+        var openWorkspace = workspace.FindControl<Button>("OpenWorkspaceButton")!;
+        var backupRestore = workspace.FindControl<Button>("WorkspaceBackupRestoreToggle")!;
+        var provider = window.FindControl<Button>("LocalProviderToggle")!;
+        var notes = window.FindControl<Button>("NotesToggle")!;
+        var language = window.FindControl<Button>("LanguageButton")!;
+        var setupEntry = window.FindControl<Button>("SetupEntryButton")!;
+        var search = window.FindControl<SearchView>("SearchInputView")!;
+        var sourceManager = window.FindControl<SourceManagerView>("SourceManagerView")!;
+        var document = window.FindControl<DocumentView>("DocumentView")!;
+        var header = window.FindControl<WrapPanel>("ShellHeader")!;
+        var title = window.FindControl<TextBlock>("AppTitle")!;
+
+        void AssertProductionShellLayout()
+        {
+            Assert.Equal(560, window.ClientSize.Width);
+            Assert.Equal(400, window.ClientSize.Height);
+            Assert.True(shell.HasLocalProviders);
+            Assert.True(shell.HasNotes);
+            Assert.True(header.IsVisible);
+            Assert.True(title.IsVisible);
+            Assert.True(workspace.IsVisible);
+            Assert.True(openWorkspace.IsVisible);
+            Assert.True(backupRestore.IsVisible);
+            Assert.True(backupRestore.IsTabStop);
+            Assert.Equal(shell.Workspace.WorkspaceBackupRestoreLabel, AutomationProperties.GetName(backupRestore));
+            Assert.True(provider.IsVisible);
+            Assert.True(notes.IsVisible);
+            Assert.True(language.IsVisible);
+            Assert.True(search.IsVisible);
+            Assert.True(sourceManager.IsVisible);
+            Assert.True(document.IsVisible);
+            Assert.True(window.FindControl<ComboBox>("ThemeModeSelector")!.IsVisible);
+            Assert.True(setupEntry.IsVisible);
+            Assert.True(provider.IsEnabled);
+            Assert.True(notes.IsEnabled);
+            Assert.True(provider.IsTabStop);
+            Assert.True(notes.IsTabStop);
+            Assert.True(language.IsTabStop);
+            Assert.Equal(shell.Workspace.Copy.AppTitle, title.Text);
+            Assert.Equal(TextWrapping.Wrap, title.TextWrapping);
+            Assert.True(title.Bounds.Width > 0);
+            AssertControlWithinClient(header, window);
+            AssertControlWithinContainerBounds(title, header);
+            AssertControlWithinContainerBounds(workspace, header);
+            AssertControlWithinContainerBounds(openWorkspace, header);
+            AssertControlWithinContainerBounds(provider, header);
+            AssertControlWithinContainerBounds(notes, header);
+            AssertControlWithinContainerBounds(language, header);
+            AssertControlWithinClient(title, window);
+            AssertControlWithinClient(workspace, window);
+            AssertControlWithinClient(openWorkspace, window);
+            AssertControlWithinClient(backupRestore, window);
+            AssertControlWithinClient(provider, window);
+            AssertControlWithinClient(notes, window);
+            AssertControlWithinClient(language, window);
+            AssertControlWithinClient(search, window);
+            AssertControlWithinClient(sourceManager, window);
+            AssertControlWithinClient(document, window);
+            AssertControlWithinClient(window.FindControl<ComboBox>("ThemeModeSelector")!, window);
+            AssertControlWithinClient(setupEntry, window);
+            Assert.Equal(LocalModelProviderPresentationState.NotChecked, shell.LocalProviders!.State);
+            Assert.Null(shell.LocalProviders.SelectedProviderId);
+            Assert.Equal(shell.LocalProviders.Copy.ChooseProvider, AutomationProperties.GetName(provider));
+            Assert.Equal(shell.Notes!.Copy.Heading, AutomationProperties.GetName(notes));
+            Assert.Equal(shell.Workspace.Copy.LanguageButton, ((TextBlock)language.Content!).Text);
+            Assert.Equal(shell.Workspace.Copy.LanguageButton, AutomationProperties.GetName(language));
+        }
+
+        try
+        {
+            window.Show();
+            LayoutWindow(window);
+            AssertProductionShellLayout();
+
+            Assert.True(openWorkspace.Focus(NavigationMethod.Tab, KeyModifiers.None));
+            AssertVisibleKeyboardFocus(openWorkspace);
+            window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "\t");
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+            AssertVisibleKeyboardFocus(backupRestore);
+            window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "\t");
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+            AssertVisibleKeyboardFocus(provider);
+            window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "\t");
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+            AssertVisibleKeyboardFocus(notes);
+            window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "\t");
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+            AssertVisibleKeyboardFocus(language);
+            window.KeyPress(Key.Tab, RawInputModifiers.Shift, PhysicalKey.Tab, "\t");
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+            AssertVisibleKeyboardFocus(notes);
+            window.KeyPress(Key.Tab, RawInputModifiers.Shift, PhysicalKey.Tab, "\t");
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+            AssertVisibleKeyboardFocus(provider);
+            window.KeyPress(Key.Tab, RawInputModifiers.Shift, PhysicalKey.Tab, "\t");
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+            AssertVisibleKeyboardFocus(backupRestore);
+            window.KeyPress(Key.Tab, RawInputModifiers.Shift, PhysicalKey.Tab, "\t");
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+            AssertVisibleKeyboardFocus(openWorkspace);
+
+            await ExecuteBoundCommand(notes.Command!);
+            LayoutWindow(window);
+            Assert.True(shell.IsNotesPanelOpen);
+
+            await ExecuteBoundCommand(language.Command!);
+            LayoutWindow(window);
+            Assert.Equal(UiLanguage.English, shell.Workspace.Language);
+            Assert.Equal("Choose a local provider", AutomationProperties.GetName(provider));
+            Assert.Equal("Notes", AutomationProperties.GetName(notes));
+            Assert.Equal("Deutsch", ((TextBlock)language.Content!).Text);
+            Assert.Equal("Deutsch", AutomationProperties.GetName(language));
+            AssertProductionShellLayout();
+
+            await ExecuteBoundCommand(language.Command!);
+            LayoutWindow(window);
+            Assert.Equal(UiLanguage.Deutsch, shell.Workspace.Language);
+            Assert.Equal("English", ((TextBlock)language.Content!).Text);
+            AssertProductionShellLayout();
+        }
+        finally
+        {
+            window.ApproveClose();
+            if (window.IsVisible) window.Close();
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
         }
     }
 
@@ -3116,6 +3900,63 @@ public sealed class WorkspaceWindowSmokeTests
             new(Task.FromResult<string?>(folders[_next++]));
     }
 
+    private sealed class CancellableFirstFolderPicker(params string?[] folders) : IMarkdownFolderPicker
+    {
+        private int _calls;
+        public int CallCount => _calls;
+        public TaskCompletionSource FirstPickerEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public FolderPickerOperation PickFolderAsync(string title, CancellationToken cancellationToken) =>
+            new(PickFolderCoreAsync(cancellationToken));
+
+        private async Task<string?> PickFolderCoreAsync(CancellationToken cancellationToken)
+        {
+            var call = Interlocked.Increment(ref _calls);
+            if (call == 1)
+            {
+                FirstPickerEntered.TrySetResult();
+                await Task.Delay(Timeout.Infinite, cancellationToken);
+                return null;
+            }
+            return call - 2 < folders.Length ? folders[call - 2] : null;
+        }
+    }
+
+    private sealed class HeldDismissibleFolderPicker : IMarkdownFolderPicker
+    {
+        private readonly TaskCompletionSource<string?> _firstSelection =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource<string?> _secondSelection =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _calls;
+
+        public TaskCompletionSource FirstPickerEntered { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource SecondPickerEntered { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public int CallCount => Volatile.Read(ref _calls);
+
+        public FolderPickerOperation PickFolderAsync(string title, CancellationToken cancellationToken)
+        {
+            var call = Interlocked.Increment(ref _calls);
+            if (call == 1)
+            {
+                FirstPickerEntered.TrySetResult();
+                return new(_firstSelection.Task);
+            }
+
+            if (call == 2)
+            {
+                SecondPickerEntered.TrySetResult();
+                return new(_secondSelection.Task);
+            }
+
+            return new(Task.FromResult<string?>(null));
+        }
+
+        public void DismissFirst() => _firstSelection.TrySetResult(null);
+        public void DismissSecond() => _secondSelection.TrySetResult(null);
+    }
+
     private sealed class DelayedFolderPicker : IMarkdownFolderPicker
     {
         private readonly TaskCompletionSource<string?> _firstSelection = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -3365,6 +4206,13 @@ public sealed class WorkspaceWindowSmokeTests
         command.CommandText = "SELECT COUNT(*) FROM search_fts WHERE source_id=$id;";
         command.Parameters.AddWithValue("$id", sourceId);
         return (long)(await command.ExecuteScalarAsync())!;
+    }
+
+    private static object? ExecuteSnapshotScalar(SqliteConnection connection, string sql)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        return command.ExecuteScalar();
     }
 
     private sealed class DrainBarrierWorkspaceResources(IWorkspaceResources inner, TaskCompletionSource drainStarted,

@@ -44,6 +44,9 @@ public static class DesktopServices
         services.AddSingleton<IWorkspaceSessionFactory, WorkspaceStoreFactory>();
         services.AddSingleton<IWorkspaceResourcesFactory, WorkspaceResourcesFactory>();
         services.AddSingleton<OpenWorkspace>();
+        services.AddSingleton<CreateWorkspaceSnapshot>();
+        services.AddSingleton<RestoreWorkspaceSnapshot>();
+        services.AddSingleton<IWorkspaceSnapshotRestorer, WorkspaceSnapshotRestorer>();
         services.AddSingleton<RevokeSource>();
         // These lazy singleton adapters have no startup request path. The local-provider
         // presentation module resolves them only when explicitly requested by a host view.
@@ -88,13 +91,16 @@ public static class DesktopServices
             chat.BindSelectedHitHost(new SelectedHitChatHost(search, presentation, operations,
                 provider.GetRequiredService<BuildSelectedRetrievalContext>(), dispatcher, document));
             Action? resetResearch = null;
-            var workspace = new WorkspaceViewModel(provider.GetRequiredService<OpenWorkspace>(), presentation,
-                operations, dispatcher, opened => ApplyWorkspaceAdoption(opened, document, search,
+            var workspace = new WorkspaceViewModel(provider.GetRequiredService<OpenWorkspace>(),
+                provider.GetRequiredService<CreateWorkspaceSnapshot>(),
+                provider.GetRequiredService<RestoreWorkspaceSnapshot>(),
+                provider.GetRequiredService<IWorkspaceSnapshotRestorer>(), presentation, operations, dispatcher,
+                opened => ApplyWorkspaceAdoption(opened, document, search,
                     sourceManager, bookmarks, notes, chat, presentation.CaptureOwner().Session, resetResearch));
             var window = new MainWindow(workspace, search, document, sourceManager,
                 provider.GetRequiredService<LocalModelProviderViewModel>(), notes, chat);
             resetResearch = window.ViewModel!.ApplyResearchWorkspace;
-            workspace.SetWorkspaceSwitchGuard(() => window.ViewModel.CanLeavePanels && notes.CanSwitchWorkspace());
+            workspace.SetWorkspaceSwitchGuard(() => window.ViewModel.CanLeaveTransientPanels && notes.CanSwitchWorkspace());
             return window;
         });
         return services.BuildServiceProvider(new ServiceProviderOptions

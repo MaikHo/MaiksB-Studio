@@ -34,8 +34,20 @@ public sealed class DesktopShellViewModel : ReactiveObject
         var researchBusy = this.WhenAnyValue(shell => shell.Research)
             .Select(editor => editor is null ? Observable.Return(false) : editor.WhenAnyValue(vm => vm.IsBusy))
             .Switch();
-        var canLeavePanels = chatBusy.CombineLatest(researchBusy, (chatPending, researchPending) =>
+        var canLeaveTransientPanels = chatBusy.CombineLatest(researchBusy, (chatPending, researchPending) =>
             !chatPending && !researchPending);
+        Setup = new WorkspaceSetupViewModel(Workspace, () =>
+        {
+            if (!CanLeaveTransientPanels) return false;
+            IsLocalProviderPanelOpen = false;
+            IsNotesPanelOpen = false;
+            Chat?.ClosePanel();
+            Research = null;
+            return true;
+        }, canLeaveTransientPanels);
+        var canLeavePanels = canLeaveTransientPanels.CombineLatest(
+            this.WhenAnyValue(shell => shell.Setup.IsClosed),
+            (canLeave, setupIsClosed) => canLeave && setupIsClosed);
 
         ToggleChatCommand = ReactiveCommand.Create(() =>
         {
@@ -91,7 +103,8 @@ public sealed class DesktopShellViewModel : ReactiveObject
 
     internal bool CanLeaveChat => Chat?.IsStorageOperationPending != true;
     internal bool CanLeaveResearch => Research?.HasPendingOperation != true;
-    internal bool CanLeavePanels => CanLeaveChat && CanLeaveResearch;
+    internal bool CanLeaveTransientPanels => CanLeaveChat && CanLeaveResearch;
+    internal bool CanLeavePanels => CanLeaveTransientPanels && Setup.IsClosed;
 
     /// <summary>Localized entry in the window footer.</summary>
     public string ResearchLabel => ResearchExperimentsCopy.For(Workspace.Language).Heading;
@@ -143,6 +156,8 @@ public sealed class DesktopShellViewModel : ReactiveObject
     public LocalModelProviderViewModel? LocalProviders { get; }
     /// <summary>Workspace-bound notes feature explicitly composed by the production desktop root.</summary>
     public NotesViewModel? Notes { get; }
+    /// <summary>Explicit workspace setup presentation over existing workspace and source commands.</summary>
+    public WorkspaceSetupViewModel Setup { get; }
     /// <summary>Whether the composed local-provider panel can be opened from the shell.</summary>
     public bool HasLocalProviders => LocalProviders is not null;
     /// <summary>Whether the composed notes feature can be opened from the shell.</summary>
