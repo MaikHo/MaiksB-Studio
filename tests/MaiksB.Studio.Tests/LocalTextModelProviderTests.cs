@@ -32,12 +32,145 @@ public sealed class LocalTextModelProviderTests
         Assert.Equal(new Uri(endpoint), profile.BaseAddress);
     }
 
+    [Theory]
+    [InlineData("http://10.23.4.5:11434/")]
+    [InlineData("http://172.31.255.254:1234/")]
+    [InlineData("http://192.168.1.8:1234/")]
+    [InlineData("https://[fd12:3456:789a::5]:1234/")]
+    public void ExplicitLanProfileAcceptsOnlyCanonicalPrivateAddresses(string endpoint)
+    {
+        var profile = new LocalModelProviderProfile(new Uri(endpoint), TimeSpan.FromSeconds(1),
+            allowPrivateLan: true, allowUnencryptedLan: endpoint.StartsWith("http:", StringComparison.Ordinal));
+        Assert.True(profile.IsPrivateLan);
+    }
+
+    [Theory]
+    [InlineData("http://10.23.4.5:11434/", false, false)]
+    [InlineData("http://10.23.4.5:11434/", true, false)]
+    [InlineData("http://8.8.8.8:11434/", true, true)]
+    [InlineData("http://169.254.1.2:11434/", true, true)]
+    [InlineData("http://localhost:11434/", true, true)]
+    [InlineData("http://[fe80::1%251]:11434/", true, true)]
+    [InlineData("http://[::ffff:10.23.4.5]:11434/", true, true)]
+    [InlineData("http://[FD12:3456:789A::5]:1234/", true, true)]
+    [InlineData("http://10.023.4.5:11434/", true, true)]
+    [InlineData("http://10.23.4.5:0/", true, true)]
+    [InlineData("http://user@10.23.4.5:11434/", true, true)]
+    [InlineData("http://10.23.4.5:11434/api/", true, true)]
+    [InlineData("http://10.23.4.5:11434/../", true, true)]
+    public void ProfileRejectsUnapprovedOrAmbiguousLanEndpoint(string endpoint, bool allowLan, bool acknowledgeHttp)
+    {
+        Assert.Throws<ArgumentException>(() => new LocalModelProviderProfile(new Uri(endpoint), TimeSpan.FromSeconds(1),
+            allowPrivateLan: allowLan, allowUnencryptedLan: acknowledgeHttp));
+    }
+
+    [Fact]
+    public void ExplicitLanConnectionBindingRequiresTheExactNumericAddressAndPort()
+    {
+        var profile = new LocalModelProviderProfile(new Uri("http://10.23.4.5:11434/"), TimeSpan.FromSeconds(1),
+            allowPrivateLan: true, allowUnencryptedLan: true);
+        Assert.True(LocalModelProviderHttpTransport.IsPermittedConnectTarget(profile, new DnsEndPoint("10.23.4.5", 11434)));
+        Assert.False(LocalModelProviderHttpTransport.IsPermittedConnectTarget(profile, new DnsEndPoint("10.23.4.6", 11434)));
+        Assert.False(LocalModelProviderHttpTransport.IsPermittedConnectTarget(profile, new DnsEndPoint("10.23.4.5", 11435)));
+        Assert.False(LocalModelProviderHttpTransport.IsPermittedConnectTarget(profile, new DnsEndPoint("provider.invalid", 11434)));
+    }
+
+    [Theory]
+    [InlineData("ollama")]
+    [InlineData("lm-studio")]
+    public async Task BothProvidersUseOnlyTheirExplicitSyntheticLanAuthority(string providerId)
+    {
+        var endpoint = providerId == "ollama" ? "http://10.23.4.5:11434/" : "https://[fd12:3456:789a::5]:1234/";
+        var profile = new LocalModelProviderProfile(new Uri(endpoint), TimeSpan.FromSeconds(1),
+            allowPrivateLan: true, allowUnencryptedLan: providerId == "ollama");
+        Uri? observed = null;
+        using var providerLifetime = (IDisposable)(providerId == "ollama"
+            ? new OllamaTextModelProvider(profile, new DelegateHandler(request =>
+            {
+                observed = request.RequestUri;
+                return Task.FromResult(Json("{\"models\":[]}"));
+            }))
+            : new LmStudioTextModelProvider(profile, new DelegateHandler(request =>
+            {
+                observed = request.RequestUri;
+                return Task.FromResult(Json("{\"models\":[]}"));
+            })));
+        var provider = (ITextModelProvider)providerLifetime;
+
+        var status = await provider.CheckConnectionAsync(CancellationToken.None);
+
+        Assert.True(status.IsAvailable);
+        Assert.Equal(profile.BaseAddress.GetLeftPart(UriPartial.Authority), observed!.GetLeftPart(UriPartial.Authority));
+        Assert.Equal(providerId == "ollama" ? "/api/tags" : "/api/v1/models", observed.AbsolutePath);
+    }
+
     [Fact]
     public void TransportDisablesProxyAndRedirects()
     {
         using var handler = LocalModelProviderHttpTransport.CreateHandler(TimeSpan.FromSeconds(1));
         Assert.False(handler.UseProxy);
         Assert.False(handler.AllowAutoRedirect);
+    }
+
+    [Fact]
+    public void ExplicitLanHandlerBindsConnectionsAndStillDisablesProxyAndRedirects()
+    {
+        var profile = new LocalModelProviderProfile(new Uri("https://[fd12:3456:789a::5]:1234/"), TimeSpan.FromSeconds(1),
+            allowPrivateLan: true);
+        using var handler = LocalModelProviderHttpTransport.CreateHandler(profile);
+        Assert.NotNull(handler.ConnectCallback);
+        Assert.False(handler.UseProxy);
+        Assert.False(handler.AllowAutoRedirect);
+    }
+
+    [Fact]
+    public void CatalogCreatesIndependentLanAdaptersWithoutMutatingItsRegisteredLoopbackAdapters()
+    {
+        using var ollama = new OllamaTextModelProvider(Profile);
+        using var lmStudio = new LmStudioTextModelProvider(new LocalModelProviderProfile(
+            new Uri("http://127.0.0.1:1234/"), TimeSpan.FromSeconds(2)));
+        var catalog = new TextModelProviderCatalog([ollama, lmStudio]);
+
+        var lanOllama = catalog.CreatePrivateLanProvider("ollama", new Uri("https://10.23.4.5:11434/"), false);
+        var lanLmStudio = catalog.CreatePrivateLanProvider("lm-studio", new Uri("http://[fd12:3456:789a::5]:1234/"), true);
+        using var ollamaLifetime = (IDisposable)lanOllama;
+        using var lmStudioLifetime = (IDisposable)lanLmStudio;
+        var profiledCatalog = catalog.WithProvider(lanOllama);
+
+        Assert.IsType<OllamaTextModelProvider>(lanOllama);
+        Assert.IsType<LmStudioTextModelProvider>(lanLmStudio);
+        Assert.True(profiledCatalog.TryGetProvider("ollama", out var selected));
+        Assert.Same(lanOllama, selected);
+        Assert.True(catalog.TryGetProvider("ollama", out var defaultProvider));
+        Assert.Same(ollama, defaultProvider);
+        Assert.True(catalog.TryGetProvider("lm-studio", out var defaultLmStudio));
+        Assert.Same(lmStudio, defaultLmStudio);
+    }
+
+    [Theory]
+    [InlineData("api/not-approved")]
+    [InlineData("../api/tags")]
+    [InlineData("api/tags?query=synthetic")]
+    [InlineData("api/tags#fragment")]
+    [InlineData("http://10.23.4.6:11434/api/tags")]
+    [InlineData("http://10.23.4.5:11435/api/tags")]
+    public async Task LanTransportRejectsUnexpectedPathQueryFragmentOrAuthorityBeforeHandler(string requestTarget)
+    {
+        var profile = new LocalModelProviderProfile(new Uri("http://10.23.4.5:11434/"), TimeSpan.FromSeconds(1),
+            allowPrivateLan: true, allowUnencryptedLan: true);
+        var handlerCalls = 0;
+        using var transport = new LocalModelProviderHttpTransport(profile, new DelegateHandler(_ =>
+        {
+            handlerCalls++;
+            return Task.FromResult(Json("{}"));
+        }));
+        using var operation = transport.BeginOperation(CancellationToken.None);
+        using var request = new HttpRequestMessage(HttpMethod.Get, requestTarget);
+
+        var failure = await Assert.ThrowsAsync<TextModelProviderException>(() => transport.SendAsync(request, operation));
+
+        Assert.Equal(TextModelProviderErrorKind.RequestRejected, failure.Kind);
+        Assert.Equal(0, handlerCalls);
     }
 
     [Fact]

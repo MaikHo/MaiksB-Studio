@@ -79,6 +79,16 @@ public interface ITextModelProvider
     IAsyncEnumerable<TextModelStreamEvent> StreamAsync(string modelId, string prompt, CancellationToken cancellationToken);
 }
 
+/// <summary>Creates a new immutable provider instance for one explicitly selected private-LAN endpoint.</summary>
+public interface IPrivateLanTextModelProviderFactory
+{
+    /// <summary>
+    /// Creates an independent provider bound to a numeric private-LAN endpoint. HTTP requires explicit
+    /// acknowledgement; implementations must retain their normal TLS validation for HTTPS.
+    /// </summary>
+    ITextModelProvider CreatePrivateLanProvider(Uri baseAddress, bool acknowledgeUnencryptedHttp);
+}
+
 /// <summary>Resolves registered providers without making the shared caller depend on a concrete provider.</summary>
 public sealed class TextModelProviderCatalog
 {
@@ -105,4 +115,29 @@ public sealed class TextModelProviderCatalog
 
     /// <summary>Finds a provider by its stable registration key.</summary>
     public bool TryGetProvider(string providerId, out ITextModelProvider? provider) => _providers.TryGetValue(providerId, out provider);
+
+    /// <summary>Creates a fresh provider instance from a registered adapter's private-LAN profile capability.</summary>
+    public ITextModelProvider CreatePrivateLanProvider(string providerId, Uri baseAddress, bool acknowledgeUnencryptedHttp)
+    {
+        ArgumentNullException.ThrowIfNull(baseAddress);
+        if (!TryGetProvider(providerId, out var registered) || registered is not IPrivateLanTextModelProviderFactory factory)
+            throw new ArgumentException("The selected provider does not support explicit private-LAN profiles.", nameof(providerId));
+        var created = factory.CreatePrivateLanProvider(baseAddress, acknowledgeUnencryptedHttp);
+        if (created is null || !string.Equals(created.ProviderId, providerId, StringComparison.Ordinal))
+        {
+            if (created is IDisposable disposable) disposable.Dispose();
+            throw new InvalidOperationException("The private-LAN provider factory returned an invalid provider identity.");
+        }
+        return created;
+    }
+
+    /// <summary>Creates a separate immutable catalog replacing one provider for a single request scope.</summary>
+    public TextModelProviderCatalog WithProvider(ITextModelProvider provider)
+    {
+        ArgumentNullException.ThrowIfNull(provider);
+        if (!_providers.ContainsKey(provider.ProviderId))
+            throw new ArgumentException("A replacement provider must match an existing catalog identity.", nameof(provider));
+        return new TextModelProviderCatalog(_providers.Values.Where(existing =>
+            !string.Equals(existing.ProviderId, provider.ProviderId, StringComparison.Ordinal)).Append(provider));
+    }
 }

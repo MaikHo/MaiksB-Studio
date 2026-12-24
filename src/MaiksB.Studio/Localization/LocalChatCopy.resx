@@ -8,7 +8,15 @@
   <data name="Prompt" xml:space="preserve"><value>Deine Nachricht</value></data>
   <data name="Send" xml:space="preserve"><value>Nachricht senden</value></data>
   <data name="Cancel" xml:space="preserve"><value>Abbrechen</value></data>
-  <data name="Notice" xml:space="preserve"><value>Erst der bewusste Klick auf „Nachricht senden“ übergibt den eingegebenen Text an den ausgewählten lokalen Anbieter. Localhost bestätigt weder das Backend noch dessen Serverprotokolle.</value></data>
+  <data name="Notice" xml:space="preserve"><value>Erst der bewusste Klick auf „Nachricht senden“ übergibt den eingegebenen Text an das ausgewählte Ziel. Eine private IP beweist weder lokale Inferenz noch Serverprotokolle oder nachgelagerte Datenweitergabe.</value></data>
+  <data name="UsePrivateLan" xml:space="preserve"><value>Expliziten privaten LAN-Server verwenden</value></data>
+  <data name="TargetAddress" xml:space="preserve"><value>Zieladresse (numerische IP, Schema und Port)</value></data>
+  <data name="ActivateTarget" xml:space="preserve"><value>LAN-Ziel aktivieren</value></data>
+  <data name="CheckConnection" xml:space="preserve"><value>Verbindung prüfen</value></data>
+  <data name="LoadModels" xml:space="preserve"><value>Modelle laden</value></data>
+  <data name="CleartextAcknowledgement" xml:space="preserve"><value>Ich willige ein, dass Prompts und Antworten unverschlüsselt über dieses LAN übertragen werden.</value></data>
+  <data name="LanPrivacyNotice" xml:space="preserve"><value>Die Profilaktivierung sendet noch nichts. HTTP im LAN ist unverschlüsselt. Sende nur Inhalte, die du diesem Server ausdrücklich anvertrauen willst.</value></data>
+  <data name="ActiveTarget" xml:space="preserve"><value>Aktives Ziel</value></data>
   <data name="Ready" xml:space="preserve"><value>Bereit. Keine Anfrage wurde gesendet.</value></data>
   <data name="Running" xml:space="preserve"><value>Anfrage läuft …</value></data>
   <data name="Loading" xml:space="preserve"><value>Modelle werden geladen …</value></data>
@@ -19,6 +27,10 @@
   <data name="Rejected" xml:space="preserve"><value>Anbieter, Modell oder Eingabe ist ungültig.</value></data>
   <data name="Early" xml:space="preserve"><value>Der Stream endete ohne bestätigten Abschluss.</value></data>
   <data name="Failed" xml:space="preserve"><value>Der lokale Anbieter konnte die Anfrage nicht abschließen.</value></data>
+  <data name="Connected" xml:space="preserve"><value>Das ausdrücklich ausgewählte Ziel ist erreichbar.</value></data>
+  <data name="Unavailable" xml:space="preserve"><value>Das ausdrücklich ausgewählte Ziel meldet sich nicht verfügbar.</value></data>
+  <data name="ProfileActivated" xml:space="preserve"><value>Profil aktiviert. Es wurde noch keine Verbindung hergestellt.</value></data>
+  <data name="InvalidLanProfile" xml:space="preserve"><value>Ungültiges LAN-Profil. Verwende eine kanonische numerische RFC1918-/ULA-Adresse ohne Pfad; HTTP benötigt die Klartextbestätigung.</value></data>
   <data name="Save" xml:space="preserve"><value>Austausch lokal speichern</value></data>
   <data name="Open" xml:space="preserve"><value>Gespräch öffnen</value></data>
   <data name="Id" xml:space="preserve"><value>Gesprächs-ID</value></data>
