@@ -486,6 +486,7 @@ public sealed class LearningExercisesPanelHeadlessTests
         Directory.CreateDirectory(root);
         Window? firstWindow = null;
         Window? secondWindow = null;
+        DelayedFirstExerciseListStore? delayed = null;
         try
         {
             var workspace = WorkspaceId.Create();
@@ -498,7 +499,7 @@ public sealed class LearningExercisesPanelHeadlessTests
             var lesson = WorkspaceLearningLesson.Create(path.Id, "Lesson");
             await lessons.CreateLessonAsync(lesson);
             await exerciseStore.CreateExerciseAsync(WorkspaceLearningExercise.Create(lesson.Id, "Saved task"));
-            var delayed = new DelayedFirstExerciseListStore(exerciseStore);
+            delayed = new DelayedFirstExerciseListStore(exerciseStore, holdSecond: true);
             var vm = new LearningPathsViewModel(workspace, paths, UiLanguage.English,
                 lessonStore: lessons, exerciseStore: delayed);
             var firstView = new LearningPathsView { DataContext = vm };
@@ -513,6 +514,7 @@ public sealed class LearningExercisesPanelHeadlessTests
             Dispatcher.UIThread.RunJobs();
             await delayed.ListStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
+            var priorCommandFinished = WaitForCommandFinishAsync(vm.RefreshExercisesCommand);
             firstWindow.Close();
             firstWindow = null;
             Assert.False(vm.IsActive);
@@ -520,19 +522,39 @@ public sealed class LearningExercisesPanelHeadlessTests
             var reactivatedReady = vm.WhenAnyValue(owner => owner.Status)
                 .SkipWhile(status => status != vm.Copy.Loading).FirstAsync(status => status == vm.Copy.Ready).ToTask()
                 .WaitAsync(TimeSpan.FromSeconds(5));
+            var published = new List<string>();
+            vm.Exercises.CollectionChanged += (_, change) =>
+            {
+                if (change.NewItems is not null)
+                    published.AddRange(change.NewItems.Cast<WorkspaceLearningExercise>().Select(exercise => exercise.Prompt));
+            };
             var secondView = new LearningPathsView { DataContext = vm };
             secondWindow = new Window { Content = secondView, Width = 900, Height = 1500 };
             secondWindow.Show();
             Dispatcher.UIThread.RunJobs();
             delayed.ReleaseList.TrySetResult();
             await reactivatedReady;
+            await priorCommandFinished;
             Assert.Empty(vm.Exercises);
+            Assert.Empty(published);
+            Assert.False(delayed.SecondListStarted.Task.IsCompleted);
 
             await WaitForAsync(vm.WhenAnyValue(owner => owner.Lessons.Count).FirstAsync(count => count == 1).ToTask());
             secondView.FindControl<ListBox>("LearningLessonsList")!.SelectedItem = vm.Lessons.Single();
-            var refreshed = WaitForCommandFinishAsync(vm.RefreshExercisesCommand);
-            Dispatcher.UIThread.RunJobs();
-            await refreshed;
+            Assert.Equal(lesson.Id, await delayed.SecondListStarted.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.Empty(vm.Exercises);
+            Assert.Empty(published);
+            // The previous command already completed; the fresh, individually identified call has not.
+            var freshTask = delayed.SecondListCompleted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            var ready = vm.WhenAnyValue(owner => owner.ExerciseStatus)
+                .FirstAsync(status => status == vm.Copy.ExercisesReady).ToTask()
+                .WaitAsync(TimeSpan.FromSeconds(5));
+            delayed.ReleaseSecondList.TrySetResult();
+            var (freshLessonId, freshExercises) = await freshTask;
+            Assert.Equal(lesson.Id, freshLessonId);
+            Assert.Equal("Saved task", Assert.Single(freshExercises).Prompt);
+            await ready;
+            Assert.Equal(new[] { "Saved task" }, published);
             Assert.Equal("Saved task", Assert.Single(vm.Exercises).Prompt);
             Assert.Equal(lesson.Id, vm.Exercises.Single().LessonId);
         }
@@ -540,6 +562,8 @@ public sealed class LearningExercisesPanelHeadlessTests
         {
             firstWindow?.Close();
             secondWindow?.Close();
+            delayed?.ReleaseList.TrySetResult();
+            delayed?.ReleaseSecondList.TrySetResult();
             if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
         }
     }
@@ -648,7 +672,7 @@ public sealed class LearningExercisesPanelHeadlessTests
 
     private static Task WaitForAsync<T>(Task<T> task) => task.WaitAsync(TimeSpan.FromSeconds(5));
 
-    private sealed class DelayedFirstExerciseListStore(IWorkspaceLearningExerciseStore inner, bool failFirst = false) : IWorkspaceLearningExerciseStore
+    private sealed class DelayedFirstExerciseListStore(IWorkspaceLearningExerciseStore inner, bool failFirst = false, bool holdSecond = false) : IWorkspaceLearningExerciseStore
     {
         private int _listCount;
         public string WorkspaceId => inner.WorkspaceId;
@@ -659,11 +683,26 @@ public sealed class LearningExercisesPanelHeadlessTests
         public async Task<IReadOnlyList<WorkspaceLearningExercise>> ListExercisesAsync(string lessonId,
             CancellationToken cancellationToken = default)
         {
-            if (Interlocked.Increment(ref _listCount) == 1)
+            var callNumber = Interlocked.Increment(ref _listCount);
+            if (callNumber == 1)
             {
+                // In the reactivation test, return an already-read successful result even if the old
+                // activation is cancelled, to prove the presentation generation rejects stale data.
+                var oldResult = holdSecond
+                    ? await inner.ListExercisesAsync(lessonId, CancellationToken.None)
+                    : null;
                 ListStarted.TrySetResult();
                 await ReleaseList.Task;
                 if (failFirst) throw new InvalidOperationException("synthetic delayed failure");
+                if (oldResult is not null) return oldResult;
+            }
+            if (holdSecond && callNumber == 2)
+            {
+                SecondListStarted.TrySetResult(lessonId);
+                await ReleaseSecondList.Task.WaitAsync(cancellationToken);
+                var result = await inner.ListExercisesAsync(lessonId, cancellationToken);
+                SecondListCompleted.TrySetResult((lessonId, result));
+                return result;
             }
             return await inner.ListExercisesAsync(lessonId, cancellationToken);
         }
@@ -672,6 +711,10 @@ public sealed class LearningExercisesPanelHeadlessTests
             inner.UpdateExerciseAsync(baseline, prompt, solutionHint, cancellationToken);
         public TaskCompletionSource ListStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource ReleaseList { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource<string> SecondListStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource ReleaseSecondList { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource<(string LessonId, IReadOnlyList<WorkspaceLearningExercise> Exercises)> SecondListCompleted { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
     private sealed class DelayedFirstExerciseCreateStore(IWorkspaceLearningExerciseStore inner) : IWorkspaceLearningExerciseStore
