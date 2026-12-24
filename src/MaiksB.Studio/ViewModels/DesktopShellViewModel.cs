@@ -13,11 +13,12 @@ public sealed class DesktopShellViewModel : ReactiveObject
     private DesktopThemeMode _themeMode = DesktopThemeMode.System;
     private bool _isLocalProviderPanelOpen;
     private bool _isNotesPanelOpen;
+    private ResearchExperimentsViewModel? _research;
 
     /// <summary>Composes the feature modules used by the desktop shell.</summary>
     public DesktopShellViewModel(WorkspaceViewModel workspace, SearchViewModel search,
         SourceManagerViewModel sources, DocumentViewModel document, BookmarkViewModel? bookmarks = null,
-        LocalModelProviderViewModel? localProviders = null, NotesViewModel? notes = null)
+        LocalModelProviderViewModel? localProviders = null, NotesViewModel? notes = null, LocalChatPanelViewModel? chat = null)
     {
         Workspace = workspace ?? throw new ArgumentNullException(nameof(workspace));
         Search = search ?? throw new ArgumentNullException(nameof(search));
@@ -26,17 +27,35 @@ public sealed class DesktopShellViewModel : ReactiveObject
         Bookmarks = bookmarks;
         LocalProviders = localProviders;
         Notes = notes;
+        Chat = chat;
+
+        var chatBusy = Chat is null ? Observable.Return(false) :
+            Chat.WhenAnyValue(panel => panel.IsStorageOperationPending);
         var researchBusy = this.WhenAnyValue(shell => shell.Research)
             .Select(editor => editor is null ? Observable.Return(false) : editor.WhenAnyValue(vm => vm.IsBusy))
             .Switch();
-        var canToggleResearch = this.WhenAnyValue(shell => shell.HasResearch)
-            .CombineLatest(researchBusy, (hasResearch, busy) => hasResearch && !busy);
+        var canLeavePanels = chatBusy.CombineLatest(researchBusy, (chatPending, researchPending) =>
+            !chatPending && !researchPending);
+
+        ToggleChatCommand = ReactiveCommand.Create(() =>
+        {
+            if (!CanLeavePanels || Chat is null) return;
+            if (Chat.IsEnabled) Chat.ClosePanel();
+            else
+            {
+                Research = null;
+                IsNotesPanelOpen = false;
+                IsLocalProviderPanelOpen = false;
+                Chat.IsEnabled = true;
+            }
+        }, canLeavePanels);
         ToggleResearchCommand = ReactiveCommand.Create(() =>
         {
-            if (!CanLeaveResearch) return;
+            if (!CanLeavePanels) return;
             if (Research is not null) Research = null;
             else if (CurrentResearch is { } capability)
             {
+                Chat?.ClosePanel();
                 IsNotesPanelOpen = false;
                 IsLocalProviderPanelOpen = false;
                 Research = new ResearchExperimentsViewModel(capability.Id, capability.Store, Workspace.Language)
@@ -44,19 +63,20 @@ public sealed class DesktopShellViewModel : ReactiveObject
                     WindowOperations = Operations
                 };
             }
-        }, canToggleResearch);
+        }, this.WhenAnyValue(shell => shell.HasResearch).CombineLatest(canLeavePanels,
+            (hasResearch, canLeave) => hasResearch && canLeave));
         ToggleLocalProviderPanelCommand = ReactiveCommand.Create(() =>
         {
-            IsLocalProviderPanelOpen = !IsLocalProviderPanelOpen;
-        });
+            if (CanLeavePanels) IsLocalProviderPanelOpen = !IsLocalProviderPanelOpen;
+        }, canLeavePanels);
         ToggleNotesPanelCommand = ReactiveCommand.Create(() =>
         {
-            IsNotesPanelOpen = !IsNotesPanelOpen;
-        });
+            if (CanLeavePanels) IsNotesPanelOpen = !IsNotesPanelOpen;
+        }, canLeavePanels);
     }
 
-    private ResearchExperimentsViewModel? _research;
-
+    /// <summary>Window-local transient chat, when composed.</summary>
+    public LocalChatPanelViewModel? Chat { get; }
     /// <summary>Active experiment editor for this workspace only.</summary>
     public ResearchExperimentsViewModel? Research
     {
@@ -69,17 +89,16 @@ public sealed class DesktopShellViewModel : ReactiveObject
         }
     }
 
+    internal bool CanLeaveChat => Chat?.IsStorageOperationPending != true;
+    internal bool CanLeaveResearch => Research?.HasPendingOperation != true;
+    internal bool CanLeavePanels => CanLeaveChat && CanLeaveResearch;
+
     /// <summary>Localized entry in the window footer.</summary>
     public string ResearchLabel => ResearchExperimentsCopy.For(Workspace.Language).Heading;
-
     /// <summary>Only sessions with a matching research capability can open the editor.</summary>
     public bool HasResearch => CurrentResearch is not null;
-
     /// <summary>Whether the research panel replaces the document area.</summary>
     public bool IsResearchOpen => Research is not null;
-
-    /// <summary>Do not detach a research editor while an admitted store operation can still finish.</summary>
-    internal bool CanLeaveResearch => Research?.HasPendingOperation != true;
 
     private (WorkspaceId Id, IWorkspaceResearchExperimentStore Store)? CurrentResearch
     {
@@ -93,6 +112,8 @@ public sealed class DesktopShellViewModel : ReactiveObject
         }
     }
 
+    /// <summary>Opens or clears the chat without contacting a provider.</summary>
+    public ReactiveCommand<Unit, Unit> ToggleChatCommand { get; }
     /// <summary>Opens or detaches the workspace editor.</summary>
     public ReactiveCommand<Unit, Unit> ToggleResearchCommand { get; }
 
@@ -118,22 +139,16 @@ public sealed class DesktopShellViewModel : ReactiveObject
     public DocumentViewModel Document { get; }
     /// <summary>Workspace bookmark feature composed into the desktop shell.</summary>
     public BookmarkViewModel? Bookmarks { get; }
-
     /// <summary>Optional local-provider feature explicitly composed by the production desktop root.</summary>
     public LocalModelProviderViewModel? LocalProviders { get; }
-
     /// <summary>Workspace-bound notes feature explicitly composed by the production desktop root.</summary>
     public NotesViewModel? Notes { get; }
-
     /// <summary>Whether the composed local-provider panel can be opened from the shell.</summary>
     public bool HasLocalProviders => LocalProviders is not null;
-
     /// <summary>Whether the composed notes feature can be opened from the shell.</summary>
     public bool HasNotes => Notes is not null;
-
     /// <summary>Explicitly opens or closes the local-provider panel without starting a provider request.</summary>
     public ReactiveCommand<Unit, Unit> ToggleLocalProviderPanelCommand { get; }
-
     /// <summary>Explicitly opens or closes the workspace notes panel.</summary>
     public ReactiveCommand<Unit, Unit> ToggleNotesPanelCommand { get; }
 
@@ -143,9 +158,9 @@ public sealed class DesktopShellViewModel : ReactiveObject
         get => _isLocalProviderPanelOpen;
         set
         {
-            if (_isLocalProviderPanelOpen == value) return;
+            if (_isLocalProviderPanelOpen == value || (value && !CanLeavePanels)) return;
             this.RaiseAndSetIfChanged(ref _isLocalProviderPanelOpen, value);
-            if (value) IsNotesPanelOpen = false;
+            if (value) { Chat?.ClosePanel(); Research = null; IsNotesPanelOpen = false; }
             else LocalProviders?.CancelPendingOperation();
         }
     }
@@ -156,9 +171,9 @@ public sealed class DesktopShellViewModel : ReactiveObject
         get => _isNotesPanelOpen;
         set
         {
-            if (_isNotesPanelOpen == value) return;
+            if (_isNotesPanelOpen == value || (value && !CanLeavePanels)) return;
             this.RaiseAndSetIfChanged(ref _isNotesPanelOpen, value);
-            if (value) IsLocalProviderPanelOpen = false;
+            if (value) { Chat?.ClosePanel(); Research = null; IsLocalProviderPanelOpen = false; }
         }
     }
 
@@ -186,7 +201,6 @@ public sealed class DesktopShellViewModel : ReactiveObject
 
     /// <summary>The same window lifecycle instance shared by all feature modules.</summary>
     public WorkspaceOperationLifecycle Operations => Workspace.Operations;
-
     /// <summary>The existing workspace owner used at the window activation boundary.</summary>
     internal WorkspacePresentationContext Presentation => Workspace.Presentation;
 }

@@ -16,7 +16,7 @@ public sealed class WorkspaceOperationLifecycle : ReactiveObject
     private CancellationTokenSource? _activeOperation;
     private Task _nativePickerCompletion = Task.CompletedTask;
     private bool _shutdownRequested;
-    private int _researchWrites;
+    private int _shutdownProtectedOperations;
     private bool _isDeactivating;
     private bool _isBusy;
 
@@ -39,18 +39,18 @@ public sealed class WorkspaceOperationLifecycle : ReactiveObject
     internal event Action? CancellationCallbackFailed;
     internal WorkspaceOperationSession? CurrentSession => _session;
 
-    // Research writes have their own cancellation and feedback. A pending write vetoes
-    // this close attempt instead of discarding its result or cancelling a SQLite commit.
-    internal IDisposable? TryBeginResearchWrite()
+    // Protected storage operations veto close until their outcome settles, so shutdown
+    // cannot dispose the owner while a write may still be committing.
+    internal IDisposable? TryBeginShutdownProtectedOperation()
     {
         lock (_drainingSessionsGate)
         {
             if (_shutdownRequested) return null;
-            _researchWrites++;
+            _shutdownProtectedOperations++;
         }
         return System.Reactive.Disposables.Disposable.Create(() =>
         {
-            lock (_drainingSessionsGate) _researchWrites--;
+            lock (_drainingSessionsGate) _shutdownProtectedOperations--;
         });
     }
 
@@ -58,7 +58,7 @@ public sealed class WorkspaceOperationLifecycle : ReactiveObject
     {
         lock (_drainingSessionsGate)
         {
-            if (_researchWrites != 0) return false;
+            if (_shutdownProtectedOperations != 0) return false;
             _shutdownRequested = true;
             return true;
         }

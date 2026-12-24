@@ -999,7 +999,7 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
         var generation = Volatile.Read(ref _activation);
         if (SelectedItem is not { } row) return;
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(commandToken, ActiveToken);
-        using var write = WindowOperations?.TryBeginResearchWrite();
+        using var write = WindowOperations?.TryBeginShutdownProtectedOperation();
         if (WindowOperations is not null && write is null) return;
         if (!TryAdmit(generation, linked.Token)) return;
         try
@@ -1181,7 +1181,7 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
             return null;
         }
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(commandToken, ActiveToken);
-        using var write = WindowOperations?.TryBeginResearchWrite();
+        using var write = WindowOperations?.TryBeginShutdownProtectedOperation();
         if (WindowOperations is not null && write is null) return null;
         if (!TryAdmit(generation, linked.Token)) return null;
         var storeCallStarted = false;
