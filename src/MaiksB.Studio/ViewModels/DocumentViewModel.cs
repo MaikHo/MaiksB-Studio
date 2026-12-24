@@ -1,6 +1,7 @@
 using MaiksB.Studio.Localization;
 using System.Reactive;
 using System.Reactive.Linq;
+using System.Reactive.Threading.Tasks;
 using ReactiveUI;
 using System.Reactive.Disposables;
 using MaiksB.Studio.Sources;
@@ -38,6 +39,7 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
     private MarkdownScanResult? _lastCompleteScan;
     private MarkdownDocument? _selectedDocument;
     private IReadOnlyList<MarkdownBacklink> _backlinks = Array.Empty<MarkdownBacklink>();
+    private OpenedSourceDocumentIdentity? _currentOpenedIdentity;
     private string? _selectedDocumentSourceId;
     private DocumentStatusKind _documentStatus;
     private DocumentOperationError? _operationError;
@@ -68,9 +70,13 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
             (error, session, ct) => SetOpenHitError(Classify(error), session, ct), ClearDocumentStatus),
             _operations.WhenAnyValue(owner => owner.IsBusy).Select(busy => !busy)
                 .CombineLatest(selectedHit.Select(hit => hit is not null), (idle, selected) => idle && selected));
+        OpenBacklinkCommand = ReactiveCommand.CreateFromTask<MarkdownBacklink>(
+            (backlink, token) => OpenBacklinkAsync(backlink, token),
+            _operations.WhenAnyValue(owner => owner.IsBusy).Select(busy => !busy)
+                .CombineLatest(this.WhenAnyValue(owner => owner.HasBacklinks), (idle, available) => idle && available));
         this.WhenActivated(disposables =>
         {
-            _presentation.WhenAnyValue(owner => owner.Language).Subscribe(_ => { this.RaisePropertyChanged(nameof(Copy)); this.RaisePropertyChanged(nameof(BacklinksHeading)); this.RaisePropertyChanged(nameof(ScanSummary)); this.RaisePropertyChanged(nameof(OperationErrorMessage)); this.RaisePropertyChanged(nameof(DocumentStatus)); }).DisposeWith(disposables);
+            _presentation.WhenAnyValue(owner => owner.Language).Subscribe(_ => { this.RaisePropertyChanged(nameof(Copy)); this.RaisePropertyChanged(nameof(BacklinksHeading)); this.RaisePropertyChanged(nameof(BacklinkOpenLabel)); this.RaisePropertyChanged(nameof(ScanSummary)); this.RaisePropertyChanged(nameof(OperationErrorMessage)); this.RaisePropertyChanged(nameof(DocumentStatus)); }).DisposeWith(disposables);
             _selectedSource.Subscribe(OnSelectedSourceChanged).DisposeWith(disposables);
         });
     }
@@ -130,6 +136,8 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
     internal WorkspaceOperationLifecycle Operations => _operations;
     /// <summary>Opens the selected revision-bound hit through Core.</summary>
     public ReactiveCommand<SearchHit, Unit> OpenResultCommand { get; }
+    /// <summary>Opens one displayed incoming link through the bounded source-browser path.</summary>
+    public ReactiveCommand<MarkdownBacklink, Unit> OpenBacklinkCommand { get; }
     /// <summary>The separately owned bounded source-browser presentation component.</summary>
     public SourceBrowserViewModel? Browser => _browser;
     /// <summary>The separately owned workspace bookmark presentation.</summary>
@@ -147,6 +155,7 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
     {
         if (_browser is not null) throw new InvalidOperationException("A source browser is already attached.");
         _browser = browser ?? throw new ArgumentNullException(nameof(browser));
+        _browser.AttachCurrentDocumentIdentityProvider(() => _currentOpenedIdentity);
         this.RaisePropertyChanged(nameof(Browser));
     }
 
@@ -188,6 +197,13 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
     public bool HasBacklinks => _backlinks.Count > 0;
     /// <summary>Localized heading for the explicit incoming links panel.</summary>
     public string BacklinksHeading => Copy.BacklinksHeading;
+    /// <summary>Localized action for opening one displayed incoming link.</summary>
+    public string BacklinkOpenLabel => BacklinkResources.OpenLabel(_presentation.Language switch
+    {
+        UiLanguage.Deutsch => WorkspaceResources.GermanCulture,
+        UiLanguage.English => WorkspaceResources.EnglishCulture,
+        _ => throw new ArgumentOutOfRangeException(nameof(_presentation.Language))
+    });
     /// <summary>Safe source-operation failure category.</summary>
     public DocumentOperationError? OperationError { get => _operationError; private set { if (_operationError == value) return; this.RaiseAndSetIfChanged(ref _operationError, value); this.RaisePropertyChanged(nameof(OperationErrorMessage)); } }
     /// <summary>Localized safe document-opening failure text.</summary>
@@ -299,7 +315,7 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
     }
 
     /// <summary>Applies a document opened by the bounded browser on its validated UI handoff.</summary>
-    internal void ApplyBrowsedDocument(string sourceId, MarkdownDocument? document)
+    internal void ApplyBrowsedDocument(string sourceId, MarkdownDocument? document, OpenedSourceDocumentIdentity? identity)
     {
         if (!_uiDispatcher.CheckAccess())
             throw new InvalidOperationException("Browsed document projection must be committed on the UI thread.");
@@ -308,6 +324,7 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
         InvalidateOpenHitProjection();
         if (document is null)
         {
+            _currentOpenedIdentity = null;
             _selectedDocumentSourceId = null;
             _hasExplicitlyOpenedDocument = false;
             SelectedDocument = null;
@@ -320,6 +337,7 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
         }
         _selectedDocumentSourceId = sourceId;
         _hasExplicitlyOpenedDocument = true;
+        _currentOpenedIdentity = identity;
         this.RaiseAndSetIfChanged(ref _selectedDocument, document, nameof(SelectedDocument));
         if (hadBacklinks)
         {
@@ -373,6 +391,7 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
                 SetScan(scan, false); _lastCompleteScan = scan;
                 this.RaisePropertyChanged(nameof(LastCompleteScan)); SetExplicitlyOpenedDocument(hit.SourceId, document, opened.OpenedDocumentIdentity);
                 _backlinks = backlinks;
+                _browser?.SetPresentedDocumentContext(openedIdentity, BuildCandidates(scan));
                 this.RaisePropertyChanged(nameof(Backlinks)); this.RaisePropertyChanged(nameof(HasBacklinks)); committed = true;
             });
             return committed;
@@ -403,6 +422,40 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
         string.Equals(identity.RelativePath, hitPath, StringComparison.Ordinal) &&
         string.Equals(identity.Revision, hit.Revision, StringComparison.Ordinal) &&
         string.Equals(document.RelativePath, hit.RelativePath, StringComparison.Ordinal);
+
+    /// <summary>Opens the currently displayed backlink and forwards command cancellation to the browser path.</summary>
+    public async Task OpenBacklinkAsync(MarkdownBacklink backlink, CancellationToken token)
+    {
+        if (backlink is null || !_backlinks.Any(item => ReferenceEquals(item, backlink)) ||
+            _currentOpenedIdentity is not { } origin || _browser?.ActiveLinkContext is not { } context ||
+            !string.Equals(context.WorkspaceId, origin.WorkspaceId, StringComparison.Ordinal) ||
+            !string.Equals(context.SourceId, origin.SourceId, StringComparison.Ordinal) ||
+            !string.Equals(context.OriginRelativePath, origin.RelativePath, StringComparison.Ordinal) ||
+            !string.Equals(context.OriginRevision, origin.Revision, StringComparison.Ordinal) ||
+            !SourceDocumentPathRules.IsCanonicalIdentityPath(backlink.RelativePath)) return;
+        var matches = context.Candidates.Where(candidate =>
+            string.Equals(candidate.RelativePath, backlink.RelativePath, StringComparison.Ordinal)).ToArray();
+        if (matches.Length != 1 || !IsSha256Revision(backlink.Revision)) return;
+        var owner = _presentation.CaptureOwner();
+        var sourceEpoch = _presentation.SourceEpoch(origin.SourceId);
+        if (owner.Session is null || owner.Resources is null || owner.Session.Id != origin.WorkspaceId ||
+            owner.WorkspaceEpoch != context.WorkspaceEpoch ||
+            sourceEpoch != context.SourceEpoch || !_presentation.IsCurrent(owner.Session, owner.WorkspaceEpoch) ||
+            !_presentation.IsSourceProjectionCurrent(owner.Resources, owner.Session,
+                origin.SourceId, sourceEpoch, requireVisible: true)) return;
+        await _browser.OpenBacklinkAsync(
+            new MarkdownBacklinkProposal(context, matches[0], backlink.Revision), token).ConfigureAwait(false);
+    }
+
+    private static IReadOnlyList<MarkdownDocumentCandidate> BuildCandidates(MarkdownScanResult scan) =>
+        Array.AsReadOnly(scan.Documents.Select(document =>
+                SourceDocumentPathRules.TryCanonicalizeNativeScanPath(document.RelativePath, out var path)
+                    ? new MarkdownDocumentCandidate(path, System.Text.Encoding.UTF8.GetByteCount(document.Content))
+                    : null)
+            .Where(candidate => candidate is not null).Cast<MarkdownDocumentCandidate>().ToArray());
+
+    private static bool IsSha256Revision(string revision) => revision is { Length: 64 } && revision.All(character =>
+        character is >= '0' and <= '9' or >= 'a' and <= 'f');
 
     private async Task<bool> ReconcileStaleHitAsync(SearchHit hit, SourceGrant grant, IWorkspaceSession store,
         IWorkspaceResources owner, int epoch, int sourceEpoch, WorkspaceOperationSession? session, CancellationToken token)
@@ -550,6 +603,7 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
     {
         Interlocked.Increment(ref _openHitRequestGeneration);
         _backlinks = Array.Empty<MarkdownBacklink>();
+        _currentOpenedIdentity = null;
     }
 
     private void SetExplicitlyOpenedDocument(string sourceId, MarkdownDocument document, OpenedSourceDocumentIdentity? identity = null)
@@ -557,6 +611,7 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
         _browser?.InvalidateDocumentNavigation();
         _selectedDocumentSourceId = sourceId;
         _hasExplicitlyOpenedDocument = true;
+        _currentOpenedIdentity = identity;
         this.RaiseAndSetIfChanged(ref _selectedDocument, document, nameof(SelectedDocument));
         _bookmarks?.SetCurrentDocument(identity);
     }

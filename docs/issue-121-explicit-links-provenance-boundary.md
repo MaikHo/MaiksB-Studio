@@ -53,6 +53,27 @@ Kennzeichnung fehlender oder mehrdeutiger Ziele, Rekonstruktion nach Reindex
 und Navigation zurück zum Ursprung. Er behauptet keine persistente Beziehung
 und ersetzt keine bestehende Berechtigungsprüfung.
 
+## Nächster Produktschnitt: angezeigten Backlink öffnen
+
+Der angezeigte eindeutige Backlink erhält eine explizite Schaltfläche und nutzt
+den vorhandenen `BrowseSourceDocuments.OpenAsync`-Pfad. `PresentedDocumentLinkContext`
+bindet die Darstellung an Workspace-ID, Workspace-/Source-Epoche, Source-ID,
+kanonischen Ursprungspfad, exakte SHA-256-Revision und Kandidatenmomentaufnahme.
+Vor dem Open werden der aktuelle Kontext und die konkrete Kandidatenreferenz
+erneut geprüft. Core prüft Grant, vollständige aktuelle Auflistung und
+eindeutigen Kandidaten; die zurückgegebene Revision muss vor der Projektion
+exakt mit der angezeigten Backlink-Revision übereinstimmen. Fehlender oder
+mehrdeutiger Kandidat, Grant-Widerruf, Revisionstausch oder verspätete Antwort
+nach Workspace-/Quellen-/Dokumentwechsel projizieren nichts. Die Anzeige ist
+keine Berechtigung. Externe Ziele und ein direkter Dateizugriff im ViewModel
+bleiben ausgeschlossen.
+
+Der synthetische Headless-Beleg führt den gebundenen Command der sichtbaren
+Backlink-Schaltfläche aus. Ein separater Negativfall ändert die Quelldatei bei
+gleicher Metadatenlänge und bestätigt, dass die alte Revision nicht angezeigt
+wird. Diese Änderung baut weder einen dauerhaften Index noch Reindex- oder
+Revoke-Sonderwege. Die übrigen #121-Kriterien bleiben offen.
+
 ## Kleinster nächster Produktschnitt
 
 Der nächste Schnitt kann eine getrennte Darstellung unaufgelöster lokaler

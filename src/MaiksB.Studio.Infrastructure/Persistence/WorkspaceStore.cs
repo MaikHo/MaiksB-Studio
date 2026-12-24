@@ -5,11 +5,13 @@ using MaiksB.Studio.Core.Search;
 using MaiksB.Studio.Core.Bookmarks;
 using MaiksB.Studio.Core.Notes;
 using MaiksB.Studio.Core.LearningPaths;
+using MaiksB.Studio.Core.Research;
+using MaiksB.Studio.Core.Conversations;
 
 namespace MaiksB.Studio.Persistence;
 
 /// <summary>Small local store with separate authoritative workspace and rebuildable index files.</summary>
-internal sealed class WorkspaceStore : IWorkspaceSession, IWorkspaceNoteStore, IWorkspaceNoteMarkdownExportStore, IWorkspaceSnapshotStore, IWorkspaceLearningPathStore, IWorkspaceIndexWriteRetirement
+internal sealed class WorkspaceStore : IWorkspaceSession, IWorkspaceNoteStore, IWorkspaceConversationStore, IWorkspaceNoteMarkdownExportStore, IWorkspaceSnapshotStore, IWorkspaceLearningPathStore, IWorkspaceLearningLessonStore, IWorkspaceLearningExerciseStore, IWorkspaceLearningFlashcardStore, IWorkspaceResearchExperimentStore, IWorkspaceIndexWriteRetirement
 {
     private const int MaxSourcesPerWorkspace = 512;
     private readonly WorkspaceDatabaseFiles _databases;
@@ -24,6 +26,8 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IWorkspaceNoteStore, I
     internal Action? NoteExportStagedCheckpointOverride { get; set; }
     internal Action? NoteExportCleanupCheckpointOverride { get; set; }
     internal Action? SnapshotValidatedCheckpointOverride { get; set; }
+    internal Action? ConversationDeleteBeforeCommitOverride { get; set; }
+    internal Action? ConversationDeleteAfterCommitOverride { get; set; }
 
     private WorkspaceStore(WorkspaceDatabaseFiles databases, WorkspaceId workspaceId)
     {
@@ -41,6 +45,23 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IWorkspaceNoteStore, I
 
     /// <summary>Returns the note capability bound to this authoritative workspace store.</summary>
     public IWorkspaceNoteStore Notes => this;
+
+    /// <summary>Returns the conversation capability bound to this authoritative workspace store.</summary>
+    public IWorkspaceConversationStore Conversations => this;
+
+    /// <summary>Opaque identity of the workspace represented by the conversation capability.</summary>
+    string IWorkspaceConversationStore.WorkspaceId => Id;
+
+    Task<bool> IWorkspaceConversationStore.SaveConversationAsync(WorkspaceConversation conversation,
+        CancellationToken cancellationToken) => _values.CreateConversationAsync(conversation, _workspaceId, cancellationToken);
+
+    Task<string?> IWorkspaceConversationStore.GetConversationJsonAsync(string conversationId,
+        CancellationToken cancellationToken) => _values.GetConversationJsonAsync(conversationId, cancellationToken);
+
+    Task<ConversationDeleteStoreStatus> IWorkspaceConversationStore.DeleteConversationAsync(
+        WorkspaceConversation snapshot, CancellationToken cancellationToken) =>
+        _values.DeleteConversationAsync(snapshot, _workspaceId, cancellationToken,
+            ConversationDeleteBeforeCommitOverride, ConversationDeleteAfterCommitOverride);
 
     /// <summary>Returns the Markdown export capability bound to this workspace.</summary>
     public IWorkspaceNoteMarkdownExportStore NoteMarkdownExport => this;
@@ -179,6 +200,14 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IWorkspaceNoteStore, I
         catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
     }
 
+    /// <summary>Updates a learning path name in this workspace; does not create missing paths.</summary>
+    public async Task<bool> UpdateLearningPathAsync(WorkspaceLearningPath path, CancellationToken cancellationToken = default)
+    {
+        try { return await _values.UpdateLearningPathAsync(path, cancellationToken).ConfigureAwait(false); }
+        catch (WorkspaceDatabaseException) { throw; }
+        catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
+    }
+
     /// <summary>Reads one learning path from this workspace's authoritative file.</summary>
     public Task<WorkspaceLearningPath?> GetLearningPathAsync(string pathId, CancellationToken cancellationToken = default) => Task.Run(() =>
     {
@@ -191,6 +220,228 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IWorkspaceNoteStore, I
     public Task<IReadOnlyList<WorkspaceLearningPath>> ListLearningPathsAsync(CancellationToken cancellationToken = default) => Task.Run<IReadOnlyList<WorkspaceLearningPath>>(() =>
     {
         try { return _values.ListLearningPaths(cancellationToken); }
+        catch (WorkspaceDatabaseException) { throw; }
+        catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
+    }, cancellationToken);
+
+    /// <summary>Opaque identity of the workspace represented by the lesson capability.</summary>
+    string IWorkspaceLearningLessonStore.WorkspaceId => Id;
+
+    /// <summary>Creates one lesson for an existing path in this workspace.</summary>
+    public async Task CreateLessonAsync(WorkspaceLearningLesson lesson, CancellationToken cancellationToken = default)
+    {
+        try { await _values.CreateLessonAsync(lesson, cancellationToken).ConfigureAwait(false); }
+        catch (LearningPathNotFoundException) { throw; }
+        catch (WorkspaceDatabaseException) { throw; }
+        catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
+    }
+
+    /// <summary>Changes only an existing lesson title and returns the stored lesson.</summary>
+    public async Task<WorkspaceLearningLesson?> UpdateLessonTitleAsync(string pathId, string lessonId, string title,
+        CancellationToken cancellationToken = default)
+    {
+        try { return await _values.UpdateLessonTitleAsync(pathId, lessonId, title, cancellationToken).ConfigureAwait(false); }
+        catch (LearningPathNotFoundException) { throw; }
+        catch (WorkspaceDatabaseException) { throw; }
+        catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
+    }
+
+    /// <summary>Changes only an existing lesson's text and returns its stored current state.</summary>
+    public async Task<WorkspaceLearningLesson?> UpdateLessonTextAsync(string pathId, string lessonId, string? text,
+        CancellationToken cancellationToken = default)
+    {
+        try { return await _values.UpdateLessonTextAsync(pathId, lessonId, text, cancellationToken).ConfigureAwait(false); }
+        catch (LearningPathNotFoundException) { throw; }
+        catch (WorkspaceDatabaseException) { throw; }
+        catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
+    }
+
+    /// <summary>Changes only a lesson's explicit completion state in this workspace.</summary>
+    public async Task<WorkspaceLearningLesson?> UpdateLessonCompletionAsync(string pathId, string lessonId,
+        bool isCompleted, CancellationToken cancellationToken = default)
+    {
+        try { return await _values.UpdateLessonCompletionAsync(pathId, lessonId, isCompleted, cancellationToken).ConfigureAwait(false); }
+        catch (LearningPathNotFoundException) { throw; }
+        catch (WorkspaceDatabaseException) { throw; }
+        catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
+    }
+
+    /// <summary>Reads one lesson from this explicitly opened workspace.</summary>
+    public Task<WorkspaceLearningLesson?> GetLessonAsync(string lessonId, CancellationToken cancellationToken = default) => Task.Run(() =>
+    {
+        try { return _values.GetLesson(lessonId, cancellationToken); }
+        catch (WorkspaceDatabaseException) { throw; }
+        catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
+    }, cancellationToken);
+
+    /// <summary>Lists lessons for one existing path in this explicitly opened workspace.</summary>
+    public Task<IReadOnlyList<WorkspaceLearningLesson>> ListLessonsAsync(string pathId, CancellationToken cancellationToken = default) => Task.Run<IReadOnlyList<WorkspaceLearningLesson>>(() =>
+    {
+        try { return _values.ListLessons(pathId, cancellationToken); }
+        catch (LearningPathNotFoundException) { throw; }
+        catch (WorkspaceDatabaseException) { throw; }
+        catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
+    }, cancellationToken);
+
+    /// <summary>Creates one exercise in this explicitly opened workspace.</summary>
+    public async Task CreateExerciseAsync(WorkspaceLearningExercise exercise, CancellationToken cancellationToken = default)
+    {
+        try { await _values.CreateExerciseAsync(exercise, cancellationToken).ConfigureAwait(false); }
+        catch (LearningLessonNotFoundException) { throw; }
+        catch (WorkspaceDatabaseException) { throw; }
+        catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
+    }
+
+    /// <summary>Creates one flashcard in this explicitly opened workspace.</summary>
+    public async Task CreateFlashcardAsync(WorkspaceLearningFlashcard flashcard, CancellationToken cancellationToken = default)
+    {
+        try { await _values.CreateFlashcardAsync(flashcard, cancellationToken).ConfigureAwait(false); }
+        catch (LearningLessonNotFoundException) { throw; }
+        catch (LearningFlashcardLimitReachedException) { throw; }
+        catch (WorkspaceDatabaseException) { throw; }
+        catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
+    }
+
+    /// <summary>Lists all flashcards for one existing lesson in this workspace.</summary>
+    public Task<IReadOnlyList<WorkspaceLearningFlashcard>> ListFlashcardsAsync(string lessonId,
+        CancellationToken cancellationToken = default) => Task.Run<IReadOnlyList<WorkspaceLearningFlashcard>>(() =>
+    {
+        try { return _values.ListFlashcards(lessonId, cancellationToken); }
+        catch (LearningLessonNotFoundException) { throw; }
+        catch (WorkspaceDatabaseException) { throw; }
+        catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
+    }, cancellationToken);
+
+    /// <summary>Updates a card after its workspace-bound saved baseline has been revalidated.</summary>
+    public async Task<LearningFlashcardEditStoreResult> UpdateFlashcardAsync(LearningFlashcardEditBaseline baseline,
+        string front, string back, CancellationToken cancellationToken = default)
+    {
+        try { return await _values.UpdateFlashcardAsync(Id, baseline, front, back, cancellationToken).ConfigureAwait(false); }
+        catch (LearningLessonNotFoundException) { throw; }
+        catch (WorkspaceDatabaseException) { throw; }
+        catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
+    }
+
+    /// <summary>Reads one exercise from this explicitly opened workspace.</summary>
+    public Task<WorkspaceLearningExercise?> GetExerciseAsync(string exerciseId, CancellationToken cancellationToken = default) => Task.Run(() =>
+    {
+        try { return _values.GetExercise(exerciseId, cancellationToken); }
+        catch (WorkspaceDatabaseException) { throw; }
+        catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
+    }, cancellationToken);
+
+    /// <summary>Lists every permitted exercise for one existing lesson in this workspace.</summary>
+    public Task<IReadOnlyList<WorkspaceLearningExercise>> ListExercisesAsync(string lessonId, CancellationToken cancellationToken = default) => Task.Run<IReadOnlyList<WorkspaceLearningExercise>>(() =>
+    {
+        try { return _values.ListExercises(lessonId, cancellationToken); }
+        catch (LearningLessonNotFoundException) { throw; }
+        catch (WorkspaceDatabaseException) { throw; }
+        catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
+    }, cancellationToken);
+
+    /// <summary>Updates editable exercise text only after matching the exact workspace-bound saved baseline.</summary>
+    public async Task<LearningExerciseEditStoreResult> UpdateExerciseAsync(LearningExerciseEditBaseline baseline,
+        string prompt, string? solutionHint, CancellationToken cancellationToken = default)
+    {
+        try { return await _values.UpdateExerciseAsync(Id, baseline, prompt, solutionHint, cancellationToken).ConfigureAwait(false); }
+        catch (LearningLessonNotFoundException) { throw; }
+        catch (WorkspaceDatabaseException) { throw; }
+        catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
+    }
+
+    /// <summary>Creates one validated experiment in this explicitly opened workspace.</summary>
+    public async Task CreateResearchExperimentAsync(ResearchExperiment experiment, CancellationToken cancellationToken = default)
+    {
+        try { await _values.CreateResearchExperimentAsync(experiment, cancellationToken).ConfigureAwait(false); }
+        catch (WorkspaceDatabaseException) { throw; }
+        catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
+    }
+
+    /// <summary>Reads one experiment from this explicitly opened workspace, retaining its stored identifier.</summary>
+    public Task<ResearchExperiment?> GetResearchExperimentAsync(string experimentId, CancellationToken cancellationToken = default) => Task.Run(() =>
+    {
+        try { return _values.GetResearchExperiment(experimentId, cancellationToken); }
+        catch (WorkspaceDatabaseException) { throw; }
+        catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
+    }, cancellationToken);
+
+    /// <summary>Updates only an existing experiment's question in its workspace transaction.</summary>
+    public async Task<ResearchExperiment?> UpdateResearchExperimentQuestionAsync(string experimentId, string question,
+        CancellationToken cancellationToken = default)
+    {
+        try { return await _values.UpdateResearchExperimentQuestionAsync(experimentId, question, cancellationToken).ConfigureAwait(false); }
+        catch (WorkspaceDatabaseException) { throw; }
+        catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
+    }
+
+    /// <summary>Updates only raw observation text in one workspace-bound experiment transaction.</summary>
+    public async Task<ResearchExperiment?> UpdateResearchExperimentRawObservationsAsync(string experimentId,
+        string expectedRawObservations, string rawObservations, CancellationToken cancellationToken = default)
+    {
+        try { return await _values.UpdateResearchExperimentRawObservationsAsync(experimentId, expectedRawObservations, rawObservations, cancellationToken).ConfigureAwait(false); }
+        catch (WorkspaceDatabaseException) { throw; }
+        catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
+    }
+
+    /// <summary>Updates only an existing experiment's setup in its workspace transaction.</summary>
+    public async Task<ResearchExperiment?> UpdateResearchExperimentSetupAsync(string experimentId, string setup,
+        CancellationToken cancellationToken = default)
+    {
+        try { return await _values.UpdateResearchExperimentSetupAsync(experimentId, setup, cancellationToken).ConfigureAwait(false); }
+        catch (WorkspaceDatabaseException) { throw; }
+        catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
+    }
+
+    /// <summary>Updates only an existing experiment's software and data versions in its workspace transaction.</summary>
+    public async Task<ResearchExperiment?> UpdateResearchExperimentVersionsAsync(string experimentId, string softwareVersion, string dataVersion,
+        CancellationToken cancellationToken = default)
+    {
+        try { return await _values.UpdateResearchExperimentVersionsAsync(experimentId, softwareVersion, dataVersion, cancellationToken).ConfigureAwait(false); }
+        catch (WorkspaceDatabaseException) { throw; }
+        catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
+    }
+
+    /// <summary>Updates only ordered reproduction steps in one workspace transaction.</summary>
+    public async Task<ResearchExperiment?> UpdateResearchExperimentReproductionStepsAsync(string experimentId,
+        IReadOnlyList<string> reproductionSteps, CancellationToken cancellationToken = default)
+    {
+        try { return await _values.UpdateResearchExperimentReproductionStepsAsync(experimentId, reproductionSteps, cancellationToken).ConfigureAwait(false); }
+        catch (WorkspaceDatabaseException) { throw; }
+        catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
+    }
+
+    /// <summary>Updates only ordered source references in one workspace transaction.</summary>
+    public async Task<ResearchExperiment?> UpdateResearchExperimentSourceReferencesAsync(string experimentId,
+        IReadOnlyList<string> sourceReferences, CancellationToken cancellationToken = default)
+    {
+        try { return await _values.UpdateResearchExperimentSourceReferencesAsync(experimentId, sourceReferences, cancellationToken).ConfigureAwait(false); }
+        catch (WorkspaceDatabaseException) { throw; }
+        catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
+    }
+
+    public async Task<ResearchExperiment?> UpdateResearchExperimentMeasureAsync(string experimentId, int measureIndex,
+        IReadOnlyList<ResearchExperimentMeasure> expectedMeasures, ResearchExperimentMeasure measure,
+        CancellationToken cancellationToken = default)
+    {
+        try { return await _values.UpdateResearchExperimentMeasureAsync(experimentId, measureIndex, expectedMeasures, measure, cancellationToken).ConfigureAwait(false); }
+        catch (WorkspaceDatabaseException) { throw; }
+        catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
+    }
+
+    /// <summary>Appends one measure when the ordered saved measure snapshot still matches.</summary>
+    public async Task<ResearchExperiment?> AppendResearchExperimentMeasureAsync(string experimentId,
+        IReadOnlyList<ResearchExperimentMeasure> expectedMeasures, ResearchExperimentMeasure measure,
+        CancellationToken cancellationToken = default)
+    {
+        try { return await _values.AppendResearchExperimentMeasureAsync(experimentId, expectedMeasures, measure, cancellationToken).ConfigureAwait(false); }
+        catch (WorkspaceDatabaseException) { throw; }
+        catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
+    }
+
+    /// <summary>Lists validated experiments stored in this explicitly opened workspace.</summary>
+    public Task<IReadOnlyList<ResearchExperiment>> ListResearchExperimentsAsync(CancellationToken cancellationToken = default) => Task.Run<IReadOnlyList<ResearchExperiment>>(() =>
+    {
+        try { return _values.ListResearchExperiments(cancellationToken); }
         catch (WorkspaceDatabaseException) { throw; }
         catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
     }, cancellationToken);

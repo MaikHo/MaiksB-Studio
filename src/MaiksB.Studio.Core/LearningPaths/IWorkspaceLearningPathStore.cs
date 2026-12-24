@@ -14,4 +14,7 @@ public interface IWorkspaceLearningPathStore
 
     /// <summary>Lists paths in stable creation and identifier order.</summary>
     Task<IReadOnlyList<WorkspaceLearningPath>> ListLearningPathsAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Updates the name of the identified path without changing its creation time; returns false if absent.</summary>
+    Task<bool> UpdateLearningPathAsync(WorkspaceLearningPath path, CancellationToken cancellationToken = default);
 }

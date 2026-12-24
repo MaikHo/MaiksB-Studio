@@ -41,24 +41,35 @@
         <ProgressBar Height="3" VerticalAlignment="Bottom" IsIndeterminate="True" IsVisible="{Binding Operations.IsBusy}" />
       </Grid>
     </Grid>
-    <Border Grid.Row="2" Padding="10" CornerRadius="12"
+    <Border IsVisible="{Binding !IsResearchOpen}" Grid.Row="2" Padding="10" CornerRadius="12"
             BorderThickness="1" BorderBrush="{DynamicResource ThemeBorderLowBrush}">
       <Grid ColumnDefinitions="190,*" ColumnSpacing="14">
         <views:SourceManagerView x:Name="SourceManagerView" />
         <views:DocumentView x:Name="DocumentView" Grid.Column="1" />
       </Grid>
     </Border>
-    <Grid Grid.Row="3" ColumnDefinitions="Auto,*" ColumnSpacing="12">
-      <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-        <TextBlock VerticalAlignment="Center" Text="{Binding Workspace.Copy.ThemeLabel}" />
-        <ComboBox x:Name="ThemeModeSelector" Width="150" SelectedIndex="{Binding SelectedThemeIndex, Mode=TwoWay}"
-                  AutomationProperties.Name="{Binding Workspace.Copy.ThemeLabel}">
-          <ComboBoxItem Content="{Binding Workspace.Copy.ThemeSystem}" />
-          <ComboBoxItem Content="{Binding Workspace.Copy.ThemeLight}" />
-          <ComboBoxItem Content="{Binding Workspace.Copy.ThemeDark}" />
-        </ComboBox>
-      </StackPanel>
+    <ContentControl Grid.Row="2" x:Name="ResearchHost" IsVisible="{Binding IsResearchOpen}" HorizontalContentAlignment="Stretch"
+                    VerticalContentAlignment="Stretch" />
+    <Grid Grid.Row="3" ColumnDefinitions="*,*,Auto" ColumnSpacing="12">
+      <WrapPanel VerticalAlignment="Center">
+        <ToggleButton x:Name="ResearchToggle" Margin="0,0,6,0" Content="{Binding ResearchLabel}"
+                      AutomationProperties.Name="{Binding ResearchLabel}"
+                      IsChecked="{Binding IsResearchOpen, Mode=OneWay}"
+                      IsVisible="{Binding HasResearch}" Command="{Binding ToggleResearchCommand}" />
+        <StackPanel Orientation="Horizontal" Spacing="6">
+          <TextBlock VerticalAlignment="Center" Text="{Binding Workspace.Copy.ThemeLabel}" />
+          <ComboBox x:Name="ThemeModeSelector" Width="150" SelectedIndex="{Binding SelectedThemeIndex, Mode=TwoWay}"
+                    AutomationProperties.Name="{Binding Workspace.Copy.ThemeLabel}">
+            <ComboBoxItem Content="{Binding Workspace.Copy.ThemeSystem}" />
+            <ComboBoxItem Content="{Binding Workspace.Copy.ThemeLight}" />
+            <ComboBoxItem Content="{Binding Workspace.Copy.ThemeDark}" />
+          </ComboBox>
+        </StackPanel>
+      </WrapPanel>
       <TextBlock x:Name="ShutdownStatus" Grid.Column="1" IsVisible="False" TextWrapping="Wrap" />
+      <Button Grid.Column="2" x:Name="ChatToggle" Command="{Binding ToggleChatCommand}"
+              IsVisible="{Binding Chat, Converter={x:Static ObjectConverters.IsNotNull}}"
+              Content="{Binding Chat.Labels.Title}" AutomationProperties.Name="{Binding Chat.Labels.Title}" />
     </Grid>
     <Border x:Name="LocalProviderPanel" Grid.Row="0" Grid.RowSpan="3"
             HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,44,0,0"
@@ -69,6 +80,10 @@
       <ScrollViewer MaxHeight="410" VerticalScrollBarVisibility="Auto">
         <views:LocalModelProviderView x:Name="LocalProviderView" />
       </ScrollViewer>
+    </Border>
+    <Border x:Name="ChatPanel" Grid.Row="1" Grid.RowSpan="2" HorizontalAlignment="Right" MaxWidth="430" Padding="12"
+            Background="{DynamicResource SystemControlBackgroundChromeMediumLowBrush}" IsVisible="{Binding Chat.IsEnabled, FallbackValue=False}">
+      <views:LocalChatPanelView x:Name="ChatView" />
     </Border>
     <Border x:Name="NotesPanel" Grid.Row="0" Grid.RowSpan="3"
             HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,44,0,0"
