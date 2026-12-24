@@ -18,7 +18,7 @@ internal static class WorkspaceViewModelFixture
         IMarkdownSourceScanner? scanner = null, ImportMarkdownSource? importMarkdownSource = null,
         IWorkspaceResourcesFactory? resourcesFactory = null, IMarkdownSourceScanner? openHitScanner = null,
         IWorkspaceSessionFactory? sessionFactory = null, IUiDispatcher? uiDispatcher = null,
-        IMarkdownSourceBrowser? sourceBrowser = null)
+        IMarkdownSourceBrowser? sourceBrowser = null, IWorkspaceSnapshotRestorer? snapshotRestorer = null)
     {
         var actualScanner = scanner ?? new MarkdownSourceScanner();
         var openWorkspace = new OpenWorkspace(new WorkspaceIdentityResolver(), sessionFactory ?? new WorkspaceStoreFactory(),
@@ -51,7 +51,8 @@ internal static class WorkspaceViewModelFixture
             explorer.ApplyBrowsedDocument, () => explorer.SelectedDocument?.RelativePath,
             bookmarks.SetCurrentDocument);
         explorer.AttachBrowser(browser);
-        var workspace = new WorkspaceViewModel(openWorkspace, new CreateWorkspaceSnapshot(), presentation, operations, dispatcher,
+        var workspace = new WorkspaceViewModel(openWorkspace, new CreateWorkspaceSnapshot(), new RestoreWorkspaceSnapshot(),
+            snapshotRestorer ?? new WorkspaceSnapshotRestorer(), presentation, operations, dispatcher,
             opened => DesktopServices.ApplyWorkspaceAdoption(opened, explorer, search, sourceManager, bookmarks));
         return (explorer, browser, search, sourceManager, workspace, bookmarks);
     }

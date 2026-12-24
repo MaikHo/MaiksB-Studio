@@ -15,6 +15,16 @@
       <TextBlock Text="{Binding SaveWorkspaceSnapshotLabel}" />
     </Button>
     <TextBlock x:Name="WorkspaceSnapshotStatus" Text="{Binding SnapshotStatus}" TextWrapping="Wrap" />
+    <TextBlock Text="{Binding RestoreWorkspaceFolderNameLabel}" />
+    <TextBox x:Name="RestoreWorkspaceFolderNameInput"
+             Text="{Binding RestoreWorkspaceFolderName, Mode=TwoWay}"
+             AutomationProperties.Name="{Binding RestoreWorkspaceFolderNameLabel}" />
+    <TextBlock Text="{Binding RestoreWorkspaceFolderNameHint}" TextWrapping="Wrap" />
+    <Button x:Name="RestoreWorkspaceSnapshotButton" Command="{Binding RestoreWorkspaceSnapshotCommand}"
+            AutomationProperties.Name="{Binding RestoreWorkspaceSnapshotLabel}">
+      <TextBlock Text="{Binding RestoreWorkspaceSnapshotLabel}" />
+    </Button>
+    <TextBlock x:Name="WorkspaceRestoreStatus" Text="{Binding RestoreWorkspaceStatus}" TextWrapping="Wrap" />
     <StackPanel IsVisible="{Binding HasRecentWorkspaces}" Spacing="2">
       <TextBlock Text="{Binding RecentWorkspacesLabel}" />
       <ComboBox x:Name="RecentWorkspaceSelector"

@@ -868,7 +868,8 @@ public sealed class WorkspaceWindowSmokeTests
 
         var viewModelConstructors = typeof(WorkspaceViewModel).GetConstructors(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
         var viewModelConstructor = Assert.Single(viewModelConstructors);
-        Assert.Equal(new[] { typeof(OpenWorkspace), typeof(CreateWorkspaceSnapshot), typeof(WorkspacePresentationContext),
+        Assert.Equal(new[] { typeof(OpenWorkspace), typeof(CreateWorkspaceSnapshot), typeof(RestoreWorkspaceSnapshot),
+            typeof(IWorkspaceSnapshotRestorer), typeof(WorkspacePresentationContext),
             typeof(WorkspaceOperationLifecycle), typeof(IUiDispatcher), typeof(Action<WorkspaceOpenPresentation>) },
             viewModelConstructor.GetParameters().Select(parameter => parameter.ParameterType));
         var windowConstructor = Assert.Single(typeof(MainWindow).GetConstructors());

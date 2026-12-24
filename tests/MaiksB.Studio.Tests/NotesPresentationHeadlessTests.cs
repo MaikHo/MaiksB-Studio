@@ -333,7 +333,8 @@ public sealed class NotesPresentationHeadlessTests
             var sessions = new BlockingSessionFactory();
             var open = new MaiksB.Studio.Core.Workspaces.OpenWorkspace(new WorkspaceIdentityResolver(), sessions,
                 new ThrowingResourcesFactory());
-            var workspace = new WorkspaceViewModel(open, new CreateWorkspaceSnapshot(), presentation, operations, dispatcher, _ =>
+            var workspace = new WorkspaceViewModel(open, new CreateWorkspaceSnapshot(), new RestoreWorkspaceSnapshot(),
+                new WorkspaceSnapshotRestorer(), presentation, operations, dispatcher, _ =>
             {
                 notes.ApplyWorkspaceAdoption();
             });
@@ -353,7 +354,8 @@ public sealed class NotesPresentationHeadlessTests
             await thirdStore.CreateNoteAsync(WorkspaceNote.Create("Only workspace C"), CancellationToken.None);
             var successfulOpen = new MaiksB.Studio.Core.Workspaces.OpenWorkspace(new WorkspaceIdentityResolver(),
                 new WorkspaceStoreFactory(), new NoopResourcesFactory());
-            var switchingWorkspace = new WorkspaceViewModel(successfulOpen, new CreateWorkspaceSnapshot(), presentation, operations, dispatcher,
+            var switchingWorkspace = new WorkspaceViewModel(successfulOpen, new CreateWorkspaceSnapshot(),
+                new RestoreWorkspaceSnapshot(), new WorkspaceSnapshotRestorer(), presentation, operations, dispatcher,
                 _ => notes.ApplyWorkspaceAdoption());
             await switchingWorkspace.OpenWorkspaceAsync(thirdRoot);
             Assert.NotEqual(ownerBefore.WorkspaceEpoch, presentation.CaptureOwner().WorkspaceEpoch);

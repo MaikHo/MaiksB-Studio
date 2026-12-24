@@ -39,7 +39,8 @@ public sealed class NotesWorkspaceSwitchSerializationHeadlessTests
         var sessionFactory = new ControlledSessionFactory(rootA);
         var resourcesFactory = new WorkspaceResourcesFactory(new MarkdownSourceScanner());
         var open = new OpenWorkspace(new WorkspaceIdentityResolver(), sessionFactory, resourcesFactory);
-        var workspace = new WorkspaceViewModel(open, new CreateWorkspaceSnapshot(), presentation, operations, dispatcher,
+        var workspace = new WorkspaceViewModel(open, new CreateWorkspaceSnapshot(), new RestoreWorkspaceSnapshot(),
+            new WorkspaceSnapshotRestorer(), presentation, operations, dispatcher,
             _ => notes.ApplyWorkspaceAdoption());
         ReadGate? gate = null;
         Task<Unit>? refreshTask = null;

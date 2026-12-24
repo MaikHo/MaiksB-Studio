@@ -15,6 +15,8 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
 {
     private readonly OpenWorkspace _openWorkspace;
     private readonly CreateWorkspaceSnapshot _createWorkspaceSnapshot;
+    private readonly RestoreWorkspaceSnapshot _restoreWorkspaceSnapshot;
+    private readonly IWorkspaceSnapshotRestorer _snapshotRestorer;
     private readonly WorkspacePresentationContext _presentation;
     private readonly WorkspaceOperationLifecycle _operations;
     private readonly IUiDispatcher _uiDispatcher;
@@ -27,6 +29,8 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
     private WorkspaceOperationError? _operationError;
     private RecentWorkspaceEntry? _selectedRecentWorkspace;
     private SnapshotMessage? _snapshotMessage;
+    private RestoreMessage? _restoreMessage;
+    private string _restoreWorkspaceFolderName = string.Empty;
     private const int RecentWorkspaceLimit = 5;
 
     /// <summary>Safe presentation category for the most recent workspace-opening failure.</summary>
@@ -40,12 +44,15 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
 
     /// <summary>Creates the workspace presentation with the shared window owner and the existing transition collaborator.</summary>
     internal WorkspaceViewModel(OpenWorkspace openWorkspace, CreateWorkspaceSnapshot createWorkspaceSnapshot,
+        RestoreWorkspaceSnapshot restoreWorkspaceSnapshot, IWorkspaceSnapshotRestorer snapshotRestorer,
         WorkspacePresentationContext presentation,
         WorkspaceOperationLifecycle operations, IUiDispatcher uiDispatcher,
         Action<WorkspaceOpenPresentation> applyWorkspaceAdoption)
     {
         _openWorkspace = openWorkspace ?? throw new ArgumentNullException(nameof(openWorkspace));
         _createWorkspaceSnapshot = createWorkspaceSnapshot ?? throw new ArgumentNullException(nameof(createWorkspaceSnapshot));
+        _restoreWorkspaceSnapshot = restoreWorkspaceSnapshot ?? throw new ArgumentNullException(nameof(restoreWorkspaceSnapshot));
+        _snapshotRestorer = snapshotRestorer ?? throw new ArgumentNullException(nameof(snapshotRestorer));
         _presentation = presentation ?? throw new ArgumentNullException(nameof(presentation));
         _operations = operations ?? throw new ArgumentNullException(nameof(operations));
         _uiDispatcher = uiDispatcher ?? throw new ArgumentNullException(nameof(uiDispatcher));
@@ -65,6 +72,10 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
         SaveWorkspaceSnapshotCommand = ReactiveCommand.CreateFromTask(SaveWorkspaceSnapshotAsync,
             _operations.WhenAnyValue(owner => owner.IsBusy)
                 .CombineLatest(this.WhenAnyValue(owner => owner.IsWorkspaceOpen), (busy, open) => !busy && open));
+        RestoreWorkspaceSnapshotCommand = ReactiveCommand.CreateFromTask(RestoreWorkspaceSnapshotAsync,
+            _operations.WhenAnyValue(owner => owner.IsBusy)
+                .CombineLatest(this.WhenAnyValue(owner => owner.RestoreWorkspaceFolderName),
+                    (busy, name) => !busy && IsValidRestoreFolderName(name)));
 
         this.WhenActivated(disposables =>
         {
@@ -79,6 +90,10 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
                     this.RaisePropertyChanged(nameof(Status));
                     this.RaisePropertyChanged(nameof(SaveWorkspaceSnapshotLabel));
                     this.RaisePropertyChanged(nameof(SnapshotStatus));
+                    this.RaisePropertyChanged(nameof(RestoreWorkspaceSnapshotLabel));
+                    this.RaisePropertyChanged(nameof(RestoreWorkspaceFolderNameLabel));
+                    this.RaisePropertyChanged(nameof(RestoreWorkspaceFolderNameHint));
+                    this.RaisePropertyChanged(nameof(RestoreWorkspaceStatus));
                 })
                 .DisposeWith(disposables);
 
@@ -108,6 +123,12 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
     /// <summary>Native save-file dialog handled by the workspace view.</summary>
     public Interaction<WorkspaceSnapshotPickerRequest, FolderPickerOperation> PickWorkspaceSnapshotFile { get; } = new();
 
+    /// <summary>Native open-file dialog used to choose one restore snapshot.</summary>
+    public Interaction<WorkspaceRestorePickerRequest, FolderPickerOperation> PickWorkspaceRestoreSnapshotFile { get; } = new();
+
+    /// <summary>Native folder dialog used to choose the parent of a new restore target.</summary>
+    public Interaction<WorkspaceRestorePickerRequest, FolderPickerOperation> PickWorkspaceRestoreTargetParent { get; } = new();
+
     /// <summary>Opens a folder explicitly selected by the user.</summary>
     public ReactiveCommand<Unit, Unit> OpenWorkspaceCommand { get; }
 
@@ -116,6 +137,9 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
 
     /// <summary>Explicitly saves a snapshot of the selected workspace.</summary>
     public ReactiveCommand<Unit, Unit> SaveWorkspaceSnapshotCommand { get; }
+
+    /// <summary>Restores one explicitly selected snapshot into a new, not-yet-existing workspace folder.</summary>
+    public ReactiveCommand<Unit, Unit> RestoreWorkspaceSnapshotCommand { get; }
 
     /// <summary>Switches the shared window language between German and English.</summary>
     public ReactiveCommand<Unit, Unit> ToggleLanguage { get; }
@@ -160,6 +184,40 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
 
     /// <summary>Localized label for the explicit workspace backup action.</summary>
     public string SaveWorkspaceSnapshotLabel => WorkspaceSnapshotCopy.For(Language).Save;
+
+    /// <summary>Localized label for the detached restore command.</summary>
+    public string RestoreWorkspaceSnapshotLabel => WorkspaceSnapshotRestoreCopy.For(Language).Restore;
+
+    /// <summary>Name of the new child folder to create under the selected parent directory.</summary>
+    public string RestoreWorkspaceFolderName
+    {
+        get => _restoreWorkspaceFolderName;
+        set => this.RaiseAndSetIfChanged(ref _restoreWorkspaceFolderName, value);
+    }
+
+    /// <summary>Localized label for the new restore folder name input.</summary>
+    public string RestoreWorkspaceFolderNameLabel => WorkspaceSnapshotRestoreCopy.For(Language).TargetName;
+
+    /// <summary>Localized instruction clarifying that restore creates a folder without opening it.</summary>
+    public string RestoreWorkspaceFolderNameHint => WorkspaceSnapshotRestoreCopy.For(Language).TargetNameHint;
+
+    /// <summary>Localized, data-free status of the most recent explicit restore operation.</summary>
+    public string RestoreWorkspaceStatus
+    {
+        get
+        {
+            if (_restoreMessage is not { } message) return string.Empty;
+            var copy = WorkspaceSnapshotRestoreCopy.For(Language);
+            return message switch
+            {
+                RestoreMessage.Restored => copy.Restored,
+                RestoreMessage.Cancelled => copy.Cancelled,
+                RestoreMessage.Rejected => copy.Rejected,
+                RestoreMessage.TargetExists => copy.TargetExists,
+                _ => copy.Failed
+            };
+        }
+    }
 
     /// <summary>Localized, data-free status of the most recent explicit snapshot operation.</summary>
     public string SnapshotStatus
@@ -272,6 +330,95 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
     }
 
     private enum SnapshotMessage { Saved, Cancelled, DestinationExists, DestinationNotAllowed, Failed }
+
+    private Task RestoreWorkspaceSnapshotAsync(CancellationToken commandToken) =>
+        _operations.RunAsync(RestoreWorkspaceSnapshotCoreAsync, commandToken,
+            (error, operation, token) => _uiDispatcher.Post(() =>
+            {
+                if (!_operations.CanApply(operation, token)) return;
+                _restoreMessage = RestoreMessage.Failed;
+                this.RaisePropertyChanged(nameof(RestoreWorkspaceStatus));
+            }),
+            () =>
+            {
+                _restoreMessage = null;
+                this.RaisePropertyChanged(nameof(RestoreWorkspaceStatus));
+            });
+
+    private async Task RestoreWorkspaceSnapshotCoreAsync(CancellationToken token, WorkspaceOperationSession operation)
+    {
+        if (!IsValidRestoreFolderName(RestoreWorkspaceFolderName)) return;
+        var targetName = RestoreWorkspaceFolderName;
+        var copy = WorkspaceSnapshotRestoreCopy.For(Language);
+        try
+        {
+            var snapshotPath = await _operations.PickFolderAsync(
+                async () => await PickWorkspaceRestoreSnapshotFile.Handle(
+                    new WorkspaceRestorePickerRequest(copy.SnapshotPickerTitle, token)),
+                token, operation.Lifetime.Token).ConfigureAwait(false);
+            if (!_operations.CanApply(operation, token)) return;
+            if (snapshotPath is null)
+            {
+                await SetRestoreStatusAsync(operation, token, RestoreMessage.Cancelled).ConfigureAwait(false);
+                return;
+            }
+
+            var parentPath = await _operations.PickFolderAsync(
+                async () => await PickWorkspaceRestoreTargetParent.Handle(
+                    new WorkspaceRestorePickerRequest(copy.ParentPickerTitle, token)),
+                token, operation.Lifetime.Token).ConfigureAwait(false);
+            if (!_operations.CanApply(operation, token)) return;
+            if (parentPath is null)
+            {
+                await SetRestoreStatusAsync(operation, token, RestoreMessage.Cancelled).ConfigureAwait(false);
+                return;
+            }
+
+            var targetRoot = Path.Combine(parentPath, targetName);
+            var result = await _restoreWorkspaceSnapshot.ExecuteAsync(_snapshotRestorer, snapshotPath, targetRoot, token)
+                .ConfigureAwait(false);
+            if (result.Status == WorkspaceRestoreStatus.Cancelled)
+            {
+                await SetRestoreStatusAsync(operation, CancellationToken.None, RestoreMessage.Cancelled).ConfigureAwait(false);
+                return;
+            }
+            if (!_operations.CanApply(operation, token)) return;
+            var status = result.Status switch
+            {
+                WorkspaceRestoreStatus.Restored => RestoreMessage.Restored,
+                WorkspaceRestoreStatus.Rejected => RestoreMessage.Rejected,
+                WorkspaceRestoreStatus.TargetExists => RestoreMessage.TargetExists,
+                _ => RestoreMessage.Failed
+            };
+            await SetRestoreStatusAsync(operation, token, status).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            await SetRestoreStatusAsync(operation, CancellationToken.None, RestoreMessage.Cancelled).ConfigureAwait(false);
+        }
+    }
+
+    private async Task SetRestoreStatusAsync(WorkspaceOperationSession operation, CancellationToken token,
+        RestoreMessage status)
+    {
+        await _uiDispatcher.InvokeAsync(() =>
+        {
+            if (!_operations.CanApply(operation, token)) return;
+            _restoreMessage = status;
+            this.RaisePropertyChanged(nameof(RestoreWorkspaceStatus));
+        }).ConfigureAwait(false);
+    }
+
+    private static bool IsValidRestoreFolderName(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name) || !string.Equals(name, name.Trim(), StringComparison.Ordinal) ||
+            name is "." or ".." || Path.IsPathRooted(name) || name.Contains('/') || name.Contains('\\') ||
+            name.Any(char.IsControl))
+            return false;
+        return !name.Any(Path.GetInvalidFileNameChars().Contains);
+    }
+
+    private enum RestoreMessage { Restored, Cancelled, Rejected, TargetExists, Failed }
 
     /// <summary>Opens one explicit root through the UI-independent preparation use case.</summary>
     public Task OpenWorkspaceAsync(string root, CancellationToken cancellationToken = default) =>
