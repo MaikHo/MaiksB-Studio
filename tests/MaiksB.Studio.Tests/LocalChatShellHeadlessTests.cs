@@ -121,6 +121,135 @@ public sealed class LocalChatShellHeadlessTests
         }
     }
 
+    [AvaloniaTheory, Trait("Suite", "Headless")]
+    [InlineData("complete")]
+    [InlineData("stale")]
+    [InlineData("selection")]
+    [InlineData("cancel")]
+    [InlineData("revoked")]
+    [InlineData("invalid")]
+    [InlineData("open-stale")]
+    public async Task SelectedContextRequiresExplicitBoundSendAndNeverSavesUnverifiedAnswer(string action)
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var provider = new ContextProvider(action == "invalid");
+        using var services = DesktopServices.CreateProvider(provider);
+        var window = services.GetRequiredService<MainWindow>();
+        var root = Directory.CreateTempSubdirectory();
+        var shell = window.ViewModel!;
+        var chat = shell.Chat!;
+        try
+        {
+            window.Show();
+            await shell.Workspace.OpenWorkspaceAsync(root.CreateSubdirectory("workspace").FullName);
+            var source = root.CreateSubdirectory("source").FullName;
+            var path = Path.Combine(source, "chosen.md");
+            await File.WriteAllTextAsync(path, "synthetic marker apples");
+            await File.WriteAllTextAsync(Path.Combine(source, "other.md"), "secret unrelated sample");
+            await shell.Sources.ImportFolderAsync(source);
+            shell.Search.SearchQuery = "synthetic marker";
+            await shell.Search.SearchCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(10));
+            var hit = Assert.Single(shell.Search.Results);
+            shell.Search.SelectedHit = hit;
+            Press(window, window.FindControl<Button>("ChatToggle")!);
+            var view = window.FindControl<LocalChatPanelView>("ChatView")!;
+            view.FindControl<ComboBox>("ChatProviderSelector")!.SelectedIndex = 0;
+            view.FindControl<TextBox>("ChatModelId")!.Text = "synthetic-model";
+            view.FindControl<TextBox>("ChatPromptInput")!.Text = "Question?";
+            var contextSend = view.FindControl<Button>("ChatSendContext")!;
+            Assert.False(contextSend.IsEffectivelyEnabled);
+            Press(window, view.FindControl<Button>("ChatSelectContext")!);
+            Assert.True(chat.HasSelectedContext);
+            Assert.Contains(hit.RelativePath, chat.SelectedContextDisplay);
+            Assert.Contains(hit.Revision, chat.SelectedContextDisplay);
+            Assert.Equal(0, provider.Calls);
+            if (action == "stale") await File.WriteAllTextAsync(path, "changed marker apples");
+            if (action == "selection") shell.Search.SelectedHit = null;
+            Press(window, contextSend);
+            if (action is "stale" or "selection")
+            {
+                await UntilAsync(() => !chat.IsBusy);
+                Assert.Equal(0, provider.Calls);
+                Assert.Empty(chat.Response);
+                Assert.Empty(chat.ContextReferences);
+                return;
+            }
+            await UntilAsync(() => provider.Calls == 1);
+            Assert.Equal("synthetic-model", provider.ModelId);
+            Assert.Contains("synthetic marker apples", provider.Prompt);
+            Assert.DoesNotContain("secret unrelated sample", provider.Prompt);
+            Assert.Empty(chat.Response); // No unfinished JSON or response text.
+            if (action == "cancel") Press(window, view.FindControl<Button>("ChatCancelButton")!);
+            if (action == "revoked")
+                await shell.Presentation.CaptureOwner().Session!.DisableSourceAsync(hit.SourceId);
+            provider.Release.TrySetResult();
+            await UntilAsync(() => !chat.IsBusy);
+            if (action is "complete" or "open-stale")
+            {
+                Assert.Equal("synthetic answer", chat.Response);
+                Assert.Contains(hit.Revision, chat.ContextReferences);
+                Assert.Contains(hit.RelativePath, chat.ContextReferences);
+                Assert.DoesNotContain("unoffered-key", chat.ContextReferences);
+                Assert.False(chat.CanSaveConversation);
+                var beforeOpen = shell.Document.SelectedDocument;
+                if (action == "open-stale") await File.WriteAllTextAsync(path, "changed after answer");
+                Press(window, view.FindControl<Button>("ChatOpenContextReference")!);
+                await UntilAsync(() => !chat.IsBusy);
+                if (action == "complete")
+                {
+                    Assert.False(chat.IsEnabled);
+                    Assert.Equal("chosen.md", shell.Document.SelectedDocument?.RelativePath);
+                }
+                else
+                {
+                    Assert.True(chat.IsEnabled);
+                    Assert.Same(beforeOpen, shell.Document.SelectedDocument);
+                    Assert.NotEqual("changed after answer", shell.Document.SelectedDocument?.Content);
+                }
+            }
+            else
+            {
+                Assert.Empty(chat.Response);
+                Assert.Empty(chat.ContextReferences);
+            }
+            Assert.Equal(1, provider.Calls);
+        }
+        finally
+        {
+            provider.Release.TrySetResult();
+            if (window.IsVisible) window.Close();
+            var resources = shell.Presentation.CaptureOwner().Resources;
+            if (resources is not null) await resources.DisposeAsync();
+            root.Delete(true);
+        }
+    }
+
+    private sealed class ContextProvider(bool invalid) : ITextModelProvider
+    {
+        public string ProviderId => "ollama";
+        public int Calls { get; private set; }
+        public string? ModelId { get; private set; }
+        public string? Prompt { get; private set; }
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Task<TextModelProviderStatus> CheckConnectionAsync(CancellationToken cancellationToken) =>
+            throw new InvalidOperationException();
+        public Task<IReadOnlyList<TextModel>> ListModelsAsync(CancellationToken cancellationToken) =>
+            throw new InvalidOperationException();
+        public async IAsyncEnumerable<TextModelStreamEvent> StreamAsync(string modelId, string prompt,
+            [EnumeratorCancellation] CancellationToken cancellationToken)
+        {
+            Calls++;
+            ModelId = modelId;
+            Prompt = prompt;
+            using var json = System.Text.Json.JsonDocument.Parse(prompt);
+            var key = json.RootElement.GetProperty("sources")[0].GetProperty("key").GetString();
+            await Release.Task; // Even a late provider response must not reappear after cancellation.
+            yield return new TextModelTextDelta(invalid ? "invalid" : System.Text.Json.JsonSerializer.Serialize(
+                new { answer = "synthetic answer", references = new[] { key, "unoffered-key" } }));
+            yield return new TextModelStreamCompleted();
+        }
+    }
+
     [AvaloniaFact, Trait("Suite", "Headless")]
     public async Task ShellExportsOnlyOnRequestAndDeletesOnlyTheConfirmedConversation()
     {

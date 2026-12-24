@@ -57,4 +57,13 @@
   <data name="Changed" xml:space="preserve"><value>Gespräch hat sich geändert. Bitte erneut öffnen.</value></data>
   <data name="ExportError" xml:space="preserve"><value>JSON konnte nicht angezeigt werden. Bitte erneut öffnen.</value></data>
   <data name="DeleteError" xml:space="preserve"><value>Löschung nicht bestätigt. Bitte erneut öffnen.</value></data>
+  <data name="SelectContext" xml:space="preserve"><value>Ausgewählten Suchtreffer übernehmen</value></data>
+  <data name="SendContext" xml:space="preserve"><value>Frage mit dieser Quelle senden</value></data>
+  <data name="ContextNotice" xml:space="preserve"><value>Nur diese angezeigte Dokumentrevision wird nach erneuter Prüfung an das ausgewählte Loopback-Modell gesendet. LAN-Kontexttransfer ist nicht verfügbar. Antworten und Belege bleiben unbestätigt und werden nicht gespeichert.</value></data>
+  <data name="ContextReferences" xml:space="preserve"><value>Zugeordnete, nicht inhaltlich geprüfte Quellen</value></data>
+  <data name="MissingContextEvidence" xml:space="preserve"><value>Mindestens ein Beleg fehlt oder ist nicht zugeordnet.</value></data>
+  <data name="ContextRejected" xml:space="preserve"><value>Fundstelle nicht mehr verfügbar oder Übertragung nicht erlaubt. Erneut auswählen.</value></data>
+  <data name="ContextCompleted" xml:space="preserve"><value>Antwort vollständig; inhaltlich nicht geprüft.</value></data>
+  <data name="ContextInvalidResponse" xml:space="preserve"><value>Das Modell hat keine gültige strukturierte Antwort geliefert.</value></data>
+  <data name="OpenContextReference" xml:space="preserve"><value>Zugeordnete Quelle öffnen (Chat schließen)</value></data>
 </root>

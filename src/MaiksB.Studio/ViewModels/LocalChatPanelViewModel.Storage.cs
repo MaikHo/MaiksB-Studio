@@ -125,6 +125,7 @@ public sealed partial class LocalChatPanelViewModel
     private void ClearWorkspaceContent()
     {
         _id = string.Empty;
+        ClearSelectedContext();
         ResetSnapshot();
         Prompt = Response = string.Empty;
     }
@@ -133,6 +134,7 @@ public sealed partial class LocalChatPanelViewModel
     {
         _revision++;
         _completed = false;
+        if (HasContextReferences) { Response = string.Empty; ClearContextResult(); }
         InvalidateStorage();
     }
 
