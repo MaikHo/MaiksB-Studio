@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Text.Json;
 using System.Xml.Linq;
+using MaiksB.Studio.Core.Research;
 using MaiksB.Studio.Core.Search;
 
 namespace MaiksB.Studio.Core.Tests;
@@ -31,6 +32,7 @@ public sealed class ArchitectureGateTests
 
         Assert.Empty(GetCoreBoundaryViolations(projects[CoreProjectName]));
         AssertFrameworkOnlyAssemblyReferences(typeof(SearchDocuments).Assembly);
+        AssertFrameworkOnlyAssemblyReferences(typeof(ResearchExperimentCsv).Assembly);
         AssertNoUiOrPersistenceReferences(projects[CoreTestProjectName], typeof(ArchitectureGateTests).Assembly);
         AssertNoAvaloniaReferences(projects["MaiksB.Studio.Infrastructure"]);
         Assert.Contains("Microsoft.Data.Sqlite", projects["MaiksB.Studio.Infrastructure"].ResolvedPackages);

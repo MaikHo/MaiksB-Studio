@@ -1,0 +1,116 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:MaiksB.Studio.ViewModels"
+             xmlns:paths="using:MaiksB.Studio.Core.LearningPaths"
+             x:Class="MaiksB.Studio.Views.LearningPathsView"
+             x:Name="LearningPathsRoot"
+             x:DataType="vm:LearningPathsViewModel">
+  <StackPanel Spacing="8" Margin="12">
+    <TextBlock Text="{Binding Copy.Heading}" FontSize="20" FontWeight="SemiBold" />
+    <StackPanel Orientation="Horizontal" Spacing="8">
+      <Button x:Name="LearningPathsRefreshButton" Content="{Binding Copy.Refresh}" Command="{Binding RefreshCommand}"
+              IsEnabled="{Binding CanRefresh}" />
+      <Button x:Name="LearningPathsCreateButton" Content="{Binding Copy.NewPath}" Command="{Binding CreateCommand}"
+              IsEnabled="{Binding CanCreate}" />
+      <Button x:Name="LearningPathsRenameButton" Content="{Binding Copy.Rename}" Command="{Binding RenameCommand}"
+              IsEnabled="{Binding CanRename}" />
+    </StackPanel>
+    <ListBox x:CompileBindings="False" x:Name="LearningPathsList" ItemsSource="{Binding Paths}"
+             SelectedItem="{Binding SelectedPath, Mode=TwoWay}" MinHeight="100">
+      <ListBox.ItemTemplate>
+        <DataTemplate x:DataType="paths:WorkspaceLearningPath">
+          <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+        </DataTemplate>
+      </ListBox.ItemTemplate>
+    </ListBox>
+    <TextBox x:Name="LearningPathsName" Text="{Binding Name, Mode=TwoWay}"
+             Watermark="{Binding Copy.NamePlaceholder}" MaxLength="120" />
+    <TextBlock x:Name="LearningPathsStatus" Text="{Binding Status}" TextWrapping="Wrap" />
+    <Border x:Name="LearningLessonsPanel" BorderThickness="1" BorderBrush="#808080" Padding="10" Margin="0,8,0,0">
+      <StackPanel Spacing="6">
+        <TextBlock Text="{Binding Copy.LessonsHeading}" FontSize="18" FontWeight="SemiBold" />
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <Button x:Name="LearningLessonsRefreshButton" Content="{Binding Copy.RefreshLessons}"
+                  Command="{Binding RefreshLessonsCommand}" IsEnabled="{Binding CanRefreshLessons}" />
+        </StackPanel>
+        <ListBox x:CompileBindings="False" x:Name="LearningLessonsList" ItemsSource="{Binding Lessons}"
+                 SelectedItem="{Binding SelectedLesson, Mode=TwoWay}" MinHeight="72" MaxHeight="160">
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="paths:WorkspaceLearningLesson">
+              <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+        <TextBlock x:Name="LearningLessonTitle" Text="{Binding SelectedLesson.Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
+        <TextBlock x:Name="LearningLessonCompletionStatus" Text="{Binding SelectedLessonCompletionStatus}" TextWrapping="Wrap" />
+        <Button x:Name="LearningLessonCompletionButton" Content="{Binding SetLessonCompletionLabel}"
+                Command="{Binding SetLessonCompletionCommand}" IsEnabled="{Binding CanSetLessonCompletion}" />
+        <TextBlock x:Name="LearningLessonCompletionActionStatus" Text="{Binding LessonCompletionStatus}" TextWrapping="Wrap" />
+        <TextBlock x:Name="LearningLessonText" Text="{Binding SelectedLessonContent}" TextWrapping="Wrap" />
+        <TextBox x:Name="LearningSelectedLessonTitleInput" Text="{Binding SelectedLessonTitle, Mode=TwoWay}"
+                 Watermark="{Binding Copy.SelectedLessonTitlePlaceholder}" MaxLength="120"
+                 IsEnabled="{Binding CanEditSelectedLessonTitle}" />
+        <Button x:Name="LearningLessonRenameButton" Content="{Binding Copy.RenameLesson}"
+                Command="{Binding RenameLessonCommand}" IsEnabled="{Binding CanRenameLesson}" />
+        <TextBlock x:Name="LearningLessonRenameStatus" Text="{Binding LessonRenameStatus}" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding Copy.SelectedLessonTextLabel}" />
+        <TextBox x:Name="LearningSelectedLessonTextInput" Text="{Binding SelectedLessonText, Mode=TwoWay}"
+                 Watermark="{Binding Copy.SelectedLessonTextLabel}" AcceptsReturn="True" TextWrapping="Wrap"
+                 MaxLength="4000" MinHeight="100" IsEnabled="{Binding CanEditSelectedLessonText}" />
+        <Button x:Name="LearningLessonTextSaveButton" Content="{Binding Copy.SaveLessonText}"
+                Command="{Binding SaveLessonTextCommand}" IsEnabled="{Binding CanSaveSelectedLessonText}" />
+        <TextBlock x:Name="LearningLessonTextSaveStatus" Text="{Binding LessonTextSaveStatus}" TextWrapping="Wrap" />
+        <TextBlock x:Name="LearningLessonsStatus" Text="{Binding LessonStatus}" TextWrapping="Wrap" />
+        <TextBox x:Name="LearningLessonTitleInput" Text="{Binding LessonTitle, Mode=TwoWay}"
+                 Watermark="{Binding Copy.LessonTitlePlaceholder}" MaxLength="120" IsEnabled="{Binding CanRefreshLessons}" />
+        <TextBox x:Name="LearningLessonTextInput" Text="{Binding LessonText, Mode=TwoWay}"
+                 Watermark="{Binding Copy.LessonTextPlaceholder}" AcceptsReturn="True" TextWrapping="Wrap"
+                 MaxLength="4000" MinHeight="72" IsEnabled="{Binding CanRefreshLessons}" />
+        <Button x:Name="LearningLessonCreateButton" Content="{Binding Copy.CreateLesson}"
+                Command="{Binding CreateLessonCommand}" IsEnabled="{Binding CanCreateLesson}" />
+        <Border x:Name="LearningExercisesPanel" BorderThickness="1" BorderBrush="#808080" Padding="8" Margin="0,6,0,0">
+          <StackPanel Spacing="6">
+            <TextBlock Text="{Binding Copy.ExercisesHeading}" FontSize="16" FontWeight="SemiBold" />
+            <Button x:Name="LearningExercisesRefreshButton" Content="{Binding Copy.RefreshExercises}"
+                    Command="{Binding RefreshExercisesCommand}" IsEnabled="{Binding CanRefreshExercises}" />
+            <ListBox x:CompileBindings="False" x:Name="LearningExercisesList" ItemsSource="{Binding Exercises}"
+                     SelectedItem="{Binding SelectedExercise, Mode=TwoWay}" MinHeight="64" MaxHeight="180">
+              <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="paths:WorkspaceLearningExercise">
+                  <Border BorderThickness="0,0,0,1" BorderBrush="#808080" Padding="4">
+                    <StackPanel Spacing="3">
+                      <TextBlock Text="{Binding Prompt}" TextWrapping="Wrap" />
+                      <TextBlock Text="{Binding SolutionHint}" TextWrapping="Wrap" />
+                    </StackPanel>
+                  </Border>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+            <TextBlock x:Name="LearningExerciseEditPromptLabel" Text="{Binding Copy.SelectedExercisePromptPlaceholder}" />
+            <TextBox x:Name="LearningSelectedExercisePromptInput" Text="{Binding ExerciseEditPrompt, Mode=TwoWay}"
+                     Watermark="{Binding Copy.SelectedExercisePromptPlaceholder}" AcceptsReturn="True" TextWrapping="Wrap"
+                     MaxLength="4000" MinHeight="72" IsEnabled="{Binding CanEditSelectedExercise}" />
+            <TextBlock x:Name="LearningExerciseEditHintLabel" Text="{Binding Copy.SelectedExerciseHintPlaceholder}" />
+            <TextBox x:Name="LearningSelectedExerciseHintInput" Text="{Binding ExerciseEditHint, Mode=TwoWay}"
+                     Watermark="{Binding Copy.SelectedExerciseHintPlaceholder}" AcceptsReturn="True" TextWrapping="Wrap"
+                     MaxLength="4000" MinHeight="56" IsEnabled="{Binding CanEditSelectedExercise}" />
+            <TextBlock x:Name="LearningExerciseEditValidation" Text="{Binding ExerciseEditValidationStatus}" TextWrapping="Wrap" />
+            <Button x:Name="LearningExerciseEditSaveButton" Content="{Binding Copy.SaveExerciseEdit}"
+                    Command="{Binding SaveExerciseEditCommand}" IsEnabled="{Binding CanSaveExerciseEdit}" />
+            <TextBlock x:Name="LearningExerciseEditStatus" Text="{Binding ExerciseEditStatus}" TextWrapping="Wrap" />
+            <TextBlock x:Name="LearningExercisesStatus" Text="{Binding ExerciseStatus}" TextWrapping="Wrap" />
+            <TextBlock x:Name="LearningExerciseValidation" Text="{Binding ExerciseValidationStatus}" TextWrapping="Wrap" />
+            <TextBox x:Name="LearningExercisePromptInput" Text="{Binding ExercisePrompt, Mode=TwoWay}"
+                     Watermark="{Binding Copy.ExercisePromptPlaceholder}" AcceptsReturn="True" TextWrapping="Wrap"
+                     MaxLength="4000" MinHeight="72" IsEnabled="{Binding CanEditExerciseDraft}" />
+            <TextBox x:Name="LearningExerciseHintInput" Text="{Binding ExerciseHint, Mode=TwoWay}"
+                     Watermark="{Binding Copy.ExerciseHintPlaceholder}" AcceptsReturn="True" TextWrapping="Wrap"
+                     MaxLength="4000" MinHeight="56" IsEnabled="{Binding CanEditExerciseDraft}" />
+            <Button x:Name="LearningExerciseCreateButton" Content="{Binding Copy.CreateExercise}"
+                    Command="{Binding CreateExerciseCommand}" IsEnabled="{Binding CanCreateExercise}" />
+          </StackPanel>
+        </Border>
+      </StackPanel>
+    </Border>
+  </StackPanel>
+</UserControl>

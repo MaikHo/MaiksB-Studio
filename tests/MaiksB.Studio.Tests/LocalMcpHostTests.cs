@@ -16,6 +16,135 @@ public sealed class LocalMcpHostTests
 {
     [Fact]
     [Trait("Suite", "Integration")]
+    public async Task ToolFailsClosedForMalformedUtf16PathAndPreservesValidUnicodeControls()
+    {
+        const string malformed = "docs/\uD800.md";
+        const string malformedLow = "docs/\uDC00.md";
+        const string replacement = "docs/\uFFFD.md";
+        const string validPair = "docs/\U0001F680.md";
+
+        async Task<CallToolResult> Search(params SearchHit[] hits)
+        {
+            var result = await CreateTool(new FakeIndex([SyntheticSearchIndex.AllowedSourceId], hits,
+                respectScope: true), [SyntheticSearchIndex.AllowedSourceId]).SearchDocumentsAsync("synthetic", 10);
+            return result;
+        }
+
+        var goodHit = new SearchHit(SyntheticSearchIndex.WorkspaceId, SyntheticSearchIndex.AllowedSourceId,
+            "docs/valid.md", "revision-valid", "synthetic fixture");
+        var malformedHits = new[]
+        {
+            new SearchHit(SyntheticSearchIndex.WorkspaceId, SyntheticSearchIndex.AllowedSourceId,
+                malformed, "revision-malformed-high", "synthetic fixture"),
+            new SearchHit(SyntheticSearchIndex.WorkspaceId, SyntheticSearchIndex.AllowedSourceId,
+                malformedLow, "revision-malformed-low", "synthetic fixture"),
+            new SearchHit(SyntheticSearchIndex.WorkspaceId, SyntheticSearchIndex.AllowedSourceId,
+                null!, "revision-null-path", "synthetic fixture"),
+            new SearchHit(SyntheticSearchIndex.WorkspaceId, SyntheticSearchIndex.AllowedSourceId,
+                new string('x', 513), "revision-long-path", "synthetic fixture"),
+            new SearchHit(SyntheticSearchIndex.WorkspaceId, SyntheticSearchIndex.AllowedSourceId,
+                "docs/valid.md", null!, "synthetic fixture"),
+            new SearchHit(SyntheticSearchIndex.WorkspaceId, SyntheticSearchIndex.AllowedSourceId,
+                "docs/valid.md", new string('r', 129), "synthetic fixture"),
+        };
+
+        foreach (var malformedHit in malformedHits)
+        {
+            var result = await Search(goodHit, malformedHit);
+            Assert.True(result.IsError is true);
+            var safeError = Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text;
+            Assert.Equal("Search query or adapter response was rejected.", safeError);
+            Assert.DoesNotContain("docs/valid.md", safeError, StringComparison.Ordinal);
+            Assert.DoesNotContain("revision-valid", safeError, StringComparison.Ordinal);
+            Assert.DoesNotContain("revision-malformed", safeError, StringComparison.Ordinal);
+            Assert.DoesNotContain("synthetic fixture", safeError, StringComparison.Ordinal);
+        }
+
+        var validPairJson = Assert.IsType<TextContentBlock>(Assert.Single((await Search(
+            new SearchHit(SyntheticSearchIndex.WorkspaceId, SyntheticSearchIndex.AllowedSourceId,
+                validPair, "revision-valid-pair", "synthetic fixture"))).Content)).Text;
+        var replacementJson = Assert.IsType<TextContentBlock>(Assert.Single((await Search(
+            new SearchHit(SyntheticSearchIndex.WorkspaceId, SyntheticSearchIndex.AllowedSourceId,
+                replacement, "revision-replacement", "synthetic fixture"))).Content)).Text;
+        Assert.Equal(validPair, JsonSerializer.Deserialize<PresentedHit[]>(validPairJson,
+            new JsonSerializerOptions(JsonSerializerDefaults.Web))![0].RelativePath);
+        Assert.Equal(replacement, JsonSerializer.Deserialize<PresentedHit[]>(replacementJson,
+            new JsonSerializerOptions(JsonSerializerDefaults.Web))![0].RelativePath);
+    }
+
+    [Fact]
+    [Trait("Suite", "Integration")]
+    public async Task SdkStreamRejectsMalformedUtf16BesideValidHitAndRoundTripsUnicodePath()
+    {
+        const string malformed = "docs/\uD800.md";
+        const string validPair = "docs/\U0001F680.md";
+        var goodHit = new SearchHit(SyntheticSearchIndex.WorkspaceId, SyntheticSearchIndex.AllowedSourceId,
+            "docs/valid.md", "revision-valid", "synthetic fixture");
+        var malformedHit = new SearchHit(SyntheticSearchIndex.WorkspaceId, SyntheticSearchIndex.AllowedSourceId,
+            malformed, "revision-malformed", "synthetic fixture");
+
+        var rejected = await CallThroughSdkStreamAsync([goodHit, malformedHit]);
+        Assert.True(rejected.IsError is true);
+        var errorText = Assert.IsType<TextContentBlock>(Assert.Single(rejected.Content)).Text;
+        Assert.Equal("Search query or adapter response was rejected.", errorText);
+        Assert.DoesNotContain("docs/valid.md", errorText, StringComparison.Ordinal);
+        Assert.DoesNotContain("revision-valid", errorText, StringComparison.Ordinal);
+        Assert.DoesNotContain("revision-malformed", errorText, StringComparison.Ordinal);
+        Assert.DoesNotContain("synthetic fixture", errorText, StringComparison.Ordinal);
+
+        var unicodeHit = new SearchHit(SyntheticSearchIndex.WorkspaceId, SyntheticSearchIndex.AllowedSourceId,
+            validPair, "revision-unicode", "synthetic fixture");
+        var success = await CallThroughSdkStreamAsync([unicodeHit]);
+        Assert.False(success.IsError is true);
+        var payload = Assert.IsType<TextContentBlock>(Assert.Single(success.Content)).Text;
+        Assert.Equal(validPair, JsonSerializer.Deserialize<PresentedHit[]>(payload,
+            new JsonSerializerOptions(JsonSerializerDefaults.Web))![0].RelativePath);
+    }
+
+    private static async Task<CallToolResult> CallThroughSdkStreamAsync(IReadOnlyList<SearchHit> hits)
+    {
+        var fakeIndex = new FakeIndex([SyntheticSearchIndex.AllowedSourceId], hits, respectScope: true);
+        var clientToServer = new Pipe();
+        var serverToClient = new Pipe();
+        await using var services = McpHost.BuildServicesForTesting(clientToServer.Reader.AsStream(),
+            serverToClient.Writer.AsStream(), new SearchDocuments(), fakeIndex);
+        var server = services.GetRequiredService<McpServer>();
+        using var serverCancellation = new CancellationTokenSource();
+        var serverTask = server.RunAsync(serverCancellation.Token);
+        try
+        {
+            using var callerDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            await using var client = await McpClient.CreateAsync(new StreamClientTransport(
+                    clientToServer.Writer.AsStream(), serverToClient.Reader.AsStream()),
+                new McpClientOptions { ProtocolVersion = McpHost.ProtocolVersion },
+                cancellationToken: callerDeadline.Token);
+
+            var tools = await client.ListToolsAsync(cancellationToken: callerDeadline.Token);
+            var tool = Assert.Single(tools);
+            return await client.CallToolAsync(tool.Name,
+                new Dictionary<string, object?> { ["query"] = "synthetic", ["limit"] = 10 },
+                cancellationToken: callerDeadline.Token);
+        }
+        finally
+        {
+            serverCancellation.Cancel();
+            await clientToServer.Writer.CompleteAsync();
+            await clientToServer.Reader.CompleteAsync();
+            await serverToClient.Writer.CompleteAsync();
+            await serverToClient.Reader.CompleteAsync();
+            try
+            {
+                await serverTask.WaitAsync(TimeSpan.FromSeconds(5));
+            }
+            catch (OperationCanceledException)
+            {
+                // The requested server shutdown is expected to cancel its transport read.
+            }
+        }
+    }
+
+    [Fact]
+    [Trait("Suite", "Integration")]
     public async Task ChildProcessUsesPinnedCurrentProtocolAndExposesOnlyScopedSearch()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
@@ -356,6 +485,62 @@ public sealed class LocalMcpHostTests
         Assert.Equal(1, blockingIndex.SearchCalls);
         Assert.Equal(1, blockingIndex.GrantReads);
         Assert.True(blockingIndex.LastSearchToken.IsCancellationRequested);
+    }
+
+    [Fact]
+    [Trait("Suite", "Integration")]
+    public async Task ToolDeadlineDoesNotClaimAdapterStoppedAndRejectsLateFixtureHit()
+    {
+        var hit = new SearchHit(SyntheticSearchIndex.WorkspaceId, SyntheticSearchIndex.AllowedSourceId,
+            "docs/late-hit.md", "revision-late", "late synthetic body");
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancellationObserved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finishAdapter = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var adapterFinished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var index = new FakeIndex([SyntheticSearchIndex.AllowedSourceId], [hit], respectScope: true,
+            onSearch: async token =>
+            {
+                using var registration = token.Register(() => cancellationObserved.TrySetResult());
+                started.TrySetResult();
+                try
+                {
+                    // Deliberately ignore cancellation until the test releases this synthetic adapter.
+                    await finishAdapter.Task;
+                }
+                finally
+                {
+                    adapterFinished.TrySetResult();
+                }
+            });
+
+        var pending = CreateTool(index, [SyntheticSearchIndex.AllowedSourceId])
+            .SearchDocumentsAsync("synthetic", 10);
+        try
+        {
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await cancellationObserved.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+            Assert.True(index.LastSearchToken.IsCancellationRequested);
+            Assert.False(adapterFinished.Task.IsCompleted);
+            Assert.False(pending.IsCompleted);
+        }
+        finally
+        {
+            // Always release the deliberately non-cooperative fixture if an assertion or watchdog fails.
+            finishAdapter.TrySetResult();
+        }
+
+        await adapterFinished.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var result = await pending.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.True(result.IsError is true);
+        var error = Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text;
+        Assert.Contains("cooperative time limit", error, StringComparison.Ordinal);
+        Assert.DoesNotContain("late-hit", error, StringComparison.Ordinal);
+        Assert.DoesNotContain("revision-late", error, StringComparison.Ordinal);
+        Assert.DoesNotContain("docs/late-hit.md", error, StringComparison.Ordinal);
+        Assert.Equal(1, index.SearchCalls);
+        Assert.Equal(1, index.GrantReads);
     }
 
     [Fact]
