@@ -830,6 +830,48 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
         return command.ExecuteScalar() as string;
     }, cancellationToken);
 
+    internal Task<ConversationListPage> ListConversationsAsync(WorkspaceId workspaceId, string? afterId,
+        CancellationToken cancellationToken) => Task.Run(() =>
+    {
+        if (afterId is not null && (!Guid.TryParseExact(afterId, "N", out var cursor) ||
+                !string.Equals(cursor.ToString("N"), afterId, StringComparison.Ordinal)))
+            return new ConversationListPage(ConversationListStatus.Invalid, [], null);
+        cancellationToken.ThrowIfCancellationRequested();
+        using var connection = database.Open();
+        using var command = connection.CreateCommand();
+        // The key range selects only this authoritative value family. The extra bounded row
+        // establishes whether another page exists without counting or copying the whole workspace.
+        var lower = afterId is null ? ConversationKeyPrefix : ConversationKeyPrefix + afterId;
+        var upper = ConversationKeyPrefix[..^1] + ";";
+        command.CommandText = afterId is null
+            ? "SELECT key, CASE WHEN length(value) <= $max THEN value ELSE NULL END FROM workspace_values WHERE key >= $lower AND key < $upper ORDER BY key LIMIT $limit;"
+            : "SELECT key, CASE WHEN length(value) <= $max THEN value ELSE NULL END FROM workspace_values WHERE key > $lower AND key < $upper ORDER BY key LIMIT $limit;";
+        command.Parameters.AddWithValue("$lower", lower);
+        command.Parameters.AddWithValue("$upper", upper);
+        command.Parameters.AddWithValue("$limit", ListWorkspaceConversations.PageSize + 1);
+        command.Parameters.AddWithValue("$max", WorkspaceConversation.MaximumSerializedJsonLength);
+        using var reader = command.ExecuteReader();
+        var entries = new List<ConversationListEntry>();
+        string? next = null;
+        while (reader.Read())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (reader.IsDBNull(1) ||
+                !WorkspaceConversation.TryParseStorageJson(reader.GetString(1), out var conversation) ||
+                !string.Equals(conversation!.WorkspaceId, workspaceId.Value, StringComparison.Ordinal) ||
+                !string.Equals(reader.GetString(0), ConversationKeyPrefix + conversation.Id, StringComparison.Ordinal))
+                return new ConversationListPage(ConversationListStatus.Invalid, [], null);
+            if (entries.Count == ListWorkspaceConversations.PageSize)
+            {
+                next = entries[^1].Id;
+                break;
+            }
+            entries.Add(new(conversation.Id, conversation.CreatedAtUtc, conversation.Messages.Count));
+        }
+        cancellationToken.ThrowIfCancellationRequested();
+        return new ConversationListPage(ConversationListStatus.Completed, entries.AsReadOnly(), next);
+    }, cancellationToken);
+
     internal Task<ConversationDeleteStoreStatus> DeleteConversationAsync(WorkspaceConversation snapshot,
         WorkspaceId workspaceId, CancellationToken cancellationToken, Action? beforeCommit = null,
         Action? afterCommit = null) => Task.Run(() =>

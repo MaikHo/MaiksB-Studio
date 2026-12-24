@@ -11,7 +11,7 @@ using MaiksB.Studio.Core.Conversations;
 namespace MaiksB.Studio.Persistence;
 
 /// <summary>Small local store with separate authoritative workspace and rebuildable index files.</summary>
-internal sealed class WorkspaceStore : IWorkspaceSession, IVersionedSourceGrantStore, IWorkspaceNoteStore, IWorkspaceConversationStore, IWorkspaceNoteMarkdownExportStore, IWorkspaceSnapshotStore, IWorkspaceLearningPathStore, IWorkspaceLearningLessonStore, IWorkspaceLearningExerciseStore, IWorkspaceLearningFlashcardStore, IWorkspaceResearchExperimentStore, IWorkspaceIndexWriteRetirement
+internal sealed class WorkspaceStore : IWorkspaceSession, IVersionedSourceGrantStore, IWorkspaceNoteStore, IWorkspaceConversationStore, IWorkspaceConversationListStore, IWorkspaceConversationFileExportStore, IWorkspaceNoteMarkdownExportStore, IWorkspaceSnapshotStore, IWorkspaceLearningPathStore, IWorkspaceLearningLessonStore, IWorkspaceLearningExerciseStore, IWorkspaceLearningFlashcardStore, IWorkspaceResearchExperimentStore, IWorkspaceIndexWriteRetirement
 {
     private const int MaxSourcesPerWorkspace = 512;
     private readonly WorkspaceDatabaseFiles _databases;
@@ -26,6 +26,7 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IVersionedSourceGrantS
     internal Action? NoteExportStagedCheckpointOverride { get; set; }
     internal Action? NoteExportCleanupCheckpointOverride { get; set; }
     internal Action? SnapshotValidatedCheckpointOverride { get; set; }
+    internal Action? ConversationExportStagedCheckpointOverride { get; set; }
     internal Action? ConversationDeleteBeforeCommitOverride { get; set; }
     internal Action? ConversationDeleteAfterCommitOverride { get; set; }
 
@@ -62,6 +63,59 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IVersionedSourceGrantS
         WorkspaceConversation snapshot, CancellationToken cancellationToken) =>
         _values.DeleteConversationAsync(snapshot, _workspaceId, cancellationToken,
             ConversationDeleteBeforeCommitOverride, ConversationDeleteAfterCommitOverride);
+
+    string IWorkspaceConversationListStore.WorkspaceId => Id;
+
+    Task<ConversationListPage> IWorkspaceConversationListStore.ListConversationsAsync(string? afterId,
+        CancellationToken cancellationToken) => _values.ListConversationsAsync(_workspaceId, afterId, cancellationToken);
+
+    /// <summary>Returns the explicit file export capability bound to this workspace.</summary>
+    public IWorkspaceConversationFileExportStore ConversationFileExport => this;
+
+    string IWorkspaceConversationFileExportStore.WorkspaceId => Id;
+
+    Task<ConversationFileExportStatus> IWorkspaceConversationFileExportStore.ExportConversationFileAsync(
+        WorkspaceConversation snapshot, string destinationPath, CancellationToken cancellationToken) => Task.Run(async () =>
+    {
+        if (!string.Equals(snapshot.WorkspaceId, Id, StringComparison.Ordinal))
+            return ConversationFileExportStatus.WorkspaceMismatch;
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var read = await new ConversationOperations().GetAsync(_workspaceId, this, snapshot.Id,
+                cancellationToken).ConfigureAwait(false);
+            if (read.Status == ConversationOperationStatus.NotFound) return ConversationFileExportStatus.NotFound;
+            if (read.Status != ConversationOperationStatus.Completed || read.Conversation is null)
+                return ConversationFileExportStatus.Failed;
+            var payload = read.Conversation.ToStorageJson();
+            if (!string.Equals(payload, snapshot.ToStorageJson(), StringComparison.Ordinal))
+                return ConversationFileExportStatus.Conflict;
+            // Keep the existing export exclusion policy; neither a relative path nor a source identifier
+            // may become an output destination. Mounted paths and physical aliases remain outside its guarantee.
+            if (!Path.IsPathFullyQualified(destinationPath)) return ConversationFileExportStatus.Failed;
+            var grants = _values.GetGrants(cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            return _databases.PublishWorkspaceText(payload, destinationPath, grants, cancellationToken,
+                [".json"], ".maiksb-conversation-export-", ConversationExportStagedCheckpointOverride) switch
+            {
+                WorkspaceDatabaseFiles.TextFilePublicationStatus.Exported => ConversationFileExportStatus.Exported,
+                WorkspaceDatabaseFiles.TextFilePublicationStatus.DestinationExists => ConversationFileExportStatus.DestinationExists,
+                WorkspaceDatabaseFiles.TextFilePublicationStatus.DestinationNotAllowed => ConversationFileExportStatus.DestinationNotAllowed,
+                WorkspaceDatabaseFiles.TextFilePublicationStatus.Cancelled => ConversationFileExportStatus.Cancelled,
+                _ => ConversationFileExportStatus.Failed
+            };
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return ConversationFileExportStatus.Cancelled;
+        }
+        catch (Exception exception) when (exception is WorkspacePersistenceException or SqliteException or
+                                               ArgumentException or IOException or UnauthorizedAccessException or
+                                               NotSupportedException or System.Security.SecurityException)
+        {
+            return ConversationFileExportStatus.Failed;
+        }
+    }, CancellationToken.None);
 
     /// <summary>Returns the Markdown export capability bound to this workspace.</summary>
     public IWorkspaceNoteMarkdownExportStore NoteMarkdownExport => this;

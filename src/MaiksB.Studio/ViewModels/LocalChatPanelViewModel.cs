@@ -81,6 +81,12 @@ public sealed partial class LocalChatPanelViewModel : ReactiveObject, IDisposabl
         OpenConversationCommand = ReactiveCommand.CreateFromTask(() => PersistAsync(StorageAction.Open), this.WhenAnyValue(x => x.CanOpenConversation));
         var selected = this.WhenAnyValue(x => x.CanUseSnapshot);
         ExportConversationCommand = ReactiveCommand.CreateFromTask(() => PersistAsync(StorageAction.Export), selected);
+        ExportConversationFileCommand = ReactiveCommand.CreateFromTask(() => PersistAsync(StorageAction.ExportFile),
+            this.WhenAnyValue(x => x.CanExportFile));
+        ListConversationsCommand = ReactiveCommand.CreateFromTask(() => PersistAsync(StorageAction.ListFirst),
+            this.WhenAnyValue(x => x.CanListConversations));
+        ListNextConversationsCommand = ReactiveCommand.CreateFromTask(() => PersistAsync(StorageAction.ListNext),
+            this.WhenAnyValue(x => x.CanListNext));
         RequestDeleteCommand = ReactiveCommand.Create(RequestDelete, selected);
         ConfirmDeleteCommand = ReactiveCommand.CreateFromTask(() => PersistAsync(StorageAction.Delete),
             this.WhenAnyValue(x => x.CanConfirmDelete));

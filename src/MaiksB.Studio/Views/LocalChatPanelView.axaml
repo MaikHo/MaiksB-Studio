@@ -37,12 +37,32 @@
     </StackPanel>
     <StackPanel IsVisible="{Binding HasConversationWorkspace}" Spacing="6">
       <Button x:Name="ChatSave" Content="{Binding SaveLabel}" Command="{Binding SaveConversationCommand}" />
+      <StackPanel IsVisible="{Binding HasConversationList}" Spacing="6">
+        <TextBlock Text="{Binding ListHistoryNotice}" TextWrapping="Wrap" />
+        <WrapPanel ItemSpacing="6">
+          <Button x:Name="ChatListHistory" Content="{Binding ListHistoryLabel}" Command="{Binding ListConversationsCommand}" />
+          <Button x:Name="ChatListNext" Content="{Binding ListNextLabel}" Command="{Binding ListNextConversationsCommand}" />
+        </WrapPanel>
+        <ListBox x:Name="ChatHistory" ItemsSource="{Binding ConversationHistory}"
+                 SelectedItem="{Binding SelectedConversationHistory, Mode=TwoWay}" IsEnabled="{Binding CanListConversations}"
+                 MaxHeight="180" AutomationProperties.Name="{Binding ListHistoryLabel}">
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:ConversationHistoryRow">
+              <StackPanel Orientation="Vertical" Spacing="2">
+                <TextBlock Text="{Binding UtcDisplay}" />
+                <TextBlock Text="{Binding Id}" TextWrapping="Wrap" />
+              </StackPanel>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </StackPanel>
       <TextBox x:Name="ChatConversationId" IsEnabled="{Binding !IsStorageOperationPending}" IsUndoEnabled="False" Text="{Binding ConversationId, Mode=TwoWay}" Watermark="{Binding IdLabel}" AutomationProperties.Name="{Binding IdLabel}" />
       <Button x:Name="ChatOpen" Content="{Binding OpenLabel}" Command="{Binding OpenConversationCommand}" />
       <TextBlock x:Name="ChatStorageStatus" Text="{Binding StorageStatus}" TextWrapping="Wrap" />
       <TextBox x:Name="ChatSnapshot" IsUndoEnabled="False" MaxHeight="220" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" Text="{Binding Transcript, Mode=OneWay}" IsVisible="{Binding HasTranscript}" />
       <WrapPanel ItemSpacing="6" IsVisible="{Binding CanUseSnapshot}">
         <Button x:Name="ChatExport" Content="{Binding SnapshotCopy.Export}" Command="{Binding ExportConversationCommand}" />
+        <Button x:Name="ChatExportFile" Content="{Binding ExportFileLabel}" IsVisible="{Binding CanExportFile}" Command="{Binding ExportConversationFileCommand}" />
         <Button x:Name="ChatDelete" Content="{Binding SnapshotCopy.Delete}" Command="{Binding RequestDeleteCommand}" />
       </WrapPanel>
       <StackPanel Spacing="6" IsVisible="{Binding IsConfirmingDelete}">
