@@ -91,6 +91,7 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
                     this.RaisePropertyChanged(nameof(SaveWorkspaceSnapshotLabel));
                     this.RaisePropertyChanged(nameof(SnapshotStatus));
                     this.RaisePropertyChanged(nameof(RestoreWorkspaceSnapshotLabel));
+                    this.RaisePropertyChanged(nameof(WorkspaceBackupRestoreLabel));
                     this.RaisePropertyChanged(nameof(RestoreWorkspaceFolderNameLabel));
                     this.RaisePropertyChanged(nameof(RestoreWorkspaceFolderNameHint));
                     this.RaisePropertyChanged(nameof(RestoreWorkspaceStatus));
@@ -187,6 +188,9 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
 
     /// <summary>Localized label for the detached restore command.</summary>
     public string RestoreWorkspaceSnapshotLabel => WorkspaceSnapshotRestoreCopy.For(Language).Restore;
+
+    /// <summary>Localized, keyboard-reachable entry to the backup and restore actions.</summary>
+    public string WorkspaceBackupRestoreLabel => WorkspaceSnapshotRestoreCopy.For(Language).BackupRestore;
 
     /// <summary>Name of the new child folder to create under the selected parent directory.</summary>
     public string RestoreWorkspaceFolderName

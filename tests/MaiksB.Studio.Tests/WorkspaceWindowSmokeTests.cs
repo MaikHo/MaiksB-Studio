@@ -272,6 +272,8 @@ public sealed class WorkspaceWindowSmokeTests
 
             var backupButton = view.FindControl<Button>("SaveWorkspaceSnapshotButton")!;
             var status = view.FindControl<TextBlock>("WorkspaceSnapshotStatus")!;
+            var backupRestoreToggle = view.FindControl<Button>("WorkspaceBackupRestoreToggle")!;
+            PressEnterOnButton(window, backupRestoreToggle);
             Assert.True(backupButton.IsVisible);
             Assert.True(backupButton.Command!.CanExecute(Unit.Default));
 
@@ -317,6 +319,81 @@ public sealed class WorkspaceWindowSmokeTests
             modules.Workspace.Language = UiLanguage.English;
             Assert.Equal("Save backup", backupButton.Content is TextBlock label ? label.Text : null);
             Assert.Equal("The backup could not be saved.", status.Text);
+        }
+        finally
+        {
+            if (window.IsVisible) window.Close();
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            DeactivateWindowOperations(modules.Workspace);
+            await modules.SourceManager.DisposeWatchersAsync();
+        }
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task BackupRestoreFlyoutKeepsMinimumWindowUsableAndKeyboardReachable()
+    {
+        SetupHeadless();
+        using var workspaceRoot = new TemporaryDirectory();
+        var modules = WorkspaceViewModelFixture.Create();
+        var window = new MainWindow(modules.Workspace, modules.Search, modules.Document, modules.SourceManager);
+        var workspaceView = window.FindControl<WorkspaceView>("WorkspaceSelectionView")!;
+        var toggle = workspaceView.FindControl<Button>("WorkspaceBackupRestoreToggle")!;
+        window.Width = 560;
+        window.Height = 400;
+        try
+        {
+            window.Show();
+            LayoutWindow(window);
+            ActivateWindowOperations(modules.Workspace);
+            await modules.Workspace.OpenWorkspaceAsync(workspaceRoot.Path);
+            LayoutWindow(window);
+
+            var sourceScrollViewer = FindSourceControl<ScrollViewer>(window, "SourceManagerScrollViewer");
+            var themeSelector = window.FindControl<ComboBox>("ThemeModeSelector")!;
+            var flyout = Assert.IsType<Flyout>(toggle.Flyout);
+            Assert.Equal("Backup und Wiederherstellung", AutomationProperties.GetName(toggle));
+            AssertControlWithinClient(toggle, window);
+            Assert.True(sourceScrollViewer.Bounds.Height > 0,
+                $"window={window.Bounds}, client={window.ClientSize}, workspace={workspaceView.Bounds}, source={window.FindControl<SourceManagerView>("SourceManagerView")!.Bounds}, scroller={sourceScrollViewer.Bounds}.");
+            AssertControlWithinClient(themeSelector, window);
+
+            PressEnterOnButton(window, toggle);
+            Assert.True(flyout.IsOpen, "Enter on the compact entry must open the backup/restore actions.");
+            LayoutWindow(window);
+
+            var backupButton = workspaceView.FindControl<Button>("SaveWorkspaceSnapshotButton")!;
+            var restoreName = workspaceView.FindControl<TextBox>("RestoreWorkspaceFolderNameInput")!;
+            var restoreButton = workspaceView.FindControl<Button>("RestoreWorkspaceSnapshotButton")!;
+            var panel = Assert.IsType<Border>(flyout.Content);
+            Assert.True(panel.Bounds.Width > 0 && panel.Bounds.Width <= 320,
+                $"flyout panel width={panel.Bounds.Width}.");
+            Assert.True(panel.Bounds.Height > 0 && panel.Bounds.Height <= 260,
+                $"flyout panel height={panel.Bounds.Height}.");
+            Assert.True(sourceScrollViewer.Bounds.Height > 0,
+                $"Opening the actions must not collapse the source pane: {sourceScrollViewer.Bounds}.");
+            AssertControlWithinClient(themeSelector, window);
+            Assert.True(backupButton.IsVisible && backupButton.Command!.CanExecute(Unit.Default));
+            Assert.True(restoreName.IsVisible);
+            Assert.Equal("Name des neuen Workspace-Ordners", AutomationProperties.GetName(restoreName));
+
+            window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "\t");
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+            Assert.True(backupButton.IsFocused || restoreName.IsFocused,
+                "Keyboard focus must move from the flyout entry into an available backup/restore action.");
+
+            modules.Workspace.RestoreWorkspaceFolderName = "synthetic-restored-workspace";
+            LayoutWindow(window);
+            Assert.True(restoreButton.IsEnabled && restoreButton.Command!.CanExecute(Unit.Default));
+            Assert.True(restoreName.Focus(NavigationMethod.Tab, KeyModifiers.None));
+            Assert.True(restoreName.IsFocused);
+            Assert.Equal("Name des neuen Workspace-Ordners", AutomationProperties.GetName(restoreName));
+
+            modules.Workspace.Language = UiLanguage.English;
+            LayoutWindow(window);
+            Assert.Equal("Backup and restore", AutomationProperties.GetName(toggle));
+            Assert.Equal("Name for the new workspace folder", AutomationProperties.GetName(restoreName));
+            Assert.Equal("Restore backup", AutomationProperties.GetName(restoreButton));
         }
         finally
         {
@@ -452,7 +529,7 @@ public sealed class WorkspaceWindowSmokeTests
             Assert.True(openWorkspaceButton.IsFocused);
             window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "\t");
             Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
-            Assert.True(workspaceView.FindControl<Button>("SaveWorkspaceSnapshotButton")!.IsFocused);
+            Assert.True(workspaceView.FindControl<Button>("WorkspaceBackupRestoreToggle")!.IsFocused);
             window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "\t");
             Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
             Assert.True(recentSelector.IsFocused);

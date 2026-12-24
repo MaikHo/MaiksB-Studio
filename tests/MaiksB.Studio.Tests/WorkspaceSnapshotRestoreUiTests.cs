@@ -37,6 +37,7 @@ public sealed class WorkspaceSnapshotRestoreUiTests
         {
             window.Show();
             Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            OpenRestoreFlyout(view);
             modules.Workspace.RestoreWorkspaceFolderName = "cancelled-restore";
 
             await modules.Workspace.RestoreWorkspaceSnapshotCommand.Execute().ToTask()
@@ -77,6 +78,7 @@ public sealed class WorkspaceSnapshotRestoreUiTests
         {
             window.Show();
             Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            OpenRestoreFlyout(view);
             modules.Workspace.RestoreWorkspaceFolderName = "invalid-target";
             await modules.Workspace.RestoreWorkspaceSnapshotCommand.Execute().ToTask()
                 .WaitAsync(TimeSpan.FromSeconds(15));
@@ -147,6 +149,7 @@ public sealed class WorkspaceSnapshotRestoreUiTests
         {
             window.Show();
             Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            OpenRestoreFlyout(view);
             await modules.Workspace.OpenWorkspaceAsync(sourceWorkspaceRoot);
             var liveOwner = modules.Workspace.Presentation.CaptureOwner();
             var liveSession = Assert.IsAssignableFrom<IWorkspaceSession>(liveOwner.Session);
@@ -221,6 +224,13 @@ public sealed class WorkspaceSnapshotRestoreUiTests
             ParentCalls++;
             return new FolderPickerOperation(Task.FromResult(ParentPath));
         }
+    }
+
+    private static void OpenRestoreFlyout(WorkspaceView view)
+    {
+        var toggle = view.FindControl<Button>("WorkspaceBackupRestoreToggle")!;
+        Assert.IsType<Flyout>(toggle.Flyout).ShowAt(toggle);
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
     }
 
     private sealed class CountingRestorer : IWorkspaceSnapshotRestorer
