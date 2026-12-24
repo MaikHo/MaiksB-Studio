@@ -162,6 +162,23 @@ public sealed class LearningLessonOperationsTests
         Assert.False(reopened.Lesson!.IsCompleted);
     }
 
+    [Fact]
+    public void StoredLessonRequiresValidUnicodeWithoutChangingValidText()
+    {
+        var path = WorkspaceLearningPath.Create("Path");
+        var lesson = WorkspaceLearningLesson.Create(path.Id, "Titel \U0001F680", "Grüße \U0001F680");
+        Assert.True(WorkspaceLearningLesson.TryCreateStored(lesson.Id, path.Id, lesson.Title, lesson.Text,
+            lesson.CreatedAtUtc.UtcTicks, out var stored));
+        Assert.Equal(lesson, stored);
+        foreach (var malformed in new[] { "title" + (char)0xd800, "text" + (char)0xdc00 })
+        {
+            Assert.False(WorkspaceLearningLesson.TryCreateStored(lesson.Id, path.Id, malformed, lesson.Text,
+                lesson.CreatedAtUtc.UtcTicks, out _));
+            Assert.False(WorkspaceLearningLesson.TryCreateStored(lesson.Id, path.Id, lesson.Title, malformed,
+                lesson.CreatedAtUtc.UtcTicks, out _));
+        }
+    }
+
     private sealed class MemoryLessonStore(string workspaceId) : IWorkspaceLearningLessonStore
     {
         public string WorkspaceId => workspaceId;

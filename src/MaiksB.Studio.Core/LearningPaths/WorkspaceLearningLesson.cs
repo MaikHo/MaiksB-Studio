@@ -72,9 +72,9 @@ public sealed record WorkspaceLearningLesson
         lesson = null;
         if (!IsCanonicalId(id) || !IsCanonicalId(pathId) ||
             string.IsNullOrWhiteSpace(title) || title.Length > MaximumTitleLength ||
-            !string.Equals(title, title.Trim(), StringComparison.Ordinal) ||
+            !string.Equals(title, title.Trim(), StringComparison.Ordinal) || !HasValidUtf16(title) ||
             text is { Length: > MaximumTextLength } ||
-            text is not null && !string.Equals(text, NormalizeText(text), StringComparison.Ordinal) ||
+            text is not null && (!string.Equals(text, NormalizeText(text), StringComparison.Ordinal) || !HasValidUtf16(text)) ||
             createdAtUtcTicks < DateTimeOffset.MinValue.UtcTicks ||
             createdAtUtcTicks > DateTimeOffset.MaxValue.UtcTicks)
             return false;
@@ -95,8 +95,26 @@ public sealed record WorkspaceLearningLesson
         ArgumentNullException.ThrowIfNull(title);
         if (string.IsNullOrWhiteSpace(title) || title.Trim().Length > MaximumTitleLength)
             throw new ArgumentException("Der Lektionstitel muss zwischen 1 und 120 Zeichen enthalten.", nameof(title));
+        if (!HasValidUtf16(title))
+            throw new ArgumentException("Der Lektionstitel enthält ungültige Unicode-Zeichen.", nameof(title));
         if (text is { Length: > MaximumTextLength })
             throw new ArgumentException("Der Lektionstext darf höchstens 4000 Zeichen enthalten.", nameof(text));
+        if (text is not null && !HasValidUtf16(text))
+            throw new ArgumentException("Der Lektionstext enthält ungültige Unicode-Zeichen.", nameof(text));
+    }
+
+    private static bool HasValidUtf16(string value)
+    {
+        for (var index = 0; index < value.Length; index++)
+        {
+            if (char.IsHighSurrogate(value[index]))
+            {
+                if (index + 1 >= value.Length || !char.IsLowSurrogate(value[index + 1])) return false;
+                index++;
+            }
+            else if (char.IsLowSurrogate(value[index])) return false;
+        }
+        return true;
     }
 
     private static string? NormalizeText(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
