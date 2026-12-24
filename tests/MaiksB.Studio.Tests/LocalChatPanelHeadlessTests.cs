@@ -17,7 +17,7 @@ using ReactiveUI;
 namespace MaiksB.Studio.Tests;
 
 [Collection("Avalonia headless")]
-public sealed class LocalChatPanelHeadlessTests
+public sealed partial class LocalChatPanelHeadlessTests
 {
     [AvaloniaFact, Trait("Suite", "Headless")]
     public async Task StandalonePanelRequiresAnExplicitSendAndRendersPlainTextInBothLanguages()
