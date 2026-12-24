@@ -12,7 +12,13 @@
     <StackPanel Spacing="8">
       <Button x:Name="ResearchExperimentsRefreshButton" Content="{Binding Copy.Refresh}"
               Command="{Binding RefreshCommand}" IsEnabled="{Binding CanRefresh}" HorizontalAlignment="Left" />
-      <ListBox x:CompileBindings="False" x:Name="ResearchExperimentsList" ItemsSource="{Binding Experiments}"
+      <TextBlock Text="{Binding Copy.FilterKind}" />
+      <ComboBox x:Name="ResearchExperimentKindFilterInput" ItemsSource="{Binding AvailableKindFilters}"
+                SelectedItem="{Binding SelectedKindFilter, Mode=TwoWay}"
+                AutomationProperties.Name="{Binding Copy.FilterKind}">
+        <ComboBox.ItemTemplate><DataTemplate x:DataType="vm:ResearchExperimentKindFilterOption"><TextBlock Text="{Binding Text}" /></DataTemplate></ComboBox.ItemTemplate>
+      </ComboBox>
+      <ListBox x:CompileBindings="False" x:Name="ResearchExperimentsList" ItemsSource="{Binding VisibleExperiments}"
                SelectedItem="{Binding SelectedItem, Mode=TwoWay}" MinHeight="100">
         <ListBox.ItemTemplate>
           <DataTemplate x:DataType="vm:ResearchExperimentListItem">

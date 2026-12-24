@@ -76,11 +76,15 @@ public static class DesktopServices
                 document.ApplyBrowsedDocument, () => document.SelectedDocument?.RelativePath,
                 bookmarks.SetCurrentDocument));
             var notes = new NotesViewModel(new NoteOperations(), presentation, operations, dispatcher, bookmarks);
+            Action? resetResearch = null;
             var workspace = new WorkspaceViewModel(provider.GetRequiredService<OpenWorkspace>(), presentation,
-                operations, dispatcher, opened => ApplyWorkspaceAdoption(opened, document, search, sourceManager, bookmarks, notes));
-            workspace.SetWorkspaceSwitchGuard(notes.CanSwitchWorkspace);
-            return new MainWindow(workspace, search, document, sourceManager,
+                operations, dispatcher, opened => ApplyWorkspaceAdoption(opened, document, search,
+                    sourceManager, bookmarks, notes, resetResearch));
+            var window = new MainWindow(workspace, search, document, sourceManager,
                 provider.GetRequiredService<LocalModelProviderViewModel>(), notes);
+            resetResearch = window.ViewModel!.ApplyResearchWorkspace;
+            workspace.SetWorkspaceSwitchGuard(() => window.ViewModel.CanLeaveResearch && notes.CanSwitchWorkspace());
+            return window;
         });
         return services.BuildServiceProvider(new ServiceProviderOptions
         {
@@ -92,9 +96,11 @@ public static class DesktopServices
     /// <summary>Resets each workspace-scoped presentation even if one module's synchronous observer throws.</summary>
     internal static void ApplyWorkspaceAdoption(WorkspaceOpenPresentation opened,
         DocumentViewModel document, SearchViewModel search, SourceManagerViewModel sourceManager,
-        BookmarkViewModel? bookmarks = null, NotesViewModel? notes = null)
+        BookmarkViewModel? bookmarks = null, NotesViewModel? notes = null, Action? resetResearch = null)
     {
         List<Exception>? failures = null;
+        try { resetResearch?.Invoke(); }
+        catch (Exception error) { (failures ??= []).Add(error); }
         try { document.Browser?.ApplyWorkspaceAdoption(opened); }
         catch (Exception error) { (failures ??= []).Add(error); }
         try { document.ApplyWorkspaceAdoption(opened); }
