@@ -29,6 +29,8 @@
     <Border x:Name="LearningLessonsPanel" BorderThickness="1" BorderBrush="#808080" Padding="10" Margin="0,8,0,0">
       <StackPanel Spacing="6">
         <TextBlock Text="{Binding Copy.LessonsHeading}" FontSize="18" FontWeight="SemiBold" />
+        <TextBlock x:Name="LearningLessonProgress" Text="{Binding LessonProgress}"
+                   IsVisible="{Binding HasLessonProgress}" TextWrapping="Wrap" />
         <StackPanel Orientation="Horizontal" Spacing="8">
           <Button x:Name="LearningLessonsRefreshButton" Content="{Binding Copy.RefreshLessons}"
                   Command="{Binding RefreshLessonsCommand}" IsEnabled="{Binding CanRefreshLessons}" />
@@ -116,7 +118,7 @@
             <Button x:Name="LearningFlashcardsRefreshButton" Content="{Binding Copy.RefreshFlashcards}"
                     Command="{Binding RefreshFlashcardsCommand}" IsEnabled="{Binding CanRefreshFlashcards}" />
             <ListBox x:CompileBindings="False" x:Name="LearningFlashcardsList" ItemsSource="{Binding Flashcards}"
-                     MinHeight="64" MaxHeight="180">
+                     SelectedItem="{Binding SelectedFlashcard, Mode=TwoWay}" MinHeight="64" MaxHeight="180">
               <ListBox.ItemTemplate>
                 <DataTemplate x:DataType="paths:WorkspaceLearningFlashcard">
                   <Border BorderThickness="0,0,0,1" BorderBrush="#808080" Padding="4">
@@ -128,6 +130,18 @@
                 </DataTemplate>
               </ListBox.ItemTemplate>
             </ListBox>
+            <TextBlock Text="{Binding Copy.SelectedFlashcardFront}" />
+            <TextBox x:Name="LearningSelectedFlashcardFrontInput" Text="{Binding FlashcardEditFront, Mode=TwoWay}"
+                     Watermark="{Binding Copy.SelectedFlashcardFront}" AcceptsReturn="True" TextWrapping="Wrap"
+                     MaxLength="4000" MinHeight="56" IsEnabled="{Binding CanEditSelectedFlashcard}" />
+            <TextBlock Text="{Binding Copy.SelectedFlashcardBack}" />
+            <TextBox x:Name="LearningSelectedFlashcardBackInput" Text="{Binding FlashcardEditBack, Mode=TwoWay}"
+                     Watermark="{Binding Copy.SelectedFlashcardBack}" AcceptsReturn="True" TextWrapping="Wrap"
+                     MaxLength="4000" MinHeight="56" IsEnabled="{Binding CanEditSelectedFlashcard}" />
+            <TextBlock Text="{Binding FlashcardEditValidationStatus}" TextWrapping="Wrap" />
+            <Button x:Name="LearningFlashcardEditSaveButton" Content="{Binding Copy.SaveFlashcardEdit}"
+                    Command="{Binding SaveFlashcardEditCommand}" IsEnabled="{Binding CanSaveFlashcardEdit}" />
+            <TextBlock x:Name="LearningFlashcardEditStatus" Text="{Binding FlashcardEditStatus}" TextWrapping="Wrap" />
             <TextBox x:Name="LearningFlashcardFrontInput" Text="{Binding FlashcardFront, Mode=TwoWay}"
                      Watermark="{Binding Copy.FlashcardFrontPlaceholder}" AcceptsReturn="True" TextWrapping="Wrap"
                      MaxLength="4000" MinHeight="56" IsEnabled="{Binding CanEditFlashcardDraft}" />

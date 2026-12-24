@@ -348,6 +348,204 @@ public sealed class LearningFlashcardsPanelHeadlessTests
         }
     }
 
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task SelectedCardEditUpdatesExistingIdentityAndRejectsStaleBaselineUntilRefresh()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var root = NewRoot();
+        Window? window = null;
+        try
+        {
+            var id = WorkspaceId.Create();
+            var session = await WorkspaceStore.OpenAsync(root, id);
+            var paths = (IWorkspaceLearningPathStore)session;
+            var lessons = (IWorkspaceLearningLessonStore)session;
+            var cards = (IWorkspaceLearningFlashcardStore)session;
+            var path = WorkspaceLearningPath.Create("Path");
+            await paths.CreateLearningPathAsync(path);
+            var lesson = WorkspaceLearningLesson.Create(path.Id, "Lesson");
+            await lessons.CreateLessonAsync(lesson);
+            var original = WorkspaceLearningFlashcard.Create(lesson.Id, "Original front", "Original back");
+            var other = WorkspaceLearningFlashcard.Create(lesson.Id, "Other front", "Other back");
+            await cards.CreateFlashcardAsync(original);
+            await cards.CreateFlashcardAsync(other);
+
+            var vm = new LearningPathsViewModel(id, paths, UiLanguage.English, lessonStore: lessons, flashcardStore: cards);
+            var view = new LearningPathsView { DataContext = vm };
+            window = new Window { Content = view, Width = 600, Height = 700 };
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            await WaitForAsync(() => vm.Paths.Count == 1);
+            view.FindControl<ListBox>("LearningPathsList")!.SelectedItem = vm.Paths.Single();
+            await WaitForAsync(() => vm.Lessons.Count == 1);
+            view.FindControl<ListBox>("LearningLessonsList")!.SelectedItem = vm.Lessons.Single();
+            await WaitForAsync(() => vm.Flashcards.Count == 2 && !vm.IsBusy);
+            var list = view.FindControl<ListBox>("LearningFlashcardsList")!;
+            var front = view.FindControl<TextBox>("LearningSelectedFlashcardFrontInput")!;
+            var back = view.FindControl<TextBox>("LearningSelectedFlashcardBackInput")!;
+            var save = view.FindControl<Button>("LearningFlashcardEditSaveButton")!;
+            var command = (ReactiveCommand<Unit, LearningFlashcardEditResult>)save.Command!;
+            Assert.False(save.IsEnabled);
+            list.SelectedItem = vm.Flashcards.Single(card => card.Id == original.Id);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(original.Front, front.Text);
+            Assert.Equal(original.Back, back.Text);
+            front.Text = " ";
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(save.IsEnabled);
+            Assert.Contains("Both sides", vm.FlashcardEditValidationStatus, StringComparison.Ordinal);
+            front.Text = " Updated 😀 ";
+            back.Text = " Updated answer ";
+            // An unrelated create draft must never be repurposed as this editor.
+            view.FindControl<TextBox>("LearningFlashcardFrontInput")!.Text = "Separate unsaved draft";
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(save.IsEnabled);
+            Assert.Equal(original, (await cards.ListFlashcardsAsync(lesson.Id)).Single(card => card.Id == original.Id));
+            var saved = await command.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(LearningFlashcardOperationStatus.Completed, saved.Status);
+            await WaitForAsync(() => !vm.IsBusy && vm.FlashcardEditStatus == vm.Copy.FlashcardEditSaved);
+            Assert.Equal(original.Id, vm.SelectedFlashcard?.Id);
+            Assert.Equal(original.CreatedAtUtc, vm.SelectedFlashcard?.CreatedAtUtc);
+            Assert.Equal("Updated 😀", front.Text);
+            Assert.Equal("Updated answer", back.Text);
+            Assert.Equal("Separate unsaved draft", vm.FlashcardFront);
+            Assert.Equal(other, (await cards.ListFlashcardsAsync(lesson.Id)).Single(card => card.Id == other.Id));
+
+            var external = await cards.UpdateFlashcardAsync(LearningFlashcardEditBaseline.Capture(id, saved.Flashcard!),
+                "External change", "External answer");
+            Assert.Equal(LearningFlashcardOperationStatus.Completed, external.Status);
+            front.Text = "Stale edit";
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(save.IsEnabled);
+            var conflict = await command.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(LearningFlashcardOperationStatus.Stale, conflict.Status);
+            await WaitForAsync(() => !vm.IsBusy && vm.FlashcardEditStatus == vm.Copy.FlashcardEditConflict);
+            Assert.False(save.IsEnabled);
+            vm.Language = UiLanguage.Deutsch;
+            Assert.Equal(vm.Copy.FlashcardEditConflict, vm.FlashcardEditStatus);
+            list.SelectedItem = vm.Flashcards.Single(card => card.Id == other.Id);
+            list.SelectedItem = vm.Flashcards.Single(card => card.Id == original.Id);
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(save.IsEnabled);
+            Assert.Equal(vm.Copy.FlashcardEditConflict, vm.FlashcardEditStatus);
+            await ExecuteListAsync(vm.RefreshFlashcardsCommand);
+            await WaitForAsync(() => !vm.IsBusy);
+            list.SelectedItem = vm.Flashcards.Single(card => card.Id == original.Id);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("External change", front.Text);
+            Assert.Equal("External answer", back.Text);
+            Assert.True(save.IsEnabled);
+            var reopened = await WorkspaceStore.OpenAsync(root, id);
+            var persisted = await ((IWorkspaceLearningFlashcardStore)reopened).ListFlashcardsAsync(lesson.Id);
+            Assert.Equal(2, persisted.Count);
+            Assert.Equal("External change", persisted.Single(card => card.Id == original.Id).Front);
+        }
+        finally
+        {
+            window?.Close();
+            Dispatcher.UIThread.RunJobs();
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+        }
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task DelayedCardEditCannotPublishToAnotherLesson()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var root = NewRoot();
+        Window? window = null;
+        DelayedEditStore? delayed = null;
+        Task<LearningFlashcardEditResult>? write = null;
+        try
+        {
+            var id = WorkspaceId.Create();
+            var session = await WorkspaceStore.OpenAsync(root, id);
+            var paths = (IWorkspaceLearningPathStore)session;
+            var lessons = (IWorkspaceLearningLessonStore)session;
+            var cards = (IWorkspaceLearningFlashcardStore)session;
+            var path = WorkspaceLearningPath.Create("Path");
+            await paths.CreateLearningPathAsync(path);
+            var first = WorkspaceLearningLesson.Create(path.Id, "A");
+            var second = WorkspaceLearningLesson.Create(path.Id, "B");
+            await lessons.CreateLessonAsync(first);
+            await lessons.CreateLessonAsync(second);
+            var cardA = WorkspaceLearningFlashcard.Create(first.Id, "A front", "A back");
+            var cardB = WorkspaceLearningFlashcard.Create(second.Id, "B front", "B back");
+            await cards.CreateFlashcardAsync(cardA);
+            await cards.CreateFlashcardAsync(cardB);
+            delayed = new DelayedEditStore(cards);
+            var vm = new LearningPathsViewModel(id, paths, UiLanguage.English, lessonStore: lessons, flashcardStore: delayed);
+            var view = new LearningPathsView { DataContext = vm };
+            window = new Window { Content = view, Width = 600, Height = 700 };
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            await WaitForAsync(() => vm.Paths.Count == 1);
+            view.FindControl<ListBox>("LearningPathsList")!.SelectedItem = vm.Paths.Single();
+            await WaitForAsync(() => vm.Lessons.Count == 2);
+            var lessonList = view.FindControl<ListBox>("LearningLessonsList")!;
+            lessonList.SelectedItem = vm.Lessons.Single(item => item.Id == first.Id);
+            await WaitForAsync(() => vm.Flashcards.Count == 1 && !vm.IsBusy);
+            var cardList = view.FindControl<ListBox>("LearningFlashcardsList")!;
+            cardList.SelectedItem = vm.Flashcards.Single();
+            view.FindControl<TextBox>("LearningSelectedFlashcardFrontInput")!.Text = "Committed A";
+            Dispatcher.UIThread.RunJobs();
+            write = vm.SaveFlashcardEditCommand.Execute().ToTask();
+            await delayed.EditStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.False(vm.CanSaveFlashcardEdit);
+            lessonList.SelectedItem = vm.Lessons.Single(item => item.Id == second.Id);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Null(vm.SelectedFlashcard);
+            Assert.Empty(vm.Flashcards);
+            delayed.ReleaseEdit.TrySetResult();
+            Assert.Equal(LearningFlashcardOperationStatus.Completed,
+                (await write.WaitAsync(TimeSpan.FromSeconds(5))).Status);
+            await WaitForAsync(() => vm.Flashcards.Count == 1 && !vm.IsBusy);
+            Assert.Equal(cardB.Id, vm.Flashcards.Single().Id);
+            Assert.Equal(string.Empty, vm.FlashcardEditStatus);
+            cardList.SelectedItem = vm.Flashcards.Single();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("B front", vm.FlashcardEditFront);
+            Assert.Equal("B back", vm.FlashcardEditBack);
+            Assert.Equal("Committed A", (await cards.ListFlashcardsAsync(first.Id)).Single().Front);
+            Assert.Equal(cardB, (await cards.ListFlashcardsAsync(second.Id)).Single());
+            Assert.Equal(1, delayed.EditCalls);
+        }
+        finally
+        {
+            delayed?.ReleaseEdit.TrySetResult();
+            if (write is not null)
+            {
+                try { await write.WaitAsync(TimeSpan.FromSeconds(5)); }
+                catch (Exception) { }
+            }
+            window?.Close();
+            Dispatcher.UIThread.RunJobs();
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+        }
+    }
+
+    private sealed class DelayedEditStore(IWorkspaceLearningFlashcardStore inner) : IWorkspaceLearningFlashcardStore
+    {
+        public string WorkspaceId => inner.WorkspaceId;
+        public TaskCompletionSource EditStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource ReleaseEdit { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public int EditCalls { get; private set; }
+        public Task CreateFlashcardAsync(WorkspaceLearningFlashcard flashcard, CancellationToken cancellationToken = default) =>
+            inner.CreateFlashcardAsync(flashcard, cancellationToken);
+        public Task<IReadOnlyList<WorkspaceLearningFlashcard>> ListFlashcardsAsync(string lessonId,
+            CancellationToken cancellationToken = default) => inner.ListFlashcardsAsync(lessonId, cancellationToken);
+        public async Task<LearningFlashcardEditStoreResult> UpdateFlashcardAsync(LearningFlashcardEditBaseline baseline,
+            string front, string back, CancellationToken cancellationToken = default)
+        {
+            EditCalls++;
+            EditStarted.TrySetResult();
+            await ReleaseEdit.Task.WaitAsync(cancellationToken);
+            return await inner.UpdateFlashcardAsync(baseline, front, back, cancellationToken);
+        }
+    }
+
     private static string NewRoot()
     {
         var root = Path.Combine(Path.GetTempPath(), "maiksb-flashcard-panel-" + Guid.NewGuid().ToString("N"));

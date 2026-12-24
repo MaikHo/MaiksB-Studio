@@ -24,7 +24,10 @@ public sealed record LearningPathsCopy(string Heading, string Refresh, string Ne
     string FlashcardBackPlaceholder, string CreateFlashcard, string FlashcardsUnavailable,
     string FlashcardsInactive, string FlashcardsLoading, string FlashcardsEmpty, string FlashcardsReady,
     string FlashcardCreated, string InvalidFlashcard, string FlashcardLimitReached,
-    string FlashcardLessonMissing, string FlashcardFailure, string FlashcardCancelled)
+    string FlashcardLessonMissing, string FlashcardFailure, string FlashcardCancelled,
+    string SelectedFlashcardFront, string SelectedFlashcardBack, string SaveFlashcardEdit,
+    string FlashcardEditSaved, string FlashcardEditConflict, string FlashcardEditMissing,
+    string LessonProgressFormat)
 {
     /// <summary>Returns display text for the selected interface language.</summary>
     public static LearningPathsCopy For(UiLanguage language) => language switch
@@ -59,7 +62,11 @@ public sealed record LearningPathsCopy(string Heading, string Refresh, string Ne
             "Für diese Lektion gibt es noch keine Karteikarten.", "Karteikarten bereit.", "Karteikarte angelegt.",
             "Beide Seiten müssen Text enthalten und dürfen jeweils höchstens 4000 Zeichen lang sein.",
             "Diese Lektion hat bereits 200 Karteikarten.", "Die ausgewählte Lektion ist nicht mehr vorhanden.",
-            "Die Karteikarten konnten nicht geladen oder gespeichert werden.", "Karteikartenvorgang abgebrochen."),
+            "Die Karteikarten konnten nicht geladen oder gespeichert werden.", "Karteikartenvorgang abgebrochen.",
+            "Vorderseite der ausgewählten Karteikarte", "Rückseite der ausgewählten Karteikarte", "Karteikarte speichern",
+            "Karteikarte gespeichert.", "Die Karteikarte wurde zwischenzeitlich geändert. Aktualisiere die Karteikarten und wähle sie erneut aus.",
+            "Die ausgewählte Karteikarte ist nicht mehr vorhanden.",
+            "Geladene Lektionen: {0} von {1} abgeschlossen."),
         UiLanguage.English => new("Learning paths", "Refresh", "Create path", "Rename",
             "Learning path name", "Loading learning paths.",
             "There are no learning paths yet.", "Learning paths are ready.", "Learning path created.",
@@ -91,7 +98,11 @@ public sealed record LearningPathsCopy(string Heading, string Refresh, string Ne
             "There are no flashcards for this lesson yet.", "Flashcards are ready.", "Flashcard created.",
             "Both sides are required and can each contain at most 4000 characters.",
             "This lesson already has 200 flashcards.", "The selected lesson no longer exists.",
-            "The flashcards could not be loaded or saved.", "Flashcard operation cancelled."),
+            "The flashcards could not be loaded or saved.", "Flashcard operation cancelled.",
+            "Front of the selected flashcard", "Back of the selected flashcard", "Save flashcard",
+            "Flashcard saved.", "The flashcard changed since it was selected. Refresh flashcards and select it again.",
+            "The selected flashcard no longer exists.",
+            "Loaded lessons: {0} of {1} completed."),
         _ => throw new ArgumentOutOfRangeException(nameof(language), language, "Unknown interface language.")
     };
 }

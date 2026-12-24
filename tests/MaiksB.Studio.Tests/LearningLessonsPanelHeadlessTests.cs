@@ -106,6 +106,71 @@ public sealed class LearningLessonsPanelHeadlessTests
 
     [AvaloniaFact]
     [Trait("Suite", "Headless")]
+    public async Task LessonProgressOnlyShowsCompleteSavedListAfterSuccessfulRead()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var root = Path.Combine(Path.GetTempPath(), "maiksb-learning-progress-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var id = WorkspaceId.Create();
+            var session = await WorkspaceStore.OpenAsync(root, id);
+            var paths = (IWorkspaceLearningPathStore)session;
+            var path = WorkspaceLearningPath.Create("Progress path");
+            var other = WorkspaceLearningPath.Create("Other path");
+            await paths.CreateLearningPathAsync(path);
+            await paths.CreateLearningPathAsync(other);
+            var store = new RecordingLessonStore((IWorkspaceLearningLessonStore)session) { FailList = true };
+            await store.Inner.CreateLessonAsync(WorkspaceLearningLesson.Create(path.Id, "Completed").WithCompletion(true));
+            await store.Inner.CreateLessonAsync(WorkspaceLearningLesson.Create(path.Id, "Open"));
+            var vm = new LearningPathsViewModel(id, paths, UiLanguage.English, lessonStore: store);
+            var view = new LearningPathsView { DataContext = vm };
+            var window = new Window { Content = view, Width = 900, Height = 1100 };
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            await WaitForAsync(() => vm.Paths.Count == 2 && !vm.IsBusy);
+            var progress = view.FindControl<TextBlock>("LearningLessonProgress")!;
+            Assert.False(progress.IsVisible);
+            view.FindControl<ListBox>("LearningPathsList")!.SelectedItem = vm.Paths.Single(item => item.Id == path.Id);
+            Dispatcher.UIThread.RunJobs();
+            await WaitForAsync(() => !vm.IsBusy && vm.LessonStatus == vm.Copy.LessonUnexpectedFailure);
+            Assert.False(progress.IsVisible);
+            Assert.Empty(vm.LessonProgress);
+
+            // A successful write after a failed list is not proof of the complete set.
+            vm.LessonTitle = "New after failed read";
+            await ExecuteAsync(vm.CreateLessonCommand);
+            await WaitForAsync(() => !vm.IsBusy && vm.Lessons.Count == 1);
+            Assert.False(progress.IsVisible);
+            Assert.Empty(vm.LessonProgress);
+            Assert.Equal(3, (await store.Inner.ListLessonsAsync(path.Id)).Count);
+
+            store.FailList = false;
+            await vm.RefreshLessonsCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+            await WaitForAsync(() => !vm.IsBusy && vm.HasLessonProgress);
+            Assert.Equal("Loaded lessons: 1 of 3 completed.", progress.Text);
+            Assert.True(progress.IsVisible);
+            vm.Language = UiLanguage.Deutsch;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("Geladene Lektionen: 1 von 3 abgeschlossen.", progress.Text);
+
+            store.FailList = true;
+            await vm.RefreshLessonsCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+            await WaitForAsync(() => !vm.IsBusy && vm.LessonStatus == vm.Copy.LessonUnexpectedFailure);
+            Assert.False(progress.IsVisible);
+            store.FailList = false;
+            view.FindControl<ListBox>("LearningPathsList")!.SelectedItem = vm.Paths.Single(item => item.Id == other.Id);
+            Dispatcher.UIThread.RunJobs();
+            await WaitForAsync(() => !vm.IsBusy && vm.HasLessonProgress);
+            Assert.Equal("Geladene Lektionen: 0 von 0 abgeschlossen.", progress.Text);
+            window.Close();
+            Assert.False(vm.HasLessonProgress);
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
     public async Task CompletionButtonExplicitlyTogglesSavedStateAndPreservesLessonDrafts()
     {
         WorkspaceWindowSmokeTests.SetupHeadless();
@@ -132,6 +197,8 @@ public sealed class LearningLessonsPanelHeadlessTests
             var button = view.FindControl<Button>("LearningLessonCompletionButton")!;
             var visibleStatus = view.FindControl<TextBlock>("LearningLessonCompletionStatus")!;
             var actionStatus = view.FindControl<TextBlock>("LearningLessonCompletionActionStatus")!;
+            var progress = view.FindControl<TextBlock>("LearningLessonProgress")!;
+            Assert.False(progress.IsVisible);
             Assert.False(button.IsEnabled);
             Assert.Equal(0, lessons.CompletionCalls);
 
@@ -141,6 +208,8 @@ public sealed class LearningLessonsPanelHeadlessTests
             lessonList.SelectedItem = vm.Lessons.Single();
             Dispatcher.UIThread.RunJobs();
             Assert.Equal("Status: Offen", visibleStatus.Text);
+            await WaitForAsync(() => vm.HasLessonProgress);
+            Assert.Equal("Geladene Lektionen: 0 von 1 abgeschlossen.", progress.Text);
             Assert.Equal("Als abgeschlossen markieren", button.Content);
             Assert.True(button.IsEnabled);
             Assert.Equal(0, lessons.CompletionCalls);
@@ -158,6 +227,7 @@ public sealed class LearningLessonsPanelHeadlessTests
             Assert.Equal(original.Id, lessons.LastCompletionLessonId);
             Assert.True(vm.SelectedLesson!.IsCompleted);
             Assert.Equal(vm.Copy.LessonCompletedStatus, visibleStatus.Text);
+            Assert.Equal("Loaded lessons: 1 of 1 completed.", progress.Text);
             Assert.Equal(vm.Copy.MarkLessonOpen, button.Content);
             Assert.Equal(vm.Copy.LessonCompletionSaved, actionStatus.Text);
             Assert.Equal("Unsubmitted title draft", vm.SelectedLessonTitle);
@@ -186,6 +256,8 @@ public sealed class LearningLessonsPanelHeadlessTests
             var reopenedStatus = reopenedView.FindControl<TextBlock>("LearningLessonCompletionStatus")!;
             var reopenedButton = reopenedView.FindControl<Button>("LearningLessonCompletionButton")!;
             Assert.Equal("Status: Abgeschlossen", reopenedStatus.Text);
+            await WaitForAsync(() => reopenedVm.HasLessonProgress);
+            Assert.Equal("Geladene Lektionen: 1 von 1 abgeschlossen.", reopenedView.FindControl<TextBlock>("LearningLessonProgress")!.Text);
             Assert.Equal("Wieder als offen markieren", reopenedButton.Content);
             reopenedVm.Language = UiLanguage.English;
             Dispatcher.UIThread.RunJobs();
@@ -197,6 +269,7 @@ public sealed class LearningLessonsPanelHeadlessTests
             Assert.Equal(1, lessons.CompletionCalls);
             Assert.Equal(1, reopenedLessons.CompletionCalls);
             Assert.False(reopenedVm.SelectedLesson!.IsCompleted);
+            Assert.Equal("Loaded lessons: 0 of 1 completed.", reopenedView.FindControl<TextBlock>("LearningLessonProgress")!.Text);
             Assert.Equal(reopenedVm.Copy.LessonOpenStatus, reopenedStatus.Text);
             Assert.Equal(reopenedVm.Copy.MarkLessonCompleted, reopenedButton.Content);
             Assert.Equal(original.Title, reopenedVm.SelectedLesson.Title);
@@ -1211,6 +1284,7 @@ public sealed class LearningLessonsPanelHeadlessTests
         public bool FailDelayedCompletion { get; set; }
         public bool FailDelayedRename { get; set; }
         public bool DelayFirstList { get; set; }
+        public bool FailList { get; set; }
         private int _listCalls;
         public TaskCompletionSource FirstListStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource ReleaseFirstList { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1286,6 +1360,7 @@ public sealed class LearningLessonsPanelHeadlessTests
         {
             ListCalls++;
             LastListedPathId = pathId;
+            if (FailList) throw new InvalidOperationException("Synthetic lesson-list failure.");
             if (DelayFirstList && Interlocked.Increment(ref _listCalls) == 1)
                 return ListFirstAsync(pathId, cancellationToken);
             return _inner.ListLessonsAsync(pathId, cancellationToken);
