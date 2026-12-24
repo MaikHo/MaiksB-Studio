@@ -19,7 +19,8 @@ public sealed record ResearchExperimentsCopy(string Heading, string Refresh, str
     string EditMeasure, string SaveMeasure, string MeasureSaved, string MeasureFailure, string MeasureConflict,
     string AppendMeasure, string AppendMeasureAction, string AppendMeasureSaved, string AppendMeasureFailure,
     string RawObservations, string EditRawObservations, string SaveRawObservations, string RawObservationsSaved,
-    string RawObservationsFailure, string RawObservationsConflict, string RawObservationsExportNotice)
+    string RawObservationsFailure, string RawObservationsConflict, string RawObservationsExportNotice,
+    string FilterKind, string FilterAll, string FilterNoMatches)
 {
     /// <summary>Returns panel labels in the selected language.</summary>
     public static ResearchExperimentsCopy For(UiLanguage language) => language switch
@@ -56,7 +57,7 @@ public sealed record ResearchExperimentsCopy(string Heading, string Refresh, str
             "Rohbeobachtungen", "Manuelle Rohbeobachtungen bearbeiten", "Rohbeobachtungen speichern",
             "Rohbeobachtungen gespeichert.", "Speichern nicht bestätigt. Der gespeicherte Stand kann sich geändert haben. Aktualisieren Sie zum Abgleich; der Entwurf bleibt erhalten.",
             "Die gespeicherten Rohbeobachtungen haben sich seit Beginn dieses Entwurfs geändert. Aktualisieren Sie die Liste, um den neuesten Stand zu laden; der Entwurf bleibt bis dahin erhalten.",
-            "Bis 4.096 UTF-16-Codeeinheiten. Rohbeobachtungen erscheinen nur in der ausdrücklich gewählten JSON-Vorschau mit Rohbeobachtungen (v2); Markdown, JSON (v1) und CSV enthalten sie nicht."),
+            "Bis 4.096 UTF-16-Codeeinheiten. Rohbeobachtungen erscheinen nur in der ausdrücklich gewählten JSON-Vorschau mit Rohbeobachtungen (v2); Markdown, JSON (v1) und CSV enthalten sie nicht.", "Experimente filtern", "Alle", "Keine Experimente entsprechen diesem Filter."),
         UiLanguage.English => new("Research experiments", "Refresh", "Loading experiments.",
             "No experiments are saved in this workspace yet.", "Experiments are ready.",
             "Experiments are currently unavailable.", "Unexpected error while loading experiments.",
@@ -88,7 +89,7 @@ public sealed record ResearchExperimentsCopy(string Heading, string Refresh, str
             "Raw observations", "Edit manual raw observations", "Save raw observations", "Raw observations saved.",
             "Save not confirmed. The saved value may have changed. Refresh to compare the latest value; your draft remains.",
             "The saved raw observations changed while this draft was open. Refresh to load the latest saved value; your draft remains until then.",
-            "Up to 4,096 UTF-16 code units. Raw observations appear only in the explicitly selected JSON with raw observations (v2) preview; Markdown, JSON (v1), and CSV do not include them."),
+            "Up to 4,096 UTF-16 code units. Raw observations appear only in the explicitly selected JSON with raw observations (v2) preview; Markdown, JSON (v1), and CSV do not include them.", "Filter experiments", "All", "No experiments match this filter."),
         _ => throw new ArgumentOutOfRangeException(nameof(language), language, "Unknown interface language.")
     };
 }

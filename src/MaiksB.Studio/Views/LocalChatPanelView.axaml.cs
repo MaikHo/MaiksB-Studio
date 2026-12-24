@@ -12,7 +12,7 @@ public sealed partial class LocalChatPanelView : ReactiveUserControl<LocalChatPa
     /// <summary>Re-enables the panel when the host reattaches the same view instance.</summary>
     protected override void OnAttachedToVisualTree(Avalonia.VisualTreeAttachmentEventArgs e)
     {
-        if (ViewModel is not null) ViewModel.IsEnabled = true;
+        if (ViewModel is { ManualModelEntry: false }) ViewModel.IsEnabled = true;
         base.OnAttachedToVisualTree(e);
     }
     /// <summary>Invalidates pending response fragments when the panel leaves the visual tree.</summary>

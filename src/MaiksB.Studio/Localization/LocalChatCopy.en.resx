@@ -19,4 +19,17 @@
   <data name="Rejected" xml:space="preserve"><value>Provider, model, or input is invalid.</value></data>
   <data name="Early" xml:space="preserve"><value>The stream ended without confirmed completion.</value></data>
   <data name="Failed" xml:space="preserve"><value>The local provider could not complete the request.</value></data>
+  <data name="Save" xml:space="preserve"><value>Save exchange locally</value></data>
+  <data name="Open" xml:space="preserve"><value>Open conversation</value></data>
+  <data name="Id" xml:space="preserve"><value>Conversation ID</value></data>
+  <data name="Saving" xml:space="preserve"><value>Saving …</value></data>
+  <data name="Opening" xml:space="preserve"><value>Opening …</value></data>
+  <data name="Saved" xml:space="preserve"><value>Saved locally. Copy the ID to reopen.</value></data>
+  <data name="Opened" xml:space="preserve"><value>Conversation opened (read-only).</value></data>
+  <data name="Missing" xml:space="preserve"><value>Conversation not found.</value></data>
+  <data name="SaveError" xml:space="preserve"><value>Save could not be confirmed.</value></data>
+  <data name="OpenError" xml:space="preserve"><value>Could not open conversation.</value></data>
+  <data name="User" xml:space="preserve"><value>You</value></data>
+  <data name="Assistant" xml:space="preserve"><value>Assistant</value></data>
+  <data name="ModelId" xml:space="preserve"><value>Model ID</value></data>
 </root>

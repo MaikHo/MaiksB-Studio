@@ -19,7 +19,12 @@ public sealed record LearningPathsCopy(string Heading, string Refresh, string Ne
     string ExerciseLimitReached, string ExerciseLessonMissing, string ExerciseFailure, string ExerciseCancelled,
     string SelectedExercisePromptPlaceholder, string SelectedExerciseHintPlaceholder, string SaveExerciseEdit,
     string ExerciseEditSaved, string ExerciseEditConflict, string ExerciseEditMissing, string ExerciseEditFailure,
-    string ExerciseEditCancelled)
+    string ExerciseEditCancelled,
+    string FlashcardsHeading, string RefreshFlashcards, string FlashcardFrontPlaceholder,
+    string FlashcardBackPlaceholder, string CreateFlashcard, string FlashcardsUnavailable,
+    string FlashcardsInactive, string FlashcardsLoading, string FlashcardsEmpty, string FlashcardsReady,
+    string FlashcardCreated, string InvalidFlashcard, string FlashcardLimitReached,
+    string FlashcardLessonMissing, string FlashcardFailure, string FlashcardCancelled)
 {
     /// <summary>Returns display text for the selected interface language.</summary>
     public static LearningPathsCopy For(UiLanguage language) => language switch
@@ -48,7 +53,13 @@ public sealed record LearningPathsCopy(string Heading, string Refresh, string Ne
             "Die Übung konnte nicht geladen oder gespeichert werden.", "Übungsvorgang abgebrochen.",
             "Aufgabenstellung der ausgewählten Übung", "Optionaler Hinweis der ausgewählten Übung", "Übung speichern",
             "Übung gespeichert.", "Die Übung wurde zwischenzeitlich geändert. Aktualisiere die Übungen und wähle sie erneut aus, um den gespeicherten Stand zu laden.",
-            "Die ausgewählte Übung ist nicht mehr vorhanden.", "Die Übung konnte nicht gespeichert werden.", "Speichern der Übung abgebrochen."),
+            "Die ausgewählte Übung ist nicht mehr vorhanden.", "Die Übung konnte nicht gespeichert werden.", "Speichern der Übung abgebrochen.",
+            "Karteikarten", "Karteikarten aktualisieren", "Vorderseite", "Rückseite", "Karteikarte anlegen",
+            "Karteikarten sind für diesen Aufrufer nicht verfügbar.", "Wähle zuerst eine Lektion aus.", "Karteikarten werden geladen.",
+            "Für diese Lektion gibt es noch keine Karteikarten.", "Karteikarten bereit.", "Karteikarte angelegt.",
+            "Beide Seiten müssen Text enthalten und dürfen jeweils höchstens 4000 Zeichen lang sein.",
+            "Diese Lektion hat bereits 200 Karteikarten.", "Die ausgewählte Lektion ist nicht mehr vorhanden.",
+            "Die Karteikarten konnten nicht geladen oder gespeichert werden.", "Karteikartenvorgang abgebrochen."),
         UiLanguage.English => new("Learning paths", "Refresh", "Create path", "Rename",
             "Learning path name", "Loading learning paths.",
             "There are no learning paths yet.", "Learning paths are ready.", "Learning path created.",
@@ -74,7 +85,13 @@ public sealed record LearningPathsCopy(string Heading, string Refresh, string Ne
             "The exercise could not be loaded or saved.", "Exercise operation cancelled.",
             "Task for the selected exercise", "Optional hint for the selected exercise", "Save exercise",
             "Exercise saved.", "The exercise changed since it was selected. Refresh exercises, then select it again to load the saved version.",
-            "The selected exercise no longer exists.", "The exercise could not be saved.", "Saving the exercise was cancelled."),
+            "The selected exercise no longer exists.", "The exercise could not be saved.", "Saving the exercise was cancelled.",
+            "Flashcards", "Refresh flashcards", "Front", "Back", "Create flashcard",
+            "Flashcards are not available to this caller.", "Select a lesson first.", "Loading flashcards.",
+            "There are no flashcards for this lesson yet.", "Flashcards are ready.", "Flashcard created.",
+            "Both sides are required and can each contain at most 4000 characters.",
+            "This lesson already has 200 flashcards.", "The selected lesson no longer exists.",
+            "The flashcards could not be loaded or saved.", "Flashcard operation cancelled."),
         _ => throw new ArgumentOutOfRangeException(nameof(language), language, "Unknown interface language.")
     };
 }

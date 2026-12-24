@@ -29,6 +29,7 @@ public sealed class DesktopShutdownCoordinatorTests
         await resources.StopStarted.Task.WaitAsync(TimeSpan.FromSeconds(3));
         var repeatedClose = coordinator.RequestShutdownAsync();
 
+        Assert.Null(operations.TryBeginShutdownProtectedOperation());
         Assert.Same(firstClose, repeatedClose);
         Assert.False(firstClose.IsCompleted);
         Assert.True(resources.StopCalls == 1);
@@ -74,6 +75,8 @@ public sealed class DesktopShutdownCoordinatorTests
         Assert.Equal(DesktopShutdownResult.WaitingForCleanup, await shutdown.WaitAsync(TimeSpan.FromSeconds(3)));
         Assert.True(operations.IsActive);
         Assert.True(resources.ActivateCalls >= 1);
+        using var resumedWrite = operations.TryBeginShutdownProtectedOperation();
+        Assert.NotNull(resumedWrite);
         Assert.Equal(0, resources.DisposeAsyncCalls);
         Assert.False(session.IsActive);
 

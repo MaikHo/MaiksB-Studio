@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using System.Reactive;
 using System.Reactive.Linq;
 using System.Reactive.Threading.Tasks;
@@ -23,6 +24,213 @@ namespace MaiksB.Studio.Tests;
 [Collection("Avalonia headless")]
 public sealed class ResearchExperimentsPanelHeadlessTests
 {
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task DesktopEntryBindsOnlyTheCurrentWorkspaceAndDropsDraftsOnAdoption()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var root = Directory.CreateTempSubdirectory();
+        using var services = DesktopServices.CreateProvider();
+        var window = services.GetRequiredService<MainWindow>();
+        var shell = window.ViewModel!;
+        var a = root.CreateSubdirectory("a").FullName;
+        var b = root.CreateSubdirectory("b").FullName;
+        var toggle = window.FindControl<Button>("ResearchToggle")!;
+        var host = window.FindControl<ContentControl>("ResearchHost")!;
+        try
+        {
+            window.Width = window.MinWidth;
+            window.Height = window.MinHeight;
+            window.Show();
+            Assert.False(toggle.IsVisible);
+            await shell.Workspace.OpenWorkspaceAsync(a);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("Forschungsexperimente", toggle.Content);
+            Assert.True(toggle.Focus(NavigationMethod.Tab));
+            Assert.True(toggle.TranslatePoint(new Point(toggle.Bounds.Width, 0), window)!.Value.X <= window.MinWidth);
+            window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "\r");
+            window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "\r");
+            await WaitForAsync(() => shell.Research?.CanCreate == true);
+            var view = Assert.IsType<ResearchExperimentsView>(host.Content);
+            var editor = Assert.IsType<ResearchExperimentsViewModel>(view.DataContext);
+            Click(window, window.FindControl<Button>("LanguageButton")!);
+            Assert.Equal("Research experiments", Avalonia.Automation.AutomationProperties.GetName(toggle));
+            Assert.Equal(toggle.Content, editor.Copy.Heading);
+
+            EnterValidDraft(editor);
+            view.FindControl<TextBox>("ResearchExperimentQuestionInput")!.Text = "Only A";
+            var created = WaitForCommandFinish(editor.CreateCommand);
+            Click(window, view.FindControl<Button>("ResearchExperimentCreateButton")!);
+            await created;
+            var list = view.FindControl<ListBox>("ResearchExperimentsList")!;
+            Click(window, await FindListItemAsync(window, list, 0));
+            view.FindControl<TextBox>("ResearchExperimentQuestionDraft")!.Text = "Saved A";
+            await WaitForAsync(() => editor.CanSaveQuestion);
+            var saved = WaitForCommandFinish(editor.SaveQuestionCommand);
+            Click(window, view.FindControl<Button>("ResearchExperimentSaveQuestionButton")!);
+            await saved;
+            Click(window, view.FindControl<Button>("ResearchExperimentPrepareExportButton")!);
+            await WaitForAsync(() => editor.ExportText.Contains("Saved A", StringComparison.Ordinal));
+            editor.NewQuestion = "Draft A";
+            editor.QuestionDraft = "Edit A";
+
+            await shell.Workspace.OpenWorkspaceAsync(b);
+            Assert.Null(host.Content);
+            Assert.False(editor.IsActive);
+            Assert.Empty(editor.ExportText);
+            Click(window, toggle);
+            await WaitForAsync(() => shell.Research?.CanCreate == true);
+            var other = shell.Research!;
+            Assert.Empty(other.Experiments);
+            Assert.Empty(other.NewQuestion);
+            Assert.Empty(other.QuestionDraft);
+            Assert.Empty(other.ExportText);
+            other.NewQuestion = "Draft B";
+
+            await shell.Workspace.OpenWorkspaceAsync(a);
+            Assert.False(other.IsActive);
+            Assert.Null(host.Content);
+            Click(window, toggle);
+            await WaitForAsync(() => shell.Research?.CanCreate == true);
+            var reopened = shell.Research!;
+            Assert.Equal("Saved A", Assert.Single(reopened.Experiments).Question);
+            Assert.Empty(reopened.NewQuestion);
+            Assert.Empty(reopened.ExportText);
+            Click(window, toggle);
+            Assert.Null(host.Content);
+        }
+        finally
+        {
+            window.Close();
+            if (shell.Presentation.CaptureOwner().Resources is { } resources) await resources.DisposeAsync();
+            root.Delete(recursive: true);
+        }
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task BoundKindFilterSeparatesKindsAndClearsHiddenSelectionAcrossRefreshAndLocaleChanges()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var id = WorkspaceId.Create();
+        var experiments = new[]
+        {
+            Create(ResearchExperimentKind.Example, "Example row"),
+            Create(ResearchExperimentKind.Simulation, "Simulation row"),
+            Create(ResearchExperimentKind.Measurement, "Measurement row")
+        };
+        var store = new WritableResearchStore(id.Value);
+        foreach (var experiment in experiments) await store.CreateResearchExperimentAsync(experiment);
+        var vm = new ResearchExperimentsViewModel(id, store, UiLanguage.English);
+        var view = new ResearchExperimentsView { DataContext = vm };
+        var window = new Window { Content = view, Width = 900, Height = 900 };
+        var loaded = WaitForCommandFinish(vm.RefreshCommand);
+        window.Show();
+        await loaded;
+        try
+        {
+            var filter = view.FindControl<ComboBox>("ResearchExperimentKindFilterInput")!;
+            var list = view.FindControl<ListBox>("ResearchExperimentsList")!;
+            Assert.Equal("Filter experiments", filter.GetValue(Avalonia.Automation.AutomationProperties.NameProperty));
+            Assert.Equal(3, store.CreateCalls);
+            Assert.Equal(3, list.ItemCount);
+
+            Click(window, await FindListItemAsync(window, list, 0));
+            vm.QuestionDraft = "unsaved example draft";
+            await WaitForAsync(() => vm.CanPrepareExport);
+            var preparedExport = WaitForCommandFinish(vm.PrepareExportCommand);
+            Click(window, view.FindControl<Button>("ResearchExperimentPrepareExportButton")!);
+            await preparedExport;
+            Assert.Contains("Example row", vm.ExportText);
+
+            filter.SelectedIndex = 1;
+            Assert.Equal(["Example row"], list.Items.Cast<ResearchExperimentListItem>().Select(row => row.Question));
+            Assert.Equal("All", vm.AvailableKindFilters[0].Text);
+            Assert.Same(vm.Experiments[0], vm.SelectedItem);
+            Assert.Equal("unsaved example draft", vm.QuestionDraft);
+            Assert.Contains("Example row", vm.ExportText);
+
+            filter.SelectedIndex = 2;
+            Assert.Equal(["Simulation row"], list.Items.Cast<ResearchExperimentListItem>().Select(row => row.Question));
+            Assert.Null(vm.SelectedItem); // the old example is hidden; no replacement is selected
+            Assert.False(vm.CanPrepareExport);
+            Assert.False(vm.CanCopyExport);
+            Assert.Equal(string.Empty, vm.QuestionDraft);
+            Assert.Equal(string.Empty, vm.ExportText);
+
+            filter.SelectedIndex = 3;
+            Assert.Equal(["Measurement row"], list.Items.Cast<ResearchExperimentListItem>().Select(row => row.Question));
+            filter.SelectedIndex = 0;
+            Assert.Equal(3, list.ItemCount);
+
+            filter.SelectedIndex = 2;
+            var refresh = WaitForCommandFinish(vm.RefreshCommand);
+            view.FindControl<Button>("ResearchExperimentsRefreshButton")!.Command!.Execute(null);
+            await refresh;
+            Assert.Equal(ResearchExperimentKind.Simulation, vm.KindFilter);
+            Assert.Equal("Simulation row", vm.SelectedItem!.Question);
+
+            vm.Language = UiLanguage.Deutsch;
+            Assert.Equal("Experimente filtern", filter.GetValue(Avalonia.Automation.AutomationProperties.NameProperty));
+            Assert.Equal("Alle", vm.AvailableKindFilters[0].Text);
+            vm.Language = UiLanguage.English;
+            Assert.Equal("Filter experiments", filter.GetValue(Avalonia.Automation.AutomationProperties.NameProperty));
+
+            window.Content = null;
+            await WaitForAsync(() => !vm.IsActive);
+            window.Content = view;
+            await WaitForAsync(() => vm.IsActive && !vm.IsBusy && vm.Experiments.Count == 3);
+            Assert.Null(vm.KindFilter);
+            Assert.Equal(3, list.ItemCount);
+            Assert.Equal(3, store.CreateCalls);
+            Assert.Equal(ResearchExperimentKind.Example, vm.Experiments[0].Experiment.Kind);
+            Assert.Equal(ResearchExperimentKind.Simulation, vm.Experiments[1].Experiment.Kind);
+            Assert.Equal(ResearchExperimentKind.Measurement, vm.Experiments[2].Experiment.Kind);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task NoMatchFilterStatusIsDistinctFromAnEmptyWorkspaceAndLocalized()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var id = WorkspaceId.Create();
+        var vm = new ResearchExperimentsViewModel(id,
+            new FakeResearchStore(id.Value, [Create(ResearchExperimentKind.Example, "Only example")]), UiLanguage.English);
+        var view = new ResearchExperimentsView { DataContext = vm };
+        var window = new Window { Content = view, Width = 900, Height = 900 };
+        window.Show();
+        await WaitForAsync(() => !vm.IsBusy && vm.Experiments.Count == 1);
+        try
+        {
+            var filter = view.FindControl<ComboBox>("ResearchExperimentKindFilterInput")!;
+            var status = view.FindControl<TextBlock>("ResearchExperimentsStatus")!;
+            filter.SelectedIndex = 2;
+            Assert.Empty(vm.VisibleExperiments);
+            Assert.Equal(vm.Copy.FilterNoMatches, status.Text);
+            Assert.NotEqual(vm.Copy.Empty, status.Text);
+            vm.Language = UiLanguage.Deutsch;
+            Assert.Equal("Keine Experimente entsprechen diesem Filter.", status.Text);
+            filter.SelectedIndex = 0;
+            Assert.Equal(vm.Copy.Ready, status.Text);
+        }
+        finally { window.Close(); }
+
+        var emptyId = WorkspaceId.Create();
+        var emptyVm = new ResearchExperimentsViewModel(emptyId,
+            new FakeResearchStore(emptyId.Value, []), UiLanguage.English);
+        var emptyView = new ResearchExperimentsView { DataContext = emptyVm };
+        var emptyWindow = new Window { Content = emptyView, Width = 900, Height = 900 };
+        emptyWindow.Show();
+        await WaitForAsync(() => !emptyVm.IsBusy && emptyVm.Experiments.Count == 0);
+        try
+        {
+            Assert.Equal(emptyVm.Copy.Empty, emptyView.FindControl<TextBlock>("ResearchExperimentsStatus")!.Text);
+        }
+        finally { emptyWindow.Close(); }
+    }
+
     [AvaloniaFact]
     [Trait("Suite", "Headless")]
     public async Task RawObservationDraftCannotOverwriteAValueReturnedByAnotherFieldSave()
@@ -2056,7 +2264,7 @@ public sealed class ResearchExperimentsPanelHeadlessTests
         await WaitForAsync(() => vm.Experiments.Count == 2);
 
         var list = view.FindControl<ListBox>("ResearchExperimentsList")!;
-        Assert.Same(vm.Experiments, list.ItemsSource);
+        Assert.Same(vm.VisibleExperiments, list.ItemsSource);
         Assert.Equal("First <question>", vm.SelectedExperiment!.Question);
         Assert.Equal("Example", view.FindControl<TextBlock>("ResearchExperimentKind")!.Text);
         list.SelectedItem = vm.Experiments[1];
