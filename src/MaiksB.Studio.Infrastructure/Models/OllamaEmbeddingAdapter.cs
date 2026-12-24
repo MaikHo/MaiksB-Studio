@@ -54,6 +54,7 @@ public sealed class OllamaEmbeddingAdapter : ILocalEmbeddingProvider, IDisposabl
         var tagsBytes = await _transport.ReadJsonBodyAsync(tagsResponse.Content, operation).ConfigureAwait(false);
         using var tagsJson = ParseJson(tagsBytes);
         if (tagsJson.RootElement.ValueKind != JsonValueKind.Object ||
+            HasDuplicateKnownProperties(tagsJson.RootElement, "models") ||
             !tagsJson.RootElement.TryGetProperty("models", out var models) || models.ValueKind != JsonValueKind.Array ||
             models.GetArrayLength() > MaximumModels)
             throw InvalidResponse();
@@ -62,6 +63,7 @@ public sealed class OllamaEmbeddingAdapter : ILocalEmbeddingProvider, IDisposabl
         foreach (var model in models.EnumerateArray())
         {
             if (model.ValueKind != JsonValueKind.Object ||
+                HasDuplicateKnownProperties(model, "model", "name", "remote_model", "remote_host") ||
                 !TryGetBoundedString(model, "model", 512, out var id) ||
                 !TryGetBoundedString(model, "name", 512, out _))
                 throw InvalidResponse();
@@ -79,7 +81,9 @@ public sealed class OllamaEmbeddingAdapter : ILocalEmbeddingProvider, IDisposabl
         LocalModelProviderHttpTransport.EnsureSuccess(showResponse, modelRequest: true);
         var showBytes = await _transport.ReadJsonBodyAsync(showResponse.Content, operation).ConfigureAwait(false);
         using var showJson = ParseJson(showBytes);
-        if (showJson.RootElement.ValueKind != JsonValueKind.Object) throw InvalidResponse();
+        if (showJson.RootElement.ValueKind != JsonValueKind.Object ||
+            HasDuplicateKnownProperties(showJson.RootElement, "capabilities", "remote_model", "remote_host"))
+            throw InvalidResponse();
         if (HasRemoteMetadata(showJson.RootElement))
             throw new EmbeddingProviderException(EmbeddingProviderErrorKind.ModelNotLocal);
         if (!showJson.RootElement.TryGetProperty("capabilities", out var capabilities) ||
@@ -101,6 +105,7 @@ public sealed class OllamaEmbeddingAdapter : ILocalEmbeddingProvider, IDisposabl
         using var json = ParseJson(bytes);
         var root = json.RootElement;
         if (root.ValueKind != JsonValueKind.Object ||
+            HasDuplicateKnownProperties(root, "model", "embeddings") ||
             !TryGetBoundedString(root, "model", 512, out var modelId) ||
             !string.Equals(modelId, request.ModelId, StringComparison.Ordinal) ||
             !root.TryGetProperty("embeddings", out var embeddings) || embeddings.ValueKind != JsonValueKind.Array ||
@@ -143,6 +148,27 @@ public sealed class OllamaEmbeddingAdapter : ILocalEmbeddingProvider, IDisposabl
         if (string.IsNullOrWhiteSpace(candidate) || candidate.Length > maximumLength) return false;
         value = candidate;
         return true;
+    }
+
+    private static bool HasDuplicateKnownProperties(JsonElement element, params string[] propertyNames)
+    {
+        var knownNames = new HashSet<string>(propertyNames, StringComparer.Ordinal);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var property in element.EnumerateObject())
+        {
+            string propertyName;
+            try
+            {
+                propertyName = property.Name;
+            }
+            catch (InvalidOperationException)
+            {
+                return true;
+            }
+
+            if (knownNames.Contains(propertyName) && !seen.Add(propertyName)) return true;
+        }
+        return false;
     }
 
     private static bool HasRemoteMetadata(JsonElement element) =>
