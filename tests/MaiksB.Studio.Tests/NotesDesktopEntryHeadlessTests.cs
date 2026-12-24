@@ -298,6 +298,24 @@ public sealed class NotesDesktopEntryHeadlessTests
             Assert.Equal("Kein Arbeitsbereich geöffnet.", view.FindControl<TextBlock>("NotesStatus")!.Text);
             Assert.True(view.FindControl<Button>("NotesNewButton")!.IsVisible);
 
+            var setupEntry = window.FindControl<Button>("SetupEntryButton")!;
+            var setupOverlay = window.FindControl<Border>("SetupOverlay")!;
+            var setupClose = window.FindControl<Button>("SetupCloseButton")!;
+            PressEnter(window, setupEntry);
+            Layout(window);
+            Assert.True(setupOverlay.IsVisible);
+            Assert.False(panel.IsVisible);
+            Assert.False(toggle.IsEffectivelyEnabled);
+
+            PressEnter(window, setupClose);
+            Layout(window);
+            Assert.False(setupOverlay.IsVisible);
+            Assert.True(toggle.IsEffectivelyEnabled);
+            PressEnter(window, toggle);
+            Layout(window);
+            Assert.True(panel.IsVisible);
+            Assert.True(view.FindControl<Button>("NotesExportButton")!.IsVisible);
+
             PressEnter(window, window.FindControl<Button>("LanguageButton")!);
             Assert.Equal("Notes", Assert.IsType<TextBlock>(toggle.Content).Text);
             PressEnter(window, window.FindControl<Button>("LanguageButton")!);
