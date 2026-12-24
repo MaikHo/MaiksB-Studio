@@ -66,4 +66,19 @@
   <data name="ContextCompleted" xml:space="preserve"><value>Answer complete; content not verified.</value></data>
   <data name="ContextInvalidResponse" xml:space="preserve"><value>The model did not return a valid structured answer.</value></data>
   <data name="OpenContextReference" xml:space="preserve"><value>Open mapped source (close chat)</value></data>
+  <data name="ExportFile" xml:space="preserve"><value>Save JSON file…</value></data>
+  <data name="ExportFileTitle" xml:space="preserve"><value>Save conversation in a new JSON file</value></data>
+  <data name="ExportingFile" xml:space="preserve"><value>Preparing JSON file…</value></data>
+  <data name="ExportFileError" xml:space="preserve"><value>Could not save JSON file. Open the conversation again.</value></data>
+  <data name="FileExported" xml:space="preserve"><value>JSON file saved.</value></data>
+  <data name="FileCancelled" xml:space="preserve"><value>File export cancelled.</value></data>
+  <data name="FileExists" xml:space="preserve"><value>Destination file already exists and was not overwritten.</value></data>
+  <data name="FileForbidden" xml:space="preserve"><value>The destination is in a protected or unsupported location.</value></data>
+  <data name="ListHistory" xml:space="preserve"><value>Show saved conversations</value></data>
+  <data name="ListNext" xml:space="preserve"><value>Next page</value></data>
+  <data name="ListNotice" xml:space="preserve"><value>Up to 50 saved conversations per page in stable ID order. Dates in UTC. Selecting fills the ID only; open explicitly to read.</value></data>
+  <data name="HistoryLoading" xml:space="preserve"><value>Reading saved conversations…</value></data>
+  <data name="HistoryUnavailable" xml:space="preserve"><value>Conversation list unavailable. Reload it.</value></data>
+  <data name="HistoryEmpty" xml:space="preserve"><value>No saved conversations on this page.</value></data>
+  <data name="HistoryReady" xml:space="preserve"><value>Conversation list loaded.</value></data>
 </root>

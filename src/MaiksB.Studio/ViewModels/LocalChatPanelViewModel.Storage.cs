@@ -1,4 +1,6 @@
 using System.Reactive;
+using System.Reactive.Linq;
+using MaiksB.Studio.Sources;
 using MaiksB.Studio.Core.Conversations;
 using MaiksB.Studio.Core.Workspaces;
 using ReactiveUI;
@@ -7,9 +9,11 @@ namespace MaiksB.Studio.ViewModels;
 
 public sealed partial class LocalChatPanelViewModel
 {
-    private enum StorageAction { Save, Open, Export, Delete }
+    private enum StorageAction { Save, Open, Export, ExportFile, Delete, ListFirst, ListNext }
 
     private WorkspaceConversation? _confirmation;
+    private IReadOnlyList<ConversationHistoryRow> _history = Array.Empty<ConversationHistoryRow>();
+    private string? _historyCursor;
     private string? _json;
     private readonly ConversationOperations _conversations = new();
     private WorkspaceId _workspace;
@@ -54,6 +58,48 @@ public sealed partial class LocalChatPanelViewModel
     public bool CanConfirmDelete => MatchesSelection && ReferenceEquals(_confirmation, _opened);
     /// <summary>Explicitly retrieve the validated JSON.</summary>
     public ReactiveCommand<Unit, Unit> ExportConversationCommand { get; }
+    /// <summary>Only a selected snapshot and a matching native-window file capability enable this action.</summary>
+    public bool CanExportFile => CanUseSnapshot && _store is IWorkspaceConversationFileExportStore
+        && WindowOperations?.CurrentSession?.IsActive == true;
+    /// <summary>Explicitly select and publish a new file without overwriting an existing file.</summary>
+    public ReactiveCommand<Unit, Unit> ExportConversationFileCommand { get; }
+    /// <summary>Localized action for publishing an explicit conversation file.</summary>
+    public string ExportFileLabel => Text("ExportFile");
+    /// <summary>Native path selection owned by the shared window lifecycle.</summary>
+    public Interaction<ConversationFilePickerRequest, FolderPickerOperation> PickConversationFile { get; } = new();
+    /// <summary>Whether the explicitly bound store supports a saved-conversation list.</summary>
+    public bool HasConversationList => HasConversationWorkspace &&
+        _store is IWorkspaceConversationListStore list &&
+        string.Equals(list.WorkspaceId, _workspace.Value, StringComparison.Ordinal);
+
+    /// <summary>Whether a page can be requested; never triggers an automatic read.</summary>
+    public bool CanListConversations => Available && HasConversationList && !IsConfirmingDelete;
+    /// <summary>Whether a subsequent bounded page is available.</summary>
+    public bool CanListNext => CanListConversations && _historyCursor is not null;
+    /// <summary>Only validated ID/time/count metadata from the last explicit page.</summary>
+    public IReadOnlyList<ConversationHistoryRow> ConversationHistory => _history;
+    /// <summary>Selection merely fills the existing conversation ID. Opening remains explicit.</summary>
+    public ConversationHistoryRow? SelectedConversationHistory
+    {
+        get => _history.FirstOrDefault(row => string.Equals(row.Id, _id, StringComparison.Ordinal));
+        set
+        {
+            EnsureUiThread();
+            if (value is not null && CanListConversations && _history.Contains(value))
+                ConversationId = value.Id;
+        }
+    }
+    /// <summary>Starts a first page of saved conversations.</summary>
+    public ReactiveCommand<Unit, Unit> ListConversationsCommand { get; }
+    /// <summary>Starts the next page in stable ID order.</summary>
+    public ReactiveCommand<Unit, Unit> ListNextConversationsCommand { get; }
+    /// <summary>Localized labels for the list and its ordering.</summary>
+    public string ListHistoryLabel => Text("ListHistory");
+    /// <summary>Localized label for the following page.</summary>
+    public string ListNextLabel => Text("ListNext");
+    /// <summary>Localized explanation of metadata-only paging.</summary>
+    public string ListHistoryNotice => Text("ListNotice");
+
     /// <summary>Present the confirmation without writing to storage.</summary>
     public ReactiveCommand<Unit, Unit> RequestDeleteCommand { get; }
     /// <summary>Delete the exact confirmed snapshot.</summary>
@@ -112,7 +158,9 @@ public sealed partial class LocalChatPanelViewModel
         null => string.Empty,
         "Saving" when _storage is null => Text("SaveError"),
         "Exporting" when _storage is null => Text("ExportError"),
+        "ExportingFile" when _storage is null => Text("ExportFileError"),
         "Deleting" when _storage is null => Text("DeleteError"),
+        "HistoryLoading" when _storage is null => Text("HistoryUnavailable"),
         "Opening" when _storage is null => Text("OpenError"),
         _ => Text(_storageKey)
     };
@@ -125,6 +173,7 @@ public sealed partial class LocalChatPanelViewModel
     private void ClearWorkspaceContent()
     {
         _id = string.Empty;
+        ClearHistory();
         ClearSelectedContext();
         ResetSnapshot();
         Prompt = Response = string.Empty;
@@ -136,6 +185,12 @@ public sealed partial class LocalChatPanelViewModel
         _completed = false;
         if (HasContextReferences) { Response = string.Empty; ClearContextResult(); }
         InvalidateStorage();
+    }
+
+    private void ClearHistory()
+    {
+        _history = Array.Empty<ConversationHistoryRow>();
+        _historyCursor = null;
     }
 
     private void ClearSelection()
@@ -165,6 +220,16 @@ public sealed partial class LocalChatPanelViewModel
         this.RaisePropertyChanged(nameof(ConversationId));
         this.RaisePropertyChanged(nameof(StorageStatus));
         this.RaisePropertyChanged(nameof(CanUseSnapshot));
+        this.RaisePropertyChanged(nameof(CanExportFile));
+        this.RaisePropertyChanged(nameof(HasConversationList));
+        this.RaisePropertyChanged(nameof(CanListConversations));
+        this.RaisePropertyChanged(nameof(CanListNext));
+        this.RaisePropertyChanged(nameof(ConversationHistory));
+        this.RaisePropertyChanged(nameof(SelectedConversationHistory));
+        this.RaisePropertyChanged(nameof(ListHistoryLabel));
+        this.RaisePropertyChanged(nameof(ListNextLabel));
+        this.RaisePropertyChanged(nameof(ListHistoryNotice));
+        this.RaisePropertyChanged(nameof(ExportFileLabel));
         this.RaisePropertyChanged(nameof(CanConfirmDelete));
         this.RaisePropertyChanged(nameof(IsConfirmingDelete));
         this.RaisePropertyChanged(nameof(SnapshotCopy));
@@ -185,6 +250,9 @@ public sealed partial class LocalChatPanelViewModel
             StorageAction.Save => CanSaveConversation,
             StorageAction.Open => CanOpenConversation,
             StorageAction.Export => CanUseSnapshot,
+            StorageAction.ExportFile => CanExportFile,
+            StorageAction.ListFirst => CanListConversations,
+            StorageAction.ListNext => CanListNext,
             StorageAction.Delete => CanConfirmDelete,
             _ => false
         };
@@ -197,14 +265,20 @@ public sealed partial class LocalChatPanelViewModel
         var store = _store!;
         var id = _id;
         var selected = _opened;
+        var previousJson = _json;
+        var session = windowOperations?.CurrentSession;
         using var owner = new CancellationTokenSource();
         _storage = owner;
         bool Current() => ReferenceEquals(_storage, owner) && !owner.IsCancellationRequested &&
             IsEnabled && !IsBusy && HasConversationWorkspace && ReferenceEquals(windowOperations, WindowOperations) &&
-            workspace == _workspace && ReferenceEquals(store, _store) && id == _id;
+            workspace == _workspace && ReferenceEquals(store, _store) && id == _id &&
+            (action != StorageAction.ExportFile || windowOperations?.CanApply(session, owner.Token) == true);
         WorkspaceConversation? snapshot = null;
         string? json = null;
         var status = ConversationOperationStatus.Invalid;
+        var fileStatus = ConversationFileExportStatus.Failed;
+        ConversationListPage? page = null;
+        var afterId = action == StorageAction.ListNext ? _historyCursor : null;
         try
         {
             // Consume the confirmation before notifying observers. Invalidation cancels this
@@ -215,6 +289,8 @@ public sealed partial class LocalChatPanelViewModel
                 StorageAction.Save => "Saving",
                 StorageAction.Open => "Opening",
                 StorageAction.Export => "Exporting",
+                StorageAction.ExportFile => "ExportingFile",
+                StorageAction.ListFirst or StorageAction.ListNext => "HistoryLoading",
                 _ => "Deleting"
             };
             NotifyStorage();
@@ -233,6 +309,28 @@ public sealed partial class LocalChatPanelViewModel
                     if (status == ConversationOperationStatus.Completed && json != selected!.ToStorageJson())
                         status = ConversationOperationStatus.Conflict;
                     break;
+                case StorageAction.ListFirst:
+                case StorageAction.ListNext:
+                    if (store is IWorkspaceConversationListStore list)
+                        page = await new ListWorkspaceConversations().ExecuteAsync(workspace, list, afterId, owner.Token);
+                    break;
+                case StorageAction.ExportFile:
+                    if (windowOperations is null || session is null ||
+                        store is not IWorkspaceConversationFileExportStore fileStore) break;
+                    using (var fileLifetime = CancellationTokenSource.CreateLinkedTokenSource(owner.Token, session.Token))
+                    {
+                        var token = fileLifetime.Token;
+                        var destination = await windowOperations.PickFolderAsync(
+                            async () => await PickConversationFile.Handle(
+                                new ConversationFilePickerRequest(Text("ExportFileTitle"), token)),
+                            token, session.Token);
+                        if (!await _dispatcher.InvokeAsync(() => Current() &&
+                            windowOperations.CanApply(session, token))) return;
+                        fileStatus = destination is null ? ConversationFileExportStatus.Cancelled :
+                            await new ExportWorkspaceConversationFile().ExecuteAsync(workspace, fileStore,
+                                selected!, destination, token);
+                    }
+                    break;
                 case StorageAction.Delete:
                     status = await _conversations.DeleteAsync(workspace, store, selected!, owner.Token);
                     break;
@@ -246,7 +344,12 @@ public sealed partial class LocalChatPanelViewModel
                 if (!ReferenceEquals(_storage, owner)) return;
                 var current = Current();
                 _storage = null;
-                _storageKey = current ? PresentResult(action, status, selected, snapshot, json) : null;
+                _storageKey = !current ? null : action switch
+                {
+                    StorageAction.ExportFile => PresentFileResult(fileStatus, selected!, previousJson),
+                    StorageAction.ListFirst or StorageAction.ListNext => PresentListResult(page, selected, previousJson),
+                    _ => PresentResult(action, status, selected, snapshot, json)
+                };
                 NotifyStorage();
             }
 
@@ -268,6 +371,42 @@ public sealed partial class LocalChatPanelViewModel
         }
     }
 
+    private string PresentListResult(ConversationListPage? page, WorkspaceConversation? selected, string? json)
+    {
+        // Listing never changes the explicitly opened snapshot.
+        _opened = selected;
+        _json = json;
+        if (page?.Status != ConversationListStatus.Completed)
+        {
+            ClearHistory();
+            return "HistoryUnavailable";
+        }
+        _history = Array.AsReadOnly(page.Entries.Select(entry => new ConversationHistoryRow(entry.Id,
+            entry.CreatedAtUtc, entry.MessageCount)).ToArray());
+        _historyCursor = page.NextCursor;
+        return _history.Count == 0 ? "HistoryEmpty" : "HistoryReady";
+    }
+
+    private string PresentFileResult(ConversationFileExportStatus status, WorkspaceConversation selected, string? json)
+    {
+        if (status is ConversationFileExportStatus.Exported or ConversationFileExportStatus.DestinationExists
+            or ConversationFileExportStatus.DestinationNotAllowed or ConversationFileExportStatus.Cancelled)
+        {
+            _opened = selected;
+            _json = json;
+        }
+        return status switch
+        {
+            ConversationFileExportStatus.Exported => "FileExported",
+            ConversationFileExportStatus.Cancelled => "FileCancelled",
+            ConversationFileExportStatus.DestinationExists => "FileExists",
+            ConversationFileExportStatus.DestinationNotAllowed => "FileForbidden",
+            ConversationFileExportStatus.NotFound => "Missing",
+            ConversationFileExportStatus.Conflict => "Changed",
+            _ => "ExportFileError"
+        };
+    }
+
     private string PresentResult(StorageAction action, ConversationOperationStatus status,
         WorkspaceConversation? selected, WorkspaceConversation? snapshot, string? json)
     {
@@ -280,6 +419,7 @@ public sealed partial class LocalChatPanelViewModel
             {
                 case StorageAction.Save when snapshot is not null:
                     _completed = false;
+                    ClearHistory();
                     _id = snapshot.Id;
                     return "Saved";
                 case StorageAction.Open when snapshot is not null:
@@ -290,6 +430,7 @@ public sealed partial class LocalChatPanelViewModel
                     _json = json;
                     return "Exported";
                 case StorageAction.Delete:
+                    ClearHistory();
                     _id = string.Empty;
                     return "Deleted";
             }
@@ -307,3 +448,14 @@ public sealed partial class LocalChatPanelViewModel
 /// <summary>Localized conversation actions and confirmation text.</summary>
 public sealed record SnapshotLabels(string Export, string JsonLabel, string Delete,
     string DeleteQuestion, string ConfirmDelete, string Keep);
+
+/// <summary>Localized request and cancellation for one explicit conversation file picker.</summary>
+public sealed record ConversationFilePickerRequest(string Title, CancellationToken CancellationToken);
+
+/// <summary>Metadata shown without reading conversation text into the presentation list.</summary>
+public sealed record ConversationHistoryRow(string Id, DateTimeOffset CreatedAtUtc, int MessageCount)
+{
+    /// <summary>Locale-independent UTC timestamp for an unambiguous date in either UI language.</summary>
+    public string UtcDisplay => CreatedAtUtc.ToString("yyyy-MM-dd HH:mm:ss 'UTC'",
+        System.Globalization.CultureInfo.InvariantCulture);
+}

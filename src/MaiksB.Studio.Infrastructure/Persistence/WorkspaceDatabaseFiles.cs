@@ -141,7 +141,7 @@ internal sealed class WorkspaceDatabaseFiles
         }
     }
 
-    private static void DeleteNoteExportTemporaryFile(string path, Action? beforeDelete = null)
+    private static void DeleteTextExportTemporaryFile(string path, Action? beforeDelete = null)
     {
         try
         {
@@ -153,40 +153,67 @@ internal sealed class WorkspaceDatabaseFiles
         catch (System.Security.SecurityException) { }
     }
 
+    internal enum TextFilePublicationStatus { Exported, DestinationExists, DestinationNotAllowed, Cancelled, Failed }
+
     /// <summary>Publishes only the supplied authoritative note text to a caller-selected Markdown file.</summary>
     internal WorkspaceNoteMarkdownExportResult ExportWorkspaceNoteMarkdown(WorkspaceNote note,
         string destinationPath, IReadOnlyList<SourceGrant> grants, CancellationToken cancellationToken,
-        Action? afterStaging = null, Action? afterPublicationBeforeCleanup = null)
+        Action? afterStaging = null, Action? afterPublicationBeforeCleanup = null) =>
+        new(PublishWorkspaceText(note.Content, destinationPath, grants, cancellationToken,
+            [".md", ".markdown"], ".maiksb-note-export-", afterStaging, afterPublicationBeforeCleanup) switch
+        {
+            TextFilePublicationStatus.Exported => WorkspaceNoteMarkdownExportStatus.Exported,
+            TextFilePublicationStatus.DestinationExists => WorkspaceNoteMarkdownExportStatus.DestinationExists,
+            TextFilePublicationStatus.DestinationNotAllowed => WorkspaceNoteMarkdownExportStatus.DestinationNotAllowed,
+            TextFilePublicationStatus.Cancelled => WorkspaceNoteMarkdownExportStatus.Cancelled,
+            _ => WorkspaceNoteMarkdownExportStatus.Failed
+        });
+
+    // Windows accepts both separators in UNC roots, including mixed forms.
+    // These are rejected lexically, without resolving or contacting a network host.
+    internal static bool HasWindowsUncOrDevicePrefix(string path) =>
+        path.Length >= 2 && IsWindowsPathSeparator(path[0]) && IsWindowsPathSeparator(path[1]);
+
+    internal static bool IsNormalWindowsDrivePath(string path) =>
+        path.Length >= 3 && char.IsAsciiLetter(path[0]) && path[1] == ':' &&
+        IsWindowsPathSeparator(path[2]) && path.AsSpan(2).IndexOf(':') < 0;
+
+    private static bool IsWindowsPathSeparator(char character) => character is '/' or '\\';
+
+    /// <summary>Publishes validated local text into one explicitly selected file without replacement.</summary>
+    internal TextFilePublicationStatus PublishWorkspaceText(string text, string destinationPath,
+        IReadOnlyList<SourceGrant> grants, CancellationToken cancellationToken, string[] extensions,
+        string stagingPrefix, Action? afterStaging = null, Action? afterPublicationBeforeCleanup = null)
     {
         string? temporaryPath = null;
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (string.IsNullOrWhiteSpace(destinationPath) ||
-                (!string.Equals(Path.GetExtension(destinationPath), ".md", StringComparison.OrdinalIgnoreCase) &&
-                 !string.Equals(Path.GetExtension(destinationPath), ".markdown", StringComparison.OrdinalIgnoreCase)))
-                return new WorkspaceNoteMarkdownExportResult(WorkspaceNoteMarkdownExportStatus.Failed);
+                !extensions.Contains(Path.GetExtension(destinationPath), StringComparer.OrdinalIgnoreCase))
+                return TextFilePublicationStatus.Failed;
 
             // Network shares are not an export route. Mounted filesystems cannot be identified reliably here.
             if (destinationPath.StartsWith("\\\\", StringComparison.Ordinal) ||
-                destinationPath.StartsWith("//", StringComparison.Ordinal))
-                return new WorkspaceNoteMarkdownExportResult(WorkspaceNoteMarkdownExportStatus.DestinationNotAllowed);
+                destinationPath.StartsWith("//", StringComparison.Ordinal) ||
+                (OperatingSystem.IsWindows() && HasWindowsUncOrDevicePrefix(destinationPath)))
+                return TextFilePublicationStatus.DestinationNotAllowed;
 
             var fullDestination = Path.GetFullPath(destinationPath);
             if (IsInsideManagedRoot(_managedRoot, fullDestination) ||
                 grants.Any(grant => SourcePathRules.Overlaps(grant.Root, fullDestination)))
-                return new WorkspaceNoteMarkdownExportResult(WorkspaceNoteMarkdownExportStatus.DestinationNotAllowed);
+                return TextFilePublicationStatus.DestinationNotAllowed;
             if (File.Exists(fullDestination))
-                return new WorkspaceNoteMarkdownExportResult(WorkspaceNoteMarkdownExportStatus.DestinationExists);
+                return TextFilePublicationStatus.DestinationExists;
             var directory = Path.GetDirectoryName(fullDestination);
             if (string.IsNullOrEmpty(directory) || !Directory.Exists(directory))
-                return new WorkspaceNoteMarkdownExportResult(WorkspaceNoteMarkdownExportStatus.Failed);
+                return TextFilePublicationStatus.Failed;
 
-            var stagingPath = Path.Combine(directory, $".maiksb-note-export-{Guid.NewGuid():N}.tmp");
+            var stagingPath = Path.Combine(directory, $"{stagingPrefix}{Guid.NewGuid():N}.tmp");
             using (var staging = CreateSnapshotStagingFile(stagingPath))
             {
                 temporaryPath = stagingPath;
-                var content = new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(note.Content);
+                var content = new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(text);
                 staging.Write(content);
                 staging.Flush(flushToDisk: true);
             }
@@ -194,26 +221,26 @@ internal sealed class WorkspaceDatabaseFiles
             afterStaging?.Invoke();
             cancellationToken.ThrowIfCancellationRequested();
             if (!NoReplaceFilePublisher.TryPublish(temporaryPath, fullDestination))
-                return new WorkspaceNoteMarkdownExportResult(WorkspaceNoteMarkdownExportStatus.DestinationExists);
+                return TextFilePublicationStatus.DestinationExists;
             var publishedStagingPath = temporaryPath;
             temporaryPath = null;
             // Publication is committed. Cleanup is best-effort and cannot turn success into failure.
-            DeleteNoteExportTemporaryFile(publishedStagingPath, afterPublicationBeforeCleanup);
-            return new WorkspaceNoteMarkdownExportResult(WorkspaceNoteMarkdownExportStatus.Exported);
+            DeleteTextExportTemporaryFile(publishedStagingPath, afterPublicationBeforeCleanup);
+            return TextFilePublicationStatus.Exported;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            return new WorkspaceNoteMarkdownExportResult(WorkspaceNoteMarkdownExportStatus.Cancelled);
+            return TextFilePublicationStatus.Cancelled;
         }
         catch (Exception exception) when (exception is ArgumentException or IOException or UnauthorizedAccessException or
                                                NotSupportedException or DllNotFoundException or EntryPointNotFoundException or
                                                System.Security.SecurityException)
         {
-            return new WorkspaceNoteMarkdownExportResult(WorkspaceNoteMarkdownExportStatus.Failed);
+            return TextFilePublicationStatus.Failed;
         }
         finally
         {
-            if (temporaryPath is not null) DeleteNoteExportTemporaryFile(temporaryPath);
+            if (temporaryPath is not null) DeleteTextExportTemporaryFile(temporaryPath);
         }
     }
 

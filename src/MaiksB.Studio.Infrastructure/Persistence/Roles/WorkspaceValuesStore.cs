@@ -819,15 +819,74 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
         catch { transaction.Rollback(); throw; }
     }, cancellationToken);
 
+    private const int ConversationMaximumStorageBytes = WorkspaceConversation.MaximumSerializedJsonLength * 3;
+    private const string ConversationValueProjection =
+        "CASE WHEN typeof(value) = 'text' AND length(CAST(value AS BLOB)) <= $maxbytes THEN value ELSE NULL END";
+
     internal Task<string?> GetConversationJsonAsync(string conversationId,
         CancellationToken cancellationToken) => Task.Run(() =>
     {
         cancellationToken.ThrowIfCancellationRequested();
         using var connection = database.Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT value FROM workspace_values WHERE key=$key;";
+        command.CommandText = "SELECT " + ConversationValueProjection + " FROM workspace_values WHERE key=$key;";
         command.Parameters.AddWithValue("$key", ConversationKeyPrefix + conversationId);
-        return command.ExecuteScalar() as string;
+        command.Parameters.AddWithValue("$maxbytes", ConversationMaximumStorageBytes);
+        using var reader = command.ExecuteReader();
+        if (!reader.Read()) return null;
+        // A stored row rejected by the byte/type gate is invalid, not missing.
+        return reader.IsDBNull(0) ? string.Empty : reader.GetString(0);
+    }, cancellationToken);
+
+    // The projected fields are byte-bounded before the managed adapter materializes them.
+    // SQLite length(TEXT) stops at an embedded NUL, unlike length(CAST(... AS BLOB)).
+    internal static string ConversationListSql(bool firstPage) =>
+        "SELECT CASE WHEN typeof(key) = 'text' AND length(CAST(key AS BLOB)) = $keybytes THEN key ELSE NULL END, " +
+        ConversationValueProjection + " " +
+        "FROM workspace_values WHERE key " + (firstPage ? ">=" : ">") +
+        " $lower AND key < $upper ORDER BY key LIMIT $limit;";
+
+    internal Task<ConversationListPage> ListConversationsAsync(WorkspaceId workspaceId, string? afterId,
+        CancellationToken cancellationToken) => Task.Run(() =>
+    {
+        if (afterId is not null && (!Guid.TryParseExact(afterId, "N", out var cursor) ||
+                !string.Equals(cursor.ToString("N"), afterId, StringComparison.Ordinal)))
+            return new ConversationListPage(ConversationListStatus.Invalid, [], null);
+        cancellationToken.ThrowIfCancellationRequested();
+        using var connection = database.Open();
+        using var command = connection.CreateCommand();
+        // The key range selects only this authoritative value family. The extra bounded row
+        // establishes whether another page exists without counting or copying the whole workspace.
+        var lower = afterId is null ? ConversationKeyPrefix : ConversationKeyPrefix + afterId;
+        var upper = ConversationKeyPrefix[..^1] + ";";
+        command.CommandText = ConversationListSql(afterId is null);
+        command.Parameters.AddWithValue("$lower", lower);
+        command.Parameters.AddWithValue("$upper", upper);
+        command.Parameters.AddWithValue("$limit", ListWorkspaceConversations.PageSize + 1);
+        // UTF-8 takes at most three bytes per UTF-16 code unit. The parser still checks
+        // the exact serialized UTF-16 limit after this conservative storage byte gate.
+        command.Parameters.AddWithValue("$maxbytes", ConversationMaximumStorageBytes);
+        command.Parameters.AddWithValue("$keybytes", ConversationKeyPrefix.Length + 32);
+        using var reader = command.ExecuteReader();
+        var entries = new List<ConversationListEntry>();
+        string? next = null;
+        while (reader.Read())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (reader.IsDBNull(0) || reader.IsDBNull(1) ||
+                !WorkspaceConversation.TryParseStorageJson(reader.GetString(1), out var conversation) ||
+                !string.Equals(conversation!.WorkspaceId, workspaceId.Value, StringComparison.Ordinal) ||
+                !string.Equals(reader.GetString(0), ConversationKeyPrefix + conversation.Id, StringComparison.Ordinal))
+                return new ConversationListPage(ConversationListStatus.Invalid, [], null);
+            if (entries.Count == ListWorkspaceConversations.PageSize)
+            {
+                next = entries[^1].Id;
+                break;
+            }
+            entries.Add(new(conversation.Id, conversation.CreatedAtUtc, conversation.Messages.Count));
+        }
+        cancellationToken.ThrowIfCancellationRequested();
+        return new ConversationListPage(ConversationListStatus.Completed, entries.AsReadOnly(), next);
     }, cancellationToken);
 
     internal Task<ConversationDeleteStoreStatus> DeleteConversationAsync(WorkspaceConversation snapshot,
@@ -845,10 +904,14 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
         {
             using var read = connection.CreateCommand();
             read.Transaction = transaction;
-            read.CommandText = "SELECT value FROM workspace_values WHERE key=$key;";
+            read.CommandText = "SELECT " + ConversationValueProjection + " FROM workspace_values WHERE key=$key;";
             read.Parameters.AddWithValue("$key", ConversationKeyPrefix + snapshot.Id);
-            var current = read.ExecuteScalar() as string;
-            if (current is null) return ConversationDeleteStoreStatus.NotFound;
+            read.Parameters.AddWithValue("$maxbytes", ConversationMaximumStorageBytes);
+            using var reader = read.ExecuteReader();
+            if (!reader.Read()) return ConversationDeleteStoreStatus.NotFound;
+            if (reader.IsDBNull(0)) return ConversationDeleteStoreStatus.Conflict;
+            var current = reader.GetString(0);
+            reader.Close();
             var expected = snapshot.ToStorageJson();
             if (!string.Equals(current, expected, StringComparison.Ordinal))
                 return ConversationDeleteStoreStatus.Conflict;

@@ -66,4 +66,19 @@
   <data name="ContextCompleted" xml:space="preserve"><value>Antwort vollständig; inhaltlich nicht geprüft.</value></data>
   <data name="ContextInvalidResponse" xml:space="preserve"><value>Das Modell hat keine gültige strukturierte Antwort geliefert.</value></data>
   <data name="OpenContextReference" xml:space="preserve"><value>Zugeordnete Quelle öffnen (Chat schließen)</value></data>
+  <data name="ExportFile" xml:space="preserve"><value>JSON-Datei speichern …</value></data>
+  <data name="ExportFileTitle" xml:space="preserve"><value>Gespräch in neuer JSON-Datei speichern</value></data>
+  <data name="ExportingFile" xml:space="preserve"><value>JSON-Datei wird vorbereitet …</value></data>
+  <data name="ExportFileError" xml:space="preserve"><value>JSON-Datei konnte nicht gespeichert werden. Bitte Gespräch erneut öffnen.</value></data>
+  <data name="FileExported" xml:space="preserve"><value>JSON-Datei gespeichert.</value></data>
+  <data name="FileCancelled" xml:space="preserve"><value>Dateiexport abgebrochen.</value></data>
+  <data name="FileExists" xml:space="preserve"><value>Zieldatei besteht bereits und wurde nicht überschrieben.</value></data>
+  <data name="FileForbidden" xml:space="preserve"><value>Ziel liegt in einem geschützten oder nicht unterstützten Bereich.</value></data>
+  <data name="ListHistory" xml:space="preserve"><value>Gespeicherte Gespräche anzeigen</value></data>
+  <data name="ListNext" xml:space="preserve"><value>Nächste Seite</value></data>
+  <data name="ListNotice" xml:space="preserve"><value>Bis zu 50 gespeicherte Gespräche je Seite in stabiler ID-Reihenfolge. Datum UTC. Auswahl trägt nur die ID ein; zum Lesen ausdrücklich öffnen.</value></data>
+  <data name="HistoryLoading" xml:space="preserve"><value>Gespeicherte Gespräche werden gelesen …</value></data>
+  <data name="HistoryUnavailable" xml:space="preserve"><value>Gesprächsliste nicht verfügbar. Bitte erneut laden.</value></data>
+  <data name="HistoryEmpty" xml:space="preserve"><value>Keine Gespräche auf dieser Seite gespeichert.</value></data>
+  <data name="HistoryReady" xml:space="preserve"><value>Gesprächsliste geladen.</value></data>
 </root>

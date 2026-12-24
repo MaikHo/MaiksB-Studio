@@ -16,7 +16,8 @@ public sealed record WorkspaceConversation
     public const int MaximumTotalContentLength = 65_536;
     // System.Text.Json can expand each UTF-16 code unit to a six-character \uXXXX escape.
     // The remaining allowance covers at most 40 message objects plus fixed field/identity metadata.
-    private const int MaximumSerializedJsonLength = MaximumTotalContentLength * 6 + 16_384;
+    /// <summary>Maximum UTF-16 length of serialized conversation data, including JSON escaping.</summary>
+    public const int MaximumSerializedJsonLength = MaximumTotalContentLength * 6 + 16_384;
 
     private WorkspaceConversation(string id, string workspaceId, DateTimeOffset createdAtUtc,
         IReadOnlyList<ConversationMessage> messages)
