@@ -13,12 +13,170 @@ using MaiksB.Studio.Localization;
 using MaiksB.Studio.ViewModels;
 using MaiksB.Studio.Views;
 using ReactiveUI;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace MaiksB.Studio.Tests;
 
 [Collection("Avalonia headless")]
 public sealed partial class LocalChatPanelHeadlessTests
 {
+    [AvaloniaTheory, Trait("Suite", "Headless")]
+    [InlineData("ollama")]
+    [InlineData("lm-studio")]
+    public async Task MainWindowChatEntryRequiresExplicitTargetActivationBeforeSyntheticRequests(string providerId)
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var factory = new ProfiledProviderFactory(providerId);
+        using var services = DesktopServices.CreateProvider(factory);
+        var window = services.GetRequiredService<MainWindow>();
+        try
+        {
+            window.Show();
+            var view = window.FindControl<LocalChatPanelView>("ChatView")!;
+            var chat = window.ViewModel!.Chat!;
+            Assert.Equal(0, factory.CreatedProfiles);
+            Assert.Equal(0, factory.CheckCalls);
+            Assert.Equal(0, factory.ModelCalls);
+
+            await window.ViewModel!.ToggleChatCommand.Execute().ToTask();
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            Assert.True(view.IsEffectivelyVisible);
+            var selector = view.FindControl<ComboBox>("ChatProviderSelector")!;
+            selector.SelectedItem = chat.Providers.Single(choice => choice.Id == providerId);
+            var lanToggle = view.FindControl<CheckBox>("ChatPrivateLanToggle")!;
+            lanToggle.IsChecked = true;
+            var target = view.FindControl<TextBox>("ChatLanTargetAddress")!;
+            target.Text = "https://192.168.1.22:1234/";
+            Assert.Equal(0, factory.CreatedProfiles);
+            Assert.Equal(0, factory.CheckCalls);
+            Assert.Equal(0, factory.ModelCalls);
+
+            var activate = view.FindControl<Button>("ChatActivateLanTargetButton")!;
+            await ((ReactiveCommand<Unit, Unit>)activate.Command!).Execute().ToTask();
+            Assert.True(chat.IsLanProfileActive);
+            Assert.Equal("https://192.168.1.22:1234/", view.FindControl<TextBlock>("ChatActiveLanTarget")!.Text);
+            Assert.Equal(0, factory.CheckCalls);
+            Assert.Equal(0, factory.ModelCalls);
+
+            await ((ReactiveCommand<Unit, Unit>)view.FindControl<Button>("ChatCheckConnectionButton")!.Command!).Execute().ToTask();
+            await ((ReactiveCommand<Unit, Unit>)view.FindControl<Button>("ChatLoadModelsButton")!.Command!).Execute().ToTask();
+            Assert.Equal(1, factory.ProfileInstances.Single().ConnectionCalls);
+            Assert.Equal(1, factory.ProfileInstances.Single().ModelCalls);
+            Assert.Equal(0, factory.CheckCalls);
+            Assert.Equal(0, factory.ModelCalls);
+        }
+        finally
+        {
+            if (window.IsVisible) window.Close();
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        }
+    }
+
+    [AvaloniaTheory, Trait("Suite", "Headless")]
+    [InlineData("ollama")]
+    [InlineData("lm-studio")]
+    public async Task ExplicitLanProfileActivationConnectionModelListAndSendStayOnTheChosenSyntheticInstance(string providerId)
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var provider = new ProfiledProviderFactory(providerId);
+        var catalog = new TextModelProviderCatalog([provider]);
+        using var vm = new LocalChatPanelViewModel(new StreamTextModelRequest(catalog), catalog, new TestDispatcher(), manualModelEntry: true);
+        vm.IsEnabled = true;
+        var view = new LocalChatPanelView { DataContext = vm, Width = 600 };
+        var window = new Window { Content = view, Width = 620, Height = 700 };
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+            vm.SelectedProviderId = provider.ProviderId;
+            vm.UseExplicitLanProfile = true;
+            vm.LanEndpoint = "http://192.168.10.5:11434/";
+
+            Assert.Equal(0, provider.CreatedProfiles);
+            Assert.Equal(0, provider.CheckCalls);
+            Assert.False(vm.IsLanProfileActive);
+            Assert.True(view.FindControl<CheckBox>("ChatLanCleartextAcknowledgement")!.IsVisible);
+            Assert.False(await vm.CheckConnectionCommand.CanExecute.FirstAsync().ToTask());
+            Assert.False(await vm.LoadModelsCommand.CanExecute.FirstAsync().ToTask());
+
+            var activate = view.FindControl<Button>("ChatActivateLanTargetButton")!;
+            await ((ReactiveCommand<Unit, Unit>)activate.Command!).Execute().ToTask();
+            Assert.False(vm.IsLanProfileActive);
+            Assert.Equal("Ungültiges LAN-Profil. Verwende eine kanonische numerische RFC1918-/ULA-Adresse ohne Pfad; HTTP benötigt die Klartextbestätigung.", vm.StatusText);
+            Assert.Equal(0, provider.CreatedProfiles);
+            vm.AcknowledgeUnencryptedLan = true;
+            await ((ReactiveCommand<Unit, Unit>)activate.Command!).Execute().ToTask();
+            Assert.Equal(1, provider.CreatedProfiles);
+            Assert.True(vm.IsLanProfileActive);
+            Assert.Equal("http://192.168.10.5:11434/", vm.ActiveTargetAddress);
+            Assert.Equal("Profil aktiviert. Es wurde noch keine Verbindung hergestellt.", vm.StatusText);
+            Assert.Equal(0, provider.CheckCalls);
+            var activeProfile = provider.ProfileInstances.Single();
+            await ((ReactiveCommand<Unit, Unit>)activate.Command!).Execute().ToTask();
+            Assert.Equal(1, provider.CreatedProfiles);
+            Assert.Single(provider.ProfileInstances);
+            Assert.Same(activeProfile, provider.ProfileInstances.Single());
+            Assert.Equal(0, activeProfile.DisposeCalls);
+            Assert.False(await vm.ActivatePrivateLanProfileCommand.CanExecute.FirstAsync().ToTask());
+
+            await vm.CheckConnectionCommand.Execute().ToTask();
+            Assert.Equal(1, provider.ProfileInstances.Single().ConnectionCalls);
+            await vm.LoadModelsCommand.Execute().ToTask();
+            Assert.Equal(1, provider.ProfileInstances.Single().ModelCalls);
+            vm.SelectedModel = vm.Models.Single();
+            vm.Prompt = "synthetic prompt";
+            await vm.SendCommand.Execute().ToTask();
+
+            Assert.Equal(1, provider.ProfileInstances.Single().StreamCalls);
+            Assert.Equal("synthetic prompt", provider.ProfileInstances.Single().LastPrompt);
+            Assert.Equal(0, provider.StreamCalls);
+            Assert.Equal(0, provider.ModelCalls);
+            Assert.Equal("synthetic response", vm.Response);
+            Assert.Equal("http://192.168.10.5:11434/", view.FindControl<TextBlock>("ChatActiveLanTarget")!.Text);
+            vm.Language = UiLanguage.English;
+            Assert.Equal("Use an explicit private LAN server", vm.Labels.UsePrivateLan);
+            Assert.Contains("private IP proves neither local inference", vm.Labels.Notice);
+        }
+        finally { window.Close(); Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded); }
+    }
+
+    [AvaloniaFact, Trait("Suite", "Headless")]
+    public async Task EditingOrClosingAnActiveLanProfileCancelsDrainsAndDisposesItsOwnInstance()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var provider = new ProfiledProviderFactory { HoldProfileStreams = true };
+        var catalog = new TextModelProviderCatalog([provider]);
+        using var vm = new LocalChatPanelViewModel(new StreamTextModelRequest(catalog), catalog, new TestDispatcher(), manualModelEntry: true);
+        vm.IsEnabled = true;
+        vm.SelectedProviderId = provider.ProviderId;
+        vm.UseExplicitLanProfile = true;
+        vm.LanEndpoint = "http://192.168.10.2:11434/";
+        vm.AcknowledgeUnencryptedLan = true;
+        await vm.ActivatePrivateLanProfileCommand.Execute().ToTask();
+        await vm.LoadModelsCommand.Execute().ToTask();
+        vm.SelectedModel = vm.Models.Single();
+        vm.Prompt = "synthetic prompt";
+
+        var send = vm.SendCommand.Execute().ToTask();
+        var profile = provider.ProfileInstances.Single();
+        await profile.StreamEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        vm.LanEndpoint = "https://[fd12:3456:789a::6]:1234/";
+        Assert.False(vm.IsLanProfileActive);
+        Assert.False(await vm.SendCommand.CanExecute.FirstAsync().ToTask());
+        Assert.Equal(0, profile.DisposeCalls);
+        await send.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(1, profile.DisposeCalls);
+        Assert.Equal(string.Empty, vm.Response);
+
+        await vm.ActivatePrivateLanProfileCommand.Execute().ToTask();
+        var replacement = provider.ProfileInstances.Last();
+        Assert.NotSame(profile, replacement);
+        Assert.Equal("https://[fd12:3456:789a::6]:1234/", vm.ActiveTargetAddress);
+        vm.Dispose();
+        Assert.Equal(1, replacement.DisposeCalls);
+    }
+
     [AvaloniaFact, Trait("Suite", "Headless")]
     public async Task StandalonePanelRequiresAnExplicitSendAndRendersPlainTextInBothLanguages()
     {
@@ -34,7 +192,7 @@ public sealed partial class LocalChatPanelHeadlessTests
             Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
             Assert.Equal(0, provider.StreamCalls);
             Assert.Equal("Bereit. Keine Anfrage wurde gesendet.", vm.StatusText);
-            Assert.Equal("Erst der bewusste Klick auf „Nachricht senden“ übergibt den eingegebenen Text an den ausgewählten lokalen Anbieter. Localhost bestätigt weder das Backend noch dessen Serverprotokolle.", vm.Labels.Notice);
+            Assert.Equal("Erst der bewusste Klick auf „Nachricht senden“ übergibt den eingegebenen Text an das ausgewählte Ziel. Eine private IP beweist weder lokale Inferenz noch Serverprotokolle oder nachgelagerte Datenweitergabe.", vm.Labels.Notice);
 
             var providerSelector = view.FindControl<ComboBox>("ChatProviderSelector")!;
             providerSelector.SelectedItem = vm.Providers.Single();
@@ -354,6 +512,87 @@ public sealed partial class LocalChatPanelHeadlessTests
             return CheckAccess() ? Task.FromResult(action()) : Dispatcher.UIThread.InvokeAsync(action).GetTask();
         }
         private static Task RunInline(Action action) { action(); return Task.CompletedTask; }
+    }
+
+    private sealed class ProfiledProviderFactory(string providerId = "ollama") : ITextModelProvider, IPrivateLanTextModelProviderFactory
+    {
+        public string ProviderId => providerId;
+        public int CheckCalls { get; private set; }
+        public int ModelCalls { get; private set; }
+        public int StreamCalls { get; private set; }
+        public string? LastPrompt { get; private set; }
+        public int CreatedProfiles { get; private set; }
+        public bool HoldProfileStreams { get; set; }
+        public List<ProfileInstance> ProfileInstances { get; } = [];
+
+        public ITextModelProvider CreatePrivateLanProvider(Uri baseAddress, bool acknowledgeUnencryptedHttp)
+        {
+            if (baseAddress.Scheme == Uri.UriSchemeHttp && !acknowledgeUnencryptedHttp)
+                throw new ArgumentException("Synthetic cleartext consent missing.", nameof(acknowledgeUnencryptedHttp));
+            CreatedProfiles++;
+            var profile = new ProfileInstance(providerId, baseAddress, HoldProfileStreams);
+            ProfileInstances.Add(profile);
+            return profile;
+        }
+
+        public Task<TextModelProviderStatus> CheckConnectionAsync(CancellationToken cancellationToken)
+        {
+            CheckCalls++;
+            return Task.FromResult(new TextModelProviderStatus(true, 0));
+        }
+
+        public Task<IReadOnlyList<TextModel>> ListModelsAsync(CancellationToken cancellationToken)
+        {
+            ModelCalls++;
+            return Task.FromResult<IReadOnlyList<TextModel>>([new("model-x", "Synthetic model")]);
+        }
+
+        public async IAsyncEnumerable<TextModelStreamEvent> StreamAsync(string modelId, string prompt,
+            [EnumeratorCancellation] CancellationToken cancellationToken)
+        {
+            StreamCalls++;
+            LastPrompt = prompt;
+            await Task.Yield();
+            yield return new TextModelTextDelta("default provider response");
+            yield return new TextModelStreamCompleted();
+        }
+
+        internal sealed class ProfileInstance(string providerId, Uri target, bool holdStream) : ITextModelProvider, IDisposable
+        {
+            public Uri Target { get; } = target;
+            public string ProviderId => providerId;
+            public int ConnectionCalls { get; private set; }
+            public int ModelCalls { get; private set; }
+            public int StreamCalls { get; private set; }
+            public int DisposeCalls { get; private set; }
+            public string? LastPrompt { get; private set; }
+            public TaskCompletionSource StreamEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            public Task<TextModelProviderStatus> CheckConnectionAsync(CancellationToken cancellationToken)
+            {
+                ConnectionCalls++;
+                return Task.FromResult(new TextModelProviderStatus(true, 1));
+            }
+
+            public Task<IReadOnlyList<TextModel>> ListModelsAsync(CancellationToken cancellationToken)
+            {
+                ModelCalls++;
+                return Task.FromResult<IReadOnlyList<TextModel>>([new("lan-model", "Synthetic LAN model")]);
+            }
+
+            public async IAsyncEnumerable<TextModelStreamEvent> StreamAsync(string modelId, string prompt,
+                [EnumeratorCancellation] CancellationToken cancellationToken)
+            {
+                StreamCalls++;
+                LastPrompt = prompt;
+                StreamEntered.TrySetResult();
+                if (holdStream) await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+                yield return new TextModelTextDelta("synthetic response");
+                yield return new TextModelStreamCompleted();
+            }
+
+            public void Dispose() => DisposeCalls++;
+        }
     }
 
     private sealed class FakeProvider : ITextModelProvider

@@ -6,20 +6,33 @@ using MaiksB.Studio.Core.Models;
 namespace MaiksB.Studio.Infrastructure.Models;
 
 /// <summary>Ollama adapter using its native model-list, show, and NDJSON chat endpoints.</summary>
-public sealed class OllamaTextModelProvider : ITextModelProvider, IDisposable
+public sealed class OllamaTextModelProvider : ITextModelProvider, IPrivateLanTextModelProviderFactory, IDisposable
 {
     private const int MaximumModels = 64;
     private const int MaximumOutputCharacters = 2 * 1024 * 1024;
     private readonly LocalModelProviderHttpTransport _transport;
+    private readonly TimeSpan _timeout;
 
     /// <summary>Creates an adapter for the explicitly supplied loopback endpoint.</summary>
-    public OllamaTextModelProvider(LocalModelProviderProfile profile) => _transport = new LocalModelProviderHttpTransport(profile);
+    public OllamaTextModelProvider(LocalModelProviderProfile profile)
+    {
+        _timeout = profile?.Timeout ?? throw new ArgumentNullException(nameof(profile));
+        _transport = new LocalModelProviderHttpTransport(profile);
+    }
 
-    internal OllamaTextModelProvider(LocalModelProviderProfile profile, HttpMessageHandler handler, TimeProvider? clock = null) =>
+    internal OllamaTextModelProvider(LocalModelProviderProfile profile, HttpMessageHandler handler, TimeProvider? clock = null)
+    {
+        _timeout = profile?.Timeout ?? throw new ArgumentNullException(nameof(profile));
         _transport = new LocalModelProviderHttpTransport(profile, handler, clock);
+    }
 
     /// <inheritdoc />
     public string ProviderId => "ollama";
+
+    /// <inheritdoc />
+    public ITextModelProvider CreatePrivateLanProvider(Uri baseAddress, bool acknowledgeUnencryptedHttp) =>
+        new OllamaTextModelProvider(new LocalModelProviderProfile(baseAddress, _timeout,
+            allowPrivateLan: true, allowUnencryptedLan: acknowledgeUnencryptedHttp));
 
     /// <inheritdoc />
     public async Task<TextModelProviderStatus> CheckConnectionAsync(CancellationToken cancellationToken)

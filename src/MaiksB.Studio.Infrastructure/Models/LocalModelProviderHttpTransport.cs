@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Sockets;
 using System.Text;
 using MaiksB.Studio.Core.Models;
 
@@ -10,11 +11,12 @@ internal sealed class LocalModelProviderHttpTransport : IDisposable
     internal const int MaxJsonResponseBytes = 1024 * 1024;
     internal const int MaxStreamLineCharacters = 64 * 1024;
     private readonly HttpClient _client;
+    private readonly LocalModelProviderProfile _profile;
     private readonly TimeSpan _timeout;
     private readonly TimeProvider _clock;
 
     internal LocalModelProviderHttpTransport(LocalModelProviderProfile profile)
-        : this(profile, CreateHandler(profile?.Timeout ?? throw new ArgumentNullException(nameof(profile))))
+        : this(profile, CreateHandler(profile ?? throw new ArgumentNullException(nameof(profile))))
     {
     }
 
@@ -22,6 +24,7 @@ internal sealed class LocalModelProviderHttpTransport : IDisposable
     {
         ArgumentNullException.ThrowIfNull(profile);
         ArgumentNullException.ThrowIfNull(handler);
+        _profile = profile;
         _timeout = profile.Timeout;
         _clock = clock ?? TimeProvider.System;
         _client = new HttpClient(handler, disposeHandler: true)
@@ -38,6 +41,15 @@ internal sealed class LocalModelProviderHttpTransport : IDisposable
         ConnectTimeout = timeout
     };
 
+    internal static SocketsHttpHandler CreateHandler(LocalModelProviderProfile profile)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        var handler = CreateHandler(profile.Timeout);
+        if (profile.IsPrivateLan)
+            handler.ConnectCallback = (context, token) => ConnectToBoundAddressAsync(profile, context, token);
+        return handler;
+    }
+
     internal Operation BeginOperation(CancellationToken cancellationToken) => new(cancellationToken, _timeout, _clock);
 
     internal async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, Operation operation)
@@ -45,10 +57,11 @@ internal sealed class LocalModelProviderHttpTransport : IDisposable
         ArgumentNullException.ThrowIfNull(request);
         var requestUri = request.RequestUri;
         if (requestUri is null || requestUri.IsAbsoluteUri ||
+            requestUri.OriginalString is not ("api/tags" or "api/show" or "api/chat" or "api/embed" or "api/v1/models" or "api/v1/chat") ||
             !Uri.TryCreate(_client.BaseAddress, requestUri, out var target) ||
-            !string.Equals(target.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(target.Scheme, _profile.BaseAddress.Scheme, StringComparison.OrdinalIgnoreCase) ||
             !string.Equals(target.GetLeftPart(UriPartial.Authority), _client.BaseAddress!.GetLeftPart(UriPartial.Authority), StringComparison.OrdinalIgnoreCase) ||
-            !LocalModelProviderProfile.IsExplicitLoopback(target) || target.UserInfo.Length != 0 || target.Query.Length != 0 || target.Fragment.Length != 0 ||
+            !IsAllowedProfileTarget(target) || target.UserInfo.Length != 0 || target.Query.Length != 0 || target.Fragment.Length != 0 ||
             target.AbsolutePath is not ("/api/tags" or "/api/show" or "/api/chat" or "/api/embed" or "/api/v1/models" or "/api/v1/chat"))
             throw new TextModelProviderException(TextModelProviderErrorKind.RequestRejected);
         request.RequestUri = target;
@@ -130,6 +143,33 @@ internal sealed class LocalModelProviderHttpTransport : IDisposable
     }
 
     internal static HttpRequestMessage CreateGet(string relativePath) => new(HttpMethod.Get, relativePath);
+
+    private bool IsAllowedProfileTarget(Uri target) => _profile.IsPrivateLan
+        ? LocalModelProviderProfile.IsExplicitPrivateLan(target)
+        : LocalModelProviderProfile.IsExplicitLoopback(target);
+
+    internal static bool IsPermittedConnectTarget(LocalModelProviderProfile profile, DnsEndPoint target) =>
+        profile.IsPrivateLan && target.Port == profile.BaseAddress.Port &&
+        IPAddress.TryParse(target.Host, out var address) && address.Equals(profile.Address);
+
+    private static async ValueTask<Stream> ConnectToBoundAddressAsync(LocalModelProviderProfile profile,
+        SocketsHttpConnectionContext context, CancellationToken cancellationToken)
+    {
+        if (!IsPermittedConnectTarget(profile, context.DnsEndPoint))
+            throw new HttpRequestException("The provider connection target did not match its explicitly configured IP endpoint.");
+
+        var socket = new Socket(profile.Address.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
+        try
+        {
+            await socket.ConnectAsync(new IPEndPoint(profile.Address, profile.BaseAddress.Port), cancellationToken).ConfigureAwait(false);
+            return new NetworkStream(socket, ownsSocket: true);
+        }
+        catch
+        {
+            socket.Dispose();
+            throw;
+        }
+    }
 
     internal static BoundedLineReader CreateLineReader(Stream stream) => new(stream, MaxStreamLineCharacters);
 
