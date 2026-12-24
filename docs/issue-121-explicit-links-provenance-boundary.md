@@ -109,3 +109,27 @@ eindeutigen relativen Treffer samt Ursprungsrevision, fehlende und mehrdeutige
 Resolverziele, unvollständigen Scan, Widerruf und Workspace-Bindung ab. Der
 Build und die Tests konnten in der aktuellen Umgebung mangels .NET SDK nicht
 ausgeführt werden.
+
+
+## Ergänzung: eindeutige Herkunft und Zielklassifikation
+
+Der Resolver unterscheidet im bestehenden, unveränderlichen Kandidatensnapshot
+`Invalid`, `NotListed`, `Ambiguous` und `Resolved`. Nur `Resolved` enthält eine
+konkrete gelistete Kandidatenreferenz; der nachgelagerte Öffnungsweg bleibt
+unverändert und prüft Grants, Workspace und Revision erneut. Die Anzeige nennt
+kein fehlendes Dokument auf dem Dateisystem: „Ziel fehlt in der aktuellen
+Quellenliste“ beschreibt ausschließlich den begrenzten Snapshot. Mehrdeutige
+Ziele erhalten einen eigenständigen DE/EN-Hinweis und bleiben inaktiv. Ohne
+gebundenen Kontext und bei unsicheren Zielen bleibt die allgemeine, inerte
+Hinweisdarstellung. TXT-Inhalte bleiben Klartext.
+
+Die Backlink-Projektion überspringt mehrdeutige kanonische Ursprungspfade;
+doppelte Kandidaten verbleiben in der Resolverliste, damit auch Verweise auf
+sie nicht als eindeutig gelten. Ein gültiger, eindeutiger Nachbar bleibt
+sichtbar. Ein synthetischer Reindex mit geändertem Origin und neuem Nachbarn
+prüft, dass beim erneuten Öffnen des Suchtreffers die vorherige Herkunft nicht
+wiederverwendet wird; die neue Herkunft trägt ihre tatsächliche Revision.
+Der bestehende Widerruf sowie der Workspace-Scope bleiben Prüfgrenzen. Es
+entsteht kein persistenter Backlink-Index und keine neue Berechtigungsquelle.
+Die separate Anforderung an einen eigenständigen rekonstruierbaren Kantenindex
+und eine native Sichtprüfung verbleiben als offene Grenzen von #121.

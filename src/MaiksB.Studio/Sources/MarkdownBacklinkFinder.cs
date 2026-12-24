@@ -57,11 +57,16 @@ public static class MarkdownBacklinkFinder
 
         var candidates = documents.Select(item => new MarkdownDocumentCandidate(item.RelativePath,
             System.Text.Encoding.UTF8.GetByteCount(item.Document.Content))).ToArray();
+        // Preserve duplicates in the target inventory so the resolver rejects ambiguous targets.
+        // Never attribute provenance to one of several contents sharing an origin identity.
+        var pathCounts = documents.GroupBy(item => item.RelativePath, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.Count(), StringComparer.Ordinal);
         var backlinks = new List<MarkdownBacklink>();
         foreach (var item in documents)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (string.Equals(item.RelativePath, openedDocument.RelativePath, StringComparison.Ordinal) ||
+                pathCounts[item.RelativePath] != 1 ||
                 !SourceDocumentPathRules.IsCanonicalIdentityPath(item.RelativePath)) continue;
             if (EnumerateResolvedTargets(item.Document.Content, item.RelativePath, candidates, cancellationToken)
                 .Any(target => string.Equals(target, openedDocument.RelativePath, StringComparison.Ordinal)))

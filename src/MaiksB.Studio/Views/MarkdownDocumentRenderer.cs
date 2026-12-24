@@ -32,6 +32,8 @@ internal sealed class MarkdownDocumentRenderer
     private readonly string _limited;
     private readonly string _image;
     private readonly string _linkUnavailable;
+    private readonly string _linkNotListed;
+    private readonly string _linkAmbiguous;
     private readonly ICommand? _linkCommand;
     private readonly PresentedDocumentLinkContext? _linkContext;
     private int _renderNodes;
@@ -39,12 +41,16 @@ internal sealed class MarkdownDocumentRenderer
 
     internal MarkdownDocumentRenderer(string unsupported, string limited, string image,
         string linkUnavailable = "Link unavailable in this source", ICommand? linkCommand = null,
-        PresentedDocumentLinkContext? linkContext = null)
+        PresentedDocumentLinkContext? linkContext = null,
+        string linkNotListed = "Target not in the current source list",
+        string linkAmbiguous = "Ambiguous target in the current source list")
     {
         _unsupported = unsupported;
         _limited = limited;
         _image = image;
         _linkUnavailable = linkUnavailable;
+        _linkNotListed = linkNotListed;
+        _linkAmbiguous = linkAmbiguous;
         _linkCommand = linkCommand;
         _linkContext = linkContext;
     }
@@ -254,9 +260,9 @@ internal sealed class MarkdownDocumentRenderer
                 case LinkInline link when link.IsImage: output.Add(new Run($"[{_image}: {InlinePlainText(link, output)}]")); break;
                 case LinkInline link:
                     var target = link.Url ?? string.Empty;
-                    var candidate = _linkContext is null ? null : BrowseSourceDocuments.ResolveRelativeTarget(
+                    RelativeLinkResolution? resolution = _linkContext is null ? null : BrowseSourceDocuments.ClassifyRelativeTarget(
                         _linkContext.OriginRelativePath, target, _linkContext.Candidates);
-                    if (candidate is not null && _linkCommand is not null)
+                    if (resolution?.Candidate is { } candidate && _linkCommand is not null)
                     {
                         output.Add(new InlineUIContainer
                         {
@@ -267,7 +273,14 @@ internal sealed class MarkdownDocumentRenderer
                     else
                     {
                         AppendInlines(link, output, depth + 1);
-                        output.Add(new Run($" [{_linkUnavailable}]") { FontStyle = FontStyle.Italic });
+                        // This only describes the displayed snapshot; it does not assert live file existence.
+                        var status = resolution?.Disposition switch
+                        {
+                            RelativeLinkDisposition.NotListed => _linkNotListed,
+                            RelativeLinkDisposition.Ambiguous => _linkAmbiguous,
+                            _ => _linkUnavailable
+                        };
+                        output.Add(new Run($" [{status}]") { FontStyle = FontStyle.Italic });
                     }
                     break;
                 case EmphasisInline emphasis when depth < MaxDepth:

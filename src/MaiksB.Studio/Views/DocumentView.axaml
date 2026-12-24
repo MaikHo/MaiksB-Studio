@@ -72,6 +72,8 @@
                                          RenderLimitReached="{Binding Copy.MarkdownLimitReached}"
                                          ImageNotLoaded="{Binding Copy.MarkdownImageNotLoaded}"
                                          LinkUnavailable="{Binding Copy.MarkdownLinkUnavailable}"
+                                         LinkNotListed="{Binding Copy.MarkdownLinkNotListed}"
+                                         LinkAmbiguous="{Binding Copy.MarkdownLinkAmbiguous}"
                                          LinkCommand="{Binding Browser.OpenLinkedDocumentCommand}"
                                          LinkContext="{Binding Browser.ActiveLinkContext}" />
       </StackPanel>

@@ -6,6 +6,8 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Avalonia.Headless.XUnit;
 using MaiksB.Studio.Core.Sources;
+using MaiksB.Studio.Localization;
+using MaiksB.Studio.ViewModels;
 using MaiksB.Studio.Sources;
 using MaiksB.Studio.Views;
 using Xunit;
@@ -171,6 +173,53 @@ public sealed class MarkdownPresentationTests
         Assert.Contains("<script>", visible);
         Assert.Contains("graph TD", visible);
         Assert.DoesNotContain("https://", visible);
+    }
+
+    [Theory]
+    [InlineData(UiLanguage.Deutsch)]
+    [InlineData(UiLanguage.English)]
+    public void LinkPresentationDistinguishesMissingAndAmbiguousTargetsWithoutMakingThemClickable(UiLanguage language)
+    {
+        var copy = WorkspaceCopy.For(language);
+        var context = new PresentedDocumentLinkContext("workspace", "source", 1, 1, "docs/index.md", "revision", 1,
+            [new MarkdownDocumentCandidate("docs/ambiguous.md", 1), new MarkdownDocumentCandidate("docs/ambiguous.md", 2),
+             new MarkdownDocumentCandidate("docs/unique.md", 3)]);
+        var command = new UnusedLinkCommand();
+        var presenter = new MarkdownDocumentPresenter
+        {
+            LinkUnavailable = copy.MarkdownLinkUnavailable,
+            LinkNotListed = copy.MarkdownLinkNotListed,
+            LinkAmbiguous = copy.MarkdownLinkAmbiguous,
+            LinkCommand = command,
+            LinkContext = context,
+            Document = new MarkdownDocument("docs/index.md", "[missing](missing.md) [ambiguous](ambiguous.md) [unsafe](https://example.invalid) [unique](unique.md)")
+        };
+        var root = Assert.IsType<StackPanel>(presenter.Content);
+        var visible = VisibleText(root);
+        Assert.Contains($"missing [{copy.MarkdownLinkNotListed}]", visible);
+        Assert.Contains($"ambiguous [{copy.MarkdownLinkAmbiguous}]", visible);
+        Assert.Contains($"unsafe [{copy.MarkdownLinkUnavailable}]", visible);
+        var inlineButton = Assert.Single(Descendants(root).OfType<TextBlock>()
+            .SelectMany(block => block.Inlines?.OfType<InlineUIContainer>() ?? []).Select(container => container.Child));
+        var button = Assert.IsType<Button>(inlineButton);
+        var proposal = Assert.IsType<MarkdownLinkProposal>(button.CommandParameter);
+        Assert.Same(context, proposal.Presentation);
+        Assert.Equal("docs/unique.md", proposal.Candidate.RelativePath);
+        Assert.Equal(0, command.Executions);
+        presenter.LinkContext = null;
+        root = Assert.IsType<StackPanel>(presenter.Content);
+        Assert.DoesNotContain(copy.MarkdownLinkNotListed, VisibleText(root));
+        Assert.DoesNotContain(copy.MarkdownLinkAmbiguous, VisibleText(root));
+        Assert.Empty(Descendants(root).OfType<TextBlock>()
+            .SelectMany(block => block.Inlines?.OfType<InlineUIContainer>() ?? []));
+    }
+
+    private sealed class UnusedLinkCommand : System.Windows.Input.ICommand
+    {
+        public int Executions { get; private set; }
+        public event EventHandler? CanExecuteChanged { add { } remove { } }
+        public bool CanExecute(object? parameter) => true;
+        public void Execute(object? parameter) => Executions++;
     }
 
     [Fact]

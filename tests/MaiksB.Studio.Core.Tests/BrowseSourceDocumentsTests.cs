@@ -27,6 +27,29 @@ public sealed class BrowseSourceDocumentsTests
     }
 
     [Fact, Trait("Suite", "Unit")]
+    public void RelativeLinkClassificationDistinguishesSnapshotMissesAndAmbiguityWithoutAuthority()
+    {
+        var unique = new MarkdownDocumentCandidate("docs/unique.md", 3);
+        var repeated = new MarkdownDocumentCandidate("docs/repeated.md", 4);
+        MarkdownDocumentCandidate[] candidates = [unique, repeated, new("docs/repeated.md", 8)];
+        var resolved = BrowseSourceDocuments.ClassifyRelativeTarget("docs/index.md", "./unique.md", candidates);
+        Assert.Equal(RelativeLinkDisposition.Resolved, resolved.Disposition);
+        Assert.Same(unique, resolved.Candidate);
+        Assert.Equal(new RelativeLinkResolution(RelativeLinkDisposition.NotListed),
+            BrowseSourceDocuments.ClassifyRelativeTarget("docs/index.md", "missing.md", candidates));
+        Assert.Equal(new RelativeLinkResolution(RelativeLinkDisposition.Ambiguous),
+            BrowseSourceDocuments.ClassifyRelativeTarget("docs/index.md", "repeated.md", candidates));
+        Assert.Null(BrowseSourceDocuments.ResolveRelativeTarget("docs/index.md", "repeated.md", candidates));
+        foreach (var target in new[] { "../../outside.md", "https://example.invalid/a", "/absolute.md",
+                     "unique.md#part", "unique.md?query", "a%2fb.md", "a\\b.md" })
+        {
+            Assert.Equal(new RelativeLinkResolution(RelativeLinkDisposition.Invalid),
+                BrowseSourceDocuments.ClassifyRelativeTarget("docs/index.md", target, candidates));
+            Assert.Null(BrowseSourceDocuments.ResolveRelativeTarget("docs/index.md", target, candidates));
+        }
+    }
+
+    [Fact, Trait("Suite", "Unit")]
     public async Task ListingRequiresCurrentScopeAndAnActiveBoundGrant()
     {
         var browser = new FakeBrowser();
