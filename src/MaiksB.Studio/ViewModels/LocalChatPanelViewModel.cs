@@ -76,8 +76,14 @@ public sealed partial class LocalChatPanelViewModel : ReactiveObject, IDisposabl
                 "ollama" => "Ollama", "lm-studio" => "LM Studio", _ => provider.ProviderId
             })).ToArray());
         Models = new ReadOnlyObservableCollection<TextModel>(_models);
-        SaveConversationCommand = ReactiveCommand.CreateFromTask(() => PersistAsync(true), this.WhenAnyValue(x => x.CanSaveConversation));
-        OpenConversationCommand = ReactiveCommand.CreateFromTask(() => PersistAsync(false), this.WhenAnyValue(x => x.CanOpenConversation));
+        SaveConversationCommand = ReactiveCommand.CreateFromTask(() => PersistAsync(StorageAction.Save), this.WhenAnyValue(x => x.CanSaveConversation));
+        OpenConversationCommand = ReactiveCommand.CreateFromTask(() => PersistAsync(StorageAction.Open), this.WhenAnyValue(x => x.CanOpenConversation));
+        var selected = this.WhenAnyValue(x => x.CanUseSnapshot);
+        ExportConversationCommand = ReactiveCommand.CreateFromTask(() => PersistAsync(StorageAction.Export), selected);
+        RequestDeleteCommand = ReactiveCommand.Create(RequestDelete, selected);
+        ConfirmDeleteCommand = ReactiveCommand.CreateFromTask(() => PersistAsync(StorageAction.Delete),
+            this.WhenAnyValue(x => x.CanConfirmDelete));
+        CancelDeleteCommand = ReactiveCommand.Create(CancelDelete, this.WhenAnyValue(x => x.IsConfirmingDelete));
         var canLoad = this.WhenAnyValue(x => x.SelectedProviderId, x => x.IsBusy, x => x.IsEnabled,
             x => x.UseExplicitLanProfile, x => x.IsLanProfileActive,
             (id, busy, enabled, lan, active) => (!ManualModelEntry || lan) && id is not null && (!lan || active) && !busy && enabled && !IsDisposed);
@@ -96,7 +102,8 @@ public sealed partial class LocalChatPanelViewModel : ReactiveObject, IDisposabl
         CheckConnectionCommand = ReactiveCommand.CreateFromTask(CheckConnectionAsync, canCheck.CombineLatest(storageIdle, (ready, idle) => ready && idle));
         ActivatePrivateLanProfileCommand = ReactiveCommand.Create(ActivatePrivateLanProfile, canActivateLan.CombineLatest(storageIdle, (ready, idle) => ready && idle));
         SendCommand = ReactiveCommand.CreateFromTask(SendAsync, canSend.CombineLatest(storageIdle, (ready, idle) => ready && idle));
-        CancelCommand = ReactiveCommand.Create(Cancel, this.WhenAnyValue(x => x.IsBusy));
+        CancelCommand = ReactiveCommand.Create(Cancel,
+            this.WhenAnyValue(x => x.IsBusy, x => x.IsStorageOperationPending, (busy, pending) => busy || pending));
     }
 
     /// <summary>The shell accepts a model ID without fetching a model list.</summary>
@@ -622,7 +629,8 @@ public sealed partial class LocalChatPanelViewModel : ReactiveObject, IDisposabl
             try { _dispatcher.Post(Cancel); } catch (Exception) { }
             return;
         }
-        InvalidateActiveOperation();
+        if (IsStorageOperationPending) InvalidateStorage();
+        else InvalidateActiveOperation();
     }
 
     private void InvalidateActiveOperation()

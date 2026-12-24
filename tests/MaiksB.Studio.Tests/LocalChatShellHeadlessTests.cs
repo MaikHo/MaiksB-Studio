@@ -122,6 +122,82 @@ public sealed class LocalChatShellHeadlessTests
     }
 
     [AvaloniaFact, Trait("Suite", "Headless")]
+    public async Task ShellExportsOnlyOnRequestAndDeletesOnlyTheConfirmedConversation()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var provider = new ControlledProvider(false);
+        using var services = DesktopServices.CreateProvider(provider);
+        var window = services.GetRequiredService<MainWindow>();
+        var root = Directory.CreateTempSubdirectory();
+        var shell = window.ViewModel!;
+        var chat = shell.Chat!;
+        var operations = new ConversationOperations();
+        try
+        {
+            window.Show();
+            await shell.Workspace.OpenWorkspaceAsync(root.CreateSubdirectory("first").FullName);
+            var session = shell.Presentation.CaptureOwner().Session!;
+            var workspace = WorkspaceId.Parse(session.Id);
+            var store = session.Conversations;
+            var first = (await operations.SaveAsync(workspace, store,
+                [new(ConversationSpeaker.User, "one"), new(ConversationSpeaker.Assistant, "first")])).Conversation!;
+            var other = (await operations.SaveAsync(workspace, store,
+                [new(ConversationSpeaker.User, "two"), new(ConversationSpeaker.Assistant, "second")])).Conversation!;
+
+            var view = window.FindControl<LocalChatPanelView>("ChatView")!;
+            var id = view.FindControl<TextBox>("ChatConversationId")!;
+            var json = view.FindControl<TextBox>("ChatJson")!;
+            Button ButtonFor(string name) => view.FindControl<Button>(name)!;
+            Press(window, window.FindControl<Button>("ChatToggle")!);
+            id.Text = first.Id;
+            Assert.False(ButtonFor("ChatDelete").IsEffectivelyVisible);
+            await chat.ConfirmDeleteCommand.Execute().ToTask();
+            Assert.Equal(first.ToStorageJson(), await store.GetConversationJsonAsync(first.Id));
+            Press(window, ButtonFor("ChatOpen"));
+            await UntilAsync(() => chat.HasTranscript);
+            Assert.False(chat.HasExport);
+            Assert.Equal("JSON anzeigen", ButtonFor("ChatExport").Content);
+            Press(window, ButtonFor("ChatExport"));
+            await UntilAsync(() => chat.HasExport);
+            Assert.True(json.IsReadOnly);
+            Assert.Equal(first.ToStorageJson(), json.Text);
+            Assert.True(json.Focus(NavigationMethod.Tab));
+            json.SelectAll();
+            Assert.Equal(first.ToStorageJson(), json.SelectedText);
+            Press(window, ButtonFor("ChatDelete"));
+            Assert.True(chat.IsConfirmingDelete);
+            Assert.Equal("Jetzt löschen", ButtonFor("ChatConfirmDelete").Content);
+            Assert.Equal(first.ToStorageJson(), await store.GetConversationJsonAsync(first.Id));
+            Press(window, ButtonFor("ChatKeep"));
+            Assert.False(chat.IsConfirmingDelete);
+            Assert.True(chat.HasTranscript);
+            Assert.Equal(first.ToStorageJson(), await store.GetConversationJsonAsync(first.Id));
+            chat.Language = Localization.UiLanguage.English;
+            Assert.Equal("Show JSON", ButtonFor("ChatExport").Content);
+            Press(window, ButtonFor("ChatDelete"));
+            Assert.Equal("Delete now", ButtonFor("ChatConfirmDelete").Content);
+            Press(window, ButtonFor("ChatConfirmDelete"));
+            await UntilAsync(() => !chat.IsStorageOperationPending);
+            Assert.Equal("Conversation deleted from the current workspace.", chat.StorageStatus);
+            Assert.True(string.IsNullOrEmpty(id.Text));
+            Assert.True(string.IsNullOrEmpty(json.Text));
+            Assert.True(string.IsNullOrEmpty(view.FindControl<TextBox>("ChatSnapshot")!.Text));
+            Assert.False(chat.IsConfirmingDelete);
+            Assert.Null(await store.GetConversationJsonAsync(first.Id));
+            Assert.Equal(other.ToStorageJson(), await store.GetConversationJsonAsync(other.Id));
+            Assert.Equal(0, provider.Calls);
+        }
+        finally
+        {
+            provider.Release.TrySetResult();
+            if (window.IsVisible) window.Close();
+            var resources = shell.Presentation.CaptureOwner().Resources;
+            if (resources is not null) await resources.DisposeAsync();
+            root.Delete(true);
+        }
+    }
+
+    [AvaloniaFact, Trait("Suite", "Headless")]
     public async Task WorkspaceShellSavesAndReopensOnlyItsOwnConversation()
     {
         WorkspaceWindowSmokeTests.SetupHeadless();
