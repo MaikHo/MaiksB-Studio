@@ -1,3 +1,4 @@
+using MaiksB.Studio.Core.LearningPaths;
 using MaiksB.Studio.Core.Research;
 using MaiksB.Studio.Core.Workspaces;
 using MaiksB.Studio.Localization;
@@ -14,6 +15,7 @@ public sealed class DesktopShellViewModel : ReactiveObject
     private bool _isLocalProviderPanelOpen;
     private bool _isNotesPanelOpen;
     private ResearchExperimentsViewModel? _research;
+    private LearningPathsViewModel? _learning;
 
     /// <summary>Composes the feature modules used by the desktop shell.</summary>
     public DesktopShellViewModel(WorkspaceViewModel workspace, SearchViewModel search,
@@ -34,8 +36,11 @@ public sealed class DesktopShellViewModel : ReactiveObject
         var researchBusy = this.WhenAnyValue(shell => shell.Research)
             .Select(editor => editor is null ? Observable.Return(false) : editor.WhenAnyValue(vm => vm.IsBusy))
             .Switch();
-        var canLeaveTransientPanels = chatBusy.CombineLatest(researchBusy, (chatPending, researchPending) =>
-            !chatPending && !researchPending);
+        var learningBusy = this.WhenAnyValue(shell => shell.Learning)
+            .Select(editor => editor is null ? Observable.Return(false) : editor.WhenAnyValue(vm => vm.IsBusy))
+            .Switch();
+        var canLeaveTransientPanels = chatBusy.CombineLatest(researchBusy, learningBusy,
+            (chatPending, researchPending, learningPending) => !chatPending && !researchPending && !learningPending);
         Setup = new WorkspaceSetupViewModel(Workspace, () =>
         {
             if (!CanLeaveTransientPanels) return false;
@@ -43,6 +48,7 @@ public sealed class DesktopShellViewModel : ReactiveObject
             IsNotesPanelOpen = false;
             Chat?.ClosePanel();
             Research = null;
+            Learning = null;
             return true;
         }, canLeaveTransientPanels);
         var canLeavePanels = canLeaveTransientPanels.CombineLatest(
@@ -56,6 +62,7 @@ public sealed class DesktopShellViewModel : ReactiveObject
             else
             {
                 Research = null;
+                Learning = null;
                 IsNotesPanelOpen = false;
                 IsLocalProviderPanelOpen = false;
                 Chat.IsEnabled = true;
@@ -68,6 +75,7 @@ public sealed class DesktopShellViewModel : ReactiveObject
             else if (CurrentResearch is { } capability)
             {
                 Chat?.ClosePanel();
+                Learning = null;
                 IsNotesPanelOpen = false;
                 IsLocalProviderPanelOpen = false;
                 Research = new ResearchExperimentsViewModel(capability.Id, capability.Store, Workspace.Language)
@@ -77,6 +85,26 @@ public sealed class DesktopShellViewModel : ReactiveObject
             }
         }, this.WhenAnyValue(shell => shell.HasResearch).CombineLatest(canLeavePanels,
             (hasResearch, canLeave) => hasResearch && canLeave));
+        ToggleLearningCommand = ReactiveCommand.Create(() =>
+        {
+            if (!CanLeavePanels) return;
+            if (Learning is not null) Learning = null;
+            else if (CurrentLearning is { } capability)
+            {
+                Chat?.ClosePanel();
+                Research = null;
+                IsNotesPanelOpen = false;
+                IsLocalProviderPanelOpen = false;
+                Learning = new LearningPathsViewModel(capability.Id, capability.Paths, Workspace.Language,
+                    lessonStore: capability.Session as IWorkspaceLearningLessonStore,
+                    exerciseStore: capability.Session as IWorkspaceLearningExerciseStore,
+                    flashcardStore: capability.Session as IWorkspaceLearningFlashcardStore)
+                {
+                    WindowOperations = Operations
+                };
+            }
+        }, this.WhenAnyValue(shell => shell.HasLearning).CombineLatest(canLeavePanels,
+            (hasLearning, canLeave) => hasLearning && canLeave));
         ToggleLocalProviderPanelCommand = ReactiveCommand.Create(() =>
         {
             if (CanLeavePanels) IsLocalProviderPanelOpen = !IsLocalProviderPanelOpen;
@@ -98,13 +126,52 @@ public sealed class DesktopShellViewModel : ReactiveObject
             if (ReferenceEquals(_research, value)) return;
             this.RaiseAndSetIfChanged(ref _research, value);
             this.RaisePropertyChanged(nameof(IsResearchOpen));
+            this.RaisePropertyChanged(nameof(IsDocumentOpen));
         }
     }
 
     internal bool CanLeaveChat => Chat?.IsStorageOperationPending != true;
     internal bool CanLeaveResearch => Research?.HasPendingOperation != true;
-    internal bool CanLeaveTransientPanels => CanLeaveChat && CanLeaveResearch;
+    internal bool CanLeaveTransientPanels => CanLeaveChat && CanLeaveResearch && Learning?.HasPendingOperation != true;
     internal bool CanLeavePanels => CanLeaveTransientPanels && Setup.IsClosed;
+
+    /// <summary>Active learning editor bound to the current workspace.</summary>
+    public LearningPathsViewModel? Learning
+    {
+        get => _learning;
+        internal set
+        {
+            if (ReferenceEquals(_learning, value)) return;
+            this.RaiseAndSetIfChanged(ref _learning, value);
+            this.RaisePropertyChanged(nameof(IsLearningOpen));
+            this.RaisePropertyChanged(nameof(IsDocumentOpen));
+        }
+    }
+
+    /// <summary>Localized entry for the offline learning area.</summary>
+    public string LearningLabel => LearningPathsCopy.For(Workspace.Language).Heading;
+    /// <summary>Only a matching workspace capability enables the entry.</summary>
+    public bool HasLearning => CurrentLearning is not null;
+    /// <summary>Whether learning occupies the document area.</summary>
+    public bool IsLearningOpen => Learning is not null;
+    /// <summary>Whether neither standalone editor occupies the document area.</summary>
+    public bool IsDocumentOpen => !IsResearchOpen && !IsLearningOpen;
+
+    private (WorkspaceId Id, IWorkspaceLearningPathStore Paths, IWorkspaceSession Session)? CurrentLearning
+    {
+        get
+        {
+            var session = Presentation.CaptureOwner().Session;
+            return session is IWorkspaceLearningPathStore paths &&
+                WorkspaceId.TryParse(session.Id, out var id) &&
+                string.Equals(id.Value, paths.WorkspaceId, StringComparison.Ordinal)
+                ? (id, paths, session) : null;
+        }
+    }
+
+    /// <summary>Opens or detaches the current workspace's learning editor.</summary>
+    public ReactiveCommand<Unit, Unit> ToggleLearningCommand { get; }
+
 
     /// <summary>Localized entry in the window footer.</summary>
     public string ResearchLabel => ResearchExperimentsCopy.For(Workspace.Language).Heading;
@@ -133,13 +200,17 @@ public sealed class DesktopShellViewModel : ReactiveObject
     internal void ApplyResearchWorkspace()
     {
         Research = null;
+        Learning = null;
         this.RaisePropertyChanged(nameof(HasResearch));
+        this.RaisePropertyChanged(nameof(HasLearning));
     }
 
     internal void ApplyResearchLanguage(UiLanguage language)
     {
         this.RaisePropertyChanged(nameof(ResearchLabel));
         if (Research is not null) Research.Language = language;
+        this.RaisePropertyChanged(nameof(LearningLabel));
+        if (Learning is not null) Learning.Language = language;
     }
 
     /// <summary>Workspace module composed into the shell.</summary>
@@ -175,7 +246,7 @@ public sealed class DesktopShellViewModel : ReactiveObject
         {
             if (_isLocalProviderPanelOpen == value || (value && !CanLeavePanels)) return;
             this.RaiseAndSetIfChanged(ref _isLocalProviderPanelOpen, value);
-            if (value) { Chat?.ClosePanel(); Research = null; IsNotesPanelOpen = false; }
+            if (value) { Chat?.ClosePanel(); Research = null; Learning = null; IsNotesPanelOpen = false; }
             else LocalProviders?.CancelPendingOperation();
         }
     }
@@ -188,7 +259,7 @@ public sealed class DesktopShellViewModel : ReactiveObject
         {
             if (_isNotesPanelOpen == value || (value && !CanLeavePanels)) return;
             this.RaiseAndSetIfChanged(ref _isNotesPanelOpen, value);
-            if (value) { Chat?.ClosePanel(); Research = null; IsLocalProviderPanelOpen = false; }
+            if (value) { Chat?.ClosePanel(); Research = null; Learning = null; IsLocalProviderPanelOpen = false; }
         }
     }
 

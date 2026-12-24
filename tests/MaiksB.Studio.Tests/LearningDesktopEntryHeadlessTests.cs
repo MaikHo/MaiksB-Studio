@@ -1,0 +1,205 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
+using Avalonia.Input;
+using Avalonia.Threading;
+using MaiksB.Studio.Core.LearningPaths;
+using MaiksB.Studio.Core.Search;
+using MaiksB.Studio.Core.Sources;
+using MaiksB.Studio.Core.Bookmarks;
+using System.Reactive.Linq;
+using MaiksB.Studio.Core.Workspaces;
+using MaiksB.Studio.Localization;
+using MaiksB.Studio.ViewModels;
+using MaiksB.Studio.Views;
+using Microsoft.Extensions.DependencyInjection;
+using ReactiveUI;
+using System.Reactive;
+using System.Reactive.Threading.Tasks;
+
+namespace MaiksB.Studio.Tests;
+
+[Collection("Avalonia headless")]
+public sealed class LearningDesktopEntryHeadlessTests
+{
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task LearningEntryOpensCurrentWorkspaceAndReopensPersistedPathWithoutCrossWorkspaceDraft()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var root = Directory.CreateTempSubdirectory();
+        using var services = DesktopServices.CreateProvider();
+        var window = services.GetRequiredService<MainWindow>();
+        var shell = window.ViewModel!;
+        var a = root.CreateSubdirectory("a").FullName;
+        var b = root.CreateSubdirectory("b").FullName;
+        var toggle = window.FindControl<Button>("LearningToggle")!;
+        var host = window.FindControl<ContentControl>("LearningHost")!;
+        try
+        {
+            window.Width = window.MinWidth;
+            window.Height = window.MinHeight;
+            window.Show();
+            Assert.False(toggle.IsVisible);
+            await shell.Workspace.OpenWorkspaceAsync(a);
+            await WaitForAsync(() => toggle.IsVisible && toggle.IsEffectivelyEnabled);
+            Assert.Equal("Lernpfade", toggle.Content);
+            Assert.True(toggle.Focus(NavigationMethod.Tab));
+            Assert.True(toggle.TranslatePoint(new Point(toggle.Bounds.Width, 0), window)!.Value.X <= window.MinWidth);
+            window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "\r");
+            window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "\r");
+            await WaitForAsync(() => shell.Learning is { IsActive: true, IsBusy: false, HasPendingOperation: false });
+            var first = shell.Learning!;
+            var view = Assert.IsType<LearningPathsView>(host.Content);
+            Assert.Same(first, view.DataContext);
+            Assert.False(shell.IsDocumentOpen);
+            Assert.True(first.CanUseLessons && first.CanUseExercises && first.CanUseFlashcards);
+            await shell.Workspace.ToggleLanguage.Execute().ToTask();
+            Assert.Equal(first.Copy.Heading, toggle.Content);
+            Assert.Equal(first.Copy.Heading, Avalonia.Automation.AutomationProperties.GetName(toggle));
+
+            view.FindControl<TextBox>("LearningPathsName")!.Text = "Only in A";
+            await WaitForAsync(() => first.CanCreate);
+            var outcome = await first.CreateCommand.Execute(Unit.Default).ToTask();
+            Assert.Equal(LearningPathOperationStatus.Completed, outcome.Status);
+            await WaitForAsync(() => !first.HasPendingOperation && !first.IsBusy);
+            Assert.Equal("Only in A", Assert.Single(first.Paths).Name);
+            first.Name = "Unsaved A";
+
+            await shell.Workspace.OpenWorkspaceAsync(b);
+            Assert.Null(host.Content);
+            Assert.False(first.IsActive);
+            Assert.True(shell.IsDocumentOpen);
+            await shell.ToggleLearningCommand.Execute().ToTask();
+            await WaitForAsync(() => shell.Learning is { IsActive: true, IsBusy: false, HasPendingOperation: false });
+            var second = shell.Learning!;
+            Assert.Empty(second.Paths);
+            Assert.Empty(second.Name);
+            second.Name = "Unsaved B";
+
+            await shell.Workspace.OpenWorkspaceAsync(a);
+            Assert.Null(host.Content);
+            Assert.False(second.IsActive);
+            await shell.ToggleLearningCommand.Execute().ToTask();
+            await WaitForAsync(() => shell.Learning is { IsActive: true, IsBusy: false, HasPendingOperation: false });
+            var reopened = shell.Learning!;
+            Assert.Equal("Only in A", Assert.Single(reopened.Paths).Name);
+            Assert.Empty(reopened.Name);
+            await shell.ToggleResearchCommand.Execute().ToTask();
+            Assert.Null(shell.Learning);
+            Assert.Null(host.Content);
+            Assert.NotNull(shell.Research);
+            Assert.False(shell.IsDocumentOpen);
+            await WaitForAsync(() => shell.Research is { CanCreate: true, IsBusy: false, HasPendingOperation: false } && window.FindControl<Button>("ResearchToggle")!.IsEffectivelyEnabled);
+            await shell.ToggleResearchCommand.Execute().ToTask();
+            Assert.True(shell.IsDocumentOpen);
+        }
+        finally
+        {
+            window.Close();
+            if (shell.Presentation.CaptureOwner().Resources is { } resources) await resources.DisposeAsync();
+            root.Delete(recursive: true);
+        }
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task UnsettledLearningWritePreventsPanelSwitchWorkspaceSwitchAndWindowClosure()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        using var services = DesktopServices.CreateProvider();
+        var window = services.GetRequiredService<MainWindow>();
+        var shell = window.ViewModel!;
+        var store = new DelayedLearningSession(WorkspaceId.Create().Value);
+        var next = Directory.CreateTempSubdirectory();
+        Task<LearningPathWriteResult>? pending = null;
+        try
+        {
+            window.Show();
+            shell.Presentation.AdoptWorkspace(store, null, []);
+            shell.ApplyResearchWorkspace();
+            await shell.ToggleLearningCommand.Execute().ToTask();
+            await WaitForAsync(() => shell.Learning is { IsActive: true, IsBusy: false, HasPendingOperation: false });
+            var editor = shell.Learning!;
+            editor.Name = "Pending";
+            await WaitForAsync(() => editor.CanCreate);
+            pending = editor.CreateCommand.Execute(Unit.Default).ToTask();
+            await store.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(editor.HasPendingOperation);
+            Assert.False(shell.CanLeavePanels);
+            Assert.False(shell.Operations.TryBeginShutdown());
+            await WaitForAsync(() => !window.FindControl<Button>("LearningToggle")!.IsEffectivelyEnabled);
+            shell.ToggleLearningCommand.Execute(Unit.Default).Subscribe();
+            shell.ToggleResearchCommand.Execute(Unit.Default).Subscribe();
+            shell.ToggleChatCommand.Execute(Unit.Default).Subscribe();
+            shell.ToggleLocalProviderPanelCommand.Execute(Unit.Default).Subscribe();
+            shell.ToggleNotesPanelCommand.Execute(Unit.Default).Subscribe();
+            Assert.Same(editor, shell.Learning);
+            Assert.False(shell.Chat!.IsEnabled || shell.IsLocalProviderPanelOpen || shell.IsNotesPanelOpen);
+            await shell.Workspace.OpenWorkspaceAsync(next.FullName);
+            Assert.Same(store, shell.Presentation.CaptureOwner().Session);
+            window.Close();
+            Assert.True(window.IsVisible);
+            Assert.Same(editor, shell.Learning);
+            store.Release.TrySetResult();
+            Assert.Equal(LearningPathOperationStatus.Completed, (await pending.WaitAsync(TimeSpan.FromSeconds(5))).Status);
+            await WaitForAsync(() => shell.CanLeavePanels && !editor.IsBusy);
+            await shell.ToggleLearningCommand.Execute().ToTask();
+            Assert.Null(shell.Learning);
+            Assert.False(editor.IsActive);
+        }
+        finally
+        {
+            store.Release.TrySetResult();
+            if (pending is not null) await pending.WaitAsync(TimeSpan.FromSeconds(5));
+            window.Close();
+            if (shell.Presentation.CaptureOwner().Resources is { } resources) await resources.DisposeAsync();
+            next.Delete(recursive: true);
+        }
+    }
+
+    private sealed class DelayedLearningSession(string id) : IWorkspaceSession, IWorkspaceLearningPathStore
+    {
+        private WorkspaceLearningPath? _saved;
+        public string Id => id;
+        public string WorkspaceId => id;
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public async Task CreateLearningPathAsync(WorkspaceLearningPath path, CancellationToken cancellationToken = default)
+        {
+            Started.TrySetResult();
+            await Release.Task; // Simulates a store whose admitted commit cannot be cancelled.
+            _saved = path;
+        }
+        public Task<WorkspaceLearningPath?> GetLearningPathAsync(string pathId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(_saved?.Id == pathId ? _saved : null);
+        public Task<IReadOnlyList<WorkspaceLearningPath>> ListLearningPathsAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<WorkspaceLearningPath>>(_saved is null ? [] : [_saved]);
+        public Task<bool> UpdateLearningPathAsync(WorkspaceLearningPath path, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+        public Task<IReadOnlyCollection<string>> GetEnabledSourceIdsAsync(string workspaceId, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<IReadOnlyList<SearchHit>> SearchAsync(string workspaceId, string query, int limit, IReadOnlyCollection<string> sourceScope, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<IReadOnlyList<SourceGrant>> GetSourceGrantsAsync(string workspaceId, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task GrantSourceAsync(string workspaceId, string sourceId, string root, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task IndexCompleteSourceAsync(string workspaceId, string sourceId, MarkdownScanResult scan, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<IReadOnlyCollection<string>> GetIndexedSourceIdsAsync(string workspaceId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task DisableSourceAsync(string sourceId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<SourceIndexCleanupDisposition> CleanupRevokedSourceAsync(string sourceId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<BookmarkSaveStatus> SaveBookmarkAsync(BookmarkReference reference, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<BookmarkReference>> ListBookmarksAsync(string workspaceId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> RemoveBookmarkAsync(string workspaceId, string sourceId, string relativePath, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    }
+
+    private static async Task WaitForAsync(Func<bool> condition)
+    {
+        var timeout = DateTime.UtcNow + TimeSpan.FromSeconds(5);
+        while (!condition())
+        {
+            if (DateTime.UtcNow >= timeout) throw new TimeoutException("Learning entry did not settle.");
+            Dispatcher.UIThread.RunJobs();
+            await Task.Delay(10);
+        }
+        Dispatcher.UIThread.RunJobs();
+    }
+}

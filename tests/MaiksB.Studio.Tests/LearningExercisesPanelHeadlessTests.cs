@@ -189,6 +189,7 @@ public sealed class LearningExercisesPanelHeadlessTests
             lessonList.SelectedItem = vm.Lessons.Single(item => item.Id == first.Id);
             Dispatcher.UIThread.RunJobs();
             await delayedListStart;
+            var initialCommandFinished = WaitForCommandFinishAsync(vm.RefreshExercisesCommand);
             lessonList.SelectedItem = vm.Lessons.Single(item => item.Id == second.Id);
             Dispatcher.UIThread.RunJobs();
             Assert.Empty(vm.Exercises);
@@ -204,6 +205,9 @@ public sealed class LearningExercisesPanelHeadlessTests
             Assert.Equal("A-only task", vm.Exercises.Single().Prompt);
             Assert.DoesNotContain(vm.Exercises, item => item.LessonId == second.Id);
             Assert.Equal(vm.Copy.ExercisesReady, vm.ExerciseStatus);
+            await initialCommandFinished;
+            await vm.RefreshExercisesCommand.IsExecuting.FirstAsync(running => !running).ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.False(vm.HasPendingOperation);
         }
         finally
         {
@@ -546,6 +550,7 @@ public sealed class LearningExercisesPanelHeadlessTests
             Assert.Empty(published);
             // The previous command already completed; the fresh, individually identified call has not.
             var freshTask = delayed.SecondListCompleted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            var freshCommandFinished = WaitForCommandFinishAsync(vm.RefreshExercisesCommand);
             var ready = vm.WhenAnyValue(owner => owner.ExerciseStatus)
                 .FirstAsync(status => status == vm.Copy.ExercisesReady).ToTask()
                 .WaitAsync(TimeSpan.FromSeconds(5));
@@ -554,6 +559,8 @@ public sealed class LearningExercisesPanelHeadlessTests
             Assert.Equal(lesson.Id, freshLessonId);
             Assert.Equal("Saved task", Assert.Single(freshExercises).Prompt);
             await ready;
+            await freshCommandFinished;
+            Assert.False(vm.HasPendingOperation);
             Assert.Equal(new[] { "Saved task" }, published);
             Assert.Equal("Saved task", Assert.Single(vm.Exercises).Prompt);
             Assert.Equal(lesson.Id, vm.Exercises.Single().LessonId);

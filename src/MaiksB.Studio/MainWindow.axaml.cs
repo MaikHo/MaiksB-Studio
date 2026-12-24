@@ -119,6 +119,12 @@ public sealed partial class MainWindow : ReactiveWindow<DesktopShellViewModel>
                     new ResearchExperimentsView { DataContext = editor })
                 .DisposeWith(disposables);
             Disposable.Create(() => host.Content = null).DisposeWith(disposables);
+            var learningHost = this.FindControl<ContentControl>("LearningHost")!;
+            ViewModel.WhenAnyValue(shell => shell.Learning)
+                .Subscribe(editor => learningHost.Content = editor is null ? null :
+                    new LearningPathsView { DataContext = editor })
+                .DisposeWith(disposables);
+            Disposable.Create(() => learningHost.Content = null).DisposeWith(disposables);
             ViewModel!.WhenAnyValue(shell => shell.ThemeMode)
                 .Subscribe(ApplyThemeMode)
                 .DisposeWith(disposables);
@@ -246,7 +252,7 @@ public sealed partial class MainWindow : ReactiveWindow<DesktopShellViewModel>
         if (ViewModel is not null) ViewModel.IsLocalProviderPanelOpen = false;
         if (ViewModel is not null) ViewModel.IsNotesPanelOpen = false;
         ViewModel?.Chat?.ClosePanel();
-        if (ViewModel is not null) ViewModel.Research = null;
+        if (ViewModel is not null) { ViewModel.Research = null; ViewModel.Learning = null; }
         ViewModel?.LocalProviders?.CancelPendingOperation();
         if (_closeApproved) return;
         if (CloseRequested is null)
