@@ -452,7 +452,7 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
 
     private static string LearningExerciseKey(string exerciseId) => LearningExerciseKeyPrefix + exerciseId;
 
-    private static WorkspaceLearningExercise RestoreExercise(string key, string json)
+    internal static WorkspaceLearningExercise RestoreExercise(string key, string json)
     {
         try
         {
@@ -751,7 +751,7 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
 
     private static string LearningLessonKey(string lessonId) => LearningLessonKeyPrefix + lessonId;
 
-    private static WorkspaceLearningLesson RestoreLesson(string key, string json)
+    internal static WorkspaceLearningLesson RestoreLesson(string key, string json)
     {
         try
         {
@@ -1484,7 +1484,7 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
         return paths;
     }
 
-    private static WorkspaceLearningPath ReadLearningPath(SqliteDataReader reader)
+    internal static WorkspaceLearningPath ReadLearningPath(SqliteDataReader reader)
     {
         if (!WorkspaceLearningPath.TryCreateStored(reader.GetString(0), reader.GetString(1),
                 reader.GetInt64(2), out var path))

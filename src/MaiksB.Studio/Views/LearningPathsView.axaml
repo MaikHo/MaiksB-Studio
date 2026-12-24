@@ -100,6 +100,23 @@
             <Button x:Name="LearningExerciseEditSaveButton" Content="{Binding Copy.SaveExerciseEdit}"
                     Command="{Binding SaveExerciseEditCommand}" IsEnabled="{Binding CanSaveExerciseEdit}" />
             <TextBlock x:Name="LearningExerciseEditStatus" Text="{Binding ExerciseEditStatus}" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding AttemptCopy.Heading}" FontWeight="SemiBold" />
+            <Button x:Name="LearningAttemptsRefreshButton" Content="{Binding AttemptCopy.Refresh}"
+                    Command="{Binding RefreshAttemptsCommand}" IsEnabled="{Binding CanRefreshAttempts}" />
+            <TextBlock Text="{Binding AttemptCopy.NextReview}" TextWrapping="Wrap" />
+            <TextBox x:Name="LearningNextReviewInput" Text="{Binding NextReviewUtcText, Mode=TwoWay}"
+                     MaxLength="16" IsEnabled="{Binding CanRefreshAttempts}" />
+            <WrapPanel Orientation="Horizontal">
+              <Button x:Name="LearningAttemptCorrectButton" Content="{Binding AttemptCopy.Correct}"
+                      Command="{Binding RecordCorrectCommand}" IsEnabled="{Binding CanRecordAttempt}" />
+              <Button x:Name="LearningAttemptIncorrectButton" Content="{Binding AttemptCopy.Incorrect}"
+                      Command="{Binding RecordIncorrectCommand}" IsEnabled="{Binding CanRecordAttempt}" />
+              <Button x:Name="LearningAttemptUnansweredButton" Content="{Binding AttemptCopy.Unanswered}"
+                      Command="{Binding RecordUnansweredCommand}" IsEnabled="{Binding CanRecordAttempt}" />
+            </WrapPanel>
+            <TextBlock Text="{Binding AttemptValidation}" TextWrapping="Wrap" />
+            <TextBlock x:Name="LearningAttemptStatus" Text="{Binding AttemptStatus}" TextWrapping="Wrap" />
+            <ListBox x:Name="LearningAttemptHistory" ItemsSource="{Binding AttemptHistory}" MaxHeight="180" />
             <TextBlock x:Name="LearningExercisesStatus" Text="{Binding ExerciseStatus}" TextWrapping="Wrap" />
             <TextBlock x:Name="LearningExerciseValidation" Text="{Binding ExerciseValidationStatus}" TextWrapping="Wrap" />
             <TextBox x:Name="LearningExercisePromptInput" Text="{Binding ExercisePrompt, Mode=TwoWay}"

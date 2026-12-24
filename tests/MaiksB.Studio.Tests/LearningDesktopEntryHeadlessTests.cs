@@ -25,6 +25,67 @@ public sealed class LearningDesktopEntryHeadlessTests
 {
     [AvaloniaFact]
     [Trait("Suite", "Headless")]
+    public async Task ProductionShellComposesManualAttemptCapabilityAndReloadsSavedHistory()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        using var services = DesktopServices.CreateProvider();
+        var root = Directory.CreateTempSubdirectory();
+        var window = services.GetRequiredService<MainWindow>();
+        var shell = window.ViewModel!;
+        try
+        {
+            window.Show();
+            await shell.Workspace.OpenWorkspaceAsync(root.FullName);
+            await WaitForAsync(() => shell.HasLearning && shell.CanLeavePanels);
+            await shell.ToggleLearningCommand.Execute().ToTask();
+            await WaitForAsync(() => shell.Learning is { IsActive: true, IsBusy: false, HasPendingOperation: false });
+            var panel = shell.Learning!;
+            panel.Name = "Practice";
+            Assert.Equal(LearningPathOperationStatus.Completed, (await panel.CreateCommand.Execute(Unit.Default).ToTask()).Status);
+            await WaitForAsync(() => panel.Paths.Count == 1 && !panel.HasPendingOperation && !panel.IsBusy);
+            panel.SelectedPath = panel.Paths.Single();
+            await WaitForAsync(() => panel.CanCreateLesson || panel.CanRefreshLessons && !panel.HasPendingOperation);
+            panel.LessonTitle = "Lesson";
+            await panel.CreateLessonCommand.Execute(Unit.Default).ToTask();
+            await WaitForAsync(() => panel.Lessons.Count == 1 && !panel.HasPendingOperation && !panel.IsBusy);
+            panel.SelectedLesson = panel.Lessons.Single();
+            await WaitForAsync(() => panel.CanRefreshExercises && !panel.HasPendingOperation);
+            panel.ExercisePrompt = "Exercise";
+            await panel.CreateExerciseCommand.Execute(Unit.Default).ToTask();
+            await WaitForAsync(() => panel.Exercises.Count == 1 && !panel.HasPendingOperation && !panel.IsBusy);
+            panel.SelectedExercise = panel.Exercises.Single();
+            await WaitForAsync(() => panel.CanRecordAttempt);
+            var view = Assert.IsType<LearningPathsView>(window.FindControl<ContentControl>("LearningHost")!.Content);
+            var correct = view.FindControl<Button>("LearningAttemptCorrectButton")!;
+            Assert.True(correct.IsEnabled);
+            await ((ReactiveCommand<Unit, Unit>)correct.Command!).Execute(Unit.Default).ToTask();
+            await WaitForAsync(() => panel.AttemptHistory.Count == 1 && !panel.HasPendingOperation && !panel.IsBusy);
+            Assert.Equal(panel.AttemptCopy.Saved, panel.AttemptStatus);
+            await shell.ToggleLearningCommand.Execute().ToTask();
+            Assert.Null(shell.Learning);
+            await shell.ToggleLearningCommand.Execute().ToTask();
+            await WaitForAsync(() => shell.Learning is { IsActive: true, IsBusy: false, HasPendingOperation: false });
+            var reopened = shell.Learning!;
+            Assert.NotSame(panel, reopened);
+            reopened.SelectedPath = reopened.Paths.Single();
+            await WaitForAsync(() => reopened.Lessons.Count == 1 && !reopened.HasPendingOperation && !reopened.IsBusy);
+            reopened.SelectedLesson = reopened.Lessons.Single();
+            await WaitForAsync(() => reopened.Exercises.Count == 1 && !reopened.HasPendingOperation && !reopened.IsBusy);
+            reopened.SelectedExercise = reopened.Exercises.Single();
+            await reopened.RefreshAttemptsCommand.Execute(Unit.Default).ToTask();
+            await WaitForAsync(() => reopened.AttemptHistory.Count == 1 && !reopened.HasPendingOperation);
+            Assert.Contains(reopened.AttemptCopy.Correct, Assert.Single(reopened.AttemptHistory));
+        }
+        finally
+        {
+            window.Close();
+            if (shell.Presentation.CaptureOwner().Resources is { } resources) await resources.DisposeAsync();
+            root.Delete(recursive: true);
+        }
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
     public async Task LearningEntryOpensCurrentWorkspaceAndReopensPersistedPathWithoutCrossWorkspaceDraft()
     {
         WorkspaceWindowSmokeTests.SetupHeadless();

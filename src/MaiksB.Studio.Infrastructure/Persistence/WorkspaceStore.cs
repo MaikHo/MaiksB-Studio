@@ -11,12 +11,13 @@ using MaiksB.Studio.Core.Conversations;
 namespace MaiksB.Studio.Persistence;
 
 /// <summary>Small local store with separate authoritative workspace and rebuildable index files.</summary>
-internal sealed class WorkspaceStore : IWorkspaceSession, IVersionedSourceGrantStore, IWorkspaceNoteStore, IWorkspaceConversationStore, IWorkspaceConversationListStore, IWorkspaceConversationFileExportStore, IWorkspaceNoteMarkdownExportStore, IWorkspaceSnapshotStore, IWorkspaceLearningPathStore, IWorkspaceLearningLessonStore, IWorkspaceLearningExerciseStore, IWorkspaceLearningFlashcardStore, IWorkspaceResearchExperimentStore, IWorkspaceIndexWriteRetirement
+internal sealed class WorkspaceStore : IWorkspaceSession, IVersionedSourceGrantStore, IWorkspaceNoteStore, IWorkspaceConversationStore, IWorkspaceConversationListStore, IWorkspaceConversationFileExportStore, IWorkspaceNoteMarkdownExportStore, IWorkspaceSnapshotStore, IWorkspaceLearningPathStore, IWorkspaceLearningLessonStore, IWorkspaceLearningExerciseStore, IWorkspaceLearningFlashcardStore, IWorkspaceLearningExerciseAttemptStore, IWorkspaceResearchExperimentStore, IWorkspaceIndexWriteRetirement
 {
     private const int MaxSourcesPerWorkspace = 512;
     private readonly WorkspaceDatabaseFiles _databases;
     private readonly WorkspaceId _workspaceId;
     private readonly WorkspaceValuesStore _values;
+    private readonly WorkspaceLearningExerciseAttemptStore _learningExerciseAttempts;
     private readonly DerivedIndexStore _derivedIndex;
     private readonly WorkspaceIndexWriteAdmission _indexWriteAdmission = new();
 
@@ -35,6 +36,7 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IVersionedSourceGrantS
         _databases = databases;
         _workspaceId = workspaceId;
         _values = new WorkspaceValuesStore(databases.Workspace);
+        _learningExerciseAttempts = new WorkspaceLearningExerciseAttemptStore(databases.Workspace, workspaceId);
         _derivedIndex = new DerivedIndexStore(databases.Index);
     }
 
@@ -395,6 +397,17 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IVersionedSourceGrantS
         catch (WorkspaceDatabaseException) { throw; }
         catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
     }, cancellationToken);
+
+    /// <summary>Opaque identity of the workspace represented by the attempt capability.</summary>
+    string IWorkspaceLearningExerciseAttemptStore.WorkspaceId => Id;
+
+    Task<LearningExerciseAttemptWriteResult> IWorkspaceLearningExerciseAttemptStore.CreateAsync(
+        WorkspaceLearningExerciseAttempt attempt, CancellationToken cancellationToken) =>
+        _learningExerciseAttempts.CreateAsync(attempt, cancellationToken);
+
+    Task<LearningExerciseAttemptListResult> IWorkspaceLearningExerciseAttemptStore.ListAsync(
+        string lessonId, string exerciseId, CancellationToken cancellationToken) =>
+        _learningExerciseAttempts.ListAsync(lessonId, exerciseId, cancellationToken);
 
     /// <summary>Updates editable exercise text only after matching the exact workspace-bound saved baseline.</summary>
     public async Task<LearningExerciseEditStoreResult> UpdateExerciseAsync(LearningExerciseEditBaseline baseline,

@@ -98,7 +98,8 @@ public sealed class DesktopShellViewModel : ReactiveObject
                 Learning = new LearningPathsViewModel(capability.Id, capability.Paths, Workspace.Language,
                     lessonStore: capability.Session as IWorkspaceLearningLessonStore,
                     exerciseStore: capability.Session as IWorkspaceLearningExerciseStore,
-                    flashcardStore: capability.Session as IWorkspaceLearningFlashcardStore)
+                    flashcardStore: capability.Session as IWorkspaceLearningFlashcardStore,
+                    attemptStore: capability.Session as IWorkspaceLearningExerciseAttemptStore)
                 {
                     WindowOperations = Operations
                 };

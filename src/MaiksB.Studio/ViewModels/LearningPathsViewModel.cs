@@ -84,7 +84,8 @@ public sealed partial class LearningPathsViewModel : ReactiveObject, IActivatabl
         UiLanguage language = UiLanguage.Deutsch, LearningPathOperations? operations = null,
         IWorkspaceLearningLessonStore? lessonStore = null, LearningLessonOperations? lessonOperations = null,
         IWorkspaceLearningExerciseStore? exerciseStore = null, LearningExerciseOperations? exerciseOperations = null,
-        IWorkspaceLearningFlashcardStore? flashcardStore = null, LearningFlashcardOperations? flashcardOperations = null)
+        IWorkspaceLearningFlashcardStore? flashcardStore = null, LearningFlashcardOperations? flashcardOperations = null,
+        IWorkspaceLearningExerciseAttemptStore? attemptStore = null)
     {
         if (string.IsNullOrWhiteSpace(workspaceId.Value)) throw new ArgumentException("A workspace identity is required.", nameof(workspaceId));
         _workspaceId = workspaceId;
@@ -97,6 +98,8 @@ public sealed partial class LearningPathsViewModel : ReactiveObject, IActivatabl
         _flashcardStore = flashcardStore;
         _flashcardOperations = flashcardOperations ?? new LearningFlashcardOperations();
         _language = language;
+        _attemptStore = attemptStore;
+        InitializeAttemptCommands();
         SetExerciseStatus(_exerciseStore is null ? Copy.ExercisesUnavailable : Copy.ExercisesInactive);
         SetFlashcardStatus(_flashcardStore is null || !CanUseFlashcards ? Copy.FlashcardsUnavailable : Copy.FlashcardsInactive);
         RefreshCommand = ReactiveCommand.CreateFromTask(RunRefreshAsync, this.WhenAnyValue(owner => owner.CanRefresh));
@@ -144,6 +147,7 @@ public sealed partial class LearningPathsViewModel : ReactiveObject, IActivatabl
             this.RaisePropertyChanged(nameof(CanEditFlashcardDraft));
             this.RaisePropertyChanged(nameof(CanCreateFlashcard));
             RaiseFlashcardEditCanExecute();
+            RaiseAttemptCanExecute();
             var activation = Interlocked.Increment(ref _activation);
             SetStatus(LearningPathsPresentationState.Loading);
             ClearLessonSelection();
@@ -184,6 +188,7 @@ public sealed partial class LearningPathsViewModel : ReactiveObject, IActivatabl
                 this.RaisePropertyChanged(nameof(CanEditFlashcardDraft));
                 this.RaisePropertyChanged(nameof(CanCreateFlashcard));
                 RaiseFlashcardEditCanExecute();
+                RaiseAttemptCanExecute();
             }).DisposeWith(disposables);
 
             // Each invocation is linked to this activation; deactivation cancels work and the generation guard
@@ -353,6 +358,7 @@ public sealed partial class LearningPathsViewModel : ReactiveObject, IActivatabl
             this.RaiseAndSetIfChanged(ref _selectedExercise, value);
             Interlocked.Increment(ref _exerciseEditSelection);
             Interlocked.Increment(ref _exerciseEditGeneration);
+            ClearAttemptSelection();
             if (value is not null && _exerciseEditConflicts.Contains((value.LessonId, value.Id)))
             {
                 _exerciseEditBaseline = null;
@@ -1311,6 +1317,7 @@ public sealed partial class LearningPathsViewModel : ReactiveObject, IActivatabl
     private void ClearSelectedExercise()
     {
         _selectedExercise = null;
+        ClearAttemptSelection();
         _exerciseEditBaseline = null;
         // Clearing the selection or changing lessons must not erase unresolved conflicts.
         // Only a successful current refresh clears the conflicts for that lesson.
@@ -1601,6 +1608,7 @@ public sealed partial class LearningPathsViewModel : ReactiveObject, IActivatabl
             _flashcardStatus = ReprojectFlashcardStatus(_flashcardStatus, previousCopy, Copy);
             _exerciseEditStatus = ReprojectExerciseEditStatus(_exerciseEditStatus, previousCopy, Copy);
             this.RaisePropertyChanged(nameof(Copy));
+            ReprojectAttempts();
             this.RaisePropertyChanged(nameof(Status));
             this.RaisePropertyChanged(nameof(LessonStatus));
             RaiseLessonProgress();
@@ -1823,6 +1831,7 @@ public sealed partial class LearningPathsViewModel : ReactiveObject, IActivatabl
         this.RaisePropertyChanged(nameof(CanEditFlashcardDraft));
         this.RaisePropertyChanged(nameof(CanCreateFlashcard));
         RaiseFlashcardEditCanExecute();
+        RaiseAttemptCanExecute();
         if (!isBusy && _lessonRefreshPending)
         {
             _lessonRefreshPending = false;
