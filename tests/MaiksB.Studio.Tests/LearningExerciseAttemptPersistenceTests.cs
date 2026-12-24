@@ -111,8 +111,14 @@ public sealed class LearningExerciseAttemptPersistenceTests
             Assert.Equal(WorkspaceSnapshotStatus.Created,
                 (await new CreateWorkspaceSnapshot().ExecuteAsync(oldId, (IWorkspaceSnapshotStore)live, snapshot)).Status);
             var before = await File.ReadAllBytesAsync(snapshot);
-            var result = await new RestoreWorkspaceSnapshot().ExecuteAsync(new WorkspaceSnapshotRestorer(), snapshot, restoredRoot);
-            Assert.Equal(WorkspaceRestoreStatus.Restored, result.Status);
+            Exception? rejection = null;
+            var restorer = new WorkspaceSnapshotRestorer { ObserveRejection = error => rejection = error };
+            var result = await new RestoreWorkspaceSnapshot().ExecuteAsync(restorer, snapshot, restoredRoot);
+            var diagnostic = rejection is null ? "no adapter exception" :
+                $"{rejection.GetType().Name} HResult={rejection.HResult}: " +
+                (rejection is WorkspaceDatabaseException ? rejection.Message : string.Empty) +
+                new System.Diagnostics.StackTrace(rejection, false);
+            Assert.True(result.Status == WorkspaceRestoreStatus.Restored, $"Restore returned {result.Status}: {diagnostic}");
             var newId = Assert.IsType<WorkspaceId>(result.WorkspaceId);
             Assert.NotEqual(oldId, newId);
             var restored = (IWorkspaceLearningExerciseAttemptStore)await new WorkspaceStoreFactory().OpenAsync(restoredRoot, newId, default);
