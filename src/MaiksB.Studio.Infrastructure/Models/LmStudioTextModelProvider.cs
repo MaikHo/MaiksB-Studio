@@ -5,20 +5,33 @@ using MaiksB.Studio.Core.Models;
 namespace MaiksB.Studio.Infrastructure.Models;
 
 /// <summary>LM Studio adapter using its native model-list and named SSE chat endpoints.</summary>
-public sealed class LmStudioTextModelProvider : ITextModelProvider, IDisposable
+public sealed class LmStudioTextModelProvider : ITextModelProvider, IPrivateLanTextModelProviderFactory, IDisposable
 {
     private const int MaximumModels = 128;
     private const int MaximumOutputCharacters = 2 * 1024 * 1024;
     private readonly LocalModelProviderHttpTransport _transport;
+    private readonly TimeSpan _timeout;
 
     /// <summary>Creates an adapter for the explicitly supplied loopback endpoint.</summary>
-    public LmStudioTextModelProvider(LocalModelProviderProfile profile) => _transport = new LocalModelProviderHttpTransport(profile);
+    public LmStudioTextModelProvider(LocalModelProviderProfile profile)
+    {
+        _timeout = profile?.Timeout ?? throw new ArgumentNullException(nameof(profile));
+        _transport = new LocalModelProviderHttpTransport(profile);
+    }
 
-    internal LmStudioTextModelProvider(LocalModelProviderProfile profile, HttpMessageHandler handler) =>
+    internal LmStudioTextModelProvider(LocalModelProviderProfile profile, HttpMessageHandler handler)
+    {
+        _timeout = profile?.Timeout ?? throw new ArgumentNullException(nameof(profile));
         _transport = new LocalModelProviderHttpTransport(profile, handler);
+    }
 
     /// <inheritdoc />
     public string ProviderId => "lm-studio";
+
+    /// <inheritdoc />
+    public ITextModelProvider CreatePrivateLanProvider(Uri baseAddress, bool acknowledgeUnencryptedHttp) =>
+        new LmStudioTextModelProvider(new LocalModelProviderProfile(baseAddress, _timeout,
+            allowPrivateLan: true, allowUnencryptedLan: acknowledgeUnencryptedHttp));
 
     /// <inheritdoc />
     public async Task<TextModelProviderStatus> CheckConnectionAsync(CancellationToken cancellationToken)
