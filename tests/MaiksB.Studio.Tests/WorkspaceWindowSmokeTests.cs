@@ -2058,6 +2058,7 @@ public sealed class WorkspaceWindowSmokeTests
         Assert.Equal(currentStatus, viewModelSources.Status);
         Assert.False(viewModel.Operations.IsBusy);
         secondWindow.Close(); Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        await viewModelSources.DisposeWatchersAsync();
     }
 
     /// <summary>Discards a non-cooperative success produced by an earlier window activation.</summary>

@@ -7,6 +7,7 @@ using System.Text.Json.Nodes;
 using MaiksB.Studio.Core.Workspaces;
 using MaiksB.Studio.Core.LearningPaths;
 using MaiksB.Studio.Core.Research;
+using MaiksB.Studio.Core.Conversations;
 
 namespace MaiksB.Studio.Persistence;
 
@@ -23,6 +24,7 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
     private const string LearningLessonKeyPrefix = "learning.lesson.v1:";
     private const string LearningExerciseKeyPrefix = "learning.exercise.v1:";
     private const string LearningFlashcardKeyPrefix = "learning.flashcard.v1:";
+    private const string ConversationKeyPrefix = "chat.conversation.v1:";
     private static readonly JsonSerializerOptions ResearchJsonOptions = new(JsonSerializerDefaults.General);
 
     internal Task CreateExerciseAsync(WorkspaceLearningExercise exercise, CancellationToken cancellationToken) => Task.Run(() =>
@@ -705,7 +707,7 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
         ArgumentNullException.ThrowIfNull(experiment);
         if (!ResearchExperiment.TryRestore(experiment.Id, experiment.Kind, experiment.Question, experiment.Setup,
                 experiment.SoftwareVersion, experiment.DataVersion, experiment.ReproductionSteps,
-                experiment.SourceReferences, experiment.Measures, out _))
+                experiment.SourceReferences, experiment.Measures, experiment.RawObservations, out _))
             throw new ArgumentException("Ungültiges Forschungsexperiment.", nameof(experiment));
 
         cancellationToken.ThrowIfCancellationRequested();
@@ -724,6 +726,79 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
         catch { transaction.Rollback(); throw; }
     }, cancellationToken);
 
+    internal Task<bool> CreateConversationAsync(WorkspaceConversation conversation, WorkspaceId workspaceId,
+        CancellationToken cancellationToken) => Task.Run(() =>
+    {
+        ArgumentNullException.ThrowIfNull(conversation);
+        if (!string.Equals(conversation.WorkspaceId, workspaceId.Value, StringComparison.Ordinal) ||
+            !WorkspaceConversation.TryParseStorageJson(conversation.ToStorageJson(), out _)) return false;
+        cancellationToken.ThrowIfCancellationRequested();
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        try
+        {
+            using var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = "INSERT INTO workspace_values(key,value) VALUES($key,$value) ON CONFLICT(key) DO NOTHING;";
+            command.Parameters.AddWithValue("$key", ConversationKeyPrefix + conversation.Id);
+            command.Parameters.AddWithValue("$value", conversation.ToStorageJson());
+            var inserted = command.ExecuteNonQuery() == 1;
+            cancellationToken.ThrowIfCancellationRequested();
+            transaction.Commit();
+            return inserted;
+        }
+        catch { transaction.Rollback(); throw; }
+    }, cancellationToken);
+
+    internal Task<string?> GetConversationJsonAsync(string conversationId,
+        CancellationToken cancellationToken) => Task.Run(() =>
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        using var connection = database.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT value FROM workspace_values WHERE key=$key;";
+        command.Parameters.AddWithValue("$key", ConversationKeyPrefix + conversationId);
+        return command.ExecuteScalar() as string;
+    }, cancellationToken);
+
+    internal Task<ConversationDeleteStoreStatus> DeleteConversationAsync(WorkspaceConversation snapshot,
+        WorkspaceId workspaceId, CancellationToken cancellationToken, Action? beforeCommit = null,
+        Action? afterCommit = null) => Task.Run(() =>
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+        if (!string.Equals(snapshot.WorkspaceId, workspaceId.Value, StringComparison.Ordinal) ||
+            !WorkspaceConversation.TryParseStorageJson(snapshot.ToStorageJson(), out _))
+            return ConversationDeleteStoreStatus.Conflict;
+        cancellationToken.ThrowIfCancellationRequested();
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        try
+        {
+            using var read = connection.CreateCommand();
+            read.Transaction = transaction;
+            read.CommandText = "SELECT value FROM workspace_values WHERE key=$key;";
+            read.Parameters.AddWithValue("$key", ConversationKeyPrefix + snapshot.Id);
+            var current = read.ExecuteScalar() as string;
+            if (current is null) return ConversationDeleteStoreStatus.NotFound;
+            var expected = snapshot.ToStorageJson();
+            if (!string.Equals(current, expected, StringComparison.Ordinal))
+                return ConversationDeleteStoreStatus.Conflict;
+            cancellationToken.ThrowIfCancellationRequested();
+            using var delete = connection.CreateCommand();
+            delete.Transaction = transaction;
+            delete.CommandText = "DELETE FROM workspace_values WHERE key=$key AND value=$value;";
+            delete.Parameters.AddWithValue("$key", ConversationKeyPrefix + snapshot.Id);
+            delete.Parameters.AddWithValue("$value", expected);
+            if (delete.ExecuteNonQuery() != 1) return ConversationDeleteStoreStatus.Conflict;
+            beforeCommit?.Invoke();
+            cancellationToken.ThrowIfCancellationRequested();
+            transaction.Commit();
+            afterCommit?.Invoke();
+            return ConversationDeleteStoreStatus.Deleted;
+        }
+        catch { transaction.Rollback(); throw; }
+    }, cancellationToken);
+
     internal ResearchExperiment? GetResearchExperiment(string experimentId, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -735,15 +810,19 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
     }
 
     internal Task<ResearchExperiment?> UpdateResearchExperimentQuestionAsync(string experimentId, string question,
-        CancellationToken cancellationToken) =>
-        UpdateExperimentAsync(experimentId, record => record[nameof(ResearchExperiment.Question)] = question, cancellationToken);
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!ResearchExperiment.HasText(question))
+            throw new ArgumentException("Ungültige Experimentänderung.");
+        return UpdateExperimentAsync(experimentId, record => record[nameof(ResearchExperiment.Question)] = question, cancellationToken);
+    }
 
     internal Task<ResearchExperiment?> UpdateResearchExperimentRawObservationsAsync(string experimentId,
         string expectedRawObservations, string rawObservations,
         CancellationToken cancellationToken)
     {
-        if (expectedRawObservations is null || rawObservations is null ||
-            rawObservations.Length > ResearchExperiment.MaximumRawObservationsLength)
+        if (expectedRawObservations is null || !ResearchExperiment.IsValidRawObservations(rawObservations))
             throw new ArgumentException("Ungültige Rohbeobachtungen.", nameof(rawObservations));
         return Task.Run(() =>
         {
@@ -791,30 +870,46 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
     }
 
     internal Task<ResearchExperiment?> UpdateResearchExperimentSetupAsync(string experimentId, string setup,
-        CancellationToken cancellationToken) =>
-        UpdateExperimentAsync(experimentId, record => record[nameof(ResearchExperiment.Setup)] = setup, cancellationToken);
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!ResearchExperiment.HasText(setup))
+            throw new ArgumentException("Ungültige Experimentänderung.");
+        return UpdateExperimentAsync(experimentId, record => record[nameof(ResearchExperiment.Setup)] = setup, cancellationToken);
+    }
 
     internal Task<ResearchExperiment?> UpdateResearchExperimentVersionsAsync(string experimentId,
-        string softwareVersion, string dataVersion, CancellationToken cancellationToken) =>
-        UpdateExperimentAsync(experimentId, record =>
+        string softwareVersion, string dataVersion, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!ResearchExperiment.HasText(softwareVersion) || !ResearchExperiment.HasText(dataVersion))
+            throw new ArgumentException("Ungültige Experimentänderung.");
+        return UpdateExperimentAsync(experimentId, record =>
         {
             record[nameof(ResearchExperiment.SoftwareVersion)] = softwareVersion;
             record[nameof(ResearchExperiment.DataVersion)] = dataVersion;
         }, cancellationToken);
+    }
 
     internal Task<ResearchExperiment?> UpdateResearchExperimentReproductionStepsAsync(string experimentId,
-        IReadOnlyList<string> reproductionSteps, CancellationToken cancellationToken) =>
-        UpdateExperimentAsync(experimentId, record =>
-            record[nameof(ResearchExperiment.ReproductionSteps)] = JsonSerializer.SerializeToNode(reproductionSteps, ResearchJsonOptions),
+        IReadOnlyList<string> reproductionSteps, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!ResearchExperiment.TryCopyText(reproductionSteps, out var snapshot))
+            throw new ArgumentException("Ungültige Experimentänderung.");
+        return UpdateExperimentAsync(experimentId, record =>
+            record[nameof(ResearchExperiment.ReproductionSteps)] = JsonSerializer.SerializeToNode(snapshot, ResearchJsonOptions),
             cancellationToken);
+    }
 
     internal Task<ResearchExperiment?> UpdateResearchExperimentSourceReferencesAsync(string experimentId,
         IReadOnlyList<string> sourceReferences, CancellationToken cancellationToken)
     {
-        if (sourceReferences is null || sourceReferences.Count == 0 || sourceReferences.Any(string.IsNullOrWhiteSpace))
-            throw new ArgumentException("Ungültige Quellenhinweise.", nameof(sourceReferences));
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!ResearchExperiment.TryCopyText(sourceReferences, out var snapshot))
+            throw new ArgumentException("Ungültige Experimentänderung.");
         return UpdateExperimentAsync(experimentId, record =>
-            record[nameof(ResearchExperiment.SourceReferences)] = JsonSerializer.SerializeToNode(sourceReferences, ResearchJsonOptions),
+            record[nameof(ResearchExperiment.SourceReferences)] = JsonSerializer.SerializeToNode(snapshot, ResearchJsonOptions),
             cancellationToken);
     }
 
@@ -823,6 +918,8 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
         CancellationToken cancellationToken) => Task.Run(() =>
     {
         cancellationToken.ThrowIfCancellationRequested();
+        if (!ResearchExperiment.IsValidMeasure(measure))
+            throw new ArgumentException("Ungültige Messgröße.", nameof(measure));
         using var connection = database.Open();
         using var transaction = connection.BeginTransaction(deferred: false);
         try
@@ -877,10 +974,7 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (string.IsNullOrWhiteSpace(experimentId) || expectedSnapshot is null || measureSnapshot is null ||
-                expectedSnapshot.Any(item => item is null || string.IsNullOrWhiteSpace(item.Name) || string.IsNullOrWhiteSpace(item.Value) ||
-                    item.Unit is not null && string.IsNullOrWhiteSpace(item.Unit)) ||
-                string.IsNullOrWhiteSpace(measureSnapshot.Name) || string.IsNullOrWhiteSpace(measureSnapshot.Value) ||
-                measureSnapshot.Unit is not null && string.IsNullOrWhiteSpace(measureSnapshot.Unit))
+                !expectedSnapshot.All(ResearchExperiment.IsValidMeasure) || !ResearchExperiment.IsValidMeasure(measureSnapshot))
                 throw new ArgumentException("Ungültige Messgrößen.");
             using var connection = database.Open();
             using var transaction = connection.BeginTransaction(deferred: false);

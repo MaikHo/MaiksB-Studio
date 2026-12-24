@@ -45,6 +45,7 @@ internal sealed class DesktopShutdownCoordinator
         {
             if (_completed) return Task.FromResult(DesktopShutdownResult.ReadyToExit);
             if (_attempt is { IsCompleted: false }) return _attempt;
+            if (!_operations.TryBeginShutdown()) return Task.FromResult(DesktopShutdownResult.WaitingForCleanup);
             completion = new TaskCompletionSource<DesktopShutdownResult>(TaskCreationOptions.RunContinuationsAsynchronously);
             _attempt = completion.Task;
         }
@@ -180,6 +181,7 @@ internal sealed class DesktopShutdownCoordinator
             Trace.TraceError("The window could not recover after an incomplete shutdown ({0}).", recoveryError.GetType().Name);
             result = DesktopShutdownResult.Failed;
         }
+        _operations.ResumeAfterShutdownVeto();
         completion.TrySetResult(result);
     }
 
