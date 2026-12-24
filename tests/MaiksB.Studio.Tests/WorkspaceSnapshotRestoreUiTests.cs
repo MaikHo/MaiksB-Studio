@@ -246,7 +246,10 @@ public sealed class WorkspaceSnapshotRestoreUiTests
 
     private sealed class TemporaryRoot : IDisposable
     {
-        public string Path { get; } = System.IO.Path.Combine(System.IO.Path.GetTempPath(),
+        // macOS may expose its temporary directory through /var, which is a system symlink.
+        // Use the canonical temporary root, like the existing Core restore fixture.
+        public string Path { get; } = System.IO.Path.Combine(
+            OperatingSystem.IsMacOS() && Directory.Exists("/private/tmp") ? "/private/tmp" : System.IO.Path.GetTempPath(),
             "maiksb-snapshot-restore-ui-" + Guid.NewGuid().ToString("N"));
 
         public TemporaryRoot() => Directory.CreateDirectory(Path);
