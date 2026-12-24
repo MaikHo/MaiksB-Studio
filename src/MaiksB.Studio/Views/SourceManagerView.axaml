@@ -9,6 +9,9 @@
       <StackPanel Spacing="4">
         <TextBlock x:Name="SourceTrustNotice" Text="{Binding SourceTrustNotice}" TextWrapping="Wrap" />
         <Button x:Name="ImportButton" Command="{Binding ImportSourceCommand}"><TextBlock Text="{Binding ImportLabel}" /></Button>
+        <Button x:Name="ImportTextButton" Command="{Binding ImportTextCommand}" IsVisible="{Binding CanImportText}">
+          <TextBlock Text="{Binding ImportTextLabel}" TextWrapping="Wrap" />
+        </Button>
         <TextBlock x:Name="SourcesHeading" Text="{Binding SourcesLabel}" FontWeight="SemiBold" />
         <ListBox x:Name="SourceListBox" x:CompileBindings="False" Height="56"
                  ScrollViewer.VerticalScrollBarVisibility="Auto"

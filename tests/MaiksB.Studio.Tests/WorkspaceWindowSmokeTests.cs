@@ -633,7 +633,7 @@ public sealed class WorkspaceWindowSmokeTests
         await ((ISourceGrantStore)workspaceBStore).GrantSourceAsync(workspaceBId.Value, sourceBId, sourceB.Path, CancellationToken.None);
         var scanB = await new MarkdownSourceScanner().ScanAsync(sourceB.Path);
         Assert.Equal(ScanStatus.Complete, scanB.Status);
-        await ((ISourceIndexer)workspaceBStore).IndexCompleteSourceAsync(workspaceBId.Value, sourceBId, scanB, CancellationToken.None);
+        await workspaceBStore.IndexCompleteSourceAsync(sourceBId, scanB);
         await File.WriteAllTextAsync(Path.Combine(workspaceB.Path, ".maiksb-workspace-id"), workspaceBId.Value);
 
         var picker = new ControlledFolderPicker(sourceA.Path);

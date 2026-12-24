@@ -77,7 +77,7 @@ public sealed class OpenSearchHit
             if (currentGrant is null)
                 return new(OpenSearchHitDisposition.NotAuthorized);
 
-            var scan = await _scanner.ScanAsync(currentGrant.Root, cancellationToken).ConfigureAwait(false);
+            var scan = await _scanner.ForFormats(currentGrant.Formats).ScanAsync(currentGrant.Root, cancellationToken).ConfigureAwait(false);
             if (cancellationToken.IsCancellationRequested)
                 return new(OpenSearchHitDisposition.Cancelled);
 
@@ -137,7 +137,7 @@ public sealed class OpenSearchHit
     private static SourceGrant? FindMatchingGrant(IReadOnlyList<SourceGrant> grants, SourceGrant expected)
     {
         var current = grants.FirstOrDefault(grant => string.Equals(grant.SourceId, expected.SourceId, StringComparison.Ordinal));
-        return current is { IsEnabled: true } && SameRoot(current.Root, expected.Root) ? current : null;
+        return current is { IsEnabled: true } && current.SameVersion(expected) && SameRoot(current.Root, expected.Root) ? current : null;
     }
 
     private static bool SameRoot(string left, string right)

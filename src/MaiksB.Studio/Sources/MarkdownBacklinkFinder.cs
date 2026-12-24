@@ -61,7 +61,8 @@ public static class MarkdownBacklinkFinder
         foreach (var item in documents)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (string.Equals(item.RelativePath, openedDocument.RelativePath, StringComparison.Ordinal) ||
+            if (item.RelativePath.EndsWith(".txt", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(item.RelativePath, openedDocument.RelativePath, StringComparison.Ordinal) ||
                 !SourceDocumentPathRules.IsCanonicalIdentityPath(item.RelativePath)) continue;
             if (EnumerateResolvedTargets(item.Document.Content, item.RelativePath, candidates, cancellationToken)
                 .Any(target => string.Equals(target, openedDocument.RelativePath, StringComparison.Ordinal)))

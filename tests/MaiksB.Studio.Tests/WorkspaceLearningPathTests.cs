@@ -59,7 +59,7 @@ public sealed class WorkspaceLearningPathTests
                 id, (IWorkspaceSnapshotStore)reopenedSession, snapshotPath)).Status);
             Assert.Equal(original.Id, ReadString(snapshotPath, "SELECT path_id FROM learning_paths;"));
             Assert.Equal("Renamed synthetic path", ReadString(snapshotPath, "SELECT name FROM learning_paths;"));
-            Assert.Equal(8L, ReadLong(snapshotPath, "PRAGMA user_version;"));
+            Assert.Equal(9L, ReadLong(snapshotPath, "PRAGMA user_version;"));
         }
         finally
         {
@@ -147,12 +147,12 @@ public sealed class WorkspaceLearningPathTests
             using (var connection = SqliteTestConnectionFactory.Open(workspacePath))
             using (var command = connection.CreateCommand())
             {
-                command.CommandText = "DELETE FROM learning_paths; DROP TABLE learning_paths; PRAGMA user_version=7;";
+                command.CommandText = "DELETE FROM learning_paths; DROP TABLE learning_paths; ALTER TABLE source_grants DROP COLUMN generation; ALTER TABLE source_grants DROP COLUMN formats; PRAGMA user_version=7;";
                 command.ExecuteNonQuery();
             }
 
             var migrated = await WorkspaceStore.OpenAsync(root, id);
-            Assert.Equal(8L, ReadLong(workspacePath, "PRAGMA user_version;"));
+            Assert.Equal(9L, ReadLong(workspacePath, "PRAGMA user_version;"));
             Assert.Empty(await ((IWorkspaceLearningPathStore)migrated).ListLearningPathsAsync());
             Assert.Equal(note, await migrated.Notes.GetNoteAsync(note.Id));
             Assert.Equal(id.Value, migrated.Id);
@@ -177,7 +177,7 @@ public sealed class WorkspaceLearningPathTests
             using (var connection = SqliteTestConnectionFactory.Open(workspacePath))
             using (var command = connection.CreateCommand())
             {
-                command.CommandText = "DROP TABLE learning_paths; PRAGMA user_version=7;";
+                command.CommandText = "DROP TABLE learning_paths; ALTER TABLE source_grants DROP COLUMN generation; ALTER TABLE source_grants DROP COLUMN formats; PRAGMA user_version=7;";
                 command.ExecuteNonQuery();
             }
             using (var connection = SqliteTestConnectionFactory.Open(indexPath))
@@ -189,8 +189,8 @@ public sealed class WorkspaceLearningPathTests
 
             var migrated = await WorkspaceStore.OpenAsync(root, id);
 
-            Assert.Equal(8L, ReadLong(workspacePath, "PRAGMA user_version;"));
-            Assert.Equal(8L, ReadLong(indexPath, "PRAGMA user_version;"));
+            Assert.Equal(9L, ReadLong(workspacePath, "PRAGMA user_version;"));
+            Assert.Equal(9L, ReadLong(indexPath, "PRAGMA user_version;"));
             Assert.Empty(await ((IWorkspaceLearningPathStore)migrated).ListLearningPathsAsync());
             Assert.Equal(0L, ReadLong(indexPath,
                 "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='learning_paths';"));

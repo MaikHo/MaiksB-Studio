@@ -88,7 +88,7 @@ public sealed class BrowseSourceDocuments(IMarkdownSourceBrowser browser)
             var before = await ReadEnabledGrantAsync(session, workspaceId, selected.SourceId, cancellationToken).ConfigureAwait(false);
             if (before is null || !SameGrant(before, selected))
                 return new(BrowseSourceDisposition.NotAuthorized, Array.Empty<MarkdownDocumentCandidate>());
-            var listing = await browser.ListAsync(before.Root, cancellationToken).ConfigureAwait(false);
+            var listing = await browser.ForFormats(before.Formats).ListAsync(before.Root, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             var after = await ReadEnabledGrantAsync(session, workspaceId, selected.SourceId, cancellationToken).ConfigureAwait(false);
             if (after is null || !SameGrant(after, before) || listing.SourcePath is null || !SourcePathRules.SamePath(listing.SourcePath, before.Root))
@@ -117,7 +117,7 @@ public sealed class BrowseSourceDocuments(IMarkdownSourceBrowser browser)
         {
             var before = await ReadEnabledGrantAsync(session, workspaceId, selected.SourceId, cancellationToken).ConfigureAwait(false);
             if (before is null || !SameGrant(before, selected)) return new(BrowseSourceDisposition.NotAuthorized, null);
-            var listing = await browser.ListAsync(before.Root, cancellationToken).ConfigureAwait(false);
+            var listing = await browser.ForFormats(before.Formats).ListAsync(before.Root, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             if (listing.Status is not (ScanStatus.Complete or ScanStatus.Incomplete))
                 return new(MapStatus(listing.Status), null, listing.ErrorCode);
@@ -136,7 +136,7 @@ public sealed class BrowseSourceDocuments(IMarkdownSourceBrowser browser)
             cancellationToken.ThrowIfCancellationRequested();
             if (current is null)
                 return new(BrowseSourceDisposition.Unavailable, null, "candidate-unavailable");
-            var document = await browser.OpenAsync(before.Root, current, cancellationToken).ConfigureAwait(false);
+            var document = await browser.ForFormats(before.Formats).OpenAsync(before.Root, current, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             var after = await ReadEnabledGrantAsync(session, workspaceId, selected.SourceId, cancellationToken).ConfigureAwait(false);
             if (after is null || !SameGrant(after, before)) return new(BrowseSourceDisposition.NotAuthorized, null);
@@ -177,7 +177,7 @@ public sealed class BrowseSourceDocuments(IMarkdownSourceBrowser browser)
             var before = await ReadEnabledGrantAsync(session, workspaceId, selected.SourceId, cancellationToken)
                 .ConfigureAwait(false);
             if (before is null || !SameGrant(before, selected)) return Batch(BrowseSourceDisposition.NotAuthorized);
-            var listing = await browser.ListAsync(before.Root, cancellationToken).ConfigureAwait(false);
+            var listing = await browser.ForFormats(before.Formats).ListAsync(before.Root, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             if (!IsCurrentScope(session, workspaceId, selected, currentScope))
                 return Batch(BrowseSourceDisposition.NotAuthorized);
@@ -212,7 +212,7 @@ public sealed class BrowseSourceDocuments(IMarkdownSourceBrowser browser)
                     cancellationToken).ConfigureAwait(false);
                 if (immediatelyBeforeRead is null || !SameGrant(immediatelyBeforeRead, before))
                     return Batch(BrowseSourceDisposition.NotAuthorized);
-                var document = await browser.OpenAsync(before.Root, approved[index], cancellationToken).ConfigureAwait(false);
+                var document = await browser.ForFormats(before.Formats).OpenAsync(before.Root, approved[index], cancellationToken).ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
                 if (!IsCurrentScope(session, workspaceId, selected, currentScope))
                     return Batch(BrowseSourceDisposition.NotAuthorized);
@@ -245,7 +245,7 @@ public sealed class BrowseSourceDocuments(IMarkdownSourceBrowser browser)
         {
             return scope.Any(grant => grant.IsEnabled && grant.SourceId == selected.SourceId &&
                 !string.IsNullOrWhiteSpace(grant.Root) && Path.IsPathFullyQualified(grant.Root) &&
-                SourcePathRules.SamePath(grant.Root, selected.Root));
+                grant.SameVersion(selected) && SourcePathRules.SamePath(grant.Root, selected.Root));
         }
         catch (Exception error) when (error is ArgumentException or IOException)
         { return false; }
@@ -259,7 +259,7 @@ public sealed class BrowseSourceDocuments(IMarkdownSourceBrowser browser)
     }
 
     private static bool SameGrant(SourceGrant left, SourceGrant right) => left.IsEnabled && right.IsEnabled &&
-        left.SourceId == right.SourceId && SourcePathRules.SamePath(left.Root, right.Root);
+        left.SameVersion(right) && left.SourceId == right.SourceId && SourcePathRules.SamePath(left.Root, right.Root);
 
     private static BrowseSourceBatchResult Batch(BrowseSourceDisposition disposition) =>
         new(disposition, Array.Empty<OpenedSourceDocumentIdentity>());

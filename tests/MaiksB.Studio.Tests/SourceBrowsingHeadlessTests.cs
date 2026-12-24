@@ -31,6 +31,49 @@ namespace MaiksB.Studio.Tests;
 public sealed class SourceBrowsingHeadlessTests
 {
     [AvaloniaFact, Trait("Suite", "Headless")]
+    public async Task ExplicitTextButtonImportsLiteralContentForOneFolderOnly()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        using var root = new TemporaryDirectory();
+        var workspace = Directory.CreateDirectory(Path.Combine(root.Path, "workspace")).FullName;
+        var first = Directory.CreateDirectory(Path.Combine(root.Path, "first")).FullName;
+        var second = Directory.CreateDirectory(Path.Combine(root.Path, "second")).FullName;
+        const string literal = "**literal** [link](a.md) ![image](https://example.invalid) <tag>";
+        await File.WriteAllTextAsync(Path.Combine(first, "example.TXT"), literal);
+        await File.WriteAllTextAsync(Path.Combine(second, "ignored.txt"), literal);
+        await File.WriteAllTextAsync(Path.Combine(second, "visible.md"), "markdown");
+        var modules = WorkspaceViewModelFixture.Create();
+        var manager = modules.SourceManager;
+        var window = new MainWindow(modules.Workspace, modules.Search, modules.Document, manager);
+        try
+        {
+            window.Show();
+            window.Activate();
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            await modules.Workspace.OpenWorkspaceAsync(workspace);
+            var folders = new Queue<string>([first, second]);
+            using var picker = manager.PickFolder.RegisterHandler(context =>
+                context.SetOutput(new FolderPickerOperation(Task.FromResult<string?>(folders.Dequeue()))));
+            var button = window.FindControl<SourceManagerView>("SourceManagerView")!.FindControl<Button>("ImportTextButton")!;
+            Assert.True(button.IsVisible);
+            Assert.Same(manager.ImportTextCommand, button.Command);
+            await manager.ImportTextCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Equal(SourceFormats.MarkdownAndText, Assert.Single(manager.Sources).Formats);
+            var presenter = new MarkdownDocumentPresenter { Document = modules.Document.SelectedDocument };
+            Assert.Equal(literal, Assert.IsType<TextBlock>(presenter.Content).Text);
+            await manager.ImportSourceCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Equal(SourceFormats.Markdown, Assert.Single(manager.Sources, g => g.Root == second).Formats);
+            Assert.Equal("visible.md", modules.Document.SelectedDocument?.RelativePath);
+        }
+        finally
+        {
+            window.Close();
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            await manager.DisposeWatchersAsync();
+        }
+    }
+
+    [AvaloniaFact, Trait("Suite", "Headless")]
     public async Task BrowserProjectsBoundedCandidatesAsFocusableTree()
     {
         WorkspaceWindowSmokeTests.SetupHeadless();
@@ -357,6 +400,19 @@ public sealed class SourceBrowsingHeadlessTests
                 BookmarkCopy.For(UiLanguage.English).Revoked, saved);
 
             await session.GrantSourceAsync(session.Id, saved.SourceId, setup.SourcePath, CancellationToken.None);
+            // Regranting out of band must not silently refresh the old host scope.
+            await OpenBookmarkThroughBoundButtonAsync(openBookmarkButton, modules.Bookmarks);
+            Assert.Null(modules.Document.SelectedDocument);
+            tabs.SelectedIndex = 0;
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            await modules.Workspace.OpenWorkspaceAsync(setup.WorkspacePath);
+            tabs.SelectedIndex = 2;
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            await WaitForBookmarkAsync(modules.Bookmarks, "saved.md");
+            saved = Assert.Single(modules.Bookmarks.Items);
+            Assert.Equal(savedReference, saved);
+            modules.Bookmarks.SelectedBookmark = saved;
+            session = Assert.IsAssignableFrom<IWorkspaceSession>(modules.Workspace.Presentation.CaptureOwner().Session);
             await OpenBookmarkThroughBoundButtonAsync(openBookmarkButton, modules.Bookmarks);
             await WaitForDocumentAsync(modules.Document, "saved.md", original);
 

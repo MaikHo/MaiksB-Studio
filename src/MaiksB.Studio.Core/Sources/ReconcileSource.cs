@@ -75,7 +75,7 @@ public sealed class ReconcileSource
 
         var root = Path.GetFullPath(selectedGrant.Root);
         MarkdownScanResult scan;
-        try { scan = await _scanner.ScanAsync(root, cancellationToken).ConfigureAwait(false); }
+        try { scan = await _scanner.ForFormats(selectedGrant.Formats).ScanAsync(root, cancellationToken).ConfigureAwait(false); }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         { return new(SourceReconciliationDisposition.Cancelled); }
 
@@ -88,7 +88,7 @@ public sealed class ReconcileSource
         var boundScan = scan with
         {
             Documents = Array.AsReadOnly(scan.Documents.ToArray()),
-            SourcePath = root
+            SourcePath = root, Grant = selectedGrant, WorkspaceId = workspaceId
         };
 
         try { currentGrants = await session.ReadSourceGrantsAsync(workspaceId, cancellationToken).ConfigureAwait(false); }
@@ -135,6 +135,6 @@ public sealed class ReconcileSource
     private static bool IsAuthorized(IReadOnlyList<SourceGrant> grants, SourceGrant selectedGrant)
     {
         var current = grants.FirstOrDefault(grant => string.Equals(grant.SourceId, selectedGrant.SourceId, StringComparison.Ordinal));
-        return current is { IsEnabled: true } && SourcePathRules.SamePath(current.Root, selectedGrant.Root);
+        return current is { IsEnabled: true } && current.SameVersion(selectedGrant) && SourcePathRules.SamePath(current.Root, selectedGrant.Root);
     }
 }

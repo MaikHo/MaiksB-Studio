@@ -3,15 +3,6 @@ using MaiksB.Studio.Core.Sources;
 
 namespace MaiksB.Studio.Infrastructure.Sources;
 
-/// <summary>Infrastructure-only format fixture; production construction remains Markdown-only.</summary>
-internal enum SourceDocumentFormatSupport
-{
-    /// <summary>Existing supported Markdown extensions.</summary>
-    MarkdownOnly,
-    /// <summary>Existing Markdown extensions plus literal UTF-8 text for synthetic scanner tests.</summary>
-    MarkdownAndPlainText
-}
-
 /// <summary>Scans an explicitly selected local directory without following links or modifying files.</summary>
 public sealed partial class MarkdownSourceScanner : IMarkdownSourceScanner, IMarkdownSourceBrowser
 {
@@ -22,14 +13,18 @@ public sealed partial class MarkdownSourceScanner : IMarkdownSourceScanner, IMar
         { ".env", "id_rsa", "id_ed25519", "credentials", "secrets.md", "secret.md",
             "id_rsa.txt", "id_ed25519.txt", "credentials.txt", "secrets.txt", "secret.txt" };
     private readonly MarkdownScanLimits _limits;
-    private readonly SourceDocumentFormatSupport _formatSupport;
+    private readonly SourceFormats _formatSupport;
 
     /// <summary>Creates a scanner with conservative defaults or caller supplied test limits.</summary>
     public MarkdownSourceScanner(MarkdownScanLimits? limits = null)
-        : this(limits, SourceDocumentFormatSupport.MarkdownOnly) { }
+        : this(limits, SourceFormats.Markdown) { }
 
-    /// <summary>Creates an internal format fixture; the opt-in is not used by desktop composition or persisted grants.</summary>
-    internal MarkdownSourceScanner(MarkdownScanLimits? limits, SourceDocumentFormatSupport formatSupport)
+    IMarkdownSourceScanner IMarkdownSourceScanner.ForFormats(SourceFormats formats) => ForFormats(formats);
+    IMarkdownSourceBrowser IMarkdownSourceBrowser.ForFormats(SourceFormats formats) => ForFormats(formats);
+    private MarkdownSourceScanner ForFormats(SourceFormats formats) =>
+        formats == _formatSupport ? this : new MarkdownSourceScanner(_limits, formats);
+
+    internal MarkdownSourceScanner(MarkdownScanLimits? limits, SourceFormats formatSupport)
     {
         if (!Enum.IsDefined(formatSupport)) throw new ArgumentOutOfRangeException(nameof(formatSupport));
         _limits = limits ?? new MarkdownScanLimits();
@@ -113,8 +108,15 @@ public sealed partial class MarkdownSourceScanner : IMarkdownSourceScanner, IMar
         }
     }
 
+    internal static bool AllowsPath(string path, SourceFormats formats) =>
+        SourceDocumentPathRules.TryCanonicalizeNativeScanPath(path, out var canonical) &&
+        !Path.GetFileName(canonical).StartsWith(".env.", StringComparison.OrdinalIgnoreCase) &&
+        !canonical.Split('/').Any(ExcludedDirectories.Contains) && !ExcludedFiles.Contains(Path.GetFileName(canonical)) &&
+        (AllowedExtensions.Contains(Path.GetExtension(path)) || formats == SourceFormats.MarkdownAndText &&
+            string.Equals(Path.GetExtension(path), ".txt", StringComparison.OrdinalIgnoreCase));
+
     private bool SupportsExtension(string extension) => AllowedExtensions.Contains(extension) ||
-        _formatSupport == SourceDocumentFormatSupport.MarkdownAndPlainText &&
+        _formatSupport == SourceFormats.MarkdownAndText &&
         string.Equals(extension, ".txt", StringComparison.OrdinalIgnoreCase);
 
     private async Task<(string Content, long Bytes)> ReadBounded(string path, long perFileLimit, long totalRemaining, CancellationToken cancellationToken)

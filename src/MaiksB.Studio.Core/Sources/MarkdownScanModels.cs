@@ -35,10 +35,31 @@ public sealed record MarkdownDocumentListResult(ScanStatus Status,
 /// <param name="ErrorCode">Optional safe error category; it must not contain document content or private paths.</param>
 /// <param name="SourcePath">The selected local root, used to bind a complete result to its grant.</param>
 public sealed record MarkdownScanResult(ScanStatus Status, IReadOnlyList<MarkdownDocument> Documents,
-    string? ErrorCode = null, string? SourcePath = null);
+    string? ErrorCode = null, string? SourcePath = null)
+{
+    /// <summary>Authority captured before scanning, required at index publication.</summary>
+    public SourceGrant? Grant { get; init; }
+    /// <summary>Workspace that authorized this scan.</summary>
+    public string? WorkspaceId { get; init; }
+}
+
+/// <summary>Closed format selection for a single source.</summary>
+public enum SourceFormats
+{
+    /// <summary>Default for legacy sources.</summary>
+    Markdown,
+    /// <summary>Markdown plus literal UTF-8 text.</summary>
+    MarkdownAndText
+}
 
 /// <summary>An explicitly authorized source root in one workspace.</summary>
-public sealed record SourceGrant(string SourceId, string Root, bool IsEnabled);
+public sealed record SourceGrant(string SourceId, string Root, bool IsEnabled,
+    SourceFormats Formats = SourceFormats.Markdown, long Generation = 0)
+{
+    /// <summary>Compares the authority version in addition to the caller's identity and path checks.</summary>
+    public bool SameVersion(SourceGrant other) => Generation >= 0 && Generation == other.Generation &&
+        Enum.IsDefined(Formats) && Formats == other.Formats;
+}
 
 /// <summary>Limits for a single explicit source-folder scan.</summary>
 /// <param name="MaxDepth">Maximum directory traversal depth.</param>

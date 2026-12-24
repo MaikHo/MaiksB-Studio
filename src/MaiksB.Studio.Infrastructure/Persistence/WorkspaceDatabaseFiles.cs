@@ -12,7 +12,7 @@ namespace MaiksB.Studio.Persistence;
 internal sealed class WorkspaceDatabaseFiles
 {
     internal enum DatabaseKind { Workspace, Index }
-    private const int SchemaVersion = 8;
+    private const int SchemaVersion = 9;
     private const int PreviousSchemaVersion = 7;
     private const int PreviousRevisionSchemaVersion = 6;
     private const int PreviousSchemaWithoutNotesVersion = 4;
@@ -63,8 +63,8 @@ internal sealed class WorkspaceDatabaseFiles
         var indexPath = Path.Combine(directory, "index.sqlite");
         if (File.Exists(workspacePath)) ValidateDatabase(workspacePath, workspaceId, DatabaseKind.Workspace);
         if (File.Exists(indexPath)) ValidateDatabase(indexPath, workspaceId, DatabaseKind.Index);
-        Initialize(workspacePath, workspaceId, DatabaseKind.Workspace);
-        Initialize(indexPath, workspaceId, DatabaseKind.Index);
+        Initialize(workspacePath, workspaceId, DatabaseKind.Workspace, cancellationToken);
+        Initialize(indexPath, workspaceId, DatabaseKind.Index, cancellationToken);
         return new WorkspaceDatabaseFiles(workspacePath, indexPath, managedRoot, workspaceId);
     }
 
@@ -254,18 +254,18 @@ internal sealed class WorkspaceDatabaseFiles
     }
 
     private void ValidateSnapshot(string path)
-        => ValidateWorkspaceSnapshotReadOnly(path, _workspaceId);
+        => ValidateWorkspaceSnapshotReadOnly(path, _workspaceId, allowPreviousVersion: false);
 
-    /// <summary>Read-only validation of one current workspace-role snapshot bound to its stored identity.</summary>
+    /// <summary>Read-only validation of one supported workspace-role snapshot bound to its stored identity.</summary>
     /// <remarks>This internal verifier supports the snapshot publication check and isolated persistence tests;
     /// it does not open a workspace, create an index, or activate a resource owner.</remarks>
-    internal static void ValidateWorkspaceSnapshotReadOnly(string path, WorkspaceId workspaceId)
+    internal static void ValidateWorkspaceSnapshotReadOnly(string path, WorkspaceId workspaceId, bool allowPreviousVersion = true)
     {
         if (!File.Exists(path) || new FileInfo(path).Length == 0)
             throw new WorkspaceDatabaseException("Die Snapshot-Datei ist leer oder fehlt.");
         using var connection = Open(path, SqliteOpenMode.ReadOnly);
         var version = ReadSchemaVersion(connection);
-        if (version != SchemaVersion) throw UnsupportedSchema(version);
+        if (version != SchemaVersion && !(allowPreviousVersion && version == 8)) throw UnsupportedSchema(version);
         ValidateCurrentSchema(connection, workspaceId, DatabaseKind.Workspace);
     }
 
@@ -347,7 +347,7 @@ internal sealed class WorkspaceDatabaseFiles
             using var transaction = connection.BeginTransaction(deferred: true);
             if (version == LegacySchemaVersion)
                 ValidateLegacySchema(connection, transaction, id, kind);
-            else if (version == SchemaVersion)
+            else if (version is 8 or SchemaVersion)
                 ValidateCurrentSchema(connection, transaction, id, kind);
             else if (version == PreviousSchemaVersion)
                 ValidateVersionSevenSchema(connection, transaction, id, kind);
@@ -375,12 +375,12 @@ internal sealed class WorkspaceDatabaseFiles
         }
     }
 
-    private static void Initialize(string path, WorkspaceId id, DatabaseKind kind)
+    private static void Initialize(string path, WorkspaceId id, DatabaseKind kind, CancellationToken token)
     {
         try
         {
             using var connection = Open(path, SqliteOpenMode.ReadWriteCreate);
-            Initialize(connection, id, kind);
+            Initialize(connection, id, kind, token);
         }
         catch (WorkspaceDatabaseException)
         {
@@ -395,7 +395,7 @@ internal sealed class WorkspaceDatabaseFiles
     /// <summary>Initializes or upgrades one already-open, role-bound SQLite file in one transaction.</summary>
     /// <remarks>The production path opens this connection through the fixed per-role path; this overload
     /// keeps the exact transaction body testable on one concrete SQLite handle.</remarks>
-    internal static void Initialize(SqliteConnection connection, WorkspaceId id, DatabaseKind kind)
+    internal static void Initialize(SqliteConnection connection, WorkspaceId id, DatabaseKind kind, CancellationToken token = default)
     {
         try
         {
@@ -417,7 +417,6 @@ internal sealed class WorkspaceDatabaseFiles
                 Execute(connection, transaction,
                     "INSERT INTO workspace_identity(id, kind) VALUES($id, $kind);",
                     ("$id", id.Value), ("$kind", KindName(kind)));
-                Execute(connection, transaction, $"PRAGMA user_version = {SchemaVersion};");
             }
             else if (version == LegacySchemaVersion)
             {
@@ -430,9 +429,8 @@ internal sealed class WorkspaceDatabaseFiles
                 Execute(connection, transaction, kind == DatabaseKind.Workspace
                     ? "CREATE TABLE source_grants (source_id TEXT PRIMARY KEY NOT NULL, root TEXT NOT NULL, enabled INTEGER NOT NULL CHECK(enabled IN (0,1))); CREATE TABLE bookmarks (workspace_id TEXT NOT NULL, source_id TEXT NOT NULL, relative_path TEXT NOT NULL, revision TEXT NOT NULL, PRIMARY KEY(workspace_id,source_id,relative_path));" + NotesTableDdl + LearningPathsTableDdl
                     : "CREATE VIRTUAL TABLE search_fts USING fts5(source_id UNINDEXED, relative_path UNINDEXED, revision UNINDEXED, content, tokenize='unicode61');");
-                Execute(connection, transaction, $"PRAGMA user_version = {SchemaVersion};");
             }
-            else if (version == SchemaVersion)
+            else if (version is 8 or SchemaVersion)
             {
                 ValidateCurrentSchema(connection, transaction, id, kind);
             }
@@ -440,14 +438,12 @@ internal sealed class WorkspaceDatabaseFiles
             {
                 ValidateVersionSevenSchema(connection, transaction, id, kind);
                 if (kind == DatabaseKind.Workspace) Execute(connection, transaction, LearningPathsTableDdl);
-                Execute(connection, transaction, $"PRAGMA user_version = {SchemaVersion};");
             }
             else if (version == PreviousRevisionSchemaVersion)
             {
                 ValidateVersionSixSchema(connection, transaction, id, kind);
                 if (kind == DatabaseKind.Workspace) MigrateNotesToSeven(connection, transaction);
                 if (kind == DatabaseKind.Workspace) Execute(connection, transaction, LearningPathsTableDdl);
-                Execute(connection, transaction, $"PRAGMA user_version = {SchemaVersion};");
             }
             else if (version == 5)
             {
@@ -459,7 +455,6 @@ internal sealed class WorkspaceDatabaseFiles
                     MigrateNotesToSeven(connection, transaction);
                     Execute(connection, transaction, LearningPathsTableDdl);
                 }
-                Execute(connection, transaction, $"PRAGMA user_version = {SchemaVersion};");
             }
             else if (version == 2)
             {
@@ -467,14 +462,12 @@ internal sealed class WorkspaceDatabaseFiles
                 Execute(connection, transaction, kind == DatabaseKind.Workspace
                     ? "CREATE TABLE source_grants (source_id TEXT PRIMARY KEY NOT NULL, root TEXT NOT NULL, enabled INTEGER NOT NULL CHECK(enabled IN (0,1))); CREATE TABLE bookmarks (workspace_id TEXT NOT NULL, source_id TEXT NOT NULL, relative_path TEXT NOT NULL, revision TEXT NOT NULL, PRIMARY KEY(workspace_id,source_id,relative_path));" + NotesTableDdl + LearningPathsTableDdl
                     : "CREATE VIRTUAL TABLE search_fts USING fts5(source_id UNINDEXED, relative_path UNINDEXED, revision UNINDEXED, content, tokenize='unicode61');");
-                Execute(connection, transaction, $"PRAGMA user_version = {SchemaVersion};");
             }
             else if (version == PreviousSchemaWithoutNotesVersion)
             {
                 ValidateVersionFourSchema(connection, transaction, id, kind);
                 if (kind == DatabaseKind.Workspace)
                     Execute(connection, transaction, NotesTableDdl + LearningPathsTableDdl);
-                Execute(connection, transaction, $"PRAGMA user_version = {SchemaVersion};");
             }
             else if (version == PreviousBookmarkSchemaVersion)
             {
@@ -482,13 +475,24 @@ internal sealed class WorkspaceDatabaseFiles
                 if (kind == DatabaseKind.Workspace)
                     Execute(connection, transaction,
                         "CREATE TABLE bookmarks (workspace_id TEXT NOT NULL, source_id TEXT NOT NULL, relative_path TEXT NOT NULL, revision TEXT NOT NULL, PRIMARY KEY(workspace_id,source_id,relative_path));" + NotesTableDdl + LearningPathsTableDdl);
-                Execute(connection, transaction, $"PRAGMA user_version = {SchemaVersion};");
             }
             else
             {
                 throw UnsupportedSchema(version);
             }
 
+            if (version < SchemaVersion)
+            {
+                if (kind == DatabaseKind.Workspace)
+                    Execute(connection, transaction, """
+                        ALTER TABLE source_grants ADD COLUMN formats INTEGER NOT NULL DEFAULT 0 CHECK(formats IN (0,1));
+                        ALTER TABLE source_grants ADD COLUMN generation INTEGER NOT NULL DEFAULT 0
+                            CHECK(typeof(generation)='integer' AND generation>=0);
+                        """);
+                Execute(connection, transaction, $"PRAGMA user_version = {SchemaVersion};");
+                ValidateCurrentSchema(connection, transaction, id, kind);
+            }
+            token.ThrowIfCancellationRequested();
             transaction.Commit();
         }
         catch (WorkspaceDatabaseException)
@@ -560,7 +564,20 @@ internal sealed class WorkspaceDatabaseFiles
             throw new WorkspaceDatabaseException("Die SQLite-Datei enthält kein vollständiges, unterstütztes Studio-Schema. Sie wurde nicht geändert.");
         if (kind == DatabaseKind.Workspace)
         {
-            EnsureColumns(connection, transaction, "source_grants", "source_id", "root", "enabled");
+            if (ReadSchemaVersion(connection, transaction) == 8)
+                EnsureColumns(connection, transaction, "source_grants", "source_id", "root", "enabled");
+            else
+            {
+                EnsureColumns(connection, transaction, "source_grants", "source_id", "root", "enabled", "formats", "generation");
+                using var check = connection.CreateCommand();
+                check.Transaction = transaction;
+                check.CommandText = """
+                    SELECT 1 FROM source_grants WHERE typeof(formats)<>'integer' OR formats NOT IN (0,1)
+                        OR typeof(generation)<>'integer' OR generation<0 LIMIT 1;
+                    """;
+                if (check.ExecuteScalar() is not null)
+                    throw new WorkspaceDatabaseException("Ungültige Quellenfreigabe.");
+            }
             EnsureColumns(connection, transaction, "bookmarks", "workspace_id", "source_id", "relative_path", "revision");
             EnsureColumns(connection, transaction, "notes", "note_id", "content", "created_utc_ticks", "updated_utc_ticks", "revision", "source_workspace_id", "source_id", "source_relative_path", "source_revision");
             EnsureColumns(connection, transaction, "learning_paths", "path_id", "name", "created_utc_ticks");
