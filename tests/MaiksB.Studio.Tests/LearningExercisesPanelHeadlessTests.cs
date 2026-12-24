@@ -14,12 +14,29 @@ using MaiksB.Studio.Persistence;
 using MaiksB.Studio.ViewModels;
 using MaiksB.Studio.Views;
 using ReactiveUI;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using Xunit.Abstractions;
 
 namespace MaiksB.Studio.Tests;
 
 [Collection("Avalonia headless")]
 public sealed class LearningExercisesPanelHeadlessTests
 {
+    private readonly ITestOutputHelper _output;
+
+    public LearningExercisesPanelHeadlessTests(ITestOutputHelper output) => _output = output;
+
+    private void TraceDispatcher(string stage)
+    {
+        var dispatcher = Dispatcher.UIThread;
+        var controlled = dispatcher.GetType().GetField("_controlledImpl", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(dispatcher) is not null;
+        _output.WriteLine("[HEADLESS-DIAG] {0}; runtime={1}; dispatcher={2}; controlled={3}; syncContext={4}; application={5}",
+            stage, RuntimeInformation.FrameworkDescription, dispatcher.GetType().FullName, controlled,
+            SynchronizationContext.Current?.GetType().FullName ?? "<null>",
+            Application.Current?.GetType().FullName ?? "<null>");
+    }
+
     [AvaloniaFact]
     [Trait("Suite", "Headless")]
     public async Task ButtonCreatesAndReopensLiteralExerciseAndLimitKeepsDraft()
@@ -400,32 +417,47 @@ public sealed class LearningExercisesPanelHeadlessTests
     [Trait("Suite", "Headless")]
     public async Task MissingExerciseCapabilityDisablesOnlyExerciseActions()
     {
+        TraceDispatcher("test entry");
         WorkspaceWindowSmokeTests.SetupHeadless();
+        TraceDispatcher("after SetupHeadless");
         var root = Path.Combine(Path.GetTempPath(), "maiksb-learning-exercises-unavailable-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         Window? window = null;
         try
         {
             var workspace = WorkspaceId.Create();
+            _output.WriteLine("[HEADLESS-DIAG] before open synthetic workspace");
             var session = await WorkspaceStore.OpenAsync(root, workspace);
+            _output.WriteLine("[HEADLESS-DIAG] after open synthetic workspace");
             var paths = (IWorkspaceLearningPathStore)session;
             var lessons = (IWorkspaceLearningLessonStore)session;
             var path = WorkspaceLearningPath.Create("Path");
+            _output.WriteLine("[HEADLESS-DIAG] before create synthetic path");
             await paths.CreateLearningPathAsync(path);
+            _output.WriteLine("[HEADLESS-DIAG] after create synthetic path");
+            _output.WriteLine("[HEADLESS-DIAG] before create synthetic lesson");
             await lessons.CreateLessonAsync(WorkspaceLearningLesson.Create(path.Id, "Lesson", "Saved text"));
+            _output.WriteLine("[HEADLESS-DIAG] after create synthetic lesson");
             var vm = new LearningPathsViewModel(workspace, paths, UiLanguage.English, lessonStore: lessons);
             var view = new LearningPathsView { DataContext = vm };
             window = new Window { Content = view, Width = 900, Height = 1500 };
             window.Show();
             Dispatcher.UIThread.RunJobs();
+            TraceDispatcher("window shown and jobs drained");
+            _output.WriteLine("[HEADLESS-DIAG] before wait for paths ready");
             await WaitForStatusAsync(vm, vm.Copy.Ready);
+            _output.WriteLine("[HEADLESS-DIAG] after wait for paths ready");
             view.FindControl<ListBox>("LearningPathsList")!.SelectedItem = vm.Paths.Single();
             Dispatcher.UIThread.RunJobs();
+            _output.WriteLine("[HEADLESS-DIAG] before wait for lesson list");
             await WaitForAsync(vm.WhenAnyValue(owner => owner.Lessons.Count).FirstAsync(count => count == 1).ToTask());
+            _output.WriteLine("[HEADLESS-DIAG] after wait for lesson list");
             view.FindControl<ListBox>("LearningLessonsList")!.SelectedItem = vm.Lessons.Single();
             Dispatcher.UIThread.RunJobs();
+            _output.WriteLine("[HEADLESS-DIAG] before wait for idle");
             await vm.WhenAnyValue(owner => owner.IsBusy).FirstAsync(isBusy => !isBusy).ToTask()
                 .WaitAsync(TimeSpan.FromSeconds(5));
+            _output.WriteLine("[HEADLESS-DIAG] after wait for idle");
 
             Assert.True(vm.CanUseLessons);
             Assert.False(vm.CanUseExercises);
@@ -436,6 +468,7 @@ public sealed class LearningExercisesPanelHeadlessTests
             Assert.True(view.FindControl<TextBox>("LearningSelectedLessonTextInput")!.IsEnabled);
             Assert.True(view.FindControl<Button>("LearningLessonCompletionButton")!.IsEnabled);
             Assert.Equal(vm.Copy.ExercisesUnavailable, vm.ExerciseStatus);
+            _output.WriteLine("[HEADLESS-DIAG] assertions completed");
         }
         finally
         {

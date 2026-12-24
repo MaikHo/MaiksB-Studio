@@ -6,13 +6,13 @@ using MaiksB.Studio.Infrastructure.Models;
 
 namespace MaiksB.Studio.Tests;
 
+[Trait("Suite", "Integration")]
 public sealed class LocalEmbeddingProbeTests
 {
     private static readonly LocalModelProviderProfile Profile =
         new(new Uri("http://127.0.0.1:11434/"), TimeSpan.FromSeconds(2));
 
     [Fact]
-    [Trait("Suite", "Integration")]
     public async Task CasebookProbeUsesOllamaEmbedProtocolAndValidatesItsVectors()
     {
         var requests = new List<(string Method, string Path, string Body)>();
@@ -48,6 +48,159 @@ public sealed class LocalEmbeddingProbeTests
         Assert.Equal(3, embedBody.RootElement.GetProperty("dimensions").GetInt32());
         Assert.Equal(new[] { "synthetic alpha", "synthetic beta" },
             embedBody.RootElement.GetProperty("input").EnumerateArray().Select(input => input.GetString()));
+    }
+
+    [Fact]
+    public async Task AdapterAllowsUnknownDuplicateProperties()
+    {
+        using var adapter = new OllamaEmbeddingAdapter(Profile, new DelegateHandler((request, _) =>
+        {
+            var body = request.RequestUri!.AbsolutePath switch
+            {
+                "/api/tags" => """{"models":[{"model":"embeddinggemma:latest","name":"embeddinggemma:latest","extension":1,"extension":2}],"extension":true,"extension":false}""",
+                "/api/show" => """{"capabilities":["embedding"],"extension":1,"extension":2}""",
+                "/api/embed" => """{"model":"embeddinggemma:latest","embeddings":[[1,2,3]],"extension":1,"extension":2}""",
+                _ => throw new InvalidOperationException("Unexpected in-process request.")
+            };
+            return Task.FromResult(Json(body));
+        }));
+
+        var result = await new LocalEmbeddingProbe(adapter).ExecuteAsync("embeddinggemma:latest", ["synthetic"], dimensions: 3);
+
+        Assert.Single(result.Vectors);
+        Assert.Equal(new[] { 1f, 2f, 3f }, result.Vectors[0]);
+    }
+
+    [Theory]
+    [InlineData("tags-models", 0)]
+    [InlineData("tags-model", 0)]
+    [InlineData("tags-escaped-model", 0)]
+    [InlineData("tags-name", 0)]
+    [InlineData("tags-remote", 0)]
+    [InlineData("show-capabilities", 0)]
+    [InlineData("show-remote", 0)]
+    [InlineData("embed-model", 1)]
+    [InlineData("embed-embeddings", 1)]
+    public async Task AdapterRejectsDuplicateKnownResponseProperties(string scenario, int expectedEmbedCalls)
+    {
+        var embedCalls = 0;
+        using var adapter = new OllamaEmbeddingAdapter(Profile, new DelegateHandler((request, _) =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (path == "/api/tags")
+            {
+                var body = scenario switch
+                {
+                    "tags-models" => """{"models":[],"models":[{"model":"embeddinggemma:latest","name":"embeddinggemma:latest"}]}""",
+                    "tags-model" => """{"models":[{"model":"other","model":"embeddinggemma:latest","name":"embeddinggemma:latest"}]}""",
+                    "tags-escaped-model" => """{"models":[{"m\u006fdel":"other","model":"embeddinggemma:latest","name":"embeddinggemma:latest"}]}""",
+                    "tags-name" => """{"models":[{"model":"embeddinggemma:latest","name":"other","name":"embeddinggemma:latest"}]}""",
+                    "tags-remote" => """{"models":[{"model":"embeddinggemma:latest","name":"embeddinggemma:latest","remote_model":null,"remote_model":null}]}""",
+                    _ => """{"models":[{"model":"embeddinggemma:latest","name":"embeddinggemma:latest"}]}"""
+                };
+                return Task.FromResult(Json(body));
+            }
+            if (path == "/api/show")
+            {
+                var body = scenario switch
+                {
+                    "show-capabilities" => """{"capabilities":["completion"],"capabilities":["embedding"]}""",
+                    "show-remote" => """{"capabilities":["embedding"],"remote_host":"first","remote_host":"second"}""",
+                    _ => """{"capabilities":["embedding"]}"""
+                };
+                return Task.FromResult(Json(body));
+            }
+
+            embedCalls++;
+            var embedBody = scenario switch
+            {
+                "embed-model" => """{"model":"other","model":"embeddinggemma:latest","embeddings":[[1,2,3]]}""",
+                "embed-embeddings" => """{"model":"embeddinggemma:latest","embeddings":[],"embeddings":[[1,2,3]]}""",
+                _ => """{"model":"embeddinggemma:latest","embeddings":[[1,2,3]]}"""
+            };
+            return Task.FromResult(Json(embedBody));
+        }));
+
+        var error = await Assert.ThrowsAsync<EmbeddingProviderException>(() =>
+            new LocalEmbeddingProbe(adapter).ExecuteAsync("embeddinggemma:latest", ["synthetic"], dimensions: 3));
+
+        Assert.Equal(EmbeddingProviderErrorKind.InvalidResponse, error.Kind);
+        Assert.Equal(expectedEmbedCalls, embedCalls);
+    }
+
+    [Theory]
+    [InlineData("tags-root", @"\ud800", 0)]
+    [InlineData("tags-root", @"\udfff", 0)]
+    [InlineData("tags-model", @"\ud800", 0)]
+    [InlineData("tags-model", @"\udfff", 0)]
+    [InlineData("show", @"\ud800", 0)]
+    [InlineData("show", @"\udfff", 0)]
+    [InlineData("embed", @"\ud800", 1)]
+    [InlineData("embed", @"\udfff", 1)]
+    public async Task AdapterMapsIsolatedSurrogatePropertyNamesToInvalidResponse(
+        string phase,
+        string escapedName,
+        int expectedEmbedCalls)
+    {
+        var embedCalls = 0;
+        using var adapter = new OllamaEmbeddingAdapter(Profile, new DelegateHandler((request, _) =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            var malformedProperty = "\"" + escapedName + "\":true";
+            if (path == "/api/tags")
+            {
+                var tags = phase switch
+                {
+                    "tags-root" => "{" + malformedProperty +
+                        ",\"models\":[{\"model\":\"embeddinggemma:latest\",\"name\":\"embeddinggemma:latest\"}]}",
+                    "tags-model" => "{\"models\":[{" + malformedProperty +
+                        ",\"model\":\"embeddinggemma:latest\",\"name\":\"embeddinggemma:latest\"}]}",
+                    _ => """{"models":[{"model":"embeddinggemma:latest","name":"embeddinggemma:latest"}]}"""
+                };
+                return Task.FromResult(Json(tags));
+            }
+            if (path == "/api/show")
+            {
+                var show = phase == "show"
+                    ? "{" + malformedProperty + ",\"capabilities\":[\"embedding\"]}"
+                    : """{"capabilities":["embedding"]}""";
+                return Task.FromResult(Json(show));
+            }
+
+            embedCalls++;
+            var embed = phase == "embed"
+                ? "{\"model\":\"embeddinggemma:latest\",\"embeddings\":[[1,2,3]]," + malformedProperty + "}"
+                : """{"model":"embeddinggemma:latest","embeddings":[[1,2,3]]}""";
+            return Task.FromResult(Json(embed));
+        }));
+
+        var error = await Assert.ThrowsAsync<EmbeddingProviderException>(() =>
+            new LocalEmbeddingProbe(adapter).ExecuteAsync("embeddinggemma:latest", ["synthetic"], dimensions: 3));
+
+        Assert.Equal(EmbeddingProviderErrorKind.InvalidResponse, error.Kind);
+        Assert.Equal("The local embedding provider returned an invalid response.", error.Message);
+        Assert.Equal(expectedEmbedCalls, embedCalls);
+    }
+
+    [Fact]
+    public async Task AdapterAllowsWellFormedSupplementaryAndLiteralReplacementExtensionNames()
+    {
+        using var adapter = new OllamaEmbeddingAdapter(Profile, new DelegateHandler((request, _) =>
+        {
+            var body = request.RequestUri!.AbsolutePath switch
+            {
+                "/api/tags" => """{"models":[{"model":"embeddinggemma:latest","name":"embeddinggemma:latest","ext-\ud83d\ude00":1,"ext-�":2}],"ext-\ud83d\ude00":true,"ext-�":false}""",
+                "/api/show" => """{"capabilities":["embedding"],"ext-\ud83d\ude00":1,"ext-�":2}""",
+                "/api/embed" => """{"model":"embeddinggemma:latest","embeddings":[[1,2,3]],"ext-\ud83d\ude00":1,"ext-�":2}""",
+                _ => throw new InvalidOperationException("Unexpected in-process request.")
+            };
+            return Task.FromResult(Json(body));
+        }));
+
+        var result = await new LocalEmbeddingProbe(adapter).ExecuteAsync("embeddinggemma:latest", ["synthetic"], dimensions: 3);
+
+        Assert.Single(result.Vectors);
+        Assert.Equal(new[] { 1f, 2f, 3f }, result.Vectors[0]);
     }
 
     [Theory]
