@@ -34,6 +34,8 @@ public static class DesktopServices
         services.AddSingleton<IMarkdownSourceBrowser>(provider => provider.GetRequiredService<MarkdownSourceScanner>());
         services.AddSingleton<ImportMarkdownSource>();
         services.AddSingleton<BrowseSourceDocuments>();
+        services.AddSingleton<IMarkdownEditSnapshotReader, MarkdownSourceScanner>();
+        services.AddSingleton<OpenMarkdownEditSnapshot>();
         services.AddSingleton<BookmarkOperations>();
         services.AddSingleton<OpenBookmark>(provider => new OpenBookmark(provider.GetRequiredService<BrowseSourceDocuments>()));
         services.AddSingleton<ReconcileSource>();
@@ -81,7 +83,7 @@ public static class DesktopServices
             document = new DocumentViewModel(search.WhenAnyValue(owner => owner.SelectedHit), search.IsSelected, search.CaptureOpenScope,
                 sourceManager.WhenAnyValue(owner => owner.SelectedSource), presentation, operations,
                 provider.GetRequiredService<OpenSearchHit>(), dispatcher,
-                indexed => sourceManager?.ConfirmIndexed(indexed));
+                indexed => sourceManager?.ConfirmIndexed(indexed), provider.GetRequiredService<OpenMarkdownEditSnapshot>());
             search.BindHybridOpen((hit, token, current) => document.OpenReferencedSearchHitAsync(hit, token, current));
             var bookmarks = new BookmarkViewModel(provider.GetRequiredService<BookmarkOperations>(),
                 provider.GetRequiredService<OpenBookmark>(), presentation, operations, dispatcher,

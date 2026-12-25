@@ -58,6 +58,7 @@ public sealed partial class App : Application
     private void BeginControlledShutdown()
     {
         if (Volatile.Read(ref _shutdownApproved) != 0 || _shutdown is null ||
+            _mainWindow?.TryAdmitEditorShutdown() == false ||
             Interlocked.CompareExchange(ref _shutdownInProgress, 1, 0) != 0) return;
         try { QueueFinalShutdown(() => _mainWindow?.SetShutdownStatus(null)); }
         catch (Exception error)

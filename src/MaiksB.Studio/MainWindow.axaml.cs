@@ -248,6 +248,7 @@ public sealed partial class MainWindow : ReactiveWindow<DesktopShellViewModel>
 
     private void OnClosing(object? sender, WindowClosingEventArgs args)
     {
+        if (!TryAdmitEditorShutdown()) { args.Cancel = true; return; }
         if (ViewModel?.CanLeavePanels == false) { args.Cancel = true; return; }
         if (ViewModel is not null) ViewModel.IsLocalProviderPanelOpen = false;
         if (ViewModel is not null) ViewModel.IsNotesPanelOpen = false;
@@ -270,6 +271,22 @@ public sealed partial class MainWindow : ReactiveWindow<DesktopShellViewModel>
             Trace.TraceError("A window-close observer failed; the close remains cancelled ({0}).", error.GetType().Name);
         }
         finally { args.Cancel = true; }
+    }
+
+    // Before any panel teardown, owner retirement or final App shutdown, an existing draft must be consciously closed.
+    // The modal dialog alone does not guard application-wide shutdown (e.g. macOS Cmd+Q).
+    internal bool TryAdmitEditorShutdown()
+    {
+        if (ViewModel?.Document.HasEditorDraft != true) return true;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (ViewModel?.Document.HasEditorDraft != true) return;
+            if (OwnedWindows.OfType<MarkdownDraftDialog>().FirstOrDefault(w => w.IsVisible) is { } dialog)
+                dialog.RequestCloseDecision();
+            else if (this.FindControl<DocumentView>("DocumentView") is { } view)
+                _ = view.OpenMarkdownDraftAsync();
+        }, DispatcherPriority.Background);
+        return false;
     }
 
     internal void ApproveClose() => _closeApproved = true;

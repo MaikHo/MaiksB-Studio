@@ -37,7 +37,7 @@ internal static class WorkspaceViewModelFixture
         explorer = new DocumentViewModel(search.WhenAnyValue(owner => owner.SelectedHit), search.IsSelected, search.CaptureOpenScope,
             sourceManager.WhenAnyValue(owner => owner.SelectedSource), presentation, operations,
             new OpenSearchHit(openHitScanner ?? actualScanner), dispatcher,
-            indexed => sourceManager.ConfirmIndexed(indexed));
+            indexed => sourceManager.ConfirmIndexed(indexed), new OpenMarkdownEditSnapshot(new MarkdownSourceScanner(), new MarkdownSourceScanner()));
         var browseDocuments = new BrowseSourceDocuments(sourceBrowser ?? actualScanner as IMarkdownSourceBrowser ?? new MarkdownSourceScanner());
         var bookmarks = new BookmarkViewModel(new BookmarkOperations(), new OpenBookmark(browseDocuments), presentation,
             operations, dispatcher, (reference, openedDocument) =>
