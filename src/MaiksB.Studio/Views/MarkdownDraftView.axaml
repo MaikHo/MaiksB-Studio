@@ -1,0 +1,28 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ae="using:AvaloniaEdit"
+             xmlns:views="using:MaiksB.Studio.Views"
+             x:Class="MaiksB.Studio.Views.MarkdownDraftView">
+  <Grid RowDefinitions="Auto,Auto,*" RowSpacing="6">
+    <WrapPanel Orientation="Horizontal" ItemSpacing="6">
+      <Button x:Name="SourceMode" />
+      <Button x:Name="PreviewMode" />
+      <Button x:Name="SplitMode" />
+      <TextBlock x:Name="DraftStatus" VerticalAlignment="Center" />
+    </WrapPanel>
+    <WrapPanel Grid.Row="1" x:Name="EditingTools" Orientation="Horizontal" ItemSpacing="6">
+      <Button x:Name="UndoEdit" />
+      <Button x:Name="RedoEdit" />
+      <TextBox x:Name="FindText" Width="160" />
+      <Button x:Name="FindNext" />
+      <TextBox x:Name="ReplaceText" Width="160" />
+      <Button x:Name="ReplaceSelection" />
+    </WrapPanel>
+    <Grid Grid.Row="2" x:Name="EditorLayout" ColumnDefinitions="*,*" ColumnSpacing="8">
+      <ae:TextEditor x:Name="RawEditor" ShowLineNumbers="True" WordWrap="False" />
+      <ScrollViewer Grid.Column="1" x:Name="DraftPreviewScroll" VerticalScrollBarVisibility="Auto">
+        <views:MarkdownDocumentPresenter x:Name="DraftPreview" />
+      </ScrollViewer>
+    </Grid>
+  </Grid>
+</UserControl>

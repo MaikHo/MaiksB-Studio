@@ -116,6 +116,10 @@
             </ItemsControl.ItemTemplate>
           </ItemsControl>
         </StackPanel>
+        <StackPanel Spacing="4">
+          <Button x:Name="OpenMarkdownDraftButton" Content="{Binding OpenEditorLabel}" IsEnabled="{Binding CanOpenEditorDraft}" />
+          <TextBlock x:Name="MarkdownDraftOpenStatus" TextWrapping="Wrap" />
+        </StackPanel>
         <views:MarkdownDocumentPresenter x:Name="MarkdownPreview" Document="{Binding SelectedDocument}"
                                          UnsupportedContent="{Binding Copy.MarkdownUnsupported}"
                                          RenderLimitReached="{Binding Copy.MarkdownLimitReached}"

@@ -7,7 +7,7 @@
     ]
   },
   "dataLicense": "CC0-1.0",
-  "documentNamespace": "https://spdx.org/spdxdocs/maiksb-studio-98f1b78fba6bda184335e84926a11572b2d15e1d31dc8585c752ee9fad6960f6",
+  "documentNamespace": "https://spdx.org/spdxdocs/maiksb-studio-c1020a045564f6704e40004797608158f2e9d2ead03c93eec2a34daad5517d51",
   "name": "MaiksB-Studio-NuGet-SBOM",
   "packages": [
     {
@@ -59,6 +59,31 @@
       "name": "Avalonia.Angle.Windows.Natives",
       "primaryPackagePurpose": "LIBRARY",
       "versionInfo": "2.1.25547.20250602"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-Avalonia.AvaloniaEdit-11.3.0",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "f4cfe325be033ea4262ad34c667ebebe9aa57fe64632d2bcbc40693d53f70ded71442bb586fe1902da00f2163a6d88f6860bff96e7ad7b78b1a0eb0443ef9825"
+        }
+      ],
+      "comment": "Resolved target frameworks: net10.0, net10.0/linux-x64, net10.0/osx-arm64, net10.0/osx-x64, net10.0/win-x64",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/avalonia.avaloniaedit/11.3.0/avalonia.avaloniaedit.11.3.0.nupkg",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:nuget/Avalonia.AvaloniaEdit@11.3.0",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "name": "Avalonia.AvaloniaEdit",
+      "primaryPackagePurpose": "LIBRARY",
+      "versionInfo": "11.3.0"
     },
     {
       "SPDXID": "SPDXRef-Package-Avalonia.BuildServices-11.3.2",
@@ -1833,6 +1858,36 @@
       "comment": "Resolved for net10.0",
       "relatedSpdxElement": "SPDXRef-Package-Avalonia-11.3.9",
       "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Avalonia.AvaloniaEdit-11.3.0"
+    },
+    {
+      "comment": "Resolved for net10.0/linux-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Avalonia-11.3.9",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Avalonia.AvaloniaEdit-11.3.0"
+    },
+    {
+      "comment": "Resolved for net10.0/osx-arm64",
+      "relatedSpdxElement": "SPDXRef-Package-Avalonia-11.3.9",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Avalonia.AvaloniaEdit-11.3.0"
+    },
+    {
+      "comment": "Resolved for net10.0/osx-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Avalonia-11.3.9",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Avalonia.AvaloniaEdit-11.3.0"
+    },
+    {
+      "comment": "Resolved for net10.0/win-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Avalonia-11.3.9",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-Avalonia.AvaloniaEdit-11.3.0"
+    },
+    {
+      "comment": "Resolved for net10.0",
+      "relatedSpdxElement": "SPDXRef-Package-Avalonia-11.3.9",
+      "relationshipType": "DEPENDS_ON",
       "spdxElementId": "SPDXRef-Package-Avalonia.Desktop-11.3.9"
     },
     {
@@ -2756,6 +2811,36 @@
     {
       "comment": "Resolved for net10.0/win-x64",
       "relatedSpdxElement": "SPDXRef-Package-Avalonia-11.3.9",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio-0.1.0"
+    },
+    {
+      "comment": "Resolved for net10.0",
+      "relatedSpdxElement": "SPDXRef-Package-Avalonia.AvaloniaEdit-11.3.0",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio-0.1.0"
+    },
+    {
+      "comment": "Resolved for net10.0/linux-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Avalonia.AvaloniaEdit-11.3.0",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio-0.1.0"
+    },
+    {
+      "comment": "Resolved for net10.0/osx-arm64",
+      "relatedSpdxElement": "SPDXRef-Package-Avalonia.AvaloniaEdit-11.3.0",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio-0.1.0"
+    },
+    {
+      "comment": "Resolved for net10.0/osx-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Avalonia.AvaloniaEdit-11.3.0",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-MaiksB.Studio-0.1.0"
+    },
+    {
+      "comment": "Resolved for net10.0/win-x64",
+      "relatedSpdxElement": "SPDXRef-Package-Avalonia.AvaloniaEdit-11.3.0",
       "relationshipType": "DEPENDS_ON",
       "spdxElementId": "SPDXRef-Package-MaiksB.Studio-0.1.0"
     },

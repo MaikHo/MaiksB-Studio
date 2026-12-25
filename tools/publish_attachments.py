@@ -17,6 +17,8 @@ REQUIRED_ATTACHMENTS = (
     "licenses/ANGLE-License.txt",
     "licenses/Apache-2.0.txt",
     "licenses/AvaloniaUI-Avalonia.Native-11.3.9-LICENSE.txt",
+    "licenses/AvaloniaEdit-11.3.0-LICENSE.txt",
+    "licenses/AvaloniaEdit-11.3.0-THIRD-PARTY-NOTICES.txt",
     "licenses/BSD-2-Clause.txt",
     "licenses/BSD-3-Clause.txt",
     "licenses/MIT.txt",

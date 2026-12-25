@@ -4,7 +4,7 @@ using MaiksB.Studio.Core.Sources;
 namespace MaiksB.Studio.Infrastructure.Sources;
 
 /// <summary>Scans an explicitly selected local directory without following links or modifying files.</summary>
-public sealed partial class MarkdownSourceScanner : IMarkdownSourceScanner, IMarkdownSourceBrowser
+public sealed partial class MarkdownSourceScanner : IMarkdownSourceScanner, IMarkdownSourceBrowser, IMarkdownEditSnapshotReader
 {
     private static readonly HashSet<string> AllowedExtensions = new(StringComparer.OrdinalIgnoreCase) { ".md", ".markdown", ".mdown" };
     private static readonly HashSet<string> ExcludedDirectories = new(StringComparer.OrdinalIgnoreCase)

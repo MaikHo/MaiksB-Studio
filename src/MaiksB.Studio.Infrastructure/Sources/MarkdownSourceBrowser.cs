@@ -77,12 +77,28 @@ public sealed partial class MarkdownSourceScanner
         }
     }
 
+    /// <inheritdoc />
+    public Task<byte[]?> ReadEditBytesAsync(string root, MarkdownDocumentCandidate candidate, CancellationToken cancellationToken) =>
+        Task.Run(() => OpenBytesCore(root, candidate, cancellationToken, markdownOnly: true), CancellationToken.None);
+
     private MarkdownDocument? OpenCore(string root, MarkdownDocumentCandidate candidate, CancellationToken token)
+    {
+        var bytes = OpenBytesCore(root, candidate, token, markdownOnly: false);
+        if (bytes is null) return null;
+        try { return new MarkdownDocument(candidate.RelativePath, new UTF8Encoding(false, true).GetString(bytes)); }
+        catch (DecoderFallbackException) { return null; }
+    }
+
+    private byte[]? OpenBytesCore(string root, MarkdownDocumentCandidate candidate, CancellationToken token, bool markdownOnly)
     {
         ArgumentNullException.ThrowIfNull(candidate);
         token.ThrowIfCancellationRequested();
         var fullRoot = Path.GetFullPath(root);
-        if (!IsSafeCanonicalRelativeCandidate(candidate.RelativePath)) return null;
+        if (!IsSafeCanonicalRelativeCandidate(candidate.RelativePath) || HasExcludedDirectoryComponent(fullRoot)) return null;
+        var segments = candidate.RelativePath.Split('/');
+        if (segments.SkipLast(1).Any(IsExcludedDirectory) || ExcludedFiles.Contains(segments[^1]) ||
+            segments[^1].StartsWith(".env.", StringComparison.OrdinalIgnoreCase)) return null;
+        if (markdownOnly && !MarkdownEditPathPolicy.IsAllowed(candidate.RelativePath)) return null;
         var nativeRelativePath = candidate.RelativePath.Replace('/', Path.DirectorySeparatorChar);
         var path = Path.GetFullPath(Path.Combine(fullRoot, nativeRelativePath));
         if (!IsWithinRoot(fullRoot, path)) return null;
@@ -106,8 +122,12 @@ public sealed partial class MarkdownSourceScanner
             if (output.Length > _limits.MaxFileBytes || output.Length > _limits.MaxTotalBytes) return null;
         }
         if (output.Length != candidate.Length) return null;
-        try { return new MarkdownDocument(candidate.RelativePath, new UTF8Encoding(false, true).GetString(output.ToArray())); }
-        catch (DecoderFallbackException) { return null; }
+        // Repeat observed path checks after reading; this is deliberately not a link-race/handle guarantee.
+        EnsureRegularPath(fullRoot);
+        EnsureRegularPath(path);
+        if (!IsRegularFile(path, File.GetAttributes(path)) || new FileInfo(path).Length != candidate.Length) return null;
+        token.ThrowIfCancellationRequested();
+        return output.ToArray();
     }
 
     private static string ToCanonicalRelativePath(string relative) =>

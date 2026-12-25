@@ -14,7 +14,7 @@ using System.Runtime.ExceptionServices;
 namespace MaiksB.Studio.ViewModels;
 
 /// <summary>Owns document selection, inert preview state, and revision-checked search-hit opening.</summary>
-public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
+public sealed partial class DocumentViewModel : ReactiveObject, IActivatableViewModel
 {
     private enum DocumentStatusKind { Empty, ScanIncomplete, ScanUnreachable, ScanExcluded, ScanFailed, IndexPending, IndexUnexpected, IndexRefreshed }
 
@@ -57,7 +57,7 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
         Func<SourceGrant[]> captureOpenScope,
         IObservable<SourceGrant?> selectedSource, WorkspacePresentationContext presentation,
         WorkspaceOperationLifecycle operations, OpenSearchHit openSearchHit, IUiDispatcher uiDispatcher,
-        Action<SourceIndexedPresentation> sourceIndexed)
+        Action<SourceIndexedPresentation> sourceIndexed, OpenMarkdownEditSnapshot? editOpen = null)
     {
         ArgumentNullException.ThrowIfNull(selectedHit);
         _isSelectedHit = isSelectedHit ?? throw new ArgumentNullException(nameof(isSelectedHit));
@@ -68,6 +68,7 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
         _selectedSource = selectedSource ?? throw new ArgumentNullException(nameof(selectedSource));
         _uiDispatcher = uiDispatcher ?? throw new ArgumentNullException(nameof(uiDispatcher));
         _sourceIndexed = sourceIndexed ?? throw new ArgumentNullException(nameof(sourceIndexed));
+        _editOpen = editOpen;
         OpenResultCommand = ReactiveCommand.CreateFromTask<SearchHit>((hit, token) => _operations.RunAsync(
             (ct, session) => OpenSelectedHitCoreAsync(hit, ct, session), token,
             (error, session, ct) => SetOpenHitError(Classify(error), session, ct), ClearDocumentStatus),
@@ -79,6 +80,11 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
                 .CombineLatest(this.WhenAnyValue(owner => owner.HasBacklinks), (idle, available) => idle && available));
         this.WhenActivated(disposables =>
         {
+            this.WhenAnyValue(owner => owner.SelectedDocument).Subscribe(_ => this.RaisePropertyChanged(nameof(CanOpenEditorDraft))).DisposeWith(disposables);
+            _presentation.WhenAnyValue(owner => owner.Sources).Subscribe(_ => RefreshEditorAuthority()).DisposeWith(disposables);
+            _presentation.WhenAnyValue(owner => owner.Language).Subscribe(language => { if (_editorDraft is { } draft) draft.Language = language; this.RaisePropertyChanged(nameof(OpenEditorLabel)); }).DisposeWith(disposables);
+            _operations.WhenAnyValue(owner => owner.IsBusy).Subscribe(_ => this.RaisePropertyChanged(nameof(CanOpenEditorDraft))).DisposeWith(disposables);
+            Disposable.Create(InvalidateEditorDraft).DisposeWith(disposables);
             _presentation.WhenAnyValue(owner => owner.Language).Subscribe(_ => { this.RaisePropertyChanged(nameof(Copy)); this.RaisePropertyChanged(nameof(BacklinksHeading)); this.RaisePropertyChanged(nameof(BacklinkOpenLabel)); this.RaisePropertyChanged(nameof(GraphCopy)); this.RaisePropertyChanged(nameof(GraphSummary)); this.RaisePropertyChanged(nameof(GapCandidateEvidence)); this.RaisePropertyChanged(nameof(FreshnessEvidence)); this.RaisePropertyChanged(nameof(ScanSummary)); this.RaisePropertyChanged(nameof(OperationErrorMessage)); this.RaisePropertyChanged(nameof(DocumentStatus)); }).DisposeWith(disposables);
             _selectedSource.Subscribe(OnSelectedSourceChanged).DisposeWith(disposables);
         });
@@ -706,6 +712,7 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
 
     private void InvalidateOpenHitProjection()
     {
+        InvalidateEditorDraft();
         Interlocked.Increment(ref _openHitRequestGeneration);
         _openHitRequestSourceId = null;
         _backlinks = Array.Empty<MarkdownBacklink>();
@@ -716,6 +723,7 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
 
     private void SetExplicitlyOpenedDocument(string sourceId, MarkdownDocument document, OpenedSourceDocumentIdentity? identity = null)
     {
+        InvalidateEditorDraft();
         _browser?.InvalidateDocumentNavigation();
         _selectedDocumentSourceId = sourceId;
         _hasExplicitlyOpenedDocument = true;

@@ -1,6 +1,7 @@
 # ADR 0030: Aktive Wissenspflege – Schreibgrenze, Editor und Konflikte
 
-**Status:** vorgeschlagene technische Entscheidung zu [#259](https://github.com/MaikHo/MaiksB-Studio/issues/259) / [#258](https://github.com/MaikHo/MaiksB-Studio/issues/258); Produktanforderung beschlossen, technische Mutationsfreigabe noch nicht belegt.  
+**Status:** Produktanforderung beschlossen ([#258](https://github.com/MaikHo/MaiksB-Studio/issues/258)), Quellmodus/Grant-Migration integriert (#265/#266). Edit-Open als erster Leseschnitt zu [#259](https://github.com/MaikHo/MaiksB-Studio/issues/259) / #260; produktive Mutationsfreigabe weiterhin unbelegt.
+
 **Datum:** 25.12.2026. **Ist-Basis:** Main `363f37455f7681c2a5285b1f0d0a5aa4769f6c9f`, Avalonia 11.3.9, .NET 10. Kein Stackwechsel und keine Binärfreigabe.
 
 ## Kontext und Entscheidung

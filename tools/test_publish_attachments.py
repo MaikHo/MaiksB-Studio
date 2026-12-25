@@ -71,6 +71,19 @@ class PublishAttachmentTests(unittest.TestCase):
         self.assertNotEqual(source_bytes, generic_mit)
         self.assertEqual(source_bytes, (self.staging / relative_path).read_bytes())
 
+    def test_avaloniaedit_license_and_origin_notices_are_pinned_and_required(self):
+        expected = {
+            "licenses/AvaloniaEdit-11.3.0-LICENSE.txt": "8a13531b616df7e9cd5d58bd8588da2288e14fab9e6785d1aead5c87e0a507d0",
+            "licenses/AvaloniaEdit-11.3.0-THIRD-PARTY-NOTICES.txt": "0bcf46de1b6d971c50b53464552035715c104b21df6fee6a72f180bda0f6153d",
+        }
+        for path, digest in expected.items():
+            with self.subTest(path=path):
+                self.assertEqual(hashlib.sha256((REPOSITORY_ROOT / path).read_bytes()).hexdigest(), digest)
+                (self.staging / path).unlink()
+                with self.assertRaisesRegex(attachments.AttachmentError, "Staged attachment is missing"):
+                    attachments.verify_attachments(REPOSITORY_ROOT, self.staging)
+                shutil.copyfile(REPOSITORY_ROOT / path, self.staging / path)
+
     def test_rejects_missing_avalonia_native_license_attachment(self):
         relative_path = "licenses/AvaloniaUI-Avalonia.Native-11.3.9-LICENSE.txt"
         (self.staging / relative_path).unlink()
@@ -169,7 +182,7 @@ class PublishAttachmentTests(unittest.TestCase):
     def test_command_entrypoint_reports_only_bounded_success(self):
         completed = self.run_cli(REPOSITORY_ROOT, self.staging)
         self.assertEqual(completed.returncode, 0, completed.stderr)
-        self.assertEqual(completed.stdout, "Attachment verification passed (14 required files).\n")
+        self.assertEqual(completed.stdout, "Attachment verification passed (16 required files).\n")
         self.assertEqual(completed.stderr, "")
         self.assertNotIn("LICENSE", completed.stdout)
         self.assertNotIn("sha256", completed.stdout.lower())

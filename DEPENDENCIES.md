@@ -7,6 +7,7 @@ Die Projektlizenz ist MIT. Paketversionen stehen zentral in `Directory.Packages.
 | Projekt | Paket | Version | Lizenz |
 |---|---|---:|---|
 | Desktop | Avalonia | 11.3.9 | MIT |
+| Desktop | Avalonia.AvaloniaEdit | 11.3.0 | MIT (Port und SharpDevelop-Ursprungsanteile) |
 | Desktop | Avalonia.Desktop | 11.3.9 | MIT |
 | Desktop | Avalonia.ReactiveUI | 11.3.9 | MIT |
 | Desktop | Avalonia.Themes.Fluent | 11.3.9 | MIT |
@@ -22,6 +23,8 @@ Die Projektlizenz ist MIT. Paketversionen stehen zentral in `Directory.Packages.
 | Tests | xunit.runner.visualstudio | 3.1.5 | Apache-2.0 |
 
 `Tmds.DBus.Protocol` ist als direkte Abhängigkeitsüberschreibung gepinnt, weil Avalonia 11.3.9 sonst die anfällige Version 0.21.2 einzieht. Version 0.21.3 ist der vom Upstream veröffentlichte Rückport der Sicherheitskorrektur für GHSA-xrw6-gwf8-vvr9. Markdig 1.6.0 wurde anhand seines konkreten NuGet-Stands (BSD-2-Clause, keine zusätzlichen Dependencies für net10.0) und des Upstream-Repositories geprüft. Die Pipeline verwendet Markdigs AST, `DisableHtml` und ausschließlich die gezielte `UsePipeTables`-Erweiterung; keine HTML-Ausgabe, Diagrammverarbeitung oder Linkaktivierung.
+
+Avalonia.AvaloniaEdit 11.3.0 wird ausschließlich im Desktop-Editor eingesetzt; die net6.0-Paketassets sind mit net10.0 kompatibel, Nuspec: MIT und direkte Avalonia-Abhängigkeit ab 11.0.0, im gelockten Graphen weiterhin 11.3.9. Das Paket enthält keinen separaten LICENSE-/NOTICE-Text. Upstream-Tag [11.3.0](https://github.com/AvaloniaUI/AvaloniaEdit/tree/583f2f8279cf50830eb7fd79c73dec554a232abf) enthält die MIT-Portlizenz von Eli Arbel und MIT-Quellheader von AlphaSierraPapa für das SharpDevelop-Team (2010–2013/2014); beide Hinweise werden unter `licenses/` beigelegt. Keine TextMate-, Browser- oder weitere Editor-Abhängigkeit.
 
 Für den isolierten MCP-Host wurde der offizielle C#-SDK-Release v2.4.1 vom 2026-12-04 geprüft. Die tatsächlich verwendeten Pakete sind `ModelContextProtocol` 2.4.1 direkt und `ModelContextProtocol.Core` 2.4.1 transitiv; `Microsoft.Extensions.DependencyInjection` 10.0.2 ist für den kleinen .NET-DI-Composition-Root nötig. Beide konkreten MCP-Nugets deklarieren im Nuspec `Apache-2.0`. Die inspizierten Nupkg-Archive enthalten weder `LICENSE` noch `NOTICE`/`THIRD-PARTY-NOTICES`; ihr README benennt Apache-2.0, ist aber nicht der Paketlizenznachweis. Das gleichversionierte Upstream-Tag [v2.4.1](https://github.com/modelcontextprotocol/csharp-sdk/tree/v2.4.1) enthält ein `LICENSE` mit der ausdrücklichen Lizenzübergangsregel: neue und umgelizenzierte Beiträge sind Apache-2.0, Beiträge ohne Zustimmung zur Umlizenzierung bleiben MIT. Das Tag enthält außerdem `THIRD-PARTY-NOTICES.txt`, unter anderem mit MIT-Hinweisen für mcpdotnet und Polyfills. Diese beiden Dateien wurden unverändert unter `licenses/ModelContextProtocol-2.4.1-*` übernommen. Daher dokumentiert dieses Projekt die SDK-Lieferung als Apache-2.0 **mit fortgeltenden Legacy-MIT-Beiträgen**, nicht als ausschließlich Apache-2.0. SPDX-`licenseDeclared` folgt weiterhin der Nuspec-Expression und wird durch diesen konkreten Tag-/Lieferinhalt-Nachweis ergänzt.
 
