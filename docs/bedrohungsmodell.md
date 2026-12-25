@@ -71,3 +71,20 @@ Beim normalen App-/Fenster-Close invalidiert #47 die aktuelle Operations-Session
 Eine Ordnerfreigabe für Markdown schließt TXT aus. Auch nach der Migration darf eine erneute Indexierung den Umfang nicht erweitern. Die gesonderte Auswahl erlaubt alle zulässigen TXT-Dateien dieses Ordners, auch neu angelegte. Namensfilter für bekannte Zugangsdaten erkennen keine beliebigen Geheimnisse. Nur vertrauenswürdige, bewusst ausgewählte Ordner verwenden. Beide Formate teilen sich die bisherigen Limits von 1.000.000 Bytes pro Datei und 50.000.000 Bytes pro Scan. Striktes UTF-8, Traversal- und Linkschutz bleiben erhalten. TXT wird als TextBlock dargestellt und liefert keine Markdown-Backlinks.
 
 Ein alter Scan kann dieselbe Quellen-ID und denselben Pfad wie eine spätere Freigabe tragen. Der Schreibadapter verlangt zusätzlich die passende Workspace-ID, Generation und Formatwahl und hält während der Veröffentlichung die autoritative Schreibreservierung. Die synthetische Probe `RegrantAfterReopenRejectsOldScopeAndLateScanAtPublication` prüft den verspäteten Schreibversuch und den verbleibenden Suchbestand.
+
+
+## Erweiterungsentwurf: ausdrücklich schreibberechtigte Quelldateien (#258/#259)
+
+**Noch nicht implementiert.** Die akzeptierte Read-only-Vertrauensgrenze aus ADR 0026 bleibt für vorhandene lesende Pfade bestehen; sie reicht nicht als Schreibschutz. [ADR 0030](adr/0030-aktive-wissenspflege.md) ist die neue separate Entscheidungs- und Nachweisgrundlage. Vor Produktiv-Mutation müssen die nachstehenden Gefährdungen in den jeweils unterstützten Kombinationen geprüft sein.
+
+| Angriffs-/Fehlerfall | Vorgeschlagene Schutzgrenze und Nachweis |
+| --- | --- |
+| Read-only/Migration/Restore, unbefugter Host, erneuter Grant | Persistierter Modus default Read-only; kein Upgrade per Import/Migration/Restore, getrennte User-Write-Fähigkeit, aktuelle Workspace-/Source-/Generation-Bindung vor Wirkung; MCP und Modelle bleiben ohne Schreibfähigkeit. |
+| Symlink/Reparse, Hardlink, Mount, geschützte Namen, Traversal | Keine freien absoluten Ziele, Pfadsegmente und Typen unter autorisiertem gebundenem Root prüfen; .git, Credentials, Workspace-Stores und Fremdquellen schützen; keine pauschale Gleichsetzung lexikalischer Prüfung mit handlebasierter Isolation. Unbekannte Plattform/FS-Eigenschaft fail-closed. |
+| Externe Änderung, Race zwischen Revision und Publikation | Erwartete Byte-Revision + Dateiidentität; Staging und finaler Readback; Rename/Replace allein ist kein Compare-and-swap. Kein unbemerkter Verlust neuerer Daten; keine produktive Ersetzung, wenn Schutzwirkung nicht ausreichend nachgewiesen oder Restrisiko nicht ausdrücklich entschieden ist. Neu anlegen getrennt von Ersetzen. |
+| Abbruch, Schließen, Workspace-/Grant-Wechsel | Neue Mutation vor Zulassung sperren, bereits wirksame Mutation als solche verifizieren; keine Rollback-Behauptung. Dirty-Buffer lokal behalten, getrennte Crash-Draft-Strategie, sicherer Konfliktzustand. |
+| Ableitungen nach Mutation | Nur bestätigte Wirkung an bestehende Reconcile-/Lifecycle-Pfade; alte Referenzen und Indexgenerationen invalidieren; Konflikte, Indexfehler und unbekannte Publikationswirkung sichtbar. Keine automatische neue Modell-/MCP-Freigabe. |
+| Umbenennen/Verschieben/Löschen | Explizite Operation, genaue Quelle/Ziel/Umfang, kein Overwrite oder Zusammenführen, Löschung nur nach Benutzerbestätigung, keine stillen Link-/Lesezeichenreparaturen; Fehler-/Race-Tests getrennt. |
+| Markdown-Editor/Vorschau | Rohtext ist einzige Autorität; Vorschau abgeleitet, inert, kein HTML/JS/Mermaid/externes Bildladen. Unsaved-Buffer verleiht keine Berechtigung und darf nicht automatisch an Modell/MCP/Index gelangen. |
+
+Keine neue Schreibfähigkeit allein durch diese Dokumentation, kein Binärrelease. #11 bleibt offen.

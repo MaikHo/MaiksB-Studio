@@ -4,7 +4,8 @@ B-Studio ist eine lokale Wissenswerkbank, keine App zur Synchronisierung und kei
 
 ## Ausbau, ohne Cloud-Pflicht
 
-- **Source Manager / Explorer:** eigene lokale Ordner, auch lokal geklonte private Repositories; keine Git- oder Konto-Integration. Markdown, interne Links, Navigation/Metadaten und später weitere Dokumentformate.
+- **Source Manager / Explorer:** eigene lokale Ordner, auch lokal geklonte private Repositories; keine Git- oder Konto-Integration. Markdown, interne Links, Navigation/Metadaten und später weitere Dokumentformate. Vorhandener Stand: lesende Quellen. Geplante aktive Pflege nur in ausdrücklich schreibberechtigten Quellen.
+- **Markdown-Wissenspflege (neu beschlossen, noch nicht implementiert):** echter Quelltexteditor mit sichtbaren Markdown-Zeichen, Quelltext/Vorschau/Split View, Syntax-Highlighting, Zeilennummern, Undo/Redo, Suchen/Ersetzen. Markdown-Quelltext ist allein autoritativ; Vorschau abgeleitet und inert. Explizites Speichern, Konflikterkennung, sichere Dokumentverwaltung und bestehende Reconciliation/Index-Lifecycle; keine Git-Verwaltung oder automatischen Modell-/MCP-Schreibrechte. Read-only bleibt Standard. [Auftrag #258](https://github.com/MaikHo/MaiksB-Studio/issues/258), [Entwurfs-ADR 0030](adr/0030-aktive-wissenspflege.md).
 - **Search / Chat:** FTS vor optionalen lokalen Embeddings, semantischer und hybrider Suche. Spätere lokale oder ausdrücklich konfigurierte Cloud-Modelle; nachprüfbare Fundstellen, Streaming und Abbruch.
 - **Knowledge Intelligence:** Backlinks und Quellenherkunft zuerst; später Graph, Aktualität, Duplikate, Lücken und Widerspruchskandidaten. Explizite Links, Ähnlichkeit, KI-Vermutung und überprüfte Erkenntnis trennen.
 - **Learning Studio:** manuelle und optional KI-gestützte Lernpfade, Übungen, Karteikarten, Fortschritt, Wiederholungen und Quellen. Nicht auf Programmierung beschränkt.
