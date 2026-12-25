@@ -713,7 +713,7 @@ public sealed class WorkspaceWindowSmokeTests
             Assert.Equal("Backup wurde gespeichert.", status.Text);
             using (var snapshot = SqliteTestConnectionFactory.Open(destination, SqliteOpenMode.ReadOnly))
             {
-                Assert.Equal(9L, Convert.ToInt64(ExecuteSnapshotScalar(snapshot, "PRAGMA user_version;")));
+                Assert.Equal(10L, Convert.ToInt64(ExecuteSnapshotScalar(snapshot, "PRAGMA user_version;")));
                 Assert.Equal(learningPath.Id, ExecuteSnapshotScalar(snapshot, "SELECT path_id FROM learning_paths;"));
                 Assert.Equal(learningPath.Name, ExecuteSnapshotScalar(snapshot, "SELECT name FROM learning_paths;"));
                 Assert.Equal(note.Id, ExecuteSnapshotScalar(snapshot, "SELECT note_id FROM notes;"));

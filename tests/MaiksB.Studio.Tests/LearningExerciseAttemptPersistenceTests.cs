@@ -57,7 +57,7 @@ public sealed class LearningExerciseAttemptPersistenceTests
             using var connection = reopenedDatabases.Workspace.Open();
             using var schema = connection.CreateCommand();
             schema.CommandText = "PRAGMA user_version;";
-            Assert.Equal(9L, Convert.ToInt64(schema.ExecuteScalar()));
+            Assert.Equal(10L, Convert.ToInt64(schema.ExecuteScalar()));
         }
         finally
         {

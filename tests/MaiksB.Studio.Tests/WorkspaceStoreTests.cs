@@ -45,7 +45,7 @@ public sealed class WorkspaceStoreTests
             var created = await operations.CreateAsync(firstId, firstCapability, experiment);
             Assert.Equal(ResearchExperimentOperationStatus.Completed, created.Status);
             Assert.Equal(experiment.Id, created.Experiment?.Id);
-            Assert.Equal(9, ReadSchemaVersion(firstStore.WorkspaceFilePath));
+            Assert.Equal(10, ReadSchemaVersion(firstStore.WorkspaceFilePath));
 
             firstStore = await WorkspaceStore.OpenAsync(dataRoot, firstId);
             firstCapability = (IWorkspaceResearchExperimentStore)firstStore;
@@ -58,7 +58,7 @@ public sealed class WorkspaceStoreTests
             Assert.Equal(note, await firstStore.GetNoteAsync(note.Id));
             Assert.Equal(learningPath, await firstStore.GetLearningPathAsync(learningPath.Id));
             Assert.Contains(await firstStore.ReadEnabledGrantsForTestAsync(), grant => grant.SourceId == sourceId && grant.IsEnabled);
-            Assert.Equal(9, ReadSchemaVersion(firstStore.WorkspaceFilePath));
+            Assert.Equal(10, ReadSchemaVersion(firstStore.WorkspaceFilePath));
 
             Assert.Empty(await secondCapability.ListResearchExperimentsAsync());
             Assert.Equal(ResearchExperimentOperationStatus.NotFound,
@@ -808,7 +808,7 @@ public sealed class WorkspaceStoreTests
             using var migrated = SqliteTestConnectionFactory.Open(workspacePath, SqliteOpenMode.ReadOnly);
             using var version = migrated.CreateCommand();
             version.CommandText = "PRAGMA user_version;";
-            Assert.Equal(9L, (long)version.ExecuteScalar()!);
+            Assert.Equal(10L, (long)version.ExecuteScalar()!);
         }
         finally { Directory.Delete(root, recursive: true); }
     }

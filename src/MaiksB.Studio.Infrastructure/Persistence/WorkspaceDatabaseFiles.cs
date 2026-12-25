@@ -12,7 +12,7 @@ namespace MaiksB.Studio.Persistence;
 internal sealed class WorkspaceDatabaseFiles
 {
     internal enum DatabaseKind { Workspace, Index }
-    private const int SchemaVersion = 9;
+    private const int SchemaVersion = 10;
     private const int PreviousSchemaVersion = 7;
     private const int PreviousRevisionSchemaVersion = 6;
     private const int PreviousSchemaWithoutNotesVersion = 4;
@@ -292,7 +292,7 @@ internal sealed class WorkspaceDatabaseFiles
             throw new WorkspaceDatabaseException("Die Snapshot-Datei ist leer oder fehlt.");
         using var connection = Open(path, SqliteOpenMode.ReadOnly);
         var version = ReadSchemaVersion(connection);
-        if (version != SchemaVersion && !(allowPreviousVersion && version == 8)) throw UnsupportedSchema(version);
+        if (version != SchemaVersion && !(allowPreviousVersion && version is 8 or 9)) throw UnsupportedSchema(version);
         ValidateCurrentSchema(connection, workspaceId, DatabaseKind.Workspace);
     }
 
@@ -374,7 +374,7 @@ internal sealed class WorkspaceDatabaseFiles
             using var transaction = connection.BeginTransaction(deferred: true);
             if (version == LegacySchemaVersion)
                 ValidateLegacySchema(connection, transaction, id, kind);
-            else if (version is 8 or SchemaVersion)
+            else if (version is 8 or 9 or SchemaVersion)
                 ValidateCurrentSchema(connection, transaction, id, kind);
             else if (version == PreviousSchemaVersion)
                 ValidateVersionSevenSchema(connection, transaction, id, kind);
@@ -457,7 +457,7 @@ internal sealed class WorkspaceDatabaseFiles
                     ? "CREATE TABLE source_grants (source_id TEXT PRIMARY KEY NOT NULL, root TEXT NOT NULL, enabled INTEGER NOT NULL CHECK(enabled IN (0,1))); CREATE TABLE bookmarks (workspace_id TEXT NOT NULL, source_id TEXT NOT NULL, relative_path TEXT NOT NULL, revision TEXT NOT NULL, PRIMARY KEY(workspace_id,source_id,relative_path));" + NotesTableDdl + LearningPathsTableDdl
                     : "CREATE VIRTUAL TABLE search_fts USING fts5(source_id UNINDEXED, relative_path UNINDEXED, revision UNINDEXED, content, tokenize='unicode61');");
             }
-            else if (version is 8 or SchemaVersion)
+            else if (version is 8 or 9 or SchemaVersion)
             {
                 ValidateCurrentSchema(connection, transaction, id, kind);
             }
@@ -510,11 +510,17 @@ internal sealed class WorkspaceDatabaseFiles
 
             if (version < SchemaVersion)
             {
-                if (kind == DatabaseKind.Workspace)
+                if (kind == DatabaseKind.Workspace && version < 9)
                     Execute(connection, transaction, """
                         ALTER TABLE source_grants ADD COLUMN formats INTEGER NOT NULL DEFAULT 0 CHECK(formats IN (0,1));
                         ALTER TABLE source_grants ADD COLUMN generation INTEGER NOT NULL DEFAULT 0
                             CHECK(typeof(generation)='integer' AND generation>=0);
+                        """);
+                if (kind == DatabaseKind.Workspace)
+                    Execute(connection, transaction, """
+                        ALTER TABLE source_grants ADD COLUMN access_mode INTEGER NOT NULL DEFAULT 0
+                            CHECK(typeof(access_mode)='integer' AND access_mode IN (0,1)
+                                AND (enabled=1 OR access_mode=0));
                         """);
                 Execute(connection, transaction, $"PRAGMA user_version = {SchemaVersion};");
                 ValidateCurrentSchema(connection, transaction, id, kind);
@@ -595,7 +601,10 @@ internal sealed class WorkspaceDatabaseFiles
                 EnsureColumns(connection, transaction, "source_grants", "source_id", "root", "enabled");
             else
             {
-                EnsureColumns(connection, transaction, "source_grants", "source_id", "root", "enabled", "formats", "generation");
+                if (ReadSchemaVersion(connection, transaction) == SchemaVersion)
+                    EnsureColumns(connection, transaction, "source_grants", "source_id", "root", "enabled", "formats", "generation", "access_mode");
+                else
+                    EnsureColumns(connection, transaction, "source_grants", "source_id", "root", "enabled", "formats", "generation");
                 using var check = connection.CreateCommand();
                 check.Transaction = transaction;
                 check.CommandText = """
@@ -604,6 +613,17 @@ internal sealed class WorkspaceDatabaseFiles
                     """;
                 if (check.ExecuteScalar() is not null)
                     throw new WorkspaceDatabaseException("Ungültige Quellenfreigabe.");
+            }
+            if (ReadSchemaVersion(connection, transaction) == SchemaVersion)
+            {
+                using var access = connection.CreateCommand();
+                access.Transaction = transaction;
+                access.CommandText = """
+                    SELECT 1 FROM source_grants WHERE typeof(access_mode)<>'integer' OR access_mode NOT IN (0,1)
+                        OR (access_mode=1 AND (typeof(enabled)<>'integer' OR enabled<>1)) LIMIT 1;
+                    """;
+                if (access.ExecuteScalar() is not null)
+                    throw new WorkspaceDatabaseException("Ungültiger Quellenzugriffsmodus.");
             }
             EnsureColumns(connection, transaction, "bookmarks", "workspace_id", "source_id", "relative_path", "revision");
             EnsureColumns(connection, transaction, "notes", "note_id", "content", "created_utc_ticks", "updated_utc_ticks", "revision", "source_workspace_id", "source_id", "source_relative_path", "source_revision");

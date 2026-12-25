@@ -152,7 +152,12 @@ public sealed class WorkspaceSnapshotRestorer : IWorkspaceSnapshotRestorer
             using (var grants = connection.CreateCommand())
             {
                 grants.Transaction = transaction;
-                grants.CommandText = "UPDATE source_grants SET enabled=0;";
+                using var version = connection.CreateCommand();
+                version.Transaction = transaction;
+                version.CommandText = "PRAGMA user_version;";
+                grants.CommandText = Convert.ToInt32(version.ExecuteScalar()) >= 10
+                    ? "UPDATE source_grants SET enabled=0,access_mode=0;"
+                    : "UPDATE source_grants SET enabled=0;";
                 grants.ExecuteNonQuery();
             }
             using (var bookmarks = connection.CreateCommand())
@@ -284,7 +289,7 @@ public sealed class WorkspaceSnapshotRestorer : IWorkspaceSnapshotRestorer
         if (!string.Equals(session.Id, id.Value, StringComparison.Ordinal))
             throw new WorkspaceOpenRejectedException();
         var grants = await session.GetSourceGrantsAsync(id.Value, cancellationToken).ConfigureAwait(false);
-        if (grants.Any(grant => grant.IsEnabled || !IsValidPassiveGrant(grant)))
+        if (grants.Any(grant => grant.IsEnabled || grant.AccessMode != MaiksB.Studio.Core.Sources.SourceAccessMode.ReadOnly || !IsValidPassiveGrant(grant)))
             throw new WorkspaceOpenRejectedException();
         if ((await session.GetIndexedSourceIdsAsync(id.Value, cancellationToken).ConfigureAwait(false)).Count != 0)
             throw new WorkspaceOpenRejectedException();

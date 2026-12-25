@@ -12,7 +12,7 @@ using MaiksB.Studio.Core.Models;
 namespace MaiksB.Studio.Persistence;
 
 /// <summary>Small local store with separate authoritative workspace and rebuildable index files.</summary>
-internal sealed class WorkspaceStore : IWorkspaceSession, IVersionedSourceGrantStore, IWorkspaceNoteStore, IWorkspaceConversationStore, IWorkspaceConversationListStore, IWorkspaceConversationFileExportStore, IWorkspaceNoteMarkdownExportStore, IWorkspaceSnapshotStore, IWorkspaceLearningPathStore, IWorkspaceLearningLessonStore, IWorkspaceLearningExerciseStore, IWorkspaceLearningFlashcardStore, IWorkspaceLearningExerciseAttemptStore, IWorkspaceLearningSourceReferenceStore, IWorkspaceLearningPathFileExportStore, IWorkspaceResearchExperimentStore, IWorkspaceIndexWriteRetirement, IWorkspaceEmbeddingCacheStore
+internal sealed class WorkspaceStore : IWorkspaceSession, IVersionedSourceGrantStore, ISourceAccessModeStore, IWorkspaceNoteStore, IWorkspaceConversationStore, IWorkspaceConversationListStore, IWorkspaceConversationFileExportStore, IWorkspaceNoteMarkdownExportStore, IWorkspaceSnapshotStore, IWorkspaceLearningPathStore, IWorkspaceLearningLessonStore, IWorkspaceLearningExerciseStore, IWorkspaceLearningFlashcardStore, IWorkspaceLearningExerciseAttemptStore, IWorkspaceLearningSourceReferenceStore, IWorkspaceLearningPathFileExportStore, IWorkspaceResearchExperimentStore, IWorkspaceIndexWriteRetirement, IWorkspaceEmbeddingCacheStore
 {
     private const int MaxSourcesPerWorkspace = 512;
     private readonly WorkspaceDatabaseFiles _databases;
@@ -654,6 +654,18 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IVersionedSourceGrantS
         EnsureWorkspace(workspaceId);
         return _values.CommitGrant(sourceId, root, MaxSourcesPerWorkspace, formats, expected, true,
             () => _derivedIndex.DeleteSearchRows(sourceId), cancellationToken);
+    }, cancellationToken);
+
+    Task<SourceAccessModeChangeResult> ISourceAccessModeStore.ChangeAccessModeAsync(string workspaceId,
+        SourceGrant expected, SourceAccessMode mode, CancellationToken cancellationToken) => Task.Run(() =>
+    {
+        EnsureWorkspace(workspaceId);
+        ArgumentNullException.ThrowIfNull(expected);
+        if (!Enum.IsDefined(mode) || !Enum.IsDefined(expected.AccessMode) || !expected.IsEnabled ||
+            expected.Generation < 0 || !Enum.IsDefined(expected.Formats))
+            return new SourceAccessModeChangeResult(SourceAccessModeChangeStatus.StaleOrUnavailable);
+        try { return _values.ChangeAccessMode(expected, mode, cancellationToken); }
+        catch (SqliteException error) { throw WorkspaceDatabaseFiles.ExplainSqliteError(error); }
     }, cancellationToken);
 
     public Task DisableGrantAsync(SourceGrant expected, CancellationToken cancellationToken) => Task.Run(() =>

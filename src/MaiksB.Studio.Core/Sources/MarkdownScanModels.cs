@@ -52,13 +52,30 @@ public enum SourceFormats
     MarkdownAndText
 }
 
+/// <summary>Explicit access level for a source; omission never grants write authority.</summary>
+public enum SourceAccessMode
+{
+    /// <summary>Default for all new, legacy and reactivated source grants.</summary>
+    ReadOnly = 0,
+    /// <summary>Explicitly selected by a human; file operations still require separate authorization.</summary>
+    ReadWrite = 1
+}
+
 /// <summary>An explicitly authorized source root in one workspace.</summary>
 public sealed record SourceGrant(string SourceId, string Root, bool IsEnabled,
     SourceFormats Formats = SourceFormats.Markdown, long Generation = 0)
 {
+    /// <summary>Stored access level; disabled sources are never writable.</summary>
+    public SourceAccessMode AccessMode { get; init; } = SourceAccessMode.ReadOnly;
+
+    /// <summary>Whether this grant permits consideration of an explicit human write request; not a file authorization.</summary>
+    public bool PermitsExplicitWrite => IsEnabled && Generation >= 0 && Enum.IsDefined(Formats) &&
+        AccessMode == SourceAccessMode.ReadWrite;
+
     /// <summary>Compares the authority version in addition to the caller's identity and path checks.</summary>
     public bool SameVersion(SourceGrant other) => Generation >= 0 && Generation == other.Generation &&
-        Enum.IsDefined(Formats) && Formats == other.Formats;
+        Enum.IsDefined(Formats) && Formats == other.Formats &&
+        Enum.IsDefined(AccessMode) && AccessMode == other.AccessMode;
 }
 
 /// <summary>Limits for a single explicit source-folder scan.</summary>
