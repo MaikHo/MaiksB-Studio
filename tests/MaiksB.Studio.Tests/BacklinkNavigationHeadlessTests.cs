@@ -105,6 +105,42 @@ public sealed class BacklinkNavigationHeadlessTests
     }
 
     [AvaloniaFact, Trait("Suite", "Headless")]
+    public async Task NewSourceScanRejectsFirstPendingGraphAfterBrowseNavigation()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        using var root = new TemporaryDirectory();
+        var gate = new DelayedGraphScan();
+        var (modules, window, _) = await OpenSearchHitAsync(root, openHitScanner: gate, selectSource: true);
+        try
+        {
+            await modules.Document.OpenBacklinkCommand.Execute(Assert.Single(modules.Document.Backlinks))
+                .ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal("origin.md", modules.Document.SelectedDocument?.RelativePath);
+            Assert.Null(modules.Document.ExplicitGraph);
+
+            var hit = Assert.Single(modules.Search.Results);
+            modules.Search.SelectedHit = hit;
+            gate.Armed = true;
+            var pending = modules.Document.OpenSelectedHitAsync(hit);
+            await gate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            var prior = modules.Document.LastCompleteScan;
+            await modules.SourceManager.ReindexAsync();
+            Assert.NotSame(prior, modules.Document.LastCompleteScan);
+            gate.Release.TrySetResult();
+            Assert.False(await pending.WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.Equal("origin.md", modules.Document.SelectedDocument?.RelativePath);
+            Assert.Null(modules.Document.ExplicitGraph);
+        }
+        finally
+        {
+            gate.Release.TrySetResult();
+            window.Close();
+            Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+            await modules.SourceManager.DisposeWatchersAsync();
+        }
+    }
+
+    [AvaloniaFact, Trait("Suite", "Headless")]
     public async Task DisplayedBacklinkCommandOpensThroughSourceBrowser()
     {
         WorkspaceWindowSmokeTests.SetupHeadless();
@@ -251,7 +287,8 @@ public sealed class BacklinkNavigationHeadlessTests
     private static async Task<((DocumentViewModel Document, SourceBrowserViewModel Browser, SearchViewModel Search,
         SourceManagerViewModel SourceManager, WorkspaceViewModel Workspace, BookmarkViewModel Bookmarks) Modules,
         MainWindow Window, string SourcePath)>
-        OpenSearchHitAsync(TemporaryDirectory root, IMarkdownSourceBrowser? sourceBrowser = null)
+        OpenSearchHitAsync(TemporaryDirectory root, IMarkdownSourceBrowser? sourceBrowser = null,
+        IMarkdownSourceScanner? openHitScanner = null, bool selectSource = false)
     {
         var workspacePath = Path.Combine(root.Path, "workspace");
         var sourcePath = Path.Combine(root.Path, "source");
@@ -260,7 +297,7 @@ public sealed class BacklinkNavigationHeadlessTests
         await File.WriteAllTextAsync(Path.Combine(sourcePath, "origin.md"), "[target](target.md)");
         await File.WriteAllTextAsync(Path.Combine(sourcePath, "target.md"), "unique backlink navigation phrase");
 
-        var modules = WorkspaceViewModelFixture.Create(sourceBrowser: sourceBrowser);
+        var modules = WorkspaceViewModelFixture.Create(sourceBrowser: sourceBrowser, openHitScanner: openHitScanner);
         var window = new MainWindow(modules.Workspace, modules.Search, modules.Document, modules.SourceManager);
         window.Width = 1100;
         window.Height = 800;
@@ -269,6 +306,11 @@ public sealed class BacklinkNavigationHeadlessTests
         Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
         await modules.Workspace.OpenWorkspaceAsync(workspacePath);
         await modules.SourceManager.ImportFolderAsync(sourcePath);
+        if (selectSource)
+        {
+            modules.SourceManager.SelectedSource = Assert.Single(modules.SourceManager.Sources);
+            await WorkspaceWindowSmokeTests.WaitForDocumentIdleAsync(modules.Document);
+        }
         modules.Search.SearchQuery = "unique backlink navigation phrase";
         await modules.Search.SearchCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
         var hit = Assert.Single(modules.Search.Results);
@@ -351,6 +393,26 @@ public sealed class BacklinkNavigationHeadlessTests
         Assert.NotNull(backlinksList.ContainerFromIndex(0));
         Assert.Same(backlink, buttons[0].CommandParameter);
         return buttons[0];
+    }
+
+    private sealed class DelayedGraphScan : IMarkdownSourceScanner
+    {
+        private readonly MarkdownSourceScanner _scanner = new();
+        public bool Armed { get; set; }
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public IMarkdownSourceScanner ForFormats(SourceFormats formats) =>
+            formats == SourceFormats.Markdown ? this : throw new NotSupportedException();
+
+        public async Task<MarkdownScanResult> ScanAsync(string root, CancellationToken cancellationToken = default,
+            IProgress<string>? inspectedEntries = null)
+        {
+            var scan = await _scanner.ScanAsync(root, cancellationToken, inspectedEntries);
+            if (!Armed) return scan;
+            Entered.TrySetResult();
+            await Release.Task; // a scan captured before reindex intentionally returns after it
+            return scan;
+        }
     }
 
     private sealed class DelayedOriginBrowser : IMarkdownSourceBrowser

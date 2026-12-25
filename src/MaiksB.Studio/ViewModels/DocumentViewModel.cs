@@ -48,6 +48,7 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
     private bool _hasExplicitlyOpenedDocument;
     private bool _suppressBacklinkPublicationDuringRevocation;
     private long _openHitRequestGeneration;
+    private string? _openHitRequestSourceId;
     private SourceBrowserViewModel? _browser;
     private BookmarkViewModel? _bookmarks;
 
@@ -290,11 +291,16 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
             !_presentation.IsCurrent(result.Store, result.WorkspaceEpoch)) return;
         if (result.SourceId is not null && result.SourceEpoch.HasValue &&
             !_presentation.IsCurrentSourceProjection(result.SourceId, result.SourceEpoch.Value, requireVisible: false)) return;
-        // An updated scan is no longer the snapshot used to project the graph.
+        // A newly published scan supersedes a pending open of the same source, even
+        // before any graph exists. Other sources do not invalidate that request.
+        if (result.SourceId is not null && _openHitRequestSourceId == result.SourceId)
+        {
+            Interlocked.Increment(ref _openHitRequestGeneration);
+            _openHitRequestSourceId = null;
+        }
         if (_explicitGraph is not null && _selectedDocumentSourceId == result.SourceId)
         {
             _explicitGraph = null;
-            Interlocked.Increment(ref _openHitRequestGeneration);
             NotifyExplicitGraph();
         }
         SetScan(result.Scan, selectFirstDocument: !_hasExplicitlyOpenedDocument);
@@ -393,6 +399,8 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
         var capture = await _uiDispatcher.InvokeAsync(() =>
         {
             referenceCurrent = isReferenceCurrent?.Invoke() ?? true;
+            if (requestGeneration == Volatile.Read(ref _openHitRequestGeneration))
+                _openHitRequestSourceId = hit.SourceId;
             var owner = _presentation.CaptureOwner();
             return (owner.Session, owner.Resources, owner.WorkspaceEpoch, SourceEpoch: _presentation.SourceEpoch(hit.SourceId),
                 Scope: _captureOpenScope());
@@ -649,6 +657,7 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
     private void InvalidateOpenHitProjection()
     {
         Interlocked.Increment(ref _openHitRequestGeneration);
+        _openHitRequestSourceId = null;
         _backlinks = Array.Empty<MarkdownBacklink>();
         _explicitGraph = null;
         _currentOpenedIdentity = null;
