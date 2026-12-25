@@ -223,6 +223,38 @@ public sealed class LocalMcpHostTests
         Assert.Equal(string.Empty, await process.StandardError.ReadToEndAsync());
     }
 
+    [Theory]
+    [Trait("Suite", "Integration")]
+    [InlineData("""{"query":"zzznomatch","query":"authorized","limit":10}""")]
+    [InlineData("""{"qu\u0065ry":"zzznomatch","query":"authorized","limit":10}""")]
+    [InlineData("""{"query":"authorized","limit":51,"limit":1}""")]
+    public async Task RawChildWireRejectsAmbiguousArgumentsBeforeSdkDictionaryBinding(string arguments)
+    {
+        using var process = StartHostProcess();
+        using var discover = await SendRawRequestAsync(process, 1, "server/discover", new Dictionary<string, object?>());
+        Assert.True(discover.RootElement.TryGetProperty("result", out _));
+        // Build raw JSON with the original duplicate names: a Dictionary would collapse them before sending.
+        var request = JsonSerializer.Serialize(new Dictionary<string, object?>
+        {
+            ["jsonrpc"] = "2.0",
+            ["id"] = 2,
+            ["method"] = "tools/call",
+            ["params"] = RawParams(new Dictionary<string, object?>
+            {
+                ["name"] = "search_documents",
+                ["arguments"] = null,
+            }),
+        }).Replace("\"arguments\":null", "\"arguments\":" + arguments, StringComparison.Ordinal);
+        await process.StandardInput.WriteLineAsync(request);
+        await process.StandardInput.FlushAsync();
+        process.StandardInput.Close();
+        await process.WaitForExitAsync(new CancellationTokenSource(TimeSpan.FromSeconds(10)).Token);
+        Assert.Equal(1, process.ExitCode);
+        Assert.Equal(string.Empty, await process.StandardOutput.ReadToEndAsync());
+        Assert.Equal("The local MCP research host stopped safely." + Environment.NewLine,
+            await process.StandardError.ReadToEndAsync());
+    }
+
     [Fact]
     [Trait("Suite", "Integration")]
     public async Task ChildProcessRejectsOtherProtocolGenerationWithoutDowngrade()
