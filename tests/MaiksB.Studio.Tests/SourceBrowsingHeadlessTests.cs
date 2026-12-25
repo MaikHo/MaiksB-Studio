@@ -1736,6 +1736,10 @@ public sealed class SourceBrowsingHeadlessTests
         WorkspaceWindowSmokeTests.SetupHeadless();
         using var root = new TemporaryDirectory();
         var setup = await CreateGrantedWorkspaceAsync(root, "duplicate-delayed-source");
+        // The delayed browser supplies these same bytes. Its real reconciliation watcher
+        // must not see an empty inventory and legitimately withdraw the comparison.
+        foreach (var name in new[] { "a.md", "b.md", "c.md" })
+            await File.WriteAllTextAsync(Path.Combine(setup.SourcePath, name), "same");
         var browser = new DelayedDuplicateBrowser(setup.SourcePath);
         var modules = WorkspaceViewModelFixture.Create(sourceBrowser: browser);
         var window = new MainWindow(modules.Workspace, modules.Search, modules.Document, modules.SourceManager);
