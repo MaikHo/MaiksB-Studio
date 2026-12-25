@@ -24,6 +24,8 @@ public sealed class MarkdownDraftViewModel : ReactiveObject
     private UiLanguage _language;
     private bool _canEdit;
     private bool _isAuthorized = true;
+    private SourceRevisionDifferenceKind? _observedConflict;
+    private bool _reconciliationUnconfirmed;
     private readonly Func<bool>? _isCurrent;
     internal MarkdownEditSnapshot? Snapshot { get; }
 
@@ -48,6 +50,19 @@ public sealed class MarkdownDraftViewModel : ReactiveObject
     public MarkdownDocument? Preview => _isAuthorized ? new(_original.RelativePath, _source) : null;
     /// <summary>Ordinal comparison with the opened text; preview and view mode never affect it.</summary>
     public bool IsDirty => !string.Equals(_source, _original.Content, StringComparison.Ordinal);
+    /// <summary>Sticky observed difference from the opened text; a later equal scan cannot erase this warning.</summary>
+    public SourceRevisionDifferenceKind? ObservedConflict => _isAuthorized ? _observedConflict : null;
+    /// <summary>A background scan/index attempt did not confirm its outcome; no live freshness is implied.</summary>
+    public bool ReconciliationUnconfirmed => _isAuthorized && _reconciliationUnconfirmed;
+
+    internal void ObserveReconciliation(SourceRevisionDifferenceKind? difference, bool confirmed)
+    {
+        if (!_isAuthorized || _isCurrent?.Invoke() == false) return;
+        if (difference is { } conflict)
+            this.RaiseAndSetIfChanged(ref _observedConflict, conflict, nameof(ObservedConflict));
+        this.RaiseAndSetIfChanged(ref _reconciliationUnconfirmed, !confirmed, nameof(ReconciliationUnconfirmed));
+    }
+
     /// <summary>Presentation admission only, not a save authorization.</summary>
     public bool CanEdit => _canEdit && _isAuthorized;
     /// <summary>Source visibility is independent of draft content.</summary>
@@ -75,6 +90,8 @@ public sealed class MarkdownDraftViewModel : ReactiveObject
         this.RaisePropertyChanged(nameof(CanEdit));
         this.RaisePropertyChanged(nameof(Source));
         this.RaisePropertyChanged(nameof(Preview));
+        this.RaisePropertyChanged(nameof(ObservedConflict));
+        this.RaisePropertyChanged(nameof(ReconciliationUnconfirmed));
     }
 
     // Freezes an already-open draft. Disposal, visibility and dirty-navigation decisions belong to the future owner.

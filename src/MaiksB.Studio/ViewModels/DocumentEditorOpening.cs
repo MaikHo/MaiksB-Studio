@@ -10,6 +10,7 @@ public sealed partial class DocumentViewModel
     private readonly OpenMarkdownEditSnapshot? _editOpen;
     private MarkdownDraftViewModel? _editorDraft;
     private Func<bool>? _editorOwnerCurrent;
+    private Action? _stopEditorReconciliation;
 
     /// <summary>Locally scoped editing is opt-in and only offered for a currently opened writable Markdown source.</summary>
     public bool CanOpenEditorDraft => _editorDraft is not null || (_editOpen is not null && !_operations.IsBusy &&
@@ -44,11 +45,58 @@ public sealed partial class DocumentViewModel
                 _editorOwnerCurrent = () => OwnerCurrent() && _operations.IsActive && _currentOpenedIdentity == capture.Identity;
                 draft = new MarkdownDraftViewModel(snapshot, _presentation.Language, _editorOwnerCurrent);
                 _editorDraft = draft;
+                ObserveDraftReconciliation(draft, capture);
                 this.RaisePropertyChanged(nameof(CanOpenEditorDraft));
                 this.RaisePropertyChanged(nameof(OpenEditorLabel));
             });
         }, cancellationToken, (_, _, _) => { });
         return draft;
+    }
+
+    private void ObserveDraftReconciliation(MarkdownDraftViewModel draft, EditorTarget capture)
+    {
+        if (_presentation.ReconcilerForCurrentOwner(capture.Resources, capture.Grant) is not
+            ISourceReconciliationNotifications notifications)
+        {
+            draft.ObserveReconciliation(null, false);
+            return;
+        }
+        long minimumGeneration = long.MaxValue;
+        void Observe(BackgroundReconciliationNotice notice)
+        {
+            var requestedGeneration = notice.RequestedGeneration;
+            var result = notice.Result;
+            // Derive only safe metadata on the watcher thread. No document text is queued to the UI.
+            var scan = result.Scan;
+            var confirmed = result.Disposition == SourceReconciliationDisposition.Indexed &&
+                scan is { Status: ScanStatus.Complete, Grant: { } grant, SourcePath: { } root } &&
+                grant == capture.Grant && scan.WorkspaceId == capture.Session.Id &&
+                SourcePathRules.SamePath(root, capture.Grant.Root);
+            var difference = confirmed ? SourceRevisionObservation.Observe(capture.Identity, scan!)?.Kind : null;
+            _uiDispatcher.Post(() =>
+            {
+                if (requestedGeneration < minimumGeneration ||
+                    !ReferenceEquals(draft, _editorDraft) || _editorOwnerCurrent?.Invoke() != true ||
+                    !ReferenceEquals(_presentation.ReconcilerForCurrentOwner(capture.Resources, capture.Grant), notifications))
+                    return;
+                draft.ObserveReconciliation(difference, confirmed);
+            });
+        }
+        notifications.BackgroundReconciled += Observe;
+        _stopEditorReconciliation = () => notifications.BackgroundReconciled -= Observe;
+        if (notifications.RequestCatchUp() is { } generation)
+            minimumGeneration = generation;
+        else
+        {
+            StopDraftReconciliation();
+            draft.ObserveReconciliation(null, false);
+        }
+    }
+
+    private void StopDraftReconciliation()
+    {
+        _stopEditorReconciliation?.Invoke();
+        _stopEditorReconciliation = null;
     }
 
     internal bool CanExportEditorCopy(MarkdownDraftViewModel draft) =>
@@ -83,6 +131,7 @@ public sealed partial class DocumentViewModel
     internal bool ReleaseEditorDraft(MarkdownDraftViewModel draft, bool explicitlyDiscarded)
     {
         if (!ReferenceEquals(draft, _editorDraft) || (draft.IsDirty && !explicitlyDiscarded)) return false;
+        StopDraftReconciliation();
         _editorDraft.InvalidateAuthority();
         _editorDraft = null;
         _editorOwnerCurrent = null;
@@ -100,6 +149,7 @@ public sealed partial class DocumentViewModel
     private void InvalidateEditorDraft()
     {
         // A retained dirty buffer is no longer visible or editable after its owner changed. Never silently discard it.
+        StopDraftReconciliation();
         _editorDraft?.InvalidateAuthority();
         this.RaisePropertyChanged(nameof(CanOpenEditorDraft));
     }

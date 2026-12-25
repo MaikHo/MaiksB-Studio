@@ -17,7 +17,7 @@ namespace MaiksB.Studio.Tests;
 [Collection("Avalonia headless")]
 public sealed class MarkdownDraftEditorHeadlessTests
 {
-    private const string Raw = "# Heading\r\n## Unterüberschrift\n\r**Fett** *Kursiv*\r\n[Verweis](../Dokumentation.md)\n:::unknown\n👩🏽‍💻 ä e\u0301\t\n";
+    private const string Raw = "# Heading\r\n## Unterüberschrift\n\r**Fett** *Kursiv*\r\n[Verweis](../Dokumentation.md)\n\n| Spalte A | Spalte B |\r\n| --- | --- |\n| 1 | <em>Rohtext</em> |\r\n\n<div data-example=\"literal\">HTML bleibt Quelltext</div>\n:::unknown\n👩🏽‍💻 ä e\u0301\t\n";
 
     [AvaloniaTheory, Trait("Suite", "Headless")]
     [InlineData(false)]
@@ -127,12 +127,32 @@ public sealed class MarkdownDraftEditorHeadlessTests
             window.KeyPress(Key.F, modifier, PhysicalKey.F, "f");
             window.KeyRelease(Key.F, modifier, PhysicalKey.F, "f");
             Assert.True(view.FindControl<TextBox>("FindText")!.IsFocused);
+            // The replacement shortcut must also be routed to the actual editor shell.
+            var previewMode = view.FindControl<Button>("PreviewMode")!;
+            Assert.True(previewMode.Focus());
+            previewMode.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.True(previewMode.IsFocused);
+            window.KeyPress(Key.H, modifier, PhysicalKey.H, "h");
+            window.KeyRelease(Key.H, modifier, PhysicalKey.H, "h");
+            Assert.Equal(MarkdownDraftMode.Split, vm.Mode);
+            Assert.True(view.FindControl<TextBox>("ReplaceText")!.IsFocused);
+            Assert.Equal(Raw, vm.Source);
             view.FindControl<TextBox>("FindText")!.Text = "**Fett**";
             view.FindControl<Button>("FindNext")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.Equal("**Fett**", editor.SelectedText);
             view.FindControl<TextBox>("ReplaceText")!.Text = "**Bold**";
             view.FindControl<Button>("ReplaceSelection")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.Equal(Raw.Replace("**Fett**", "**Bold**", StringComparison.Ordinal), vm.Source);
+            Assert.True(editor.TextArea.Focus());
+            window.KeyPress(Key.Z, modifier, PhysicalKey.Z, "z");
+            window.KeyRelease(Key.Z, modifier, PhysicalKey.Z, "z");
+            Assert.Equal(Raw, vm.Source);
+            Assert.False(vm.IsDirty);
+            // AvaloniaEdit 11.3.0 currently binds Redo to platform-primary+Y on all RIDs.
+            window.KeyPress(Key.Y, modifier, PhysicalKey.Y, "y");
+            window.KeyRelease(Key.Y, modifier, PhysicalKey.Y, "y");
+            Assert.Equal(Raw.Replace("**Fett**", "**Bold**", StringComparison.Ordinal), vm.Source);
+            Assert.True(vm.IsDirty);
             view.FindControl<Button>("UndoEdit")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.Equal(Raw, vm.Source);
             Assert.False(vm.IsDirty);

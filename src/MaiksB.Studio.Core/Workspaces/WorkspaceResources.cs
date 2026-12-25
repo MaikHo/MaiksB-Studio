@@ -12,6 +12,20 @@ public interface ISourceReconciler : IDisposable, IAsyncDisposable
         CancellationToken cancellationToken = default);
 }
 
+/// <summary>Result of a background attempt and the highest hint generation captured before its scan.</summary>
+public sealed record BackgroundReconciliationNotice(long RequestedGeneration, SourceReconciliationResult Result);
+
+/// <summary>Optional observation of completed background reconciliation; not a new scan or mutation authority.</summary>
+public interface ISourceReconciliationNotifications
+{
+    /// <summary>Publishes the existing watcher result on its worker thread; consumers must revalidate their owner.</summary>
+    event Action<BackgroundReconciliationNotice>? BackgroundReconciled;
+    /// <summary>Requests a bounded catch-up through the same active watcher and returns its hint generation.
+    /// Older notices may finish afterward and must not be used as evidence for a new observer.
+    /// Null means the watcher is inactive or retired.</summary>
+    long? RequestCatchUp();
+}
+
 /// <summary>Owns the session's watcher resources and their disposal as one prepared runtime.</summary>
 public interface IWorkspaceResources : IDisposable, IAsyncDisposable
 {

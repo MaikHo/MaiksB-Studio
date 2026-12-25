@@ -12,7 +12,7 @@ using System.Runtime.ExceptionServices;
 namespace MaiksB.Studio.ViewModels;
 
 /// <summary>Owns source selection, import, reconciliation, revocation and retryable cleanup presentation.</summary>
-public sealed class SourceManagerViewModel : ReactiveObject, IActivatableViewModel
+public sealed partial class SourceManagerViewModel : ReactiveObject, IActivatableViewModel
 {
     /// <summary>Safe source-operation failure categories without exception details.</summary>
     public enum SourceOperationError
@@ -77,6 +77,13 @@ public sealed class SourceManagerViewModel : ReactiveObject, IActivatableViewMod
         this.WhenActivated(disposables =>
         {
             Disposable.Create(ClearPendingAccess).DisposeWith(disposables);
+            _backgroundObservationActive = true;
+            BindSelectedReconciliation();
+            Disposable.Create(() =>
+            {
+                _backgroundObservationActive = false;
+                ReleaseSelectedReconciliation();
+            }).DisposeWith(disposables);
             _workspace.WhenAnyValue(owner => owner.Language)
                 .Subscribe(_ => RaiseLocalizedProperties())
                 .DisposeWith(disposables);
@@ -104,6 +111,7 @@ public sealed class SourceManagerViewModel : ReactiveObject, IActivatableViewMod
             if (_selectedSource == value) return;
             ClearPendingAccess();
             this.RaiseAndSetIfChanged(ref _selectedSource, value);
+            BindSelectedReconciliation();
             RaiseAccessModeProperties();
         }
     }
@@ -193,6 +201,7 @@ public sealed class SourceManagerViewModel : ReactiveObject, IActivatableViewMod
         ClearPendingAccess();
         var selectionChanged = _selectedSource is not null;
         _selectedSource = null;
+        ReleaseSelectedReconciliation(notify: false);
         _pendingIndexSourceId = null;
         var errorChanged = _operationError.HasValue;
         _operationError = null;
@@ -218,6 +227,7 @@ public sealed class SourceManagerViewModel : ReactiveObject, IActivatableViewMod
             Publish(() => this.RaisePropertyChanged(nameof(OperationErrorMessage)));
         }
         Publish(() => this.RaisePropertyChanged(nameof(Status)));
+        Publish(() => this.RaisePropertyChanged(nameof(BackgroundIndexStatus)));
         Publish(() => this.RaisePropertyChanged(nameof(Sources)));
         Publish(() => this.RaisePropertyChanged(nameof(CanImportText)));
         Publish(RaiseAccessModeProperties);
@@ -671,6 +681,7 @@ public sealed class SourceManagerViewModel : ReactiveObject, IActivatableViewMod
         this.RaisePropertyChanged(nameof(ReindexLabel)); this.RaisePropertyChanged(nameof(RevokeLabel));
         this.RaisePropertyChanged(nameof(RetryCleanupLabel)); this.RaisePropertyChanged(nameof(CancelLabel));
         this.RaisePropertyChanged(nameof(OperationErrorMessage)); this.RaisePropertyChanged(nameof(Status));
+        this.RaisePropertyChanged(nameof(BackgroundIndexStatus));
     }
 
     private Task OnUiAsync(Action action) => _dispatcher.InvokeAsync(action);

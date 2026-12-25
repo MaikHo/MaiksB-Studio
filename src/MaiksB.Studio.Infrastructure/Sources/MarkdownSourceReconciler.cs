@@ -4,7 +4,7 @@ using MaiksB.Studio.Core.Workspaces;
 namespace MaiksB.Studio.Infrastructure.Sources;
 
 /// <summary>Treats watcher notifications as hints and converges through the bounded scanner.</summary>
-public sealed class MarkdownSourceReconciler : ISourceReconciler
+public sealed class MarkdownSourceReconciler : ISourceReconciler, ISourceReconciliationNotifications
 {
     private readonly IWorkspaceReconciliationSession _session;
     private readonly ReconcileSource _reconcileSource;
@@ -17,6 +17,7 @@ public sealed class MarkdownSourceReconciler : ISourceReconciler
     private readonly object _disposeGate = new();
     private Task? _disposeTask;
     private int _dirty;
+    private long _hintGeneration;
     private int _signalWorker;
     private readonly CancellationTokenSource _lifetime = new();
     private Task _periodicTask = Task.CompletedTask;
@@ -78,17 +79,25 @@ public sealed class MarkdownSourceReconciler : ISourceReconciler
         finally { _gate.Release(); }
     }
 
-    /// <summary>Simulates a duplicate, lost-event recovery, or overflow notification with no trusted path payload.</summary>
-    public void SignalForReconciliation()
+    /// <inheritdoc />
+    public event Action<BackgroundReconciliationNotice>? BackgroundReconciled;
+
+    /// <inheritdoc />
+    public long? RequestCatchUp()
     {
         lock (_disposeGate)
         {
-            if (Volatile.Read(ref _disposed) != 0 || Volatile.Read(ref _activated) == 0) return;
+            if (Volatile.Read(ref _disposed) != 0 || Volatile.Read(ref _activated) == 0) return null;
+            var generation = Interlocked.Increment(ref _hintGeneration);
             Volatile.Write(ref _dirty, 1);
             if (Interlocked.CompareExchange(ref _signalWorker, 1, 0) == 0)
                 _signalWorkerTask = Task.Run(ReconcileFromSignalAsync);
+            return generation;
         }
     }
+
+    /// <summary>Simulates a duplicate, lost-event recovery, or overflow notification with no trusted path payload.</summary>
+    public void SignalForReconciliation() => RequestCatchUp();
 
     private async Task ReconcileFromSignalAsync()
     {
@@ -97,9 +106,17 @@ public sealed class MarkdownSourceReconciler : ISourceReconciler
             while (Volatile.Read(ref _disposed) == 0 && Volatile.Read(ref _activated) != 0)
             {
                 Interlocked.Exchange(ref _dirty, 0);
-                try { await ReconcileAsync(_grant).ConfigureAwait(false); }
-                catch (OperationCanceledException) { }
-                catch (Exception) { /* A later watcher signal or manual reconciliation retries without logging local paths. */ }
+                var generation = Interlocked.Read(ref _hintGeneration);
+                SourceReconciliationResult result;
+                try { result = await ReconcileAsync(_grant).ConfigureAwait(false); }
+                catch (OperationCanceledException) { result = new(SourceReconciliationDisposition.Cancelled); }
+                catch (Exception) { result = new(SourceReconciliationDisposition.IndexFailed); }
+                // A failed consumer must not prevent a later watcher signal or periodic retry.
+                // No local file paths or exception details are logged.
+                if (Volatile.Read(ref _disposed) == 0 && Volatile.Read(ref _activated) != 0 &&
+                    BackgroundReconciled is { } handlers)
+                    foreach (Action<BackgroundReconciliationNotice> handler in handlers.GetInvocationList())
+                        try { handler(new(generation, result)); } catch (Exception) { }
                 if (Volatile.Read(ref _dirty) == 0) break;
             }
         }
