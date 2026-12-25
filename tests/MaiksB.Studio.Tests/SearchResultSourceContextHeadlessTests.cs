@@ -22,6 +22,159 @@ namespace MaiksB.Studio.Tests;
 [Collection("Avalonia headless")]
 public sealed class SearchResultSourceContextHeadlessTests
 {
+    [AvaloniaFact, Trait("Suite", "Headless")]
+    public async Task WatcherMarksFtsSnapshotWhenDisplayedRevisionIsNoLongerConfirmed()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        using var root = new TemporaryDirectory();
+        var workspace = Directory.CreateDirectory(Path.Combine(root.Path, "workspace")).FullName;
+        var source = Directory.CreateDirectory(Path.Combine(root.Path, "source")).FullName;
+        var path = Path.Combine(source, "old.md");
+        await File.WriteAllTextAsync(path, "olduniqueftsmarker");
+        await File.WriteAllTextAsync(Path.Combine(source, "other.md"), "olduniqueftsmarker");
+        var modules = WorkspaceViewModelFixture.Create();
+        var window = new MainWindow(modules.Workspace, modules.Search, modules.Document, modules.SourceManager);
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            await modules.Workspace.OpenWorkspaceAsync(workspace);
+            await modules.SourceManager.ImportFolderAsync(source);
+            var grant = Assert.Single(modules.SourceManager.Sources);
+            await SearchWorkspaceAsync(modules.Search, "olduniqueftsmarker");
+            Assert.Equal(2, modules.Search.Results.Count);
+            var original = modules.Search.Results.Single(hit => hit.RelativePath == "old.md");
+            var untouched = modules.Search.Results.Single(hit => hit.RelativePath == "other.md");
+            var owner = modules.Workspace.Presentation.CaptureOwner();
+            var watcher = Assert.IsType<MaiksB.Studio.Infrastructure.Sources.MarkdownSourceReconciler>(
+                owner.Resources!.GetReconciler(grant.SourceId));
+            await File.WriteAllTextAsync(path, "newuniqueftsmarker");
+            watcher.SignalForReconciliation();
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            while (!modules.Search.SearchSnapshotNotice.Contains("Erneut suchen", StringComparison.Ordinal))
+                await Task.Delay(10, timeout.Token);
+            Dispatcher.UIThread.RunJobs();
+            var notice = window.FindControl<SearchView>("SearchInputView")!.FindControl<TextBlock>("SearchSnapshotNotice")!;
+            Assert.True(notice.IsEffectivelyVisible);
+            Assert.Contains("Erneut suchen", notice.Text);
+            modules.Workspace.Language = UiLanguage.English;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Contains("Search again", notice.Text);
+            // The old historical hit is not replaced with the newer revision; unaffected rows remain.
+            Assert.Contains(original, modules.Search.Results);
+            Assert.Contains(untouched, modules.Search.Results);
+            modules.Search.SelectedHit = original;
+            Assert.False(await modules.Document.OpenSelectedHitAsync(original));
+            Assert.NotEqual("newuniqueftsmarker", modules.Document.SelectedDocument?.Content);
+            await SearchWorkspaceAsync(modules.Search, "newuniqueftsmarker");
+            var refreshed = Assert.Single(modules.Search.Results);
+            Assert.Equal("old.md", refreshed.RelativePath);
+            Assert.NotEqual(original.Revision, refreshed.Revision);
+            Assert.StartsWith("Snapshot of the last search", modules.Search.SearchSnapshotNotice);
+        }
+        finally
+        {
+            window.Close();
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            await modules.SourceManager.DisposeWatchersAsync();
+        }
+    }
+
+
+    [AvaloniaFact, Trait("Suite", "Headless")]
+    public async Task SnapshotObservationRejectsOldOwnerAndGrantAndNeverRequestsCatchUp()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        using var root = new TemporaryDirectory();
+        var workspace = Directory.CreateDirectory(Path.Combine(root.Path, "workspace")).FullName;
+        var source = Directory.CreateDirectory(Path.Combine(root.Path, "source")).FullName;
+        const string text = "snapshotmarker";
+        await File.WriteAllTextAsync(Path.Combine(source, "a.md"), text);
+        var notifier = new SnapshotNotifications();
+        var factory = new MaiksB.Studio.Infrastructure.Sources.WorkspaceResourcesFactory(
+            new MaiksB.Studio.Infrastructure.Sources.MarkdownSourceScanner(), (_, _, _) => notifier);
+        var modules = WorkspaceViewModelFixture.Create(resourcesFactory: factory);
+        var window = new MainWindow(modules.Workspace, modules.Search, modules.Document, modules.SourceManager);
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            await modules.Workspace.OpenWorkspaceAsync(workspace);
+            await modules.SourceManager.ImportFolderAsync(source);
+            var grant = Assert.Single(modules.SourceManager.Sources);
+            var owner = modules.Workspace.Presentation.CaptureOwner();
+            await SearchWorkspaceAsync(modules.Search, text);
+            var original = Assert.Single(modules.Search.Results);
+            var baseline = modules.Search.SearchSnapshotNotice;
+            var oldObserver = notifier.CaptureObservers();
+            Assert.NotNull(oldObserver);
+            MarkdownScanResult Scan(string content, SourceGrant? observed = null) =>
+                new(ScanStatus.Complete, [new("a.md", content), new("other.md", "unrelated")], SourcePath: grant.Root)
+                    { WorkspaceId = owner.Session!.Id, Grant = observed ?? grant };
+            void Publish(Action<MaiksB.Studio.Core.Workspaces.BackgroundReconciliationNotice> observer,
+                long generation, MarkdownScanResult scan)
+            {
+                observer(new(generation, new(SourceReconciliationDisposition.Indexed, scan)));
+                Dispatcher.UIThread.RunJobs();
+            }
+
+            Publish(oldObserver!, 2, Scan(text));
+            Publish(oldObserver!, 1, Scan("changed")); // strictly older result ignored
+            Publish(oldObserver!, 2, Scan("changed", grant with { Generation = grant.Generation + 1 }));
+            Assert.Equal(baseline, modules.Search.SearchSnapshotNotice);
+            Publish(oldObserver!, 2, Scan("changed")); // same generation, distinct result
+            Assert.Contains("Erneut suchen", modules.Search.SearchSnapshotNotice);
+            Assert.Same(original, Assert.Single(modules.Search.Results));
+
+            await SearchWorkspaceAsync(modules.Search, text);
+            Publish(oldObserver!, 3, Scan("changed"));
+            Assert.Equal(baseline, modules.Search.SearchSnapshotNotice);
+            var currentObserver = notifier.CaptureObservers();
+            Assert.NotNull(currentObserver);
+            var currentEpoch = modules.Workspace.Presentation.SourceEpoch(grant.SourceId);
+            DesktopServices.ApplySourceScan(new SourceScanPresentation(Scan("changed"), grant.SourceId,
+                owner.Session, owner.WorkspaceEpoch, currentEpoch + 1, null, CancellationToken.None), modules.Search, modules.Document);
+            Assert.Equal(baseline, modules.Search.SearchSnapshotNotice);
+            DesktopServices.ApplySourceScan(new SourceScanPresentation(Scan("changed"), grant.SourceId,
+                owner.Session, owner.WorkspaceEpoch, currentEpoch, null, CancellationToken.None), modules.Search, modules.Document);
+            Assert.Contains("Erneut suchen", modules.Search.SearchSnapshotNotice);
+
+            await SearchWorkspaceAsync(modules.Search, text);
+            var activeObserver = notifier.CaptureObservers();
+            Assert.NotNull(activeObserver);
+            activeObserver!(new(4, new(SourceReconciliationDisposition.IndexFailed)));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Contains("nicht bestätigt", modules.Search.SearchSnapshotNotice);
+            Assert.Equal(0, notifier.CatchUps);
+            await modules.Workspace.OpenWorkspaceAsync(Directory.CreateDirectory(Path.Combine(root.Path, "workspace2")).FullName);
+            Dispatcher.UIThread.RunJobs();
+            activeObserver(new(5, new(SourceReconciliationDisposition.IndexFailed)));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Empty(modules.Search.Results);
+            Assert.Empty(modules.Search.SearchSnapshotNotice);
+        }
+        finally
+        {
+            window.Close();
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            await modules.SourceManager.DisposeWatchersAsync();
+        }
+    }
+
+    private sealed class SnapshotNotifications : MaiksB.Studio.Core.Workspaces.ISourceReconciler,
+        MaiksB.Studio.Core.Workspaces.ISourceReconciliationNotifications
+    {
+        public event Action<MaiksB.Studio.Core.Workspaces.BackgroundReconciliationNotice>? BackgroundReconciled;
+        public Action<MaiksB.Studio.Core.Workspaces.BackgroundReconciliationNotice>? CaptureObservers() => BackgroundReconciled;
+        public int CatchUps { get; private set; }
+        public long? RequestCatchUp() { CatchUps++; return 1; }
+        public void Activate() { }
+        public Task<SourceReconciliationResult> ReconcileAsync(SourceGrant expectedGrant, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new SourceReconciliationResult(SourceReconciliationDisposition.IndexFailed));
+        public void Dispose() { }
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
     [AvaloniaFact]
     [Trait("Suite", "Headless")]
     public async Task SearchSourceFilterBindsCurrentChoicesAndLocalizesItsMode()

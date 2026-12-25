@@ -65,6 +65,7 @@ public sealed partial class SearchViewModel : ReactiveObject, IActivatableViewMo
         this.WhenActivated(disposables =>
         {
             Disposable.Create(InvalidateHybrid).DisposeWith(disposables);
+            Disposable.Create(() => StopSearchSnapshotObservation(hybrid: false)).DisposeWith(disposables);
             _workspace.WhenAnyValue(owner => owner.Language)
                 .Subscribe(_ =>
                 {
@@ -81,6 +82,7 @@ public sealed partial class SearchViewModel : ReactiveObject, IActivatableViewMo
                     _sourceContexts = null;
                     RefreshSourceLabels();
                     RefreshSourceOptions();
+                    CheckFtsSnapshotScope();
                 })
                 .DisposeWith(disposables);
         });
@@ -181,6 +183,7 @@ public sealed partial class SearchViewModel : ReactiveObject, IActivatableViewMo
     {
         // Adoption publishes the new root and Sources snapshot atomically without a Sources property event.
         InvalidateEmbedding();
+        StopSearchSnapshotObservation(hybrid: false, resetNotice: true);
         _sourceContexts = null;
         AdvanceFilterGeneration();
         _isAllSources = true;
@@ -249,7 +252,7 @@ public sealed partial class SearchViewModel : ReactiveObject, IActivatableViewMo
         var request = await _dispatcher.InvokeAsync(() =>
         {
             var requested = CurrentRequestedSourceIds();
-            return (Capture: _workspace.CaptureSearchScope(requested), Requested: requested,
+            return (Capture: _workspace.CaptureSearchScope(requested), Requested: requested, Grants: _workspace.CaptureOpenScope(requested),
                 Generation: _filterGeneration, AllSources: _isAllSources,
                 Linked: CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _filterChanged.Token), Query: SearchQuery);
         });
@@ -310,6 +313,7 @@ public sealed partial class SearchViewModel : ReactiveObject, IActivatableViewMo
             foreach (var hit in safeHits.Take(20)) Results.Add(hit);
             if (SelectedHit is not null && !Results.Contains(SelectedHit)) SelectedHit = null;
             SetStatus(new SearchStatusValue(SearchStatusKind.Results, Results.Count));
+            StartSearchSnapshotObservation(false, capture, request.Grants, safeHits.Take(20).ToArray(), request.Generation);
         });
     }
 
@@ -367,6 +371,7 @@ public sealed partial class SearchViewModel : ReactiveObject, IActivatableViewMo
         this.RaisePropertyChanged(nameof(SearchSelectedSourcesLabel));
         this.RaisePropertyChanged(nameof(SearchSourceFilterHeading));
         this.RaisePropertyChanged(nameof(Status));
+        this.RaisePropertyChanged(nameof(SearchSnapshotNotice));
     }
 
     private void OnResultsChanged(object? sender, NotifyCollectionChangedEventArgs args)
@@ -530,6 +535,7 @@ public sealed partial class SearchViewModel : ReactiveObject, IActivatableViewMo
 
     private void ClearResultsAndSelection()
     {
+        StopSearchSnapshotObservation(hybrid: false, resetNotice: true);
         Results.Clear();
         if (_selectedHit is not null) SelectedHit = null;
     }

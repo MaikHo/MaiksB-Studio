@@ -50,6 +50,8 @@
         <TextBlock x:Name="DocumentStatus" Text="{Binding DocumentStatus}" TextWrapping="Wrap" />
         <TextBlock x:Name="DocumentFreshnessEvidence" Text="{Binding FreshnessEvidence}"
                    IsVisible="{Binding HasFreshnessEvidence}" TextWrapping="Wrap" />
+        <TextBlock x:Name="LinkProjectionNotice" Text="{Binding LinkProjectionNotice}"
+                   IsVisible="{Binding LinkProjectionWithdrawn}" TextWrapping="Wrap" />
         <Expander x:Name="ExplicitLinkGraphPanel" Header="{Binding GraphCopy.Heading}"
                   IsVisible="{Binding HasExplicitGraph}" IsExpanded="False" HorizontalAlignment="Stretch">
           <StackPanel Spacing="6">

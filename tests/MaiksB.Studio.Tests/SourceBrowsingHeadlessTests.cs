@@ -1791,6 +1791,191 @@ public sealed class SourceBrowsingHeadlessTests
     }
 
     [AvaloniaTheory, Trait("Suite", "Headless")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DuplicateComparisonWithdrawsEvidenceWhenEitherComparedSourceChanges(bool initiallyEqual)
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        using var root = new TemporaryDirectory();
+        var setup = await CreateGrantedWorkspaceAsync(root, "first-observed-source");
+        var other = Directory.CreateDirectory(Path.Combine(root.Path, "second-observed-source")).FullName;
+        const string text = "same text";
+        const string different = "diff text";
+        var firstPath = Path.Combine(setup.SourcePath, "same.md");
+        await File.WriteAllTextAsync(firstPath, text);
+        await File.WriteAllTextAsync(Path.Combine(other, "same.md"), initiallyEqual ? text : different);
+        var notifiers = new Dictionary<string, ComparisonNotifications>();
+        var factory = new WorkspaceResourcesFactory(new MarkdownSourceScanner(), (_, grant, _) =>
+        {
+            var notifier = new ComparisonNotifications();
+            notifiers[grant.SourceId] = notifier;
+            return notifier;
+        });
+        var modules = WorkspaceViewModelFixture.Create(resourcesFactory: factory);
+        var window = new MainWindow(modules.Workspace, modules.Search, modules.Document, modules.SourceManager);
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            await modules.Workspace.OpenWorkspaceAsync(setup.WorkspacePath);
+            await modules.SourceManager.ImportFolderAsync(other);
+            var firstGrant = Assert.Single(modules.SourceManager.Sources, g => g.Root == setup.SourcePath);
+            var secondGrant = Assert.Single(modules.SourceManager.Sources, g => g.Root == other);
+            var owner = modules.Workspace.Presentation.CaptureOwner();
+            var vm = modules.Browser;
+            modules.SourceManager.SelectedSource = firstGrant;
+            await WaitForCandidateAsync(vm, "same.md");
+            await WorkspaceWindowSmokeTests.WaitForDocumentIdleAsync(modules.Document);
+            vm.ComparisonFirst = Assert.Single(vm.Candidates);
+            await vm.PinComparisonFirstCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+            modules.SourceManager.SelectedSource = secondGrant;
+            await WaitForCandidateAsync(vm, "same.md");
+            await WorkspaceWindowSmokeTests.WaitForDocumentIdleAsync(modules.Document);
+            vm.ComparisonSecond = Assert.Single(vm.Candidates);
+            await vm.CompareTextCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(10));
+            var originalStatus = initiallyEqual ? vm.ComparisonCopy.Identical : vm.ComparisonCopy.Different;
+            Assert.Equal(originalStatus, vm.ComparisonStatus);
+            var oldFirst = notifiers[firstGrant.SourceId].CaptureObservers();
+            Assert.NotNull(oldFirst);
+            MarkdownScanResult Scan(SourceGrant grant, string content, SourceGrant? observed = null) =>
+                new(ScanStatus.Complete, [new("same.md", content), new("unrelated.md", "unrelated edit")], SourcePath: grant.Root)
+                    { WorkspaceId = owner.Session!.Id, Grant = observed ?? grant };
+            void Publish(Action<BackgroundReconciliationNotice> observer, long generation, MarkdownScanResult scan)
+            {
+                observer(new(generation, new(SourceReconciliationDisposition.Indexed, scan)));
+                Dispatcher.UIThread.RunJobs();
+            }
+
+            // Wrong grant, older hint and unrelated changes cannot invalidate checked revisions.
+            Publish(oldFirst!, 0, Scan(firstGrant, different));
+            Publish(oldFirst!, 1, Scan(firstGrant, different, firstGrant with { Generation = firstGrant.Generation + 1 }));
+            Publish(oldFirst!, 1, Scan(firstGrant, text));
+            Assert.Equal(originalStatus, vm.ComparisonStatus);
+            // Two real scans can share one hint generation. The second reports the changed pinned source.
+            await File.WriteAllTextAsync(firstPath, different);
+            Publish(oldFirst!, 1, Scan(firstGrant, different));
+            Assert.Equal(vm.ComparisonCopy.Stale, vm.ComparisonStatus);
+            Assert.Empty(vm.ComparisonEvidence);
+            Assert.True(vm.HasPinnedComparison);
+            Assert.True(vm.CanCompareSelection);
+
+            await vm.CompareTextCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(10));
+            var newStatus = initiallyEqual ? vm.ComparisonCopy.Different : vm.ComparisonCopy.Identical;
+            Assert.Equal(newStatus, vm.ComparisonStatus);
+            Publish(oldFirst!, 2, Scan(firstGrant, text));
+            Assert.Equal(newStatus, vm.ComparisonStatus);
+
+            var currentSecond = notifiers[secondGrant.SourceId].CaptureObservers();
+            Assert.NotNull(currentSecond);
+            Publish(currentSecond!, 3, Scan(secondGrant, initiallyEqual ? different : text));
+            Assert.Equal(vm.ComparisonCopy.Stale, vm.ComparisonStatus);
+            Assert.Empty(vm.ComparisonEvidence);
+            Assert.True(vm.CanCompareSelection);
+            await vm.CompareTextCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Equal(newStatus, vm.ComparisonStatus);
+            var currentEpoch = modules.Workspace.Presentation.SourceEpoch(secondGrant.SourceId);
+            var changedScan = Scan(secondGrant, initiallyEqual ? different : text);
+            modules.Document.ApplySourceScan(new SourceScanPresentation(changedScan, secondGrant.SourceId,
+                owner.Session, owner.WorkspaceEpoch, currentEpoch + 1, null, CancellationToken.None));
+            Assert.Equal(newStatus, vm.ComparisonStatus);
+            modules.Document.ApplySourceScan(new SourceScanPresentation(changedScan, secondGrant.SourceId,
+                owner.Session, owner.WorkspaceEpoch, currentEpoch, null, CancellationToken.None));
+            Assert.Equal(vm.ComparisonCopy.Stale, vm.ComparisonStatus);
+            Assert.Empty(vm.ComparisonEvidence);
+            await vm.CompareTextCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Equal(newStatus, vm.ComparisonStatus);
+            var activeSecond = notifiers[secondGrant.SourceId].CaptureObservers()!;
+            activeSecond(new(5, new(SourceReconciliationDisposition.IndexFailed)));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(vm.ComparisonCopy.Stale, vm.ComparisonStatus);
+            Assert.Empty(vm.ComparisonEvidence);
+            modules.Browser.OnSourceRevoked(firstGrant.SourceId);
+            Assert.False(vm.HasPinnedComparison);
+            Assert.False(vm.CanCompareSelection);
+            Publish(currentSecond!, 4, Scan(secondGrant, text));
+            Assert.Empty(vm.ComparisonEvidence);
+        }
+        finally
+        {
+            window.Close();
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            await modules.SourceManager.DisposeWatchersAsync();
+        }
+    }
+
+    [AvaloniaFact, Trait("Suite", "Headless")]
+    public async Task RealWatcherWithdrawsIdenticalTextEvidenceAfterConfirmedIndexChange()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        using var root = new TemporaryDirectory();
+        var setup = await CreateGrantedWorkspaceAsync(root, "watched-comparison");
+        const string text = "same text";
+        var first = Path.Combine(setup.SourcePath, "a.md");
+        var second = Path.Combine(setup.SourcePath, "b.md");
+        await File.WriteAllTextAsync(first, text);
+        await File.WriteAllTextAsync(second, text);
+        var modules = WorkspaceViewModelFixture.Create();
+        var window = new MainWindow(modules.Workspace, modules.Search, modules.Document, modules.SourceManager);
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            await modules.Workspace.OpenWorkspaceAsync(setup.WorkspacePath);
+            var grant = Assert.Single(modules.SourceManager.Sources);
+            modules.SourceManager.SelectedSource = grant;
+            var vm = modules.Browser;
+            await WaitForCandidateAsync(vm, "b.md");
+            await WorkspaceWindowSmokeTests.WaitForDocumentIdleAsync(modules.Document);
+            var view = window.FindControl<DocumentView>("DocumentView")!.FindControl<SourceBrowserView>("SourceBrowserView")!;
+            view.FindControl<Expander>("DuplicateComparisonPanel")!.IsExpanded = true;
+            var status = view.FindControl<TextBlock>("ComparisonStatusText")!;
+            var evidence = view.FindControl<TextBlock>("ComparisonEvidenceText")!;
+            vm.ComparisonFirst = vm.Candidates.Single(c => c.RelativePath == "a.md");
+            vm.ComparisonSecond = vm.Candidates.Single(c => c.RelativePath == "b.md");
+            await vm.CompareTextCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(10));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(vm.ComparisonCopy.Identical, status.Text);
+            Assert.NotEmpty(evidence.Text!);
+            var owner = modules.Workspace.Presentation.CaptureOwner();
+            var watcher = Assert.IsType<MarkdownSourceReconciler>(owner.Resources!.GetReconciler(grant.SourceId));
+            await File.WriteAllTextAsync(second, "differentuniquecomparisoncontent");
+            watcher.SignalForReconciliation();
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            while (vm.ComparisonStatus != vm.ComparisonCopy.Stale)
+                await Task.Delay(10, timeout.Token);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(vm.ComparisonCopy.Stale, status.Text);
+            Assert.Empty(evidence.Text!);
+            Assert.True(vm.CanCompareSelection);
+            modules.Workspace.Language = UiLanguage.English;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("Comparison no longer confirmed. Please compare again.", status.Text);
+            modules.Search.SearchQuery = "differentuniquecomparisoncontent";
+            await modules.Search.SearchCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal("b.md", Assert.Single(modules.Search.Results).RelativePath);
+            Assert.Equal(text, await File.ReadAllTextAsync(first));
+        }
+        finally
+        {
+            window.Close();
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            await modules.SourceManager.DisposeWatchersAsync();
+        }
+    }
+
+    private sealed class ComparisonNotifications : ISourceReconciler, ISourceReconciliationNotifications
+    {
+        public event Action<BackgroundReconciliationNotice>? BackgroundReconciled;
+        public Action<BackgroundReconciliationNotice>? CaptureObservers() => BackgroundReconciled;
+        public long? RequestCatchUp() => 1;
+        public void Activate() { }
+        public Task<SourceReconciliationResult> ReconcileAsync(SourceGrant expectedGrant, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new SourceReconciliationResult(SourceReconciliationDisposition.IndexFailed));
+        public void Dispose() { }
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    [AvaloniaTheory, Trait("Suite", "Headless")]
     [InlineData(false)]
     [InlineData(true)]
     public async Task DuplicateComparisonPinsMetadataAcrossTwoSourcesAndRevocationClearsIt(bool revokeDuringCompare)

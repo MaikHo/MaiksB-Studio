@@ -116,12 +116,14 @@ public sealed partial class SearchViewModel
         this.RaisePropertyChanged(nameof(HybridSearchLabel));
         this.RaisePropertyChanged(nameof(HybridNotice));
         this.RaisePropertyChanged(nameof(HybridStatus));
+        this.RaisePropertyChanged(nameof(HybridSnapshotNotice));
         this.RaisePropertyChanged(nameof(OpenHybridResultLabel));
         this.RaisePropertyChanged(nameof(HybridOpenStatus));
         RefreshHybridRows();
     }
     private void SetHybridResult(CachedHybridSearchResult? result, bool cancelled = false, Func<bool>? scopeCurrent = null)
     {
+        StopSearchSnapshotObservation(hybrid: true, resetNotice: true);
         _hybridResult = result;
         _hybridScopeCurrent = scopeCurrent;
         _hybridCancelled = cancelled || result?.Disposition == CachedHybridSearchDisposition.Cancelled;
@@ -196,7 +198,11 @@ public sealed partial class SearchViewModel
             var result = await _hybrid.ExecuteAsync(owner.Session, owner.Resources, query, grants, model, revision, dimensions, 20, changed.Token);
             if (Current() && _workspace.TryFilterCurrentHits(capture, result.Hits.Select(h => h.Hit).ToArray(), out var safe)
                 && safe.Length == result.Hits.Count)
+            {
                 SetHybridResult(result, scopeCurrent: ScopeCurrent);
+                if (result.Disposition == CachedHybridSearchDisposition.Succeeded)
+                    StartSearchSnapshotObservation(true, capture, grants, safe, generation);
+            }
             else if (token.IsCancellationRequested && Current(allowCancelled: true))
                 SetHybridResult(null, cancelled: true);
         }

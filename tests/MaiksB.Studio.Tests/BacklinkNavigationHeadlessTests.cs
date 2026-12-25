@@ -147,6 +147,193 @@ public sealed class BacklinkNavigationHeadlessTests
     }
 
     [AvaloniaFact, Trait("Suite", "Headless")]
+    public async Task ReindexWithdrawsOldBacklinkWhenOnlyLinkOriginChanges()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        using var root = new TemporaryDirectory();
+        var (modules, window, sourcePath) = await OpenSearchHitAsync(root, selectSource: true);
+        try
+        {
+            var prior = Assert.IsType<MarkdownDocument>(modules.Document.SelectedDocument);
+            var oldBacklink = Assert.Single(modules.Document.Backlinks);
+            var list = window.FindControl<DocumentView>("DocumentView")!
+                .FindControl<ItemsControl>("BacklinksList")!;
+            Assert.True(list.IsEffectivelyVisible);
+            await File.WriteAllTextAsync(Path.Combine(sourcePath, "origin.md"), "link removed");
+            await modules.SourceManager.ReindexAsync();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Same(prior, modules.Document.SelectedDocument);
+            Assert.False(modules.Document.HasFreshnessEvidence);
+            Assert.False(modules.Document.HasExplicitGraph);
+            Assert.Empty(modules.Document.Backlinks);
+            Assert.False(modules.Document.HasBacklinks);
+            Assert.False(list.IsEffectivelyVisible);
+            await modules.Document.OpenBacklinkAsync(oldBacklink, CancellationToken.None);
+            Assert.Same(prior, modules.Document.SelectedDocument);
+            var hit = Assert.Single(modules.Search.Results);
+            modules.Search.SelectedHit = hit;
+            Assert.True(await modules.Document.OpenSelectedHitAsync(hit));
+            Assert.Empty(modules.Document.Backlinks);
+        }
+        finally
+        {
+            window.Close();
+            Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+            await modules.SourceManager.DisposeWatchersAsync();
+        }
+    }
+
+    [AvaloniaFact, Trait("Suite", "Headless")]
+    public async Task BackgroundReconciliationWithdrawsOnlySupersededLinkSnapshot()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        using var root = new TemporaryDirectory();
+        var notifier = new ProjectionNotifications();
+        var factory = new WorkspaceResourcesFactory(new MarkdownSourceScanner(), (_, _, _) => notifier);
+        var (modules, window, sourcePath) = await OpenSearchHitAsync(root, selectSource: true, resourcesFactory: factory);
+        try
+        {
+            var owner = modules.Workspace.Presentation.CaptureOwner();
+            var grant = Assert.Single(modules.SourceManager.Sources);
+            var prior = Assert.IsType<MarkdownDocument>(modules.Document.SelectedDocument);
+            var baseline = Assert.IsType<MarkdownExplicitLinkGraph>(modules.Document.ExplicitGraph);
+            var oldBacklink = Assert.Single(modules.Document.Backlinks);
+            var list = window.FindControl<DocumentView>("DocumentView")!
+                .FindControl<ItemsControl>("BacklinksList")!;
+            var observer = notifier.CaptureObservers();
+            Assert.NotNull(observer);
+            MarkdownScanResult Scan(string origin, string target, SourceGrant? scannedGrant = null) =>
+                new(ScanStatus.Complete, [new("origin.md", origin), new("target.md", target)], SourcePath: grant.Root)
+                { WorkspaceId = owner.Session!.Id, Grant = scannedGrant ?? grant };
+            void Publish(long generation, MarkdownScanResult scan)
+            {
+                observer!(new(generation, new(SourceReconciliationDisposition.Indexed, scan)));
+                Dispatcher.UIThread.RunJobs();
+            }
+
+            // Notice older than this document's catch-up, and wrong authority, cannot supersede the snapshot.
+            Publish(0, Scan("removed", prior.Content));
+            Publish(1, Scan("removed", prior.Content, grant with { Generation = grant.Generation + 1 }));
+            Assert.Same(baseline, modules.Document.ExplicitGraph);
+            Publish(1, Scan("[target](target.md)", prior.Content));
+            Assert.Same(baseline, modules.Document.ExplicitGraph);
+            Assert.True(list.IsEffectivelyVisible);
+
+            await File.WriteAllTextAsync(Path.Combine(sourcePath, "origin.md"), "removed");
+            // A hint arriving between dirty-reset and generation-read can cause two
+            // actual scans with one generation. A later result of that generation matters.
+            Publish(1, Scan("removed", prior.Content));
+            Assert.Same(prior, modules.Document.SelectedDocument);
+            Assert.False(modules.Document.HasFreshnessEvidence);
+            Assert.Null(modules.Document.ExplicitGraph);
+            Assert.Empty(modules.Document.Backlinks);
+            Assert.False(list.IsEffectivelyVisible);
+            await modules.Document.OpenBacklinkAsync(oldBacklink, CancellationToken.None);
+            Assert.Same(prior, modules.Document.SelectedDocument);
+
+            // Reopening reconstructs a new projection; the copied old callback cannot clear it.
+            await File.WriteAllTextAsync(Path.Combine(sourcePath, "origin.md"), "[target](target.md)");
+            var hit = Assert.Single(modules.Search.Results);
+            modules.Search.SelectedHit = hit;
+            Assert.True(await modules.Document.OpenSelectedHitAsync(hit));
+            var reopened = Assert.IsType<MarkdownExplicitLinkGraph>(modules.Document.ExplicitGraph);
+            Publish(3, Scan("removed", prior.Content));
+            Assert.Same(reopened, modules.Document.ExplicitGraph);
+            Assert.Single(modules.Document.Backlinks);
+
+            var currentObserver = notifier.CaptureObservers();
+            Assert.NotNull(currentObserver);
+            currentObserver!(new(4, new(SourceReconciliationDisposition.IndexFailed)));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Null(modules.Document.ExplicitGraph);
+            Assert.Empty(modules.Document.Backlinks);
+            Assert.True(modules.Document.LinkProjectionWithdrawn);
+            Assert.False(modules.Document.HasFreshnessEvidence);
+
+            currentObserver(new(5, new(SourceReconciliationDisposition.Indexed,
+                Scan("[target](target.md)", "changed target"))));
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(modules.Document.HasFreshnessEvidence);
+            Assert.Contains("target.md", modules.Document.FreshnessEvidence);
+            Assert.Null(modules.Document.ExplicitGraph);
+            // Older complete notice after a newer result cannot erase revision evidence.
+            var evidence = modules.Document.FreshnessEvidence;
+            currentObserver(new(4, new(SourceReconciliationDisposition.Indexed,
+                Scan("[target](target.md)", prior.Content))));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(evidence, modules.Document.FreshnessEvidence);
+            await modules.Workspace.OpenWorkspaceAsync(Directory.CreateDirectory(Path.Combine(root.Path, "workspace2")).FullName);
+            Dispatcher.UIThread.RunJobs();
+            currentObserver(new(6, new(SourceReconciliationDisposition.Indexed,
+                Scan("[target](target.md)", "changed again"))));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Null(modules.Document.SelectedDocument);
+            Assert.False(modules.Document.HasFreshnessEvidence);
+        }
+        finally
+        {
+            window.Close();
+            Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+            await modules.SourceManager.DisposeWatchersAsync();
+        }
+    }
+
+    [AvaloniaFact, Trait("Suite", "Headless")]
+    public async Task RealWatcherReconcilesFtsAndWithdrawsChangedLinkProjection()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        using var root = new TemporaryDirectory();
+        var (modules, window, sourcePath) = await OpenSearchHitAsync(root, selectSource: true);
+        try
+        {
+            var owner = modules.Workspace.Presentation.CaptureOwner();
+            var grant = Assert.Single(modules.SourceManager.Sources);
+            var watcher = Assert.IsType<MarkdownSourceReconciler>(owner.Resources!.GetReconciler(grant.SourceId));
+            var prior = Assert.IsType<MarkdownDocument>(modules.Document.SelectedDocument);
+            var view = window.FindControl<DocumentView>("DocumentView")!;
+            var notice = view.FindControl<TextBlock>("LinkProjectionNotice")!;
+            Assert.False(notice.IsEffectivelyVisible);
+            const string replacement = "replacementuniquelinkorigintext";
+            await File.WriteAllTextAsync(Path.Combine(sourcePath, "origin.md"), replacement);
+            watcher.SignalForReconciliation();
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            while (!modules.Document.LinkProjectionWithdrawn)
+                await Task.Delay(10, timeout.Token);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Same(prior, modules.Document.SelectedDocument);
+            Assert.False(modules.Document.HasFreshnessEvidence);
+            Assert.Null(modules.Document.ExplicitGraph);
+            Assert.Empty(modules.Document.Backlinks);
+            Assert.True(notice.IsEffectivelyVisible);
+            Assert.Contains("erneut öffnen", notice.Text);
+            modules.Workspace.Language = MaiksB.Studio.Localization.UiLanguage.English;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Contains("Reopen the document", notice.Text);
+            modules.Search.SearchQuery = replacement;
+            await modules.Search.SearchCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal("origin.md", Assert.Single(modules.Search.Results).RelativePath);
+        }
+        finally
+        {
+            window.Close();
+            Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+            await modules.SourceManager.DisposeWatchersAsync();
+        }
+    }
+
+    private sealed class ProjectionNotifications : ISourceReconciler, ISourceReconciliationNotifications
+    {
+        public event Action<BackgroundReconciliationNotice>? BackgroundReconciled;
+        public Action<BackgroundReconciliationNotice>? CaptureObservers() => BackgroundReconciled;
+        public long? RequestCatchUp() => 1;
+        public void Activate() { }
+        public Task<SourceReconciliationResult> ReconcileAsync(SourceGrant expectedGrant, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new SourceReconciliationResult(SourceReconciliationDisposition.IndexFailed));
+        public void Dispose() { }
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    [AvaloniaFact, Trait("Suite", "Headless")]
     public async Task ReindexShowsChangedRevisionWithoutReplacingDisplayedDocument()
     {
         WorkspaceWindowSmokeTests.SetupHeadless();
@@ -431,7 +618,8 @@ public sealed class BacklinkNavigationHeadlessTests
         SourceManagerViewModel SourceManager, WorkspaceViewModel Workspace, BookmarkViewModel Bookmarks) Modules,
         MainWindow Window, string SourcePath)>
         OpenSearchHitAsync(TemporaryDirectory root, IMarkdownSourceBrowser? sourceBrowser = null,
-        IMarkdownSourceScanner? openHitScanner = null, bool selectSource = false, string targetExtra = "")
+        IMarkdownSourceScanner? openHitScanner = null, bool selectSource = false, string targetExtra = "",
+        IWorkspaceResourcesFactory? resourcesFactory = null)
     {
         var workspacePath = Path.Combine(root.Path, "workspace");
         var sourcePath = Path.Combine(root.Path, "source");
@@ -440,7 +628,7 @@ public sealed class BacklinkNavigationHeadlessTests
         await File.WriteAllTextAsync(Path.Combine(sourcePath, "origin.md"), "[target](target.md)");
         await File.WriteAllTextAsync(Path.Combine(sourcePath, "target.md"), "unique backlink navigation phrase" + targetExtra);
 
-        var modules = WorkspaceViewModelFixture.Create(sourceBrowser: sourceBrowser, openHitScanner: openHitScanner);
+        var modules = WorkspaceViewModelFixture.Create(sourceBrowser: sourceBrowser, openHitScanner: openHitScanner, resourcesFactory: resourcesFactory);
         var window = new MainWindow(modules.Workspace, modules.Search, modules.Document, modules.SourceManager);
         window.Width = 1100;
         window.Height = 800;

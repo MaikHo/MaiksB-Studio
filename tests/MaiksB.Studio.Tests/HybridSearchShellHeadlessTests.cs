@@ -17,6 +17,7 @@ public sealed class HybridSearchShellHeadlessTests
     [InlineData("hybrid")]
     [InlineData("open-semantic")]
     [InlineData("open-stale")]
+    [InlineData("open-watcher-stale")]
     [InlineData("open-revoked")]
     [InlineData("open-filter")]
     [InlineData("open-query")]
@@ -126,6 +127,22 @@ public sealed class HybridSearchShellHeadlessTests
                 Assert.Same(selected, search.SelectedHybridResult);
                 var before = shell.Document.SelectedDocument;
                 if (action == "open-stale") await File.WriteAllTextAsync(Path.Combine(source, "semantic.md"), "changed revision");
+                if (action == "open-watcher-stale")
+                {
+                    await File.WriteAllTextAsync(Path.Combine(source, "semantic.md"), "changed revision");
+                    var owner = shell.Presentation.CaptureOwner();
+                    var watcher = Assert.IsType<MarkdownSourceReconciler>(owner.Resources!.GetReconciler(selected.Result.Hit.SourceId));
+                    watcher.SignalForReconciliation();
+                    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                    while (!search.HybridSnapshotNotice.Contains("Erneut suchen", StringComparison.Ordinal))
+                        await Task.Delay(10, timeout.Token);
+                    var snapshotNotice = results.FindControl<TextBlock>("HybridSnapshotNotice")!;
+                    Assert.True(snapshotNotice.IsEffectivelyVisible);
+                    Assert.Contains("Erneut suchen", snapshotNotice.Text);
+                    Assert.Equal(2, provider.Calls);
+                    Assert.Same(original, Assert.Single(search.Results));
+                    Assert.Contains(selected, search.HybridRows);
+                }
                 if (action == "open-revoked") await shell.Presentation.CaptureOwner().Session!.DisableSourceAsync(selected.Result.Hit.SourceId);
                 if (action == "open-filter") search.IsAllSources = false;
                 if (action == "open-query") search.SearchQuery = "new request";

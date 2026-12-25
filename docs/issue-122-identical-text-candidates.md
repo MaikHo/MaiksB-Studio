@@ -13,3 +13,27 @@ Die Ausgabe enthält nur Workspace-indirekte Quelldatei-Identität (Source-ID un
 `MaiksB.Studio.Core` erhält den UI-unabhängigen Use Case und ruft den vorhandenen `BrowseSourceDocuments`-Vertrag auf. `IMarkdownSourceBrowser` bleibt der bestehende Infrastructure-Port; Grantautorität bleibt in der Workspace-Sitzung. Es gibt keine View, kein ViewModel, keine Shell-/DI-Änderung, keinen Scanner-/Provider-Eingriff, keine Persistenz und keine neue Abhängigkeit. Das vermeidet die alte `OpenedSourceDocumentIdentity` als Eingabe oder Autorisierungsnachweis.
 
 Die Unit-Tests rufen den echten neuen Use-Case-Einstieg mit synthetischen Grant- und Browser-Fakes auf. Sie zählen `ListAsync`- und `OpenAsync`-Aufrufe pro Quelle und Phase bei mehreren Auswahlen und bei mehreren Quellen. Sie decken außerdem gleiche Texte auf zwei Pfaden, wiederholte Identität, unterschiedliche gleich lange Texte, Revisionstausch, Widerruf während und nach den Lesephasen, Workspaceabweichung, unsichere relative Pfade, Abbruch bei verzögerter Antwort und die deterministische Auswahlgrenze ab. Ein späterer UI-/Hostanschluss ist nicht Bestandteil dieses Teilumfangs.
+
+## Lifecycle-Nachtrag (#263)
+
+Der vollständige Vergleich gibt zusätzlich alle endgültig verifizierten
+Dokumentidentitäten zurück, auch wenn ihre Texte verschieden sind. Kein
+Teil- oder Fehlerergebnis enthält diese Liste. Die UI beobachtet pro gewählter
+Quelle den bestehenden Reconciler, ausdrücklich auch die gemerkte erste Quelle.
+Unveränderte ausgewählte Revisionen bleiben bestätigt; Änderungen, fehlende
+oder mehrdeutige Pfade sowie nicht bestätigte Abgleiche ziehen das Vergleichsergebnis
+mit DE/EN-Hinweis zurück. Unbeteiligte Dateien werden nicht als Änderung der
+gewählten Revisionen behandelt. Der bestehende explizite Scan-Handoff prüft dieselben
+Identitäten. Workspace/Grant/Epoch, Vergleichsgeneration und Reconciler-Owner
+bleiben die Grenzen; gleich alte Hint-Generationen können mehrere echte Scans
+enthalten. Beobachter werden bei Wechsel, neuer Prüfung, Widerruf bzw. Deaktivierung
+abgemeldet, alte UI-Callbacks verworfen. Nur Ergebnis-Metadaten gelangen in die
+UI-Warteschlange; keine neue Scan-Implementierung, kein neuer Index, keine
+Dateimutations- oder Modellfreigabe. Bis zur erneuten ausdrücklichen Prüfung bleiben
+Auswahl und gemerkte Metadaten erhalten; ein vorhandenes Inventar ist keine
+Autorität, eine geänderte Datei mit neuer Länge eventuell erst nach neuem Browse
+auswählbar. Kein Live- oder nativer Abnahmenachweis.
+Ein fehlgeschlagener manueller Reindex bleibt im bestehenden Quellenmanager-Status
+sichtbar; ohne erfolgreich gebundenen Scan-Handoff ersetzt er allein den historisch
+gekennzeichneten Vergleichsbefund nicht. Fehler im beobachteten Hintergrundpfad
+ziehen dagegen dessen Nachweis zurück. Keine der Darstellungen ist Live-Autorität.

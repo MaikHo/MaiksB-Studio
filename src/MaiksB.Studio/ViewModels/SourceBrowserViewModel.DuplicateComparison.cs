@@ -12,7 +12,7 @@ public sealed partial class SourceBrowserViewModel
     private sealed record PinnedComparison(SelectedSourceDocument Selection, IWorkspaceSession Session,
         IWorkspaceResources Resources, int WorkspaceEpoch, int SourceEpoch);
     private PinnedComparison? _pinnedComparison;
-    private enum ComparisonState { Idle, Checking, Identical, Different, Unavailable, Changed, NotAuthorized, Cancelled }
+    private enum ComparisonState { Idle, Checking, Identical, Different, Unavailable, Changed, Stale, NotAuthorized, Cancelled }
     private MarkdownDocumentCandidate? _comparisonFirst;
     private MarkdownDocumentCandidate? _comparisonSecond;
     private ComparisonState _comparisonState;
@@ -128,6 +128,7 @@ public sealed partial class SourceBrowserViewModel
         ComparisonState.Different => ComparisonCopy.Different,
         ComparisonState.Unavailable => ComparisonCopy.Unavailable,
         ComparisonState.Changed => ComparisonCopy.Changed,
+        ComparisonState.Stale => ComparisonCopy.Stale,
         ComparisonState.NotAuthorized => ComparisonCopy.NotAuthorized,
         ComparisonState.Cancelled => ComparisonCopy.Cancelled,
         _ => ComparisonCopy.Hint
@@ -169,6 +170,7 @@ public sealed partial class SourceBrowserViewModel
     private void InvalidateComparison(ref List<Exception>? failures)
     {
         _comparisonGeneration++;
+        StopComparisonObservation();
         var cancellation = _comparisonCancellation;
         _comparisonCancellation = null;
         _comparisonState = ComparisonState.Idle;
@@ -216,6 +218,7 @@ public sealed partial class SourceBrowserViewModel
         var capture = Capture(source);
         var listingGeneration = _listingGeneration;
         var selectionGeneration = _selectionGeneration;
+        StopComparisonObservation();
         var generation = ++_comparisonGeneration;
         var selected = new SelectedSourceDocument[] { first, new(source, second) };
         using var cancellation = new CancellationTokenSource();
@@ -239,9 +242,13 @@ public sealed partial class SourceBrowserViewModel
                     switch (result.Disposition)
                     {
                         case FindIdenticalSourceTextCandidatesDisposition.Complete when result.Candidates.Count == 0:
-                            SetComparisonOutcome(ComparisonState.Different); break;
+                            SetComparisonOutcome(ComparisonState.Different);
+                            ObserveComparisonOutcome(capture.Session!, capture.Resources!, capture.WorkspaceEpoch, generation, selected, result.VerifiedDocuments);
+                            break;
                         case FindIdenticalSourceTextCandidatesDisposition.Complete when result.Candidates.Count == 1:
-                            SetComparisonOutcome(ComparisonState.Identical, result.Candidates[0]); break;
+                            SetComparisonOutcome(ComparisonState.Identical, result.Candidates[0]);
+                            ObserveComparisonOutcome(capture.Session!, capture.Resources!, capture.WorkspaceEpoch, generation, selected, result.VerifiedDocuments);
+                            break;
                         case FindIdenticalSourceTextCandidatesDisposition.RevisionChanged:
                             SetComparisonOutcome(ComparisonState.Changed); break;
                         case FindIdenticalSourceTextCandidatesDisposition.NotAuthorized:

@@ -373,7 +373,8 @@ public sealed class LocalChatShellHeadlessTests
     private sealed class ContextProvider(bool invalid, bool includeAll = false) : ITextModelProvider
     {
         public string ProviderId => "ollama";
-        public int Calls { get; private set; }
+        private int _calls;
+        public int Calls => Volatile.Read(ref _calls);
         public string? ModelId { get; private set; }
         public string? Prompt { get; private set; }
         public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -384,9 +385,10 @@ public sealed class LocalChatShellHeadlessTests
         public async IAsyncEnumerable<TextModelStreamEvent> StreamAsync(string modelId, string prompt,
             [EnumeratorCancellation] CancellationToken cancellationToken)
         {
-            Calls++;
             ModelId = modelId;
             Prompt = prompt;
+            // Publish readiness only after the test-observed metadata is visible.
+            Interlocked.Increment(ref _calls);
             using var json = System.Text.Json.JsonDocument.Parse(prompt);
             var keys = json.RootElement.GetProperty("sources").EnumerateArray().Select(e => e.GetProperty("key").GetString()).ToArray();
             var referenceKeys = includeAll ? keys : new[] { keys[0], "unoffered-key" };
