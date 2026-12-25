@@ -117,9 +117,7 @@ public sealed class FindIdenticalSourceTextCandidates(BrowseSourceDocuments brow
         if (cancellationToken.IsCancellationRequested)
             return Empty(FindIdenticalSourceTextCandidatesDisposition.Cancelled);
         if (!string.Equals(session.WorkspaceId, workspaceId, StringComparison.Ordinal) ||
-            unique.Any(selection => !finalGrants.Any(grant => grant.IsEnabled &&
-                string.Equals(grant.SourceId, selection.Source.SourceId, StringComparison.Ordinal) &&
-                SameGrant(grant, selection.Source))))
+            unique.Any(selection => !HasUniqueCurrentGrant(finalGrants, selection.Source)))
             return Empty(FindIdenticalSourceTextCandidatesDisposition.NotAuthorized);
         if (cancellationToken.IsCancellationRequested)
             return Empty(FindIdenticalSourceTextCandidatesDisposition.Cancelled);
@@ -172,6 +170,13 @@ public sealed class FindIdenticalSourceTextCandidates(BrowseSourceDocuments brow
     private static bool SameDocument(SelectedSourceDocument left, SelectedSourceDocument right) =>
         string.Equals(left.Source.SourceId, right.Source.SourceId, StringComparison.Ordinal) &&
         string.Equals(left.Candidate.RelativePath, right.Candidate.RelativePath, StringComparison.Ordinal);
+
+    private static bool HasUniqueCurrentGrant(IReadOnlyList<SourceGrant> grants, SourceGrant expected)
+    {
+        var matches = grants.Where(grant => string.Equals(grant.SourceId, expected.SourceId,
+            StringComparison.Ordinal)).Take(2).ToArray();
+        return matches.Length == 1 && matches[0].IsEnabled && SameGrant(matches[0], expected);
+    }
 
     private static bool SameGrant(SourceGrant left, SourceGrant right)
     {

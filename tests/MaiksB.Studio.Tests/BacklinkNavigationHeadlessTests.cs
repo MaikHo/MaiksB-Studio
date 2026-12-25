@@ -23,6 +23,267 @@ namespace MaiksB.Studio.Tests;
 public sealed class BacklinkNavigationHeadlessTests
 {
     [AvaloniaFact, Trait("Suite", "Headless")]
+    public async Task ExplicitGraphShowsDirectedEvidenceAndClearsOnDocumentChange()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        using var root = new TemporaryDirectory();
+        var (modules, window, _) = await OpenSearchHitAsync(root);
+        try
+        {
+            var graph = Assert.IsType<MarkdownExplicitLinkGraph>(modules.Document.ExplicitGraph);
+            Assert.True(graph.IsComplete);
+            Assert.Equal(2, graph.Nodes.Count);
+            var edge = Assert.Single(graph.Edges);
+            Assert.Equal("origin.md", edge.FromPath);
+            Assert.Equal("target.md", edge.ToPath);
+            Assert.Equal(1, edge.LinkCount);
+            var panel = window.GetVisualDescendants().OfType<Expander>()
+                .Single(control => control.Name == "ExplicitLinkGraphPanel");
+            Assert.True(panel.IsEffectivelyVisible);
+            Assert.False(panel.IsExpanded);
+            panel.IsExpanded = true;
+            Dispatcher.UIThread.RunJobs();
+            var edges = panel.GetVisualDescendants().OfType<ItemsControl>()
+                .Single(control => control.Name == "ExplicitGraphEdges");
+            Assert.Same(edge, Assert.Single(edges.Items));
+            var nodes = panel.GetVisualDescendants().OfType<ItemsControl>()
+                .Single(control => control.Name == "ExplicitGraphNodes");
+            Assert.Equal(2, nodes.Items.Count);
+            modules.Workspace.Language = MaiksB.Studio.Localization.UiLanguage.English;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("Explicit links (graph)", panel.Header);
+            Assert.Contains("Nodes: 2, directed edges: 1", modules.Document.GraphSummary);
+            modules.Workspace.Language = MaiksB.Studio.Localization.UiLanguage.Deutsch;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("Explizite Links (Graph)", panel.Header);
+            Assert.Contains("Knoten: 2, gerichtete Kanten: 1", modules.Document.GraphSummary);
+
+            await modules.Document.OpenBacklinkCommand.Execute(Assert.Single(modules.Document.Backlinks))
+                .ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Null(modules.Document.ExplicitGraph);
+            Assert.False(modules.Document.HasExplicitGraph);
+            Assert.False(panel.IsEffectivelyVisible);
+        }
+        finally
+        {
+            window.Close();
+            Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+            await modules.SourceManager.DisposeWatchersAsync();
+        }
+    }
+
+    [AvaloniaFact, Trait("Suite", "Headless")]
+    public async Task LinkGapEvidenceIsSeparateLocalizedAndClearedOnReindex()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        using var root = new TemporaryDirectory();
+        var (modules, window, sourcePath) = await OpenSearchHitAsync(root, selectSource: true,
+            targetExtra: "\n[missing](missing.md) [again](missing.md) [outside](../outside.md)");
+        try
+        {
+            var graph = Assert.IsType<MarkdownExplicitLinkGraph>(modules.Document.ExplicitGraph);
+            Assert.Equal("missing.md", Assert.Single(graph.GapCandidates).TargetPath);
+            Assert.DoesNotContain(graph.Edges, edge => edge.ToPath == "missing.md");
+            var panel = window.GetVisualDescendants().OfType<Expander>()
+                .Single(control => control.Name == "ExplicitLinkGraphPanel");
+            panel.IsExpanded = true;
+            Dispatcher.UIThread.RunJobs();
+            var items = panel.GetVisualDescendants().OfType<ItemsControl>()
+                .Single(control => control.Name == "ExplicitLinkGapCandidates");
+            Assert.Contains("nicht im Scan enthalten, Grund unbekannt (2 Verweise)", Assert.IsType<string>(Assert.Single(items.Items)));
+            Assert.Contains("absichtlich ausgeschlossene Ziele", modules.Document.GraphCopy.GapDescription);
+            modules.Workspace.Language = MaiksB.Studio.Localization.UiLanguage.English;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Contains("absent from scan, reason unknown (2 links)", Assert.IsType<string>(Assert.Single(items.Items)));
+            Assert.Contains("Intentionally excluded targets", modules.Document.GraphCopy.GapDescription);
+            await File.WriteAllTextAsync(Path.Combine(sourcePath, "missing.md"), "now present");
+            await modules.SourceManager.ReindexAsync();
+            Assert.Empty(modules.Document.GapCandidateEvidence);
+            Assert.False(panel.IsEffectivelyVisible);
+            var hit = Assert.Single(modules.Search.Results);
+            modules.Search.SelectedHit = hit;
+            Assert.True(await modules.Document.OpenSelectedHitAsync(hit));
+            Assert.Empty(modules.Document.GapCandidateEvidence);
+            Assert.Contains(modules.Document.ExplicitGraph!.Edges, edge => edge.ToPath == "missing.md");
+        }
+        finally
+        {
+            window.Close();
+            Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+            await modules.SourceManager.DisposeWatchersAsync();
+        }
+    }
+
+    [AvaloniaFact, Trait("Suite", "Headless")]
+    public async Task ExplicitGraphClearsWhenSourceIsReindexedOrRevoked()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        using var root = new TemporaryDirectory();
+        var (modules, window, _) = await OpenSearchHitAsync(root);
+        try
+        {
+            modules.SourceManager.SelectedSource = Assert.Single(modules.SourceManager.Sources);
+            Assert.NotNull(modules.Document.ExplicitGraph);
+            var previousScan = modules.Document.LastCompleteScan;
+            await modules.SourceManager.ReindexAsync();
+            Assert.NotSame(previousScan, modules.Document.LastCompleteScan);
+            Assert.Null(modules.Document.ExplicitGraph);
+            Assert.False(modules.Document.HasExplicitGraph);
+            var hit = Assert.Single(modules.Search.Results);
+            modules.Search.SelectedHit = hit;
+            Assert.True(await modules.Document.OpenSelectedHitAsync(hit));
+            Assert.NotNull(modules.Document.ExplicitGraph);
+            await modules.SourceManager.RevokeCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Null(modules.Document.ExplicitGraph);
+            Assert.False(modules.Document.HasExplicitGraph);
+        }
+        finally
+        {
+            window.Close();
+            Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+            await modules.SourceManager.DisposeWatchersAsync();
+        }
+    }
+
+    [AvaloniaFact, Trait("Suite", "Headless")]
+    public async Task ReindexShowsChangedRevisionWithoutReplacingDisplayedDocument()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        using var root = new TemporaryDirectory();
+        var (modules, window, sourcePath) = await OpenSearchHitAsync(root, selectSource: true);
+        try
+        {
+            var documentView = window.FindControl<DocumentView>("DocumentView")!;
+            var evidence = documentView.FindControl<TextBlock>("DocumentFreshnessEvidence");
+            Assert.NotNull(evidence);
+            Assert.False(evidence.IsEffectivelyVisible);
+            var prior = Assert.IsType<MarkdownDocument>(modules.Document.SelectedDocument);
+            const string changedContent = "changed synthetic target content";
+            await File.WriteAllTextAsync(Path.Combine(sourcePath, "target.md"), changedContent);
+            await modules.SourceManager.ReindexAsync();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Same(prior, modules.Document.SelectedDocument);
+            Assert.True(evidence.IsEffectivelyVisible);
+            Assert.Contains("target.md", evidence.Text);
+            Assert.Contains(DocumentRevision.Compute(prior.Content), evidence.Text);
+            Assert.Contains(DocumentRevision.Compute(changedContent), evidence.Text);
+            modules.Workspace.Language = MaiksB.Studio.Localization.UiLanguage.English;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Contains("Latest complete scan", evidence.Text);
+            await File.WriteAllTextAsync(Path.Combine(sourcePath, "target.md"), prior.Content);
+            await modules.SourceManager.ReindexAsync();
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(evidence.IsEffectivelyVisible);
+
+            await File.WriteAllTextAsync(Path.Combine(sourcePath, "target.md"), changedContent);
+            await modules.SourceManager.ReindexAsync();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(evidence.IsEffectivelyVisible);
+            await modules.SourceManager.RevokeCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(evidence.IsEffectivelyVisible);
+            Assert.Equal(string.Empty, evidence.Text);
+        }
+        finally
+        {
+            window.Close();
+            Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+            await modules.SourceManager.DisposeWatchersAsync();
+        }
+    }
+
+    [AvaloniaTheory, Trait("Suite", "Headless")]
+    [InlineData("incomplete")]
+    [InlineData("failed")]
+    [InlineData("unbound")]
+    [InlineData("foreign-workspace")]
+    [InlineData("old-grant")]
+    [InlineData("different-format")]
+    [InlineData("stale-epoch")]
+    public async Task UnprovenScanCannotEraseLastCompleteRevisionEvidence(string variant)
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        using var root = new TemporaryDirectory();
+        var (modules, window, sourcePath) = await OpenSearchHitAsync(root, selectSource: true);
+        try
+        {
+            var prior = Assert.IsType<MarkdownDocument>(modules.Document.SelectedDocument);
+            await File.WriteAllTextAsync(Path.Combine(sourcePath, "target.md"), "changed synthetic target content");
+            await modules.SourceManager.ReindexAsync();
+            Assert.True(modules.Document.HasFreshnessEvidence);
+            var expected = modules.Document.FreshnessEvidence;
+            var owner = modules.Workspace.Presentation.CaptureOwner();
+            var session = Assert.IsAssignableFrom<IWorkspaceSession>(owner.Session);
+            var grant = Assert.Single(modules.SourceManager.Sources);
+            var epoch = modules.Workspace.Presentation.SourceEpoch(grant.SourceId);
+            var complete = new MarkdownScanResult(ScanStatus.Complete, [prior], SourcePath: grant.Root)
+            { Grant = grant, WorkspaceId = session.Id };
+            var candidate = variant switch
+            {
+                "incomplete" => complete with { Status = ScanStatus.Incomplete },
+                "failed" => complete with { Status = ScanStatus.Failed },
+                "unbound" => complete with { Grant = null, WorkspaceId = null },
+                "foreign-workspace" => complete with { WorkspaceId = "foreign" },
+                "old-grant" => complete with { Grant = grant with { Generation = grant.Generation + 1 } },
+                "different-format" => complete with { Grant = grant with { Formats = SourceFormats.MarkdownAndText } },
+                _ => complete
+            };
+            modules.Document.ApplySourceScan(new SourceScanPresentation(candidate, grant.SourceId, session,
+                owner.WorkspaceEpoch, variant == "stale-epoch" ? epoch + 1 : epoch, null, CancellationToken.None));
+            Assert.True(modules.Document.HasFreshnessEvidence);
+            Assert.Equal(expected, modules.Document.FreshnessEvidence);
+
+            // Deliver a new complete, correctly bound scan through the same seam.
+            modules.Document.ApplySourceScan(new SourceScanPresentation(complete, grant.SourceId, session,
+                owner.WorkspaceEpoch, epoch, null, CancellationToken.None));
+            Assert.False(modules.Document.HasFreshnessEvidence);
+        }
+        finally
+        {
+            window.Close();
+            Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+            await modules.SourceManager.DisposeWatchersAsync();
+        }
+    }
+
+    [AvaloniaFact, Trait("Suite", "Headless")]
+    public async Task NewSourceScanRejectsFirstPendingGraphAfterBrowseNavigation()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        using var root = new TemporaryDirectory();
+        var gate = new DelayedGraphScan();
+        var (modules, window, _) = await OpenSearchHitAsync(root, openHitScanner: gate, selectSource: true);
+        try
+        {
+            await modules.Document.OpenBacklinkCommand.Execute(Assert.Single(modules.Document.Backlinks))
+                .ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal("origin.md", modules.Document.SelectedDocument?.RelativePath);
+            Assert.Null(modules.Document.ExplicitGraph);
+
+            var hit = Assert.Single(modules.Search.Results);
+            modules.Search.SelectedHit = hit;
+            gate.Armed = true;
+            var pending = modules.Document.OpenSelectedHitAsync(hit);
+            await gate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            var prior = modules.Document.LastCompleteScan;
+            await modules.SourceManager.ReindexAsync();
+            Assert.NotSame(prior, modules.Document.LastCompleteScan);
+            gate.Release.TrySetResult();
+            Assert.False(await pending.WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.Equal("origin.md", modules.Document.SelectedDocument?.RelativePath);
+            Assert.Null(modules.Document.ExplicitGraph);
+        }
+        finally
+        {
+            gate.Release.TrySetResult();
+            window.Close();
+            Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+            await modules.SourceManager.DisposeWatchersAsync();
+        }
+    }
+
+    [AvaloniaFact, Trait("Suite", "Headless")]
     public async Task DisplayedBacklinkCommandOpensThroughSourceBrowser()
     {
         WorkspaceWindowSmokeTests.SetupHeadless();
@@ -154,6 +415,8 @@ public sealed class BacklinkNavigationHeadlessTests
             Assert.Equal(Path.GetFullPath(nextWorkspace.Path), modules.Workspace.WorkspacePath);
             Assert.Null(modules.Document.SelectedDocument);
             Assert.Empty(modules.Document.Backlinks);
+            Assert.False(modules.Document.HasExplicitGraph);
+            Assert.Null(modules.Document.ExplicitGraph);
         }
         finally
         {
@@ -167,16 +430,17 @@ public sealed class BacklinkNavigationHeadlessTests
     private static async Task<((DocumentViewModel Document, SourceBrowserViewModel Browser, SearchViewModel Search,
         SourceManagerViewModel SourceManager, WorkspaceViewModel Workspace, BookmarkViewModel Bookmarks) Modules,
         MainWindow Window, string SourcePath)>
-        OpenSearchHitAsync(TemporaryDirectory root, IMarkdownSourceBrowser? sourceBrowser = null)
+        OpenSearchHitAsync(TemporaryDirectory root, IMarkdownSourceBrowser? sourceBrowser = null,
+        IMarkdownSourceScanner? openHitScanner = null, bool selectSource = false, string targetExtra = "")
     {
         var workspacePath = Path.Combine(root.Path, "workspace");
         var sourcePath = Path.Combine(root.Path, "source");
         Directory.CreateDirectory(workspacePath);
         Directory.CreateDirectory(sourcePath);
         await File.WriteAllTextAsync(Path.Combine(sourcePath, "origin.md"), "[target](target.md)");
-        await File.WriteAllTextAsync(Path.Combine(sourcePath, "target.md"), "unique backlink navigation phrase");
+        await File.WriteAllTextAsync(Path.Combine(sourcePath, "target.md"), "unique backlink navigation phrase" + targetExtra);
 
-        var modules = WorkspaceViewModelFixture.Create(sourceBrowser: sourceBrowser);
+        var modules = WorkspaceViewModelFixture.Create(sourceBrowser: sourceBrowser, openHitScanner: openHitScanner);
         var window = new MainWindow(modules.Workspace, modules.Search, modules.Document, modules.SourceManager);
         window.Width = 1100;
         window.Height = 800;
@@ -185,6 +449,11 @@ public sealed class BacklinkNavigationHeadlessTests
         Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
         await modules.Workspace.OpenWorkspaceAsync(workspacePath);
         await modules.SourceManager.ImportFolderAsync(sourcePath);
+        if (selectSource)
+        {
+            modules.SourceManager.SelectedSource = Assert.Single(modules.SourceManager.Sources);
+            await WorkspaceWindowSmokeTests.WaitForDocumentIdleAsync(modules.Document);
+        }
         modules.Search.SearchQuery = "unique backlink navigation phrase";
         await modules.Search.SearchCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
         var hit = Assert.Single(modules.Search.Results);
@@ -267,6 +536,26 @@ public sealed class BacklinkNavigationHeadlessTests
         Assert.NotNull(backlinksList.ContainerFromIndex(0));
         Assert.Same(backlink, buttons[0].CommandParameter);
         return buttons[0];
+    }
+
+    private sealed class DelayedGraphScan : IMarkdownSourceScanner
+    {
+        private readonly MarkdownSourceScanner _scanner = new();
+        public bool Armed { get; set; }
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public IMarkdownSourceScanner ForFormats(SourceFormats formats) =>
+            formats == SourceFormats.Markdown ? this : throw new NotSupportedException();
+
+        public async Task<MarkdownScanResult> ScanAsync(string root, CancellationToken cancellationToken = default,
+            IProgress<string>? inspectedEntries = null)
+        {
+            var scan = await _scanner.ScanAsync(root, cancellationToken, inspectedEntries);
+            if (!Armed) return scan;
+            Entered.TrySetResult();
+            await Release.Task; // a scan captured before reindex intentionally returns after it
+            return scan;
+        }
     }
 
     private sealed class DelayedOriginBrowser : IMarkdownSourceBrowser

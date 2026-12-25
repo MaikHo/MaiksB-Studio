@@ -48,6 +48,55 @@
     <ScrollViewer Grid.Row="1" Grid.Column="1" VerticalScrollBarVisibility="Auto">
       <StackPanel Spacing="8">
         <TextBlock x:Name="DocumentStatus" Text="{Binding DocumentStatus}" TextWrapping="Wrap" />
+        <TextBlock x:Name="DocumentFreshnessEvidence" Text="{Binding FreshnessEvidence}"
+                   IsVisible="{Binding HasFreshnessEvidence}" TextWrapping="Wrap" />
+        <Expander x:Name="ExplicitLinkGraphPanel" Header="{Binding GraphCopy.Heading}"
+                  IsVisible="{Binding HasExplicitGraph}" IsExpanded="False" HorizontalAlignment="Stretch">
+          <StackPanel Spacing="6">
+            <TextBlock Text="{Binding GraphCopy.Description}" TextWrapping="Wrap" />
+            <TextBlock x:Name="ExplicitGraphSummary" Text="{Binding GraphSummary}" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding GraphCopy.Edges}" FontWeight="SemiBold" />
+            <ItemsControl x:Name="ExplicitGraphEdges" x:CompileBindings="False" ItemsSource="{Binding ExplicitGraph.Edges}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Border BorderThickness="0,0,0,1" BorderBrush="{DynamicResource ThemeBorderLowBrush}" Padding="4">
+                    <StackPanel Spacing="2">
+                      <TextBlock Text="{Binding FromPath}" TextWrapping="Wrap" />
+                      <TextBlock Text="↓" HorizontalAlignment="Left" />
+                      <TextBlock Text="{Binding ToPath}" TextWrapping="Wrap" FontWeight="SemiBold" />
+                      <StackPanel Orientation="Horizontal" Spacing="4">
+                        <TextBlock Text="{Binding DataContext.GraphCopy.Occurrences, RelativeSource={RelativeSource AncestorType=views:DocumentView}}" />
+                        <TextBlock Text="{Binding LinkCount}" />
+                      </StackPanel>
+                    </StackPanel>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock Text="{Binding GraphCopy.Nodes}" FontWeight="SemiBold" />
+            <ItemsControl x:Name="ExplicitGraphNodes" x:CompileBindings="False" ItemsSource="{Binding ExplicitGraph.Nodes}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <StackPanel Spacing="2">
+                    <TextBlock Text="{Binding RelativePath}" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding Revision}" TextWrapping="Wrap" FontSize="11" />
+                  </StackPanel>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock Text="{Binding GraphCopy.GapHeading}" FontWeight="SemiBold" />
+            <TextBlock Text="{Binding GraphCopy.GapDescription}" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding GraphCopy.GapLimited}" TextWrapping="Wrap"
+                       IsVisible="{Binding GapCandidatesLimited}" />
+            <ItemsControl x:Name="ExplicitLinkGapCandidates" x:CompileBindings="False" ItemsSource="{Binding GapCandidateEvidence}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <TextBlock Text="{Binding .}" TextWrapping="Wrap" Margin="4" />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </Expander>
         <StackPanel Spacing="4" IsVisible="{Binding HasBacklinks}">
           <TextBlock Text="{Binding BacklinksHeading}" FontWeight="SemiBold" />
           <ItemsControl x:CompileBindings="False" x:Name="BacklinksList" ItemsSource="{Binding Backlinks}">

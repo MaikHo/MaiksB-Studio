@@ -120,6 +120,20 @@ public sealed class FindIdenticalSourceTextCandidatesTests
     }
 
     [Fact, Trait("Suite", "Unit")]
+    public async Task AmbiguousFinalGrantReadDiscardsCompletedReads()
+    {
+        var grantReads = 0;
+        var browser = new FakeBrowser();
+        var reader = new FakeGrantReader(Workspace, () => ++grantReads <= 12 ? [Grant] :
+            [Grant, Grant with { Generation = Grant.Generation + 1 }]);
+        var result = await Execute(browser, reader, [Grant], Picks(browser, ("a.md", "same"), ("b.md", "same")));
+        Assert.Equal(FindIdenticalSourceTextCandidatesDisposition.NotAuthorized, result.Disposition);
+        Assert.Empty(result.Candidates);
+        Assert.Equal(4, browser.OpenCalls);
+        Assert.Equal(13, grantReads);
+    }
+
+    [Fact, Trait("Suite", "Unit")]
     public async Task UnsafeRelativePathIsRejectedByTheBatchBrowseBoundary()
     {
         var browser = new FakeBrowser();

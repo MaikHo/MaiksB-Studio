@@ -41,6 +41,23 @@ public sealed class BrowseSourceDocuments(IMarkdownSourceBrowser browser)
         ArgumentNullException.ThrowIfNull(originRelativePath);
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(candidates);
+        var resolved = ResolveSafeRelativePath(originRelativePath, target);
+        if (resolved is null) return null;
+        MarkdownDocumentCandidate? match = null;
+        foreach (var candidate in candidates)
+        {
+            if (!string.Equals(candidate.RelativePath, resolved, StringComparison.Ordinal)) continue;
+            if (match is not null) return null;
+            match = candidate;
+        }
+        return match;
+    }
+
+    /// <summary>Normalizes an explicit safe relative target without opening or authorizing a file.</summary>
+    public static string? ResolveSafeRelativePath(string originRelativePath, string target)
+    {
+        ArgumentNullException.ThrowIfNull(originRelativePath);
+        ArgumentNullException.ThrowIfNull(target);
         if (!IsSafeRelativePath(originRelativePath) || !IsSafeTarget(target)) return null;
         var parts = originRelativePath.Split('/').SkipLast(1).ToList();
         foreach (var segment in target.Split('/'))
@@ -54,15 +71,7 @@ public sealed class BrowseSourceDocuments(IMarkdownSourceBrowser browser)
             else parts.Add(segment);
         }
         var resolved = string.Join('/', parts);
-        if (resolved.Length == 0) return null;
-        MarkdownDocumentCandidate? match = null;
-        foreach (var candidate in candidates)
-        {
-            if (!string.Equals(candidate.RelativePath, resolved, StringComparison.Ordinal)) continue;
-            if (match is not null) return null;
-            match = candidate;
-        }
-        return match;
+        return resolved.Length == 0 ? null : resolved;
     }
 
     private static bool IsSafeRelativePath(string path) => IsSafeTarget(path) && !path.Split('/').Any(s => s is "." or "..");

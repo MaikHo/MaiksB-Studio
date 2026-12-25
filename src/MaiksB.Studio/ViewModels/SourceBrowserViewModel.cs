@@ -11,7 +11,7 @@ using System.Runtime.ExceptionServices;
 namespace MaiksB.Studio.ViewModels;
 
 /// <summary>Owns bounded source browsing, candidate selection, and the explicit document-open operation.</summary>
-public sealed class SourceBrowserViewModel : ReactiveObject, IActivatableViewModel
+public sealed partial class SourceBrowserViewModel : ReactiveObject, IActivatableViewModel
 {
     private sealed record NavigationReference(string SourceId, int WorkspaceEpoch, int SourceEpoch, string RelativePath);
     private enum ListingState { NoWorkspace, NoSource, Loading, Ready, Empty, Incomplete, Unavailable, Failed, Cancelled, Revoked }
@@ -76,11 +76,14 @@ public sealed class SourceBrowserViewModel : ReactiveObject, IActivatableViewMod
             _operations.WhenAnyValue(owner => owner.IsBusy).Select(busy => !busy)
                 .CombineLatest(this.WhenAnyValue(owner => owner.CanGoBack), (idle, canGoBack) => idle && canGoBack));
 
+        InitializeComparisonCommand();
+
         this.WhenActivated(disposables =>
         {
             _presentation.WhenAnyValue(owner => owner.Language)
                 .Subscribe(_ => RaiseLocalizedProperties()).DisposeWith(disposables);
             _selectedSource.Subscribe(OnSelectedSourceChanged).DisposeWith(disposables);
+            _presentation.WhenAnyValue(owner => owner.Sources).Subscribe(_ => ObservePinnedScope()).DisposeWith(disposables);
             _operations.WhenAnyValue(owner => owner.IsBusy).Where(busy => !busy)
                 .Subscribe(_ => TryStartPendingBrowse()).DisposeWith(disposables);
             Disposable.Create(OnViewDeactivated).DisposeWith(disposables);
@@ -240,6 +243,7 @@ public sealed class SourceBrowserViewModel : ReactiveObject, IActivatableViewMod
         _openingState = OpeningState.Empty;
 
         List<Exception>? failures = null;
+        ResetComparison(ref failures, preservePinned: previousSource is not null && KeepPinnedForOtherSource());
         try { CancelAndDispose(previousSelectionLifetime); }
         catch (Exception error) { (failures ??= []).Add(error); }
         try { previousOpenCancellation?.Cancel(); }
@@ -290,6 +294,7 @@ public sealed class SourceBrowserViewModel : ReactiveObject, IActivatableViewMod
                     MarkRevoked(source.SourceId);
                     return;
                 }
+                ResetComparison(preservePinned: KeepPinnedForOtherSource());
                 _candidates = result.Candidates.ToArray();
                 _treeRoots = BuildTree(_candidates);
                 ClearLinkContext();
@@ -316,7 +321,11 @@ public sealed class SourceBrowserViewModel : ReactiveObject, IActivatableViewMod
                     if (_operations.CanApply(operationSession, token) && IsCurrent(source, generation, selectionGeneration))
                         SetListingState(ListingState.Failed);
                 });
-            }, () => SetListingState(ListingState.Loading)).ConfigureAwait(false);
+            }, () =>
+            {
+                ResetComparison(preservePinned: KeepPinnedForOtherSource());
+                SetListingState(ListingState.Loading);
+            }).ConfigureAwait(false);
         }
         finally
         {
@@ -684,6 +693,7 @@ public sealed class SourceBrowserViewModel : ReactiveObject, IActivatableViewMod
         ClearLinkContext();
         this.RaisePropertyChanged(nameof(CanGoBack));
         List<Exception>? failures = null;
+        ResetComparison(ref failures);
         try { CancelAndDispose(selectionLifetime); } catch (Exception error) { (failures ??= []).Add(error); }
         try { openingCancellation?.Cancel(); } catch (ObjectDisposedException) { }
         catch (Exception error) { (failures ??= []).Add(error); }
@@ -716,6 +726,7 @@ public sealed class SourceBrowserViewModel : ReactiveObject, IActivatableViewMod
         _openingState = OpeningState.Empty;
 
         List<Exception>? failures = null;
+        ResetComparison(ref failures);
         try { CancelAndDispose(previousSelectionLifetime); } catch (Exception error) { (failures ??= []).Add(error); }
         try { previousOpenCancellation?.Cancel(); } catch (ObjectDisposedException) { }
         catch (Exception error) { (failures ??= []).Add(error); }
@@ -740,6 +751,7 @@ public sealed class SourceBrowserViewModel : ReactiveObject, IActivatableViewMod
     {
         VerifyUiThread();
         if (_source?.SourceId == sourceId) MarkRevoked(sourceId);
+        else if (_pinnedComparison?.Selection.Source.SourceId == sourceId) ResetComparison();
     }
 
     private void MarkRevoked(string sourceId)
@@ -767,6 +779,7 @@ public sealed class SourceBrowserViewModel : ReactiveObject, IActivatableViewMod
         _openingState = OpeningState.Empty;
         _listingState = ListingState.Revoked;
         List<Exception>? failures = null;
+        ResetComparison(ref failures);
         try { CancelAndDispose(selectionLifetime); } catch (Exception error) { (failures ??= []).Add(error); }
         try { openingCancellation?.Cancel(); } catch (ObjectDisposedException) { }
         try { _presentDocument(sourceId, null, null); } catch (Exception error) { (failures ??= []).Add(error); }
@@ -812,6 +825,10 @@ public sealed class SourceBrowserViewModel : ReactiveObject, IActivatableViewMod
         this.RaisePropertyChanged(nameof(OpenLabel));
         this.RaisePropertyChanged(nameof(BackLabel));
         this.RaisePropertyChanged(nameof(SourceLabel));
+        this.RaisePropertyChanged(nameof(ComparisonCopy));
+        this.RaisePropertyChanged(nameof(ComparisonStatus));
+        this.RaisePropertyChanged(nameof(ComparisonEvidence));
+        this.RaisePropertyChanged(nameof(PinnedComparisonLabel));
     }
 
     private void VerifyUiThread()
