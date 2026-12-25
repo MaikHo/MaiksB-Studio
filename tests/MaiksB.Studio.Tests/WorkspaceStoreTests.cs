@@ -222,6 +222,10 @@ public sealed class WorkspaceStoreTests
                     new MarkdownDocument("notes/origin.md", "[different second candidate](../guide/target.md)")
                 ]).ToArray()
             };
+            var unambiguousBacklink = Assert.Single(MarkdownBacklinkFinder.Find(ambiguousOriginGraphScan,
+                workspaceId.Value, authorizedGrant, identity));
+            Assert.Equal("notes/valid.md", unambiguousBacklink.RelativePath);
+            Assert.Equal(DocumentRevision.Compute("[valid neighbor](../guide/target.md)"), unambiguousBacklink.Revision);
             var ambiguousOriginGraph = MarkdownExplicitLinkGraphFinder.Find(ambiguousOriginGraphScan,
                 workspaceId.Value, authorizedGrant, identity);
             Assert.False(ambiguousOriginGraph.IsComplete);
@@ -235,8 +239,22 @@ public sealed class WorkspaceStoreTests
             Assert.Contains(ambiguousOriginGraph.Edges, edge =>
                 edge.FromPath == "notes/valid.md" && edge.ToPath == identity.RelativePath && edge.LinkCount == 1);
 
+            // Rebuilding the FTS index must not retain an old backlink projection or its revision.
+            await File.WriteAllTextAsync(Path.Combine(notes, "origin.md"), "No outgoing link anymore.");
+            const string replacementContent = "[new neighbor](../guide/target.md)";
+            await File.WriteAllTextAsync(Path.Combine(notes, "replacement.md"), replacementContent);
+            await store.IndexCompleteSourceAsync(grant.SourceId, await scanner.ScanAsync(grant.Root));
+            var rebuiltHit = Assert.Single(await store.SearchAsync(workspaceId.Value,
+                "backlink target unique phrase", 10, [grant.SourceId], CancellationToken.None));
+            var rebuilt = await new OpenSearchHit(scanner).ExecuteAsync(store, workspaceId.Value, rebuiltHit, [grant]);
+            Assert.Equal(OpenSearchHitDisposition.Opened, rebuilt.Disposition);
+            var rebuiltBacklink = Assert.Single(MarkdownBacklinkFinder.Find(
+                Assert.IsType<MarkdownScanResult>(rebuilt.Scan), workspaceId.Value,
+                Assert.IsType<SourceGrant>(rebuilt.Grant), Assert.IsType<OpenedSourceDocumentIdentity>(rebuilt.OpenedDocumentIdentity)));
+            Assert.Equal("notes/replacement.md", rebuiltBacklink.RelativePath);
+            Assert.Equal(DocumentRevision.Compute(replacementContent), rebuiltBacklink.Revision);
             await store.DisableSourceAsync(grant.SourceId);
-            var revoked = await new OpenSearchHit(scanner).ExecuteAsync(store, workspaceId.Value, hit, [grant]);
+            var revoked = await new OpenSearchHit(scanner).ExecuteAsync(store, workspaceId.Value, rebuiltHit, [grant]);
             Assert.Equal(OpenSearchHitDisposition.NotAuthorized, revoked.Disposition);
             Assert.Null(revoked.Scan);
         }

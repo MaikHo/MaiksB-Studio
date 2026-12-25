@@ -69,6 +69,8 @@ public enum UiLanguage
 /// <param name="BrowseOpenUnavailable">Status when the selected candidate is no longer readable.</param>
 /// <param name="BackDocument">Action that returns to the previously opened document.</param>
 /// <param name="MarkdownLinkUnavailable">Status shown when a Markdown link cannot be safely opened.</param>
+/// <param name="MarkdownLinkNotListed">Status shown when the target is not in the current candidate list.</param>
+/// <param name="MarkdownLinkAmbiguous">Status shown when multiple candidates match the link.</param>
 /// <param name="BrowseSourcePrefix">Prefix for the safe source name shown above the document tree.</param>
 /// <param name="BrowseSourceFallback">Safe source label when the granted root has no final path segment.</param>
 /// <param name="SearchAllSources">Label for searching all currently granted sources.</param>
@@ -150,6 +152,8 @@ public sealed record WorkspaceCopy(
     string BrowseOpenUnavailable,
     string BackDocument,
     string MarkdownLinkUnavailable,
+    string MarkdownLinkNotListed,
+    string MarkdownLinkAmbiguous,
     string BrowseSourcePrefix,
     string BrowseSourceFallback,
     string SearchAllSources,
@@ -244,6 +248,8 @@ public sealed record WorkspaceCopy(
             WorkspaceResources.GetString(nameof(BrowseOpenUnavailable), culture),
             WorkspaceResources.GetString(nameof(BackDocument), culture),
             WorkspaceResources.GetString(nameof(MarkdownLinkUnavailable), culture),
+            WorkspaceResources.GetString(nameof(MarkdownLinkNotListed), culture),
+            WorkspaceResources.GetString(nameof(MarkdownLinkAmbiguous), culture),
             WorkspaceResources.GetString(nameof(BrowseSourcePrefix), culture),
             WorkspaceResources.GetString(nameof(BrowseSourceFallback), culture),
             WorkspaceResources.GetString(nameof(SearchAllSources), culture),

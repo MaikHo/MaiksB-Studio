@@ -25,6 +25,12 @@ public sealed class MarkdownDocumentPresenter : ContentControl
     /// <summary>Localized label for internal links that are not in the current authorized listing.</summary>
     public static readonly StyledProperty<string> LinkUnavailableProperty =
         AvaloniaProperty.Register<MarkdownDocumentPresenter, string>(nameof(LinkUnavailable), "Link unavailable in this source");
+    /// <summary>Localized label for a target absent from the current source list.</summary>
+    public static readonly StyledProperty<string> LinkNotListedProperty =
+        AvaloniaProperty.Register<MarkdownDocumentPresenter, string>(nameof(LinkNotListed), "Target not in the current source list");
+    /// <summary>Localized label for duplicate target identities in the current source list.</summary>
+    public static readonly StyledProperty<string> LinkAmbiguousProperty =
+        AvaloniaProperty.Register<MarkdownDocumentPresenter, string>(nameof(LinkAmbiguous), "Ambiguous target in the current source list");
     /// <summary>Command that receives an explicit, relative Markdown target after a user activates a link.</summary>
     public static readonly StyledProperty<ICommand?> LinkCommandProperty =
         AvaloniaProperty.Register<MarkdownDocumentPresenter, ICommand?>(nameof(LinkCommand));
@@ -40,6 +46,10 @@ public sealed class MarkdownDocumentPresenter : ContentControl
     public string ImageNotLoaded { get => GetValue(ImageNotLoadedProperty); set => SetValue(ImageNotLoadedProperty, value); }
     /// <summary>Localized explanation shown for non-navigable link targets.</summary>
     public string LinkUnavailable { get => GetValue(LinkUnavailableProperty); set => SetValue(LinkUnavailableProperty, value); }
+    /// <summary>Localized explanation when no candidate matches the current list.</summary>
+    public string LinkNotListed { get => GetValue(LinkNotListedProperty); set => SetValue(LinkNotListedProperty, value); }
+    /// <summary>Localized explanation when multiple candidates match.</summary>
+    public string LinkAmbiguous { get => GetValue(LinkAmbiguousProperty); set => SetValue(LinkAmbiguousProperty, value); }
     /// <summary>Explicit UI command for user-activated internal link targets.</summary>
     public ICommand? LinkCommand { get => GetValue(LinkCommandProperty); set => SetValue(LinkCommandProperty, value); }
     /// <summary>Navigation identity for this exact displayed source projection.</summary>
@@ -58,7 +68,8 @@ public sealed class MarkdownDocumentPresenter : ContentControl
         base.OnPropertyChanged(change);
         if (change.Property == DocumentProperty || change.Property == UnsupportedContentProperty ||
             change.Property == RenderLimitReachedProperty || change.Property == ImageNotLoadedProperty ||
-            change.Property == LinkUnavailableProperty || change.Property == LinkCommandProperty || change.Property == LinkContextProperty)
+            change.Property == LinkUnavailableProperty || change.Property == LinkNotListedProperty ||
+            change.Property == LinkAmbiguousProperty || change.Property == LinkCommandProperty || change.Property == LinkContextProperty)
         {
             if (Document is { } text && text.RelativePath.EndsWith(".txt", StringComparison.OrdinalIgnoreCase))
             {
@@ -67,7 +78,7 @@ public sealed class MarkdownDocumentPresenter : ContentControl
             }
             Content = Document is { } document
                 ? new MarkdownDocumentRenderer(UnsupportedContent, RenderLimitReached, ImageNotLoaded,
-                    LinkUnavailable, LinkCommand, LinkContext).Create(document.Content)
+                    LinkUnavailable, LinkCommand, LinkContext, LinkNotListed, LinkAmbiguous).Create(document.Content)
                 : null;
         }
     }

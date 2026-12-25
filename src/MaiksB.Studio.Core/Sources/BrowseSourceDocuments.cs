@@ -31,38 +31,59 @@ public sealed record BrowseSourceDocumentResult(BrowseSourceDisposition Disposit
 public sealed record BrowseSourceBatchResult(BrowseSourceDisposition Disposition,
     IReadOnlyList<OpenedSourceDocumentIdentity> OpenedDocuments);
 
+/// <summary>Classification of a relative link against one candidate snapshot, not the live filesystem.</summary>
+public enum RelativeLinkDisposition
+{
+    /// <summary>The target is unsafe or unsupported.</summary>
+    Invalid,
+    /// <summary>No matching target appears in the supplied candidate list.</summary>
+    NotListed,
+    /// <summary>More than one entry has the same canonical target path.</summary>
+    Ambiguous,
+    /// <summary>Exactly one candidate was found.</summary>
+    Resolved
+}
+
+/// <summary>A relative link classification; only a resolved result contains a candidate.</summary>
+public readonly record struct RelativeLinkResolution(RelativeLinkDisposition Disposition, MarkdownDocumentCandidate? Candidate = null);
+
 /// <summary>Lists and opens a document only while its workspace-bound source grant remains current.</summary>
 public sealed class BrowseSourceDocuments(IMarkdownSourceBrowser browser)
 {
     /// <summary>Resolves one explicit relative Markdown target from the origin directory to one listed candidate.</summary>
     public static MarkdownDocumentCandidate? ResolveRelativeTarget(string originRelativePath, string target,
+        IReadOnlyList<MarkdownDocumentCandidate> candidates) =>
+        ClassifyRelativeTarget(originRelativePath, target, candidates).Candidate;
+
+    /// <summary>Distinguishes an unsafe, unlisted, ambiguous or unique target without granting access or opening anything.</summary>
+    public static RelativeLinkResolution ClassifyRelativeTarget(string originRelativePath, string target,
         IReadOnlyList<MarkdownDocumentCandidate> candidates)
     {
         ArgumentNullException.ThrowIfNull(originRelativePath);
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(candidates);
-        if (!IsSafeRelativePath(originRelativePath) || !IsSafeTarget(target)) return null;
+        if (!IsSafeRelativePath(originRelativePath) || !IsSafeTarget(target)) return new(RelativeLinkDisposition.Invalid);
         var parts = originRelativePath.Split('/').SkipLast(1).ToList();
         foreach (var segment in target.Split('/'))
         {
             if (segment == ".") continue;
             if (segment == "..")
             {
-                if (parts.Count == 0) return null;
+                if (parts.Count == 0) return new(RelativeLinkDisposition.Invalid);
                 parts.RemoveAt(parts.Count - 1);
             }
             else parts.Add(segment);
         }
         var resolved = string.Join('/', parts);
-        if (resolved.Length == 0) return null;
+        if (resolved.Length == 0) return new(RelativeLinkDisposition.Invalid);
         MarkdownDocumentCandidate? match = null;
         foreach (var candidate in candidates)
         {
             if (!string.Equals(candidate.RelativePath, resolved, StringComparison.Ordinal)) continue;
-            if (match is not null) return null;
+            if (match is not null) return new(RelativeLinkDisposition.Ambiguous);
             match = candidate;
         }
-        return match;
+        return match is null ? new(RelativeLinkDisposition.NotListed) : new(RelativeLinkDisposition.Resolved, match);
     }
 
     private static bool IsSafeRelativePath(string path) => IsSafeTarget(path) && !path.Split('/').Any(s => s is "." or "..");
