@@ -49,7 +49,6 @@ internal sealed class DerivedIndexStore(IIndexDatabaseOpener database)
         admitTransaction();
         using var transaction = connection.BeginTransaction(deferred: false);
         WorkspaceDatabaseFiles.Execute(connection, transaction, "DELETE FROM search_fts WHERE source_id=$id;", ("$id", sourceId));
-        DerivedEmbeddingCacheStore.DeleteForSource(connection, transaction, sourceId);
         foreach (var document in scan.Documents)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -59,6 +58,12 @@ internal sealed class DerivedIndexStore(IIndexDatabaseOpener database)
                 "INSERT INTO search_fts(source_id,relative_path,revision,content) VALUES($id,$path,$rev,$content);",
                 ("$id", sourceId), ("$path", document.RelativePath), ("$rev", revision), ("$content", document.Content));
         }
+        // A complete, authorized index publication invalidates affected vector entries only.
+        // On an unavailable binding, fail closed by clearing the whole source cache.
+        if (scan.Grant is { } grant && scan.WorkspaceId is { } workspaceId)
+            DerivedEmbeddingCacheStore.PruneAfterReconciliation(connection, transaction, workspaceId, grant, cancellationToken);
+        else
+            DerivedEmbeddingCacheStore.DeleteForSource(connection, transaction, sourceId);
         cancellationToken.ThrowIfCancellationRequested(); transaction.Commit();
     }
 

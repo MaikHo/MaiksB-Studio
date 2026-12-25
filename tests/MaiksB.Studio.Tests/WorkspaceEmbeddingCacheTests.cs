@@ -52,6 +52,127 @@ public sealed class WorkspaceEmbeddingCacheTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public async Task ConfirmedUnchangedOrUnrelatedRevisionPreservesExactCacheWithoutProviderRecall()
+    {
+        await using var f = await Fixture.Create();
+        Assert.Equal(EmbedSelectedSearchHitDisposition.Embedded, (await f.Embed()).Disposition);
+        Assert.Equal(1, f.Provider.Calls);
+        await f.Index();
+        Assert.Equal(1, f.CountCache());
+        Assert.Equal(EmbedSelectedSearchHitDisposition.Embedded, (await f.Embed()).Disposition);
+        Assert.Equal(1, f.Provider.Calls);
+        var unrelated = Path.Combine(f.Grant.Root, "unrelated.md");
+        await File.WriteAllTextAsync(unrelated, "synthetic unrelated document");
+        await f.Index();
+        Assert.Equal(1, f.CountCache());
+        Assert.Equal(EmbedSelectedSearchHitDisposition.Embedded, (await f.Embed()).Disposition);
+        Assert.Equal(1, f.Provider.Calls);
+        Assert.Single(await f.Store.SearchAsync(f.Store.Id, "unrelated", 10, [f.Grant.SourceId], default));
+        File.Delete(unrelated);
+        await f.Index();
+        Assert.Equal(1, f.CountCache());
+    }
+
+    [Fact]
+    public async Task ReconcileEvictsChangedDocumentButKeepsExactOtherCachedDocument()
+    {
+        await using var f = await Fixture.Create();
+        var beta = Path.Combine(f.Grant.Root, "beta.md");
+        await File.WriteAllTextAsync(beta, "synthetic beta old");
+        await f.Index();
+        Assert.Equal(EmbedSelectedSearchHitDisposition.Embedded, (await f.Embed()).Disposition);
+        var betaHit = Assert.Single(await f.Store.SearchAsync(f.Store.Id, "beta", 10, [f.Grant.SourceId], default));
+        Assert.Equal(EmbedSelectedSearchHitDisposition.Embedded, (await f.EmbedHit(betaHit)).Disposition);
+        Assert.Equal(2, f.CountCache());
+        Assert.Equal(2, f.Provider.Calls);
+
+        await File.WriteAllTextAsync(beta, "synthetic beta new");
+        await f.Index();
+        Assert.Equal(1, f.CountCache());
+        Assert.Equal(EmbedSelectedSearchHitDisposition.Embedded, (await f.Embed()).Disposition);
+        Assert.Equal(2, f.Provider.Calls);
+        Assert.Equal(EmbedSelectedSearchHitDisposition.Stale, (await f.EmbedHit(betaHit)).Disposition);
+        Assert.Equal(2, f.Provider.Calls);
+        var changed = Assert.Single(await f.Store.SearchAsync(f.Store.Id, "beta", 10, [f.Grant.SourceId], default));
+        Assert.NotEqual(betaHit.Revision, changed.Revision);
+        Assert.Equal(EmbedSelectedSearchHitDisposition.Embedded, (await f.EmbedHit(changed)).Disposition);
+        Assert.Equal(3, f.Provider.Calls);
+        Assert.Equal(2, f.CountCache());
+    }
+
+    [Fact]
+    public async Task ConfirmedReconcileEvictsMalformedCacheEvenIfDocumentRevisionIsUnchanged()
+    {
+        await using var f = await Fixture.Create();
+        Assert.Equal(EmbedSelectedSearchHitDisposition.Embedded, (await f.Embed()).Disposition);
+        f.CorruptCache("{\"Key\":{},\"Key\":{},\"Segments\":[]}");
+        await f.Index();
+        Assert.Equal(0, f.CountCache());
+        Assert.Equal(EmbedSelectedSearchHitDisposition.Embedded, (await f.Embed()).Disposition);
+        Assert.Equal(2, f.Provider.Calls);
+    }
+
+    [Theory]
+    [InlineData("overlong")]
+    [InlineData("nul")]
+    [InlineData("blob")]
+    public async Task ConfirmedReconcileBoundsMalformedCacheKeysBeforeMaterializingThem(string scenario)
+    {
+        await using var f = await Fixture.Create();
+        Assert.Equal(EmbedSelectedSearchHitDisposition.Embedded, (await f.Embed()).Disposition);
+        var prefix = DerivedEmbeddingCacheStore.Prefix + f.Grant.SourceId + ":";
+        object key = scenario switch
+        {
+            "overlong" => prefix + new string('a', 100_000),
+            "nul" => prefix + new string('a', 64) + "\0extra",
+            _ => System.Text.Encoding.UTF8.GetBytes(prefix + new string('a', 64))
+        };
+        f.AddRawCacheKey(key);
+        await f.Index();
+        Assert.Equal(0, f.CountRawCacheEntries());
+        Assert.Single(await f.Store.SearchAsync(f.Store.Id, "alpha", 10, [f.Grant.SourceId], default));
+        Assert.Equal(EmbedSelectedSearchHitDisposition.Embedded, (await f.Embed()).Disposition);
+        Assert.Equal(2, f.Provider.Calls);
+    }
+
+    [Theory]
+    [InlineData("UTF-16le")]
+    [InlineData("UTF-16be")]
+    public async Task Utf16IndexPrunesRawAsciiBlobPrefixWithoutTouchingOtherSource(string encoding)
+    {
+        await using var f = await Fixture.Create();
+        using var c = new SqliteConnection("Data Source=:memory:");
+        c.Open();
+        using (var setup = c.CreateCommand())
+        {
+            setup.CommandText = $"PRAGMA encoding='{encoding}'; CREATE TABLE index_entries(key TEXT PRIMARY KEY, value TEXT);";
+            setup.ExecuteNonQuery();
+            setup.CommandText = "PRAGMA encoding;";
+            Assert.Equal(encoding, setup.ExecuteScalar());
+        }
+        byte[] sourceKey = System.Text.Encoding.ASCII.GetBytes(DerivedEmbeddingCacheStore.Prefix + f.Grant.SourceId + ":" + new string('a',64));
+        byte[] otherKey = System.Text.Encoding.ASCII.GetBytes(DerivedEmbeddingCacheStore.Prefix + WorkspaceId.Create().Value + ":" + new string('a',64));
+        using (var insert = c.CreateCommand())
+        {
+            insert.CommandText = "INSERT INTO index_entries(key,value) VALUES($own,'{}'),($other,'{}');";
+            insert.Parameters.AddWithValue("$own", sourceKey);
+            insert.Parameters.AddWithValue("$other", otherKey);
+            Assert.Equal(2, insert.ExecuteNonQuery());
+        }
+        using (var tx = c.BeginTransaction(deferred: false))
+        {
+            DerivedEmbeddingCacheStore.PruneAfterReconciliation(c, tx, f.Store.Id, f.Grant, default);
+            tx.Commit();
+        }
+        using var read = c.CreateCommand();
+        read.CommandText = "SELECT key FROM index_entries;";
+        using var rows = read.ExecuteReader();
+        Assert.True(rows.Read());
+        Assert.Equal(otherKey, (byte[])rows.GetValue(0));
+        Assert.False(rows.Read());
+    }
+
+    [Fact]
     public async Task RevokeAndRegrantNeverReusesOldGenerationAndWrongWorkspaceCannotRead()
     {
         await using var f = await Fixture.Create();
@@ -578,6 +699,16 @@ public sealed class WorkspaceEmbeddingCacheTests(ITestOutputHelper output)
             Grant.Generation, Grant.Formats, "stub-model", "model-rev-a", 2);
         private string IndexPath => Path.Combine(Path.GetDirectoryName(Store.WorkspaceFilePath)!, "index.sqlite");
         public int CountCache() => DatabaseScalar(IndexPath, "SELECT COUNT(*) FROM index_entries WHERE key LIKE 'embedding.v1:%';");
+        public int CountRawCacheEntries() => DatabaseScalar(IndexPath, "SELECT COUNT(*) FROM index_entries;");
+        public void AddRawCacheKey(object key)
+        {
+            using var connection = new SqliteConnection("Data Source=" + IndexPath + ";Pooling=False");
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "INSERT INTO index_entries(key,value) VALUES($key,'{}');";
+            command.Parameters.AddWithValue("$key", key);
+            command.ExecuteNonQuery();
+        }
         public int CountAuthoritativeCache() => DatabaseScalar(Store.WorkspaceFilePath, "SELECT COUNT(*) FROM workspace_values WHERE key LIKE 'embedding.v1:%';");
         internal static int DatabaseScalar(string path,string sql)
         {
