@@ -74,6 +74,48 @@ public sealed class BacklinkNavigationHeadlessTests
     }
 
     [AvaloniaFact, Trait("Suite", "Headless")]
+    public async Task LinkGapEvidenceIsSeparateLocalizedAndClearedOnReindex()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        using var root = new TemporaryDirectory();
+        var (modules, window, sourcePath) = await OpenSearchHitAsync(root, selectSource: true,
+            targetExtra: "\n[missing](missing.md) [again](missing.md) [outside](../outside.md)");
+        try
+        {
+            var graph = Assert.IsType<MarkdownExplicitLinkGraph>(modules.Document.ExplicitGraph);
+            Assert.Equal("missing.md", Assert.Single(graph.GapCandidates).TargetPath);
+            Assert.DoesNotContain(graph.Edges, edge => edge.ToPath == "missing.md");
+            var panel = window.GetVisualDescendants().OfType<Expander>()
+                .Single(control => control.Name == "ExplicitLinkGraphPanel");
+            panel.IsExpanded = true;
+            Dispatcher.UIThread.RunJobs();
+            var items = panel.GetVisualDescendants().OfType<ItemsControl>()
+                .Single(control => control.Name == "ExplicitLinkGapCandidates");
+            Assert.Contains("nicht im Scan enthalten, Grund unbekannt (2 Verweise)", Assert.IsType<string>(Assert.Single(items.Items)));
+            Assert.Contains("absichtlich ausgeschlossene Ziele", modules.Document.GraphCopy.GapDescription);
+            modules.Workspace.Language = MaiksB.Studio.Localization.UiLanguage.English;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Contains("absent from scan, reason unknown (2 links)", Assert.IsType<string>(Assert.Single(items.Items)));
+            Assert.Contains("Intentionally excluded targets", modules.Document.GraphCopy.GapDescription);
+            await File.WriteAllTextAsync(Path.Combine(sourcePath, "missing.md"), "now present");
+            await modules.SourceManager.ReindexAsync();
+            Assert.Empty(modules.Document.GapCandidateEvidence);
+            Assert.False(panel.IsEffectivelyVisible);
+            var hit = Assert.Single(modules.Search.Results);
+            modules.Search.SelectedHit = hit;
+            Assert.True(await modules.Document.OpenSelectedHitAsync(hit));
+            Assert.Empty(modules.Document.GapCandidateEvidence);
+            Assert.Contains(modules.Document.ExplicitGraph!.Edges, edge => edge.ToPath == "missing.md");
+        }
+        finally
+        {
+            window.Close();
+            Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+            await modules.SourceManager.DisposeWatchersAsync();
+        }
+    }
+
+    [AvaloniaFact, Trait("Suite", "Headless")]
     public async Task ExplicitGraphClearsWhenSourceIsReindexedOrRevoked()
     {
         WorkspaceWindowSmokeTests.SetupHeadless();
@@ -389,14 +431,14 @@ public sealed class BacklinkNavigationHeadlessTests
         SourceManagerViewModel SourceManager, WorkspaceViewModel Workspace, BookmarkViewModel Bookmarks) Modules,
         MainWindow Window, string SourcePath)>
         OpenSearchHitAsync(TemporaryDirectory root, IMarkdownSourceBrowser? sourceBrowser = null,
-        IMarkdownSourceScanner? openHitScanner = null, bool selectSource = false)
+        IMarkdownSourceScanner? openHitScanner = null, bool selectSource = false, string targetExtra = "")
     {
         var workspacePath = Path.Combine(root.Path, "workspace");
         var sourcePath = Path.Combine(root.Path, "source");
         Directory.CreateDirectory(workspacePath);
         Directory.CreateDirectory(sourcePath);
         await File.WriteAllTextAsync(Path.Combine(sourcePath, "origin.md"), "[target](target.md)");
-        await File.WriteAllTextAsync(Path.Combine(sourcePath, "target.md"), "unique backlink navigation phrase");
+        await File.WriteAllTextAsync(Path.Combine(sourcePath, "target.md"), "unique backlink navigation phrase" + targetExtra);
 
         var modules = WorkspaceViewModelFixture.Create(sourceBrowser: sourceBrowser, openHitScanner: openHitScanner);
         var window = new MainWindow(modules.Workspace, modules.Search, modules.Document, modules.SourceManager);

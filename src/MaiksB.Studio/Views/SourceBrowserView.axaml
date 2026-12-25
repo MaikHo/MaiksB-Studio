@@ -30,9 +30,16 @@
       <StackPanel Spacing="6">
         <TextBlock Text="{Binding ComparisonCopy.First}" />
         <ComboBox x:Name="ComparisonFirstSelector" ItemsSource="{Binding Candidates}" SelectedItem="{Binding ComparisonFirst, Mode=TwoWay}"
-                  AutomationProperties.Name="{Binding ComparisonCopy.First}" HorizontalAlignment="Stretch">
+                  AutomationProperties.Name="{Binding ComparisonCopy.First}" IsEnabled="{Binding CanChooseComparisonFirst}" HorizontalAlignment="Stretch">
           <ComboBox.ItemTemplate><DataTemplate x:DataType="src:MarkdownDocumentCandidate"><TextBlock Text="{Binding RelativePath}" TextTrimming="CharacterEllipsis" /></DataTemplate></ComboBox.ItemTemplate>
         </ComboBox>
+        <Button x:Name="PinComparisonFirstButton" Command="{Binding PinComparisonFirstCommand}">
+          <TextBlock Text="{Binding ComparisonCopy.Pin}" />
+        </Button>
+        <TextBlock x:Name="PinnedComparisonLabel" Text="{Binding PinnedComparisonLabel}"
+                   IsVisible="{Binding HasPinnedComparison}" TextWrapping="Wrap" />
+        <Button x:Name="ClearPinnedComparisonButton" Command="{Binding ClearPinnedComparisonCommand}"
+                IsVisible="{Binding HasPinnedComparison}"><TextBlock Text="{Binding ComparisonCopy.ClearPin}" /></Button>
         <TextBlock Text="{Binding ComparisonCopy.Second}" />
         <ComboBox x:Name="ComparisonSecondSelector" ItemsSource="{Binding Candidates}" SelectedItem="{Binding ComparisonSecond, Mode=TwoWay}"
                   AutomationProperties.Name="{Binding ComparisonCopy.Second}" HorizontalAlignment="Stretch">

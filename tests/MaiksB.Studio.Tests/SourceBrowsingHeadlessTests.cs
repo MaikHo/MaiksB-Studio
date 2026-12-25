@@ -1790,6 +1790,123 @@ public sealed class SourceBrowsingHeadlessTests
         }
     }
 
+    [AvaloniaTheory, Trait("Suite", "Headless")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DuplicateComparisonPinsMetadataAcrossTwoSourcesAndRevocationClearsIt(bool revokeDuringCompare)
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        using var root = new TemporaryDirectory();
+        var setup = await CreateGrantedWorkspaceAsync(root, "first-duplicate-source");
+        var other = Directory.CreateDirectory(Path.Combine(root.Path, "second-duplicate-source")).FullName;
+        const string text = "synthetic equal text";
+        await File.WriteAllTextAsync(Path.Combine(setup.SourcePath, "same.md"), text);
+        await File.WriteAllTextAsync(Path.Combine(other, "same.md"), text);
+        var browser = new RecordingComparisonBrowser(revokeDuringCompare);
+        var modules = WorkspaceViewModelFixture.Create(sourceBrowser: browser);
+        var window = new MainWindow(modules.Workspace, modules.Search, modules.Document, modules.SourceManager);
+        try
+        {
+            window.Show();
+            window.Activate();
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            await modules.Workspace.OpenWorkspaceAsync(setup.WorkspacePath);
+            await modules.SourceManager.ImportFolderAsync(other);
+            Assert.Equal(2, modules.SourceManager.Sources.Count);
+            var firstGrant = modules.SourceManager.Sources.Single(g => g.SourceId == setup.Grant.SourceId);
+            var secondGrant = modules.SourceManager.Sources.Single(g => g.SourceId != firstGrant.SourceId);
+            modules.SourceManager.SelectedSource = firstGrant;
+            await WaitForCandidateAsync(modules.Browser, "same.md");
+            await WorkspaceWindowSmokeTests.WaitForDocumentIdleAsync(modules.Document);
+            var vm = modules.Browser;
+            var view = window.FindControl<DocumentView>("DocumentView")!.FindControl<SourceBrowserView>("SourceBrowserView")!;
+            view.FindControl<Expander>("DuplicateComparisonPanel")!.IsExpanded = true;
+            var pin = view.FindControl<Button>("PinComparisonFirstButton")!;
+            var first = view.FindControl<ComboBox>("ComparisonFirstSelector")!;
+            var second = view.FindControl<ComboBox>("ComparisonSecondSelector")!;
+            first.SelectedItem = Assert.Single(vm.Candidates);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(pin.Command!.CanExecute(Unit.Default));
+            Assert.Same(vm.PinComparisonFirstCommand, pin.Command);
+            await vm.PinComparisonFirstCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(vm.HasPinnedComparison);
+            Assert.Contains(firstGrant.SourceId, vm.PinnedComparisonLabel, StringComparison.Ordinal);
+            Assert.Empty(browser.Reads);
+
+            modules.SourceManager.SelectedSource = secondGrant;
+            await WaitForCandidateAsync(vm, "same.md");
+            await WorkspaceWindowSmokeTests.WaitForDocumentIdleAsync(modules.Document);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(vm.HasPinnedComparison);
+            Assert.Empty(browser.Reads);
+            second.SelectedItem = Assert.Single(vm.Candidates);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(vm.CanCompareSelection);
+            var compare = vm.CompareTextCommand.Execute().ToTask();
+            if (revokeDuringCompare)
+            {
+                await browser.FirstStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                modules.Browser.OnSourceRevoked(firstGrant.SourceId);
+                browser.Release.TrySetResult();
+                await compare.WaitAsync(TimeSpan.FromSeconds(10));
+                Assert.False(vm.HasPinnedComparison);
+                Assert.False(vm.CanCompareSelection);
+                Assert.Empty(vm.ComparisonEvidence);
+                Assert.Single(browser.Reads);
+                Assert.False(modules.Workspace.Operations.IsBusy);
+                return;
+            }
+            await compare.WaitAsync(TimeSpan.FromSeconds(10));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(vm.ComparisonCopy.Identical, vm.ComparisonStatus);
+            Assert.Contains(firstGrant.SourceId + " / same.md", vm.ComparisonEvidence, StringComparison.Ordinal);
+            Assert.Contains(secondGrant.SourceId + " / same.md", vm.ComparisonEvidence, StringComparison.Ordinal);
+            Assert.Contains(DocumentRevision.Compute(text), vm.ComparisonEvidence, StringComparison.Ordinal);
+            Assert.DoesNotContain(setup.SourcePath, vm.ComparisonEvidence, StringComparison.Ordinal);
+            Assert.DoesNotContain(other, vm.ComparisonEvidence, StringComparison.Ordinal);
+            Assert.DoesNotContain(text, vm.ComparisonEvidence, StringComparison.Ordinal);
+            Assert.Equal(4, browser.Reads.Count);
+            Assert.Equal(2, browser.Reads.Count(r => r == setup.SourcePath));
+            Assert.Equal(2, browser.Reads.Count(r => r == other));
+
+            // The real browser revocation callback must clear a pinned grant even while another source is selected.
+            modules.Browser.OnSourceRevoked(firstGrant.SourceId);
+            Assert.False(vm.HasPinnedComparison);
+            Assert.Empty(vm.PinnedComparisonLabel);
+            Assert.Empty(vm.ComparisonEvidence);
+            Assert.False(vm.CanCompareSelection);
+        }
+        finally
+        {
+            browser.Release.TrySetResult();
+            window.Close();
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            await modules.SourceManager.DisposeWatchersAsync();
+        }
+    }
+
+    private sealed class RecordingComparisonBrowser(bool delayFirst) : IMarkdownSourceBrowser
+    {
+        private readonly MarkdownSourceScanner _inner = new();
+        private int _calls;
+        public TaskCompletionSource FirstStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public System.Collections.Concurrent.ConcurrentQueue<string> Reads { get; } = new();
+        public Task<MarkdownDocumentListResult> ListAsync(string root, CancellationToken cancellationToken = default) =>
+            _inner.ListAsync(root, cancellationToken);
+        public async Task<MarkdownDocument?> OpenAsync(string root, MarkdownDocumentCandidate candidate,
+            CancellationToken cancellationToken = default)
+        {
+            Reads.Enqueue(root);
+            if (delayFirst && Interlocked.Increment(ref _calls) == 1)
+            {
+                FirstStarted.TrySetResult();
+                await Release.Task.ConfigureAwait(false);
+            }
+            return await _inner.OpenAsync(root, candidate, CancellationToken.None).ConfigureAwait(false);
+        }
+    }
+
     private sealed class DelayedDuplicateBrowser(string sourcePath) : IMarkdownSourceBrowser
     {
         public System.Collections.Concurrent.ConcurrentQueue<string> Reads { get; } = new();

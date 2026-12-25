@@ -78,40 +78,46 @@ public static class MarkdownBacklinkFinder
     internal static IEnumerable<string> EnumerateResolvedTargets(string markdown, string originPath,
         IReadOnlyList<MarkdownDocumentCandidate> candidates, CancellationToken cancellationToken)
     {
+        foreach (var url in EnumerateExplicitUrls(markdown, originPath, cancellationToken))
+            if (BrowseSourceDocuments.ResolveRelativeTarget(originPath, url, candidates) is { } resolved)
+                yield return resolved.RelativePath;
+    }
+
+    // One parser governs both resolved edges and unresolved candidate evidence.
+    internal static IEnumerable<string> EnumerateExplicitUrls(string markdown, string originPath,
+        CancellationToken cancellationToken)
+    {
         // TXT sources are literal text, including when a graph or backlink finder calls this shared parser.
         if (originPath.EndsWith(".txt", StringComparison.OrdinalIgnoreCase)) yield break;
         var parsed = Markdown.Parse(markdown, Pipeline);
-        foreach (var target in EnumerateResolvedTargets(parsed, originPath, candidates, cancellationToken))
+        foreach (var target in EnumerateExplicitUrls(parsed, cancellationToken))
             yield return target;
     }
 
-    private static IEnumerable<string> EnumerateResolvedTargets(ContainerBlock blocks, string originPath,
-        IReadOnlyList<MarkdownDocumentCandidate> candidates, CancellationToken cancellationToken)
+    private static IEnumerable<string> EnumerateExplicitUrls(ContainerBlock blocks, CancellationToken cancellationToken)
     {
         foreach (var block in blocks)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (block is LeafBlock { Inline: { } inline })
-                foreach (var target in EnumerateResolvedTargets(inline, originPath, candidates, cancellationToken))
+                foreach (var target in EnumerateExplicitUrls(inline, cancellationToken))
                     yield return target;
             if (block is ContainerBlock nested)
-                foreach (var target in EnumerateResolvedTargets(nested, originPath, candidates, cancellationToken))
+                foreach (var target in EnumerateExplicitUrls(nested, cancellationToken))
                     yield return target;
         }
     }
 
-    private static IEnumerable<string> EnumerateResolvedTargets(Inline inline, string originPath,
-        IReadOnlyList<MarkdownDocumentCandidate> candidates, CancellationToken cancellationToken)
+    private static IEnumerable<string> EnumerateExplicitUrls(Inline inline, CancellationToken cancellationToken)
     {
         for (Inline? current = inline; current is not null; current = current.NextSibling)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (current is LinkInline { IsImage: false, Url: { } url } &&
-                BrowseSourceDocuments.ResolveRelativeTarget(originPath, url, candidates) is { } resolved)
-                yield return resolved.RelativePath;
-            if (current is ContainerInline container && container.FirstChild is { } child &&
-                EnumerateResolvedTargets(child, originPath, candidates, cancellationToken) is { } targets)
-                foreach (var target in targets) yield return target;
+            if (current is LinkInline { IsImage: false, Url: { } url })
+                yield return url;
+            if (current is ContainerInline container && container.FirstChild is { } child)
+                foreach (var target in EnumerateExplicitUrls(child, cancellationToken))
+                    yield return target;
         }
     }
 }

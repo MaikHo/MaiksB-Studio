@@ -79,7 +79,7 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
                 .CombineLatest(this.WhenAnyValue(owner => owner.HasBacklinks), (idle, available) => idle && available));
         this.WhenActivated(disposables =>
         {
-            _presentation.WhenAnyValue(owner => owner.Language).Subscribe(_ => { this.RaisePropertyChanged(nameof(Copy)); this.RaisePropertyChanged(nameof(BacklinksHeading)); this.RaisePropertyChanged(nameof(BacklinkOpenLabel)); this.RaisePropertyChanged(nameof(GraphCopy)); this.RaisePropertyChanged(nameof(GraphSummary)); this.RaisePropertyChanged(nameof(FreshnessEvidence)); this.RaisePropertyChanged(nameof(ScanSummary)); this.RaisePropertyChanged(nameof(OperationErrorMessage)); this.RaisePropertyChanged(nameof(DocumentStatus)); }).DisposeWith(disposables);
+            _presentation.WhenAnyValue(owner => owner.Language).Subscribe(_ => { this.RaisePropertyChanged(nameof(Copy)); this.RaisePropertyChanged(nameof(BacklinksHeading)); this.RaisePropertyChanged(nameof(BacklinkOpenLabel)); this.RaisePropertyChanged(nameof(GraphCopy)); this.RaisePropertyChanged(nameof(GraphSummary)); this.RaisePropertyChanged(nameof(GapCandidateEvidence)); this.RaisePropertyChanged(nameof(FreshnessEvidence)); this.RaisePropertyChanged(nameof(ScanSummary)); this.RaisePropertyChanged(nameof(OperationErrorMessage)); this.RaisePropertyChanged(nameof(DocumentStatus)); }).DisposeWith(disposables);
             _selectedSource.Subscribe(OnSelectedSourceChanged).DisposeWith(disposables);
         });
     }
@@ -118,7 +118,7 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
         Publish(nameof(ScanSummary));
         if (lastScanChanged) Publish(nameof(LastCompleteScan));
         Publish(nameof(SelectedDocument));
-        if (backlinksChanged) { Publish(nameof(Backlinks)); Publish(nameof(HasBacklinks)); Publish(nameof(ExplicitGraph)); Publish(nameof(HasExplicitGraph)); Publish(nameof(GraphSummary)); Publish(nameof(HasFreshnessEvidence)); Publish(nameof(FreshnessEvidence)); }
+        if (backlinksChanged) { Publish(nameof(Backlinks)); Publish(nameof(HasBacklinks)); Publish(nameof(ExplicitGraph)); Publish(nameof(HasExplicitGraph)); Publish(nameof(GraphSummary)); Publish(nameof(GapCandidateEvidence)); Publish(nameof(GapCandidatesLimited)); Publish(nameof(HasFreshnessEvidence)); Publish(nameof(FreshnessEvidence)); }
         if (failures is { Count: 1 }) ExceptionDispatchInfo.Capture(failures[0]).Throw();
         if (failures is not null) throw new AggregateException("Document source transition observers failed.", failures);
     }
@@ -210,6 +210,15 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
         ? string.Format(graph.IsComplete ? GraphCopy.Complete : GraphCopy.Limited, graph.Nodes.Count, graph.Edges.Count)
         : string.Empty;
 
+    /// <summary>Separate localized evidence of unresolved explicit targets in the captured graph scan.</summary>
+    public IReadOnlyList<string> GapCandidateEvidence => _explicitGraph?.GapCandidates.Select(candidate =>
+        string.Format(candidate.MatchCount == 0 ? GraphCopy.GapMissing : GraphCopy.GapAmbiguous,
+            candidate.OriginPath, candidate.TargetPath, candidate.LinkCount, candidate.OriginRevision,
+            candidate.MatchCount)).ToArray() ?? Array.Empty<string>();
+
+    /// <summary>Whether the captured candidate list is limited or lacks canonical inventory identity.</summary>
+    public bool GapCandidatesLimited => _explicitGraph?.GapCandidatesLimited == true;
+
     /// <summary>A later authorized scan established a difference from the displayed document revision.</summary>
     public bool HasFreshnessEvidence => _freshness is not null;
 
@@ -228,6 +237,8 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
         this.RaisePropertyChanged(nameof(ExplicitGraph));
         this.RaisePropertyChanged(nameof(HasExplicitGraph));
         this.RaisePropertyChanged(nameof(GraphSummary));
+        this.RaisePropertyChanged(nameof(GapCandidateEvidence));
+        this.RaisePropertyChanged(nameof(GapCandidatesLimited));
         this.RaisePropertyChanged(nameof(HasFreshnessEvidence));
         this.RaisePropertyChanged(nameof(FreshnessEvidence));
     }
@@ -312,7 +323,7 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
         if (documentChanged) Publish(nameof(SelectedDocument));
         Publish(nameof(Backlinks));
         Publish(nameof(HasBacklinks));
-        Publish(nameof(ExplicitGraph)); Publish(nameof(HasExplicitGraph)); Publish(nameof(GraphSummary));
+        Publish(nameof(ExplicitGraph)); Publish(nameof(HasExplicitGraph)); Publish(nameof(GraphSummary)); Publish(nameof(GapCandidateEvidence)); Publish(nameof(GapCandidatesLimited));
         Publish(nameof(HasFreshnessEvidence)); Publish(nameof(FreshnessEvidence));
         if (lastScanChanged) Publish(nameof(LastCompleteScan));
         if (errorChanged) { Publish(nameof(OperationError)); Publish(nameof(OperationErrorMessage)); }
@@ -380,7 +391,7 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
         if (scanChanged) Publish(nameof(Scan));
         if (ownsDocument) Publish(nameof(ScanSummary));
         if (documentChanged) Publish(nameof(SelectedDocument));
-        if (backlinksChanged) { Publish(nameof(Backlinks)); Publish(nameof(HasBacklinks)); Publish(nameof(ExplicitGraph)); Publish(nameof(HasExplicitGraph)); Publish(nameof(GraphSummary)); Publish(nameof(HasFreshnessEvidence)); Publish(nameof(FreshnessEvidence)); }
+        if (backlinksChanged) { Publish(nameof(Backlinks)); Publish(nameof(HasBacklinks)); Publish(nameof(ExplicitGraph)); Publish(nameof(HasExplicitGraph)); Publish(nameof(GraphSummary)); Publish(nameof(GapCandidateEvidence)); Publish(nameof(GapCandidatesLimited)); Publish(nameof(HasFreshnessEvidence)); Publish(nameof(FreshnessEvidence)); }
         if (lastScanChanged) Publish(nameof(LastCompleteScan));
         if (failures is { Count: 1 }) ExceptionDispatchInfo.Capture(failures[0]).Throw();
         if (failures is not null) throw new AggregateException("Document revocation reset observers failed.", failures);

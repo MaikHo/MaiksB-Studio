@@ -1,4 +1,5 @@
 using MaiksB.Studio.Core.Sources;
+using MaiksB.Studio.Core.Workspaces;
 using MaiksB.Studio.Localization;
 using ReactiveUI;
 using System.Reactive;
@@ -8,6 +9,9 @@ namespace MaiksB.Studio.ViewModels;
 
 public sealed partial class SourceBrowserViewModel
 {
+    private sealed record PinnedComparison(SelectedSourceDocument Selection, IWorkspaceSession Session,
+        IWorkspaceResources Resources, int WorkspaceEpoch, int SourceEpoch);
+    private PinnedComparison? _pinnedComparison;
     private enum ComparisonState { Idle, Checking, Identical, Different, Unavailable, Changed, NotAuthorized, Cancelled }
     private MarkdownDocumentCandidate? _comparisonFirst;
     private MarkdownDocumentCandidate? _comparisonSecond;
@@ -33,12 +37,85 @@ public sealed partial class SourceBrowserViewModel
         set => SetComparisonCandidate(ref _comparisonSecond, value, nameof(ComparisonSecond));
     }
 
-    /// <summary>Two distinct candidate identities are selected in the current inventory.</summary>
-    public bool CanCompareSelection => _source is { IsEnabled: true } && _selectionLifetime is not null &&
-        _comparisonFirst is { } first && _comparisonSecond is { } second &&
-        !string.Equals(first.RelativePath, second.RelativePath, StringComparison.Ordinal) &&
-        _candidates.Any(candidate => ReferenceEquals(candidate, first)) &&
+    /// <summary>Whether an explicitly pinned comparison candidate is retained in the current workspace.</summary>
+    public bool HasPinnedComparison => _pinnedComparison is not null;
+    /// <summary>First selection is editable only when not pinned.</summary>
+    public bool CanChooseComparisonFirst => !HasPinnedComparison;
+    /// <summary>The selected first candidate can be pinned without reading its content.</summary>
+    public bool CanPinComparisonFirst => !HasPinnedComparison && CurrentFirstSelection() is not null;
+    /// <summary>Relative identity of the pinned selection, never an absolute source root.</summary>
+    public string PinnedComparisonLabel => _pinnedComparison is { } pinned && IsPinnedCurrent(pinned)
+        ? ComparisonCopy.Pinned + ": " + pinned.Selection.Source.SourceId + " / " + pinned.Selection.Candidate.RelativePath : string.Empty;
+    /// <summary>Explicitly hold the first metadata candidate across a source selection.</summary>
+    public ReactiveCommand<Unit, Unit> PinComparisonFirstCommand { get; private set; } = null!;
+    /// <summary>Discard the pinned candidate and previous comparison evidence.</summary>
+    public ReactiveCommand<Unit, Unit> ClearPinnedComparisonCommand { get; private set; } = null!;
+
+    /// <summary>Two distinct explicit candidate identities are selected, possibly from different currently authorized sources.</summary>
+    public bool CanCompareSelection => _source is { IsEnabled: true } source && _selectionLifetime is not null &&
+        _listingState == ListingState.Ready &&
+        CurrentFirstSelection() is { } first && _comparisonSecond is { } second &&
+        (first.Source.SourceId != source.SourceId || !string.Equals(first.Candidate.RelativePath, second.RelativePath, StringComparison.Ordinal)) &&
         _candidates.Any(candidate => ReferenceEquals(candidate, second));
+
+    private SelectedSourceDocument? CurrentFirstSelection()
+    {
+        if (_pinnedComparison is { } pinned)
+            return IsPinnedCurrent(pinned) ? pinned.Selection : null;
+        return _source is { IsEnabled: true } source && _selectionLifetime is not null &&
+            _listingState == ListingState.Ready && _comparisonFirst is { } first &&
+            _candidates.Any(candidate => ReferenceEquals(candidate, first)) ? new(source, first) : null;
+    }
+
+    private bool IsPinnedCurrent(PinnedComparison pinned)
+    {
+        var source = pinned.Selection.Source;
+        if (!_presentation.IsCurrent(pinned.Session, pinned.WorkspaceEpoch) ||
+            !_presentation.IsSourceProjectionCurrent(pinned.Resources, pinned.Session, source.SourceId, pinned.SourceEpoch, true))
+            return false;
+        var grants = _presentation.Sources.Where(item => item.SourceId == source.SourceId).Take(2).ToArray();
+        return grants.Length == 1 && SameSource(grants[0], source);
+    }
+
+    private bool KeepPinnedForOtherSource() => _pinnedComparison is { } pinned && _source is { } current &&
+        pinned.Selection.Source.SourceId != current.SourceId && IsPinnedCurrent(pinned);
+
+    private void PinComparisonFirst()
+    {
+        VerifyUiThread();
+        if (_operations.IsBusy || !CanPinComparisonFirst || CurrentFirstSelection() is not { } first) return;
+        var capture = Capture(first.Source);
+        if (capture.Session is null || capture.Resources is null) return;
+        var pinned = new PinnedComparison(first, capture.Session, capture.Resources, capture.WorkspaceEpoch, capture.SourceEpoch);
+        if (!IsPinnedCurrent(pinned)) return;
+        _pinnedComparison = pinned;
+        List<Exception>? failures = null;
+        InvalidateComparison(ref failures);
+        PublishPinnedComparison(ref failures);
+        ThrowObserverFailures(failures, "Pinned comparison observers failed.");
+    }
+
+    private void ClearPinnedComparison()
+    {
+        VerifyUiThread();
+        if (_pinnedComparison is null) return;
+        ResetComparison();
+    }
+
+    private void ObservePinnedScope()
+    {
+        VerifyUiThread();
+        if (_pinnedComparison is { } pinned && !IsPinnedCurrent(pinned)) ResetComparison();
+    }
+
+    private void PublishPinnedComparison(ref List<Exception>? failures)
+    {
+        Publish(nameof(HasPinnedComparison), ref failures);
+        Publish(nameof(CanChooseComparisonFirst), ref failures);
+        Publish(nameof(CanPinComparisonFirst), ref failures);
+        Publish(nameof(PinnedComparisonLabel), ref failures);
+        Publish(nameof(CanCompareSelection), ref failures);
+    }
 
     /// <summary>Explicitly compares the two selected documents, without modifying or opening their contents in the UI.</summary>
     public ReactiveCommand<Unit, Unit> CompareTextCommand { get; private set; } = null!;
@@ -58,17 +135,25 @@ public sealed partial class SourceBrowserViewModel
 
     /// <summary>Relative paths and actual revision of a positively verified pair; never content or absolute roots.</summary>
     public string ComparisonEvidence => _comparisonEvidence is { } evidence
-        ? string.Join("\n", evidence.Documents.Select(document => document.RelativePath)
+        ? string.Join("\n", evidence.Documents.Select(document => document.SourceId + " / " + document.RelativePath)
             .Append(ComparisonCopy.Revision + ": " + evidence.Revision))
         : string.Empty;
 
-    private void InitializeComparisonCommand() => CompareTextCommand = ReactiveCommand.CreateFromTask(RunComparisonAsync,
-        _operations.WhenAnyValue(owner => owner.IsBusy).Select(busy => !busy)
-            .CombineLatest(this.WhenAnyValue(owner => owner.CanCompareSelection), (idle, selected) => idle && selected));
+    private void InitializeComparisonCommand()
+    {
+        var idle = _operations.WhenAnyValue(owner => owner.IsBusy).Select(busy => !busy);
+        CompareTextCommand = ReactiveCommand.CreateFromTask(RunComparisonAsync,
+            idle.CombineLatest(this.WhenAnyValue(owner => owner.CanCompareSelection), (ready, selected) => ready && selected));
+        PinComparisonFirstCommand = ReactiveCommand.Create(PinComparisonFirst,
+            idle.CombineLatest(this.WhenAnyValue(owner => owner.CanPinComparisonFirst), (ready, selected) => ready && selected));
+        ClearPinnedComparisonCommand = ReactiveCommand.Create(ClearPinnedComparison,
+            this.WhenAnyValue(owner => owner.HasPinnedComparison));
+    }
 
     private void SetComparisonCandidate(ref MarkdownDocumentCandidate? field, MarkdownDocumentCandidate? value, string property)
     {
         VerifyUiThread();
+        if (property == nameof(ComparisonFirst) && HasPinnedComparison && value is not null) return;
         if (value is not null && (_source is not { IsEnabled: true } || _selectionLifetime is null ||
             !_candidates.Any(candidate => ReferenceEquals(candidate, value)))) value = null;
         if (ReferenceEquals(field, value)) return;
@@ -76,6 +161,7 @@ public sealed partial class SourceBrowserViewModel
         List<Exception>? failures = null;
         InvalidateComparison(ref failures);
         Publish(property, ref failures);
+        Publish(nameof(CanPinComparisonFirst), ref failures);
         Publish(nameof(CanCompareSelection), ref failures);
         ThrowObserverFailures(failures, "Duplicate comparison selection observers failed.");
     }
@@ -94,20 +180,21 @@ public sealed partial class SourceBrowserViewModel
         Publish(nameof(ComparisonEvidence), ref failures);
     }
 
-    private void ResetComparison(ref List<Exception>? failures)
+    private void ResetComparison(ref List<Exception>? failures, bool preservePinned = false)
     {
+        if (!preservePinned) _pinnedComparison = null;
         _comparisonFirst = null;
         _comparisonSecond = null;
         InvalidateComparison(ref failures);
         Publish(nameof(ComparisonFirst), ref failures);
         Publish(nameof(ComparisonSecond), ref failures);
-        Publish(nameof(CanCompareSelection), ref failures);
+        PublishPinnedComparison(ref failures);
     }
 
-    private void ResetComparison()
+    private void ResetComparison(bool preservePinned = false)
     {
         List<Exception>? failures = null;
-        ResetComparison(ref failures);
+        ResetComparison(ref failures, preservePinned);
         ThrowObserverFailures(failures, "Duplicate comparison reset observers failed.");
     }
 
@@ -124,17 +211,19 @@ public sealed partial class SourceBrowserViewModel
     {
         VerifyUiThread();
         if (_operations.IsBusy || !CanCompareSelection || _source is not { } source ||
-            _selectionLifetime is not { } lifetime || _comparisonFirst is not { } first || _comparisonSecond is not { } second) return;
+            _selectionLifetime is not { } lifetime || CurrentFirstSelection() is not { } first || _comparisonSecond is not { } second) return;
+        var pinned = _pinnedComparison;
         var capture = Capture(source);
         var listingGeneration = _listingGeneration;
         var selectionGeneration = _selectionGeneration;
         var generation = ++_comparisonGeneration;
-        var selected = new SelectedSourceDocument[] { new(source, first), new(source, second) };
+        var selected = new SelectedSourceDocument[] { first, new(source, second) };
         using var cancellation = new CancellationTokenSource();
         _comparisonCancellation = cancellation;
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(commandToken, lifetime.Token, cancellation.Token);
         bool IsCurrentComparison() => generation == _comparisonGeneration && IsCurrent(source, listingGeneration, selectionGeneration) &&
-            ReferenceEquals(first, _comparisonFirst) && ReferenceEquals(second, _comparisonSecond);
+            ReferenceEquals(second, _comparisonSecond) && ReferenceEquals(pinned, _pinnedComparison) &&
+            (pinned is not null ? IsPinnedCurrent(pinned) : ReferenceEquals(first.Candidate, _comparisonFirst));
         CancellationToken operationToken = default;
         try
         {

@@ -83,6 +83,7 @@ public sealed partial class SourceBrowserViewModel : ReactiveObject, IActivatabl
             _presentation.WhenAnyValue(owner => owner.Language)
                 .Subscribe(_ => RaiseLocalizedProperties()).DisposeWith(disposables);
             _selectedSource.Subscribe(OnSelectedSourceChanged).DisposeWith(disposables);
+            _presentation.WhenAnyValue(owner => owner.Sources).Subscribe(_ => ObservePinnedScope()).DisposeWith(disposables);
             _operations.WhenAnyValue(owner => owner.IsBusy).Where(busy => !busy)
                 .Subscribe(_ => TryStartPendingBrowse()).DisposeWith(disposables);
             Disposable.Create(OnViewDeactivated).DisposeWith(disposables);
@@ -242,7 +243,7 @@ public sealed partial class SourceBrowserViewModel : ReactiveObject, IActivatabl
         _openingState = OpeningState.Empty;
 
         List<Exception>? failures = null;
-        ResetComparison(ref failures);
+        ResetComparison(ref failures, preservePinned: previousSource is not null && KeepPinnedForOtherSource());
         try { CancelAndDispose(previousSelectionLifetime); }
         catch (Exception error) { (failures ??= []).Add(error); }
         try { previousOpenCancellation?.Cancel(); }
@@ -293,7 +294,7 @@ public sealed partial class SourceBrowserViewModel : ReactiveObject, IActivatabl
                     MarkRevoked(source.SourceId);
                     return;
                 }
-                ResetComparison();
+                ResetComparison(preservePinned: KeepPinnedForOtherSource());
                 _candidates = result.Candidates.ToArray();
                 _treeRoots = BuildTree(_candidates);
                 ClearLinkContext();
@@ -322,7 +323,7 @@ public sealed partial class SourceBrowserViewModel : ReactiveObject, IActivatabl
                 });
             }, () =>
             {
-                ResetComparison();
+                ResetComparison(preservePinned: KeepPinnedForOtherSource());
                 SetListingState(ListingState.Loading);
             }).ConfigureAwait(false);
         }
@@ -750,6 +751,7 @@ public sealed partial class SourceBrowserViewModel : ReactiveObject, IActivatabl
     {
         VerifyUiThread();
         if (_source?.SourceId == sourceId) MarkRevoked(sourceId);
+        else if (_pinnedComparison?.Selection.Source.SourceId == sourceId) ResetComparison();
     }
 
     private void MarkRevoked(string sourceId)
@@ -826,6 +828,7 @@ public sealed partial class SourceBrowserViewModel : ReactiveObject, IActivatabl
         this.RaisePropertyChanged(nameof(ComparisonCopy));
         this.RaisePropertyChanged(nameof(ComparisonStatus));
         this.RaisePropertyChanged(nameof(ComparisonEvidence));
+        this.RaisePropertyChanged(nameof(PinnedComparisonLabel));
     }
 
     private void VerifyUiThread()

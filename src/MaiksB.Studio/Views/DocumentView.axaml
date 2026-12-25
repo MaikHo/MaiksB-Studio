@@ -84,6 +84,17 @@
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
+            <TextBlock Text="{Binding GraphCopy.GapHeading}" FontWeight="SemiBold" />
+            <TextBlock Text="{Binding GraphCopy.GapDescription}" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding GraphCopy.GapLimited}" TextWrapping="Wrap"
+                       IsVisible="{Binding GapCandidatesLimited}" />
+            <ItemsControl x:Name="ExplicitLinkGapCandidates" x:CompileBindings="False" ItemsSource="{Binding GapCandidateEvidence}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <TextBlock Text="{Binding .}" TextWrapping="Wrap" Margin="4" />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
           </StackPanel>
         </Expander>
         <StackPanel Spacing="4" IsVisible="{Binding HasBacklinks}">
