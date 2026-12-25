@@ -840,6 +840,111 @@ public sealed class WorkspaceWindowSmokeTests
     }
 
 
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
+    public async Task SourceAccessConfirmationIsExplicitLocalizedBoundToSelectionAndRebindsOwner()
+    {
+        SetupHeadless();
+        using var workspace = new TemporaryDirectory();
+        using var otherWorkspace = new TemporaryDirectory();
+        using var rootA = new TemporaryDirectory();
+        using var rootB = new TemporaryDirectory();
+        var path = Path.Combine(rootA.Path, "note.md");
+        await File.WriteAllTextAsync(path, "# unveränderter Rohtext");
+        await File.WriteAllTextAsync(Path.Combine(rootB.Path, "other.md"), "# andere Quelle");
+        var modules = WorkspaceViewModelFixture.Create();
+        var sources = modules.SourceManager;
+        var window = new MainWindow(modules.Workspace, modules.Search, modules.Document, sources);
+        window.Show();
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+        try
+        {
+            await modules.Workspace.OpenWorkspaceAsync(workspace.Path);
+            await sources.ImportFolderAsync(rootA.Path);
+            await sources.ImportFolderAsync(rootB.Path);
+            var first = Assert.Single(sources.Sources, grant => grant.Root == rootA.Path);
+            var second = Assert.Single(sources.Sources, grant => grant.Root == rootB.Path);
+            var identity = await new WorkspaceIdentityResolver().ResolveAsync(workspace.Path, default);
+            async Task<SourceGrant> ReadGrant(string sourceId)
+            {
+                var store = await new WorkspaceStoreFactory().OpenAsync(workspace.Path, identity.Id, default);
+                return Assert.Single(await store.GetSourceGrantsAsync(identity.Id.Value, default), grant => grant.SourceId == sourceId);
+            }
+            sources.SelectedSource = first;
+            await WaitForDocumentIdleAsync(modules.Document);
+            var prepare = FindSourceControl<Button>(window, "PrepareAccessModeButton");
+            var confirm = FindSourceControl<Button>(window, "ConfirmAccessModeButton");
+            var cancel = FindSourceControl<Button>(window, "CancelAccessModeButton");
+            var mode = FindSourceControl<TextBlock>(window, "SelectedSourceAccessMode");
+            var warning = FindSourceControl<TextBlock>(window, "AccessModeConfirmation");
+            var scroll = FindSourceControl<ScrollViewer>(window, "SourceManagerScrollViewer");
+            Assert.Equal("Zugriff: Nur lesen", mode.Text);
+            Assert.False(sources.HasPendingAccessChange);
+            BringIntoViewport(prepare, window, scroll);
+            PressEnterOnButton(window, prepare);
+            Assert.True(sources.HasPendingAccessChange);
+            Assert.Contains(rootA.Path, warning.Text);
+            Assert.Contains("Originaldateien", warning.Text);
+            Assert.Equal(first, await ReadGrant(first.SourceId));
+            BringIntoViewport(cancel, window, scroll);
+            PressEnterOnButton(window, cancel);
+            Assert.False(sources.HasPendingAccessChange);
+            Assert.Equal(first, await ReadGrant(first.SourceId));
+
+            await ExecuteBoundCommand(prepare.Command!);
+            sources.SelectedSource = second;
+            await WaitForDocumentIdleAsync(modules.Document);
+            Assert.False(sources.HasPendingAccessChange);
+            Assert.False(CanExecute(confirm.Command!));
+            Assert.Equal(second, await ReadGrant(second.SourceId));
+            sources.SelectedSource = first;
+            await WaitForDocumentIdleAsync(modules.Document);
+            modules.Workspace.Language = UiLanguage.English;
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            Assert.Equal("Access: Read-only", mode.Text);
+            await ExecuteBoundCommand(prepare.Command!);
+            Assert.Contains("No automatic AI, MCP or Git access", warning.Text);
+            Assert.Equal(first, await ReadGrant(first.SourceId));
+            await ExecuteBoundCommand(confirm.Command!);
+            await WaitForDocumentIdleAsync(modules.Document);
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            var writable = Assert.IsType<SourceGrant>(sources.SelectedSource);
+            Assert.Equal(first.SourceId, writable.SourceId);
+            Assert.Equal(SourceAccessMode.ReadWrite, writable.AccessMode);
+            Assert.Equal(first.Generation + 1, writable.Generation);
+            Assert.Equal(writable, await ReadGrant(first.SourceId));
+            Assert.Equal(second, await ReadGrant(second.SourceId));
+            Assert.Equal("Access: Read/write", mode.Text);
+            Assert.False(sources.HasPendingAccessChange);
+            await sources.ReindexAsync();
+            Assert.Equal(writable, await ReadGrant(first.SourceId));
+
+            await ExecuteBoundCommand(prepare.Command!);
+            Assert.Contains("Read access remains", warning.Text);
+            await ExecuteBoundCommand(confirm.Command!);
+            await WaitForDocumentIdleAsync(modules.Document);
+            var readOnly = Assert.IsType<SourceGrant>(sources.SelectedSource);
+            Assert.Equal(SourceAccessMode.ReadOnly, readOnly.AccessMode);
+            Assert.Equal(writable.Generation + 1, readOnly.Generation);
+            Assert.Equal(readOnly, await ReadGrant(first.SourceId));
+            Assert.Equal("# unveränderter Rohtext", await File.ReadAllTextAsync(path));
+            Assert.Equal(2, sources.Sources.Count);
+            await ExecuteBoundCommand(prepare.Command!);
+            Assert.True(sources.HasPendingAccessChange);
+            await modules.Workspace.OpenWorkspaceAsync(otherWorkspace.Path);
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            Assert.False(sources.HasPendingAccessChange);
+            Assert.False(CanExecute(confirm.Command!));
+            Assert.Equal(readOnly, await ReadGrant(first.SourceId));
+        }
+        finally
+        {
+            if (window.IsVisible) window.Close();
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            await sources.DisposeWatchersAsync();
+        }
+    }
+
     /// <summary>Recent selection is inert until explicit open; the real shell applies accessible, localized theme choices.</summary>
     [AvaloniaFact]
     [Trait("Suite", "Headless")]

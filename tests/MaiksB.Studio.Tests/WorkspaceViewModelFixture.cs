@@ -32,7 +32,7 @@ internal static class WorkspaceViewModelFixture
         };
         DocumentViewModel? explorer = null;
         var sourceManager = new SourceManagerViewModel(importMarkdownSource ?? new ImportMarkdownSource(actualScanner),
-            new MaiksB.Studio.Core.Sources.RevokeSource(), presentation, operations, dispatcher,
+            new RevokeSource(), new ChangeSourceAccessMode(), presentation, operations, dispatcher,
             scan => explorer?.ApplySourceScan(scan), sourceId => ApplySourceRevocation(sourceId, search, explorer), scanProgress);
         explorer = new DocumentViewModel(search.WhenAnyValue(owner => owner.SelectedHit), search.IsSelected, search.CaptureOpenScope,
             sourceManager.WhenAnyValue(owner => owner.SelectedSource), presentation, operations,

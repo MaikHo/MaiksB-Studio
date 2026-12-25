@@ -56,6 +56,7 @@ public static class DesktopServices
         services.AddSingleton<RestoreWorkspaceSnapshot>();
         services.AddSingleton<IWorkspaceSnapshotRestorer, WorkspaceSnapshotRestorer>();
         services.AddSingleton<RevokeSource>();
+        services.AddSingleton<ChangeSourceAccessMode>();
         // These lazy singleton adapters have no startup request path. The local-provider
         // presentation module resolves them only when explicitly requested by a host view.
         services.AddSingleton<ITextModelProvider>(_ => new OllamaTextModelProvider(
@@ -75,7 +76,7 @@ public static class DesktopServices
                 provider.GetRequiredService<EmbedSelectedSearchHitWithCache>(), provider.GetRequiredService<SearchWithLocalQueryEmbedding>());
             DocumentViewModel? document = null;
             var sourceManager = new SourceManagerViewModel(provider.GetRequiredService<ImportMarkdownSource>(),
-                provider.GetRequiredService<RevokeSource>(), presentation, operations, dispatcher,
+                provider.GetRequiredService<RevokeSource>(), provider.GetRequiredService<ChangeSourceAccessMode>(), presentation, operations, dispatcher,
                 scan => document?.ApplySourceScan(scan), sourceId => ApplySourceRevocation(sourceId, search, document));
             document = new DocumentViewModel(search.WhenAnyValue(owner => owner.SelectedHit), search.IsSelected, search.CaptureOpenScope,
                 sourceManager.WhenAnyValue(owner => owner.SelectedSource), presentation, operations,
