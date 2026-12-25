@@ -230,7 +230,7 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
 
     private static string LearningFlashcardKey(string id) => LearningFlashcardKeyPrefix + id;
 
-    private static WorkspaceLearningFlashcard RestoreFlashcard(string key, string json)
+    internal static WorkspaceLearningFlashcard RestoreFlashcard(string key, string json)
     {
         try
         {
@@ -452,7 +452,7 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
 
     private static string LearningExerciseKey(string exerciseId) => LearningExerciseKeyPrefix + exerciseId;
 
-    private static WorkspaceLearningExercise RestoreExercise(string key, string json)
+    internal static WorkspaceLearningExercise RestoreExercise(string key, string json)
     {
         try
         {
@@ -751,7 +751,7 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
 
     private static string LearningLessonKey(string lessonId) => LearningLessonKeyPrefix + lessonId;
 
-    private static WorkspaceLearningLesson RestoreLesson(string key, string json)
+    internal static WorkspaceLearningLesson RestoreLesson(string key, string json)
     {
         try
         {
@@ -1473,7 +1473,12 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
     {
         cancellationToken.ThrowIfCancellationRequested();
         using var connection = database.Open(); using var command = connection.CreateCommand();
-        command.CommandText = "SELECT path_id,name,created_utc_ticks FROM learning_paths ORDER BY created_utc_ticks,path_id;";
+        command.CommandText = """
+            SELECT CASE WHEN typeof(path_id)='text' THEN path_id ELSE NULL END,
+                   CASE WHEN typeof(name)='text' THEN name ELSE NULL END,
+                   CASE WHEN typeof(created_utc_ticks)='integer' THEN created_utc_ticks ELSE NULL END
+            FROM learning_paths ORDER BY created_utc_ticks,path_id;
+            """;
         using var reader = command.ExecuteReader();
         var paths = new List<WorkspaceLearningPath>();
         while (reader.Read())
@@ -1484,9 +1489,10 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
         return paths;
     }
 
-    private static WorkspaceLearningPath ReadLearningPath(SqliteDataReader reader)
+    internal static WorkspaceLearningPath ReadLearningPath(SqliteDataReader reader)
     {
-        if (!WorkspaceLearningPath.TryCreateStored(reader.GetString(0), reader.GetString(1),
+        if (reader.IsDBNull(0) || reader.IsDBNull(1) || reader.IsDBNull(2) ||
+            !WorkspaceLearningPath.TryCreateStored(reader.GetString(0), reader.GetString(1),
                 reader.GetInt64(2), out var path))
             throw new WorkspaceDatabaseException("Die Workspace-Datenbank enthält einen ungültigen Lernpfad.");
         return path!;

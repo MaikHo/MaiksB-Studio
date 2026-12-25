@@ -11,12 +11,14 @@ using MaiksB.Studio.Core.Conversations;
 namespace MaiksB.Studio.Persistence;
 
 /// <summary>Small local store with separate authoritative workspace and rebuildable index files.</summary>
-internal sealed class WorkspaceStore : IWorkspaceSession, IVersionedSourceGrantStore, IWorkspaceNoteStore, IWorkspaceConversationStore, IWorkspaceConversationListStore, IWorkspaceConversationFileExportStore, IWorkspaceNoteMarkdownExportStore, IWorkspaceSnapshotStore, IWorkspaceLearningPathStore, IWorkspaceLearningLessonStore, IWorkspaceLearningExerciseStore, IWorkspaceLearningFlashcardStore, IWorkspaceResearchExperimentStore, IWorkspaceIndexWriteRetirement
+internal sealed class WorkspaceStore : IWorkspaceSession, IVersionedSourceGrantStore, IWorkspaceNoteStore, IWorkspaceConversationStore, IWorkspaceConversationListStore, IWorkspaceConversationFileExportStore, IWorkspaceNoteMarkdownExportStore, IWorkspaceSnapshotStore, IWorkspaceLearningPathStore, IWorkspaceLearningLessonStore, IWorkspaceLearningExerciseStore, IWorkspaceLearningFlashcardStore, IWorkspaceLearningExerciseAttemptStore, IWorkspaceLearningSourceReferenceStore, IWorkspaceLearningPathFileExportStore, IWorkspaceResearchExperimentStore, IWorkspaceIndexWriteRetirement
 {
     private const int MaxSourcesPerWorkspace = 512;
     private readonly WorkspaceDatabaseFiles _databases;
     private readonly WorkspaceId _workspaceId;
     private readonly WorkspaceValuesStore _values;
+    private readonly WorkspaceLearningExerciseAttemptStore _learningExerciseAttempts;
+    private readonly WorkspaceLearningSourceReferenceStore _learningSourceReferences;
     private readonly DerivedIndexStore _derivedIndex;
     private readonly WorkspaceIndexWriteAdmission _indexWriteAdmission = new();
 
@@ -27,6 +29,7 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IVersionedSourceGrantS
     internal Action? NoteExportCleanupCheckpointOverride { get; set; }
     internal Action? SnapshotValidatedCheckpointOverride { get; set; }
     internal Action? ConversationExportStagedCheckpointOverride { get; set; }
+    internal Action? LearningPathExportStagedCheckpointOverride { get; set; }
     internal Action? ConversationDeleteBeforeCommitOverride { get; set; }
     internal Action? ConversationDeleteAfterCommitOverride { get; set; }
 
@@ -35,6 +38,8 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IVersionedSourceGrantS
         _databases = databases;
         _workspaceId = workspaceId;
         _values = new WorkspaceValuesStore(databases.Workspace);
+        _learningExerciseAttempts = new WorkspaceLearningExerciseAttemptStore(databases.Workspace, workspaceId);
+        _learningSourceReferences = new WorkspaceLearningSourceReferenceStore(databases.Workspace, workspaceId);
         _derivedIndex = new DerivedIndexStore(databases.Index);
     }
 
@@ -395,6 +400,75 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IVersionedSourceGrantS
         catch (WorkspaceDatabaseException) { throw; }
         catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
     }, cancellationToken);
+
+    /// <summary>Opaque identity of the workspace represented by the attempt capability.</summary>
+    string IWorkspaceLearningExerciseAttemptStore.WorkspaceId => Id;
+
+    Task<LearningExerciseAttemptWriteResult> IWorkspaceLearningExerciseAttemptStore.CreateAsync(
+        WorkspaceLearningExerciseAttempt attempt, CancellationToken cancellationToken) =>
+        _learningExerciseAttempts.CreateAsync(attempt, cancellationToken);
+
+    Task<LearningExerciseAttemptListResult> IWorkspaceLearningExerciseAttemptStore.ListAsync(
+        string lessonId, string exerciseId, CancellationToken cancellationToken) =>
+        _learningExerciseAttempts.ListAsync(lessonId, exerciseId, cancellationToken);
+
+    Task<LearningPathExportPayload> IWorkspaceLearningPathExportStore.PrepareAsync(string selectedPathId,
+        CancellationToken cancellationToken) => new WorkspaceLearningPathExportStore(_databases.Workspace, _workspaceId,
+            _learningSourceReferences).PrepareAsync(selectedPathId, cancellationToken);
+
+    Task<LearningPathFileExportStatus> IWorkspaceLearningPathFileExportStore.ExportFileAsync(string selectedPathId,
+        string expectedJson, string destinationPath, CancellationToken cancellationToken) => Task.Run(async () =>
+    {
+        if (!MaiksB.Studio.Core.Workspaces.WorkspaceId.TryParse(selectedPathId, out _) || string.IsNullOrEmpty(expectedJson) ||
+            expectedJson.Length > WorkspaceLearningPathExport.MaximumBytes)
+            return LearningPathFileExportStatus.Failed;
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (string.IsNullOrWhiteSpace(destinationPath) || !Path.IsPathFullyQualified(destinationPath))
+                return LearningPathFileExportStatus.Failed;
+            if (OperatingSystem.IsWindows() && !WorkspaceDatabaseFiles.IsNormalWindowsDrivePath(destinationPath))
+                return LearningPathFileExportStatus.DestinationNotAllowed;
+
+            var read = await ((IWorkspaceLearningPathExportStore)this).PrepareAsync(selectedPathId, cancellationToken)
+                .ConfigureAwait(false);
+            if (read.Status == LearningPathExportStatus.NotFound) return LearningPathFileExportStatus.NotFound;
+            if (read.Status == LearningPathExportStatus.Cancelled) return LearningPathFileExportStatus.Cancelled;
+            if (read.Status != LearningPathExportStatus.Ready || read.Json is null)
+                return LearningPathFileExportStatus.Failed;
+            if (!string.Equals(read.Json, expectedJson, StringComparison.Ordinal))
+                return LearningPathFileExportStatus.Conflict;
+            var grants = _values.GetGrants(cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            // Publish only the freshly validated snapshot, never a caller-provided payload.
+            return _databases.PublishWorkspaceText(read.Json, destinationPath, grants, cancellationToken,
+                [".json"], ".maiksb-learning-export-", LearningPathExportStagedCheckpointOverride) switch
+            {
+                WorkspaceDatabaseFiles.TextFilePublicationStatus.Exported => LearningPathFileExportStatus.Exported,
+                WorkspaceDatabaseFiles.TextFilePublicationStatus.DestinationExists => LearningPathFileExportStatus.DestinationExists,
+                WorkspaceDatabaseFiles.TextFilePublicationStatus.DestinationNotAllowed => LearningPathFileExportStatus.DestinationNotAllowed,
+                WorkspaceDatabaseFiles.TextFilePublicationStatus.Cancelled => LearningPathFileExportStatus.Cancelled,
+                _ => LearningPathFileExportStatus.Failed
+            };
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return LearningPathFileExportStatus.Cancelled;
+        }
+        catch (Exception exception) when (exception is WorkspacePersistenceException or SqliteException or
+                                               ArgumentException or IOException or UnauthorizedAccessException or
+                                               NotSupportedException or System.Security.SecurityException)
+        {
+            return LearningPathFileExportStatus.Failed;
+        }
+    }, CancellationToken.None);
+
+    Task<LearningSourceReferenceResult> IWorkspaceLearningSourceReferenceStore.ReadAsync(LearningSourceOwner owner,
+        CancellationToken cancellationToken) => _learningSourceReferences.ReadAsync(owner, cancellationToken);
+
+    Task<LearningSourceReferenceResult> IWorkspaceLearningSourceReferenceStore.SaveAsync(
+        WorkspaceLearningSourceReferences expected, WorkspaceLearningSourceReferences replacement,
+        CancellationToken cancellationToken) => _learningSourceReferences.SaveAsync(expected, replacement, cancellationToken);
 
     /// <summary>Updates editable exercise text only after matching the exact workspace-bound saved baseline.</summary>
     public async Task<LearningExerciseEditStoreResult> UpdateExerciseAsync(LearningExerciseEditBaseline baseline,
