@@ -23,6 +23,88 @@ namespace MaiksB.Studio.Tests;
 public sealed class BacklinkNavigationHeadlessTests
 {
     [AvaloniaFact, Trait("Suite", "Headless")]
+    public async Task ExplicitGraphShowsDirectedEvidenceAndClearsOnDocumentChange()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        using var root = new TemporaryDirectory();
+        var (modules, window, _) = await OpenSearchHitAsync(root);
+        try
+        {
+            var graph = Assert.IsType<MarkdownExplicitLinkGraph>(modules.Document.ExplicitGraph);
+            Assert.True(graph.IsComplete);
+            Assert.Equal(2, graph.Nodes.Count);
+            var edge = Assert.Single(graph.Edges);
+            Assert.Equal("origin.md", edge.FromPath);
+            Assert.Equal("target.md", edge.ToPath);
+            Assert.Equal(1, edge.LinkCount);
+            var panel = window.GetVisualDescendants().OfType<Expander>()
+                .Single(control => control.Name == "ExplicitLinkGraphPanel");
+            Assert.True(panel.IsEffectivelyVisible);
+            Assert.False(panel.IsExpanded);
+            panel.IsExpanded = true;
+            Dispatcher.UIThread.RunJobs();
+            var edges = panel.GetVisualDescendants().OfType<ItemsControl>()
+                .Single(control => control.Name == "ExplicitGraphEdges");
+            Assert.Same(edge, Assert.Single(edges.Items));
+            var nodes = panel.GetVisualDescendants().OfType<ItemsControl>()
+                .Single(control => control.Name == "ExplicitGraphNodes");
+            Assert.Equal(2, nodes.Items.Count);
+            modules.Workspace.Language = MaiksB.Studio.Localization.UiLanguage.English;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("Explicit links (graph)", panel.Header);
+            Assert.Contains("Nodes: 2, directed edges: 1", modules.Document.GraphSummary);
+            modules.Workspace.Language = MaiksB.Studio.Localization.UiLanguage.Deutsch;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("Explizite Links (Graph)", panel.Header);
+            Assert.Contains("Knoten: 2, gerichtete Kanten: 1", modules.Document.GraphSummary);
+
+            await modules.Document.OpenBacklinkCommand.Execute(Assert.Single(modules.Document.Backlinks))
+                .ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Null(modules.Document.ExplicitGraph);
+            Assert.False(modules.Document.HasExplicitGraph);
+            Assert.False(panel.IsEffectivelyVisible);
+        }
+        finally
+        {
+            window.Close();
+            Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+            await modules.SourceManager.DisposeWatchersAsync();
+        }
+    }
+
+    [AvaloniaFact, Trait("Suite", "Headless")]
+    public async Task ExplicitGraphClearsWhenSourceIsReindexedOrRevoked()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        using var root = new TemporaryDirectory();
+        var (modules, window, _) = await OpenSearchHitAsync(root);
+        try
+        {
+            modules.SourceManager.SelectedSource = Assert.Single(modules.SourceManager.Sources);
+            Assert.NotNull(modules.Document.ExplicitGraph);
+            var previousScan = modules.Document.LastCompleteScan;
+            await modules.SourceManager.ReindexAsync();
+            Assert.NotSame(previousScan, modules.Document.LastCompleteScan);
+            Assert.Null(modules.Document.ExplicitGraph);
+            Assert.False(modules.Document.HasExplicitGraph);
+            var hit = Assert.Single(modules.Search.Results);
+            modules.Search.SelectedHit = hit;
+            Assert.True(await modules.Document.OpenSelectedHitAsync(hit));
+            Assert.NotNull(modules.Document.ExplicitGraph);
+            await modules.SourceManager.RevokeCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Null(modules.Document.ExplicitGraph);
+            Assert.False(modules.Document.HasExplicitGraph);
+        }
+        finally
+        {
+            window.Close();
+            Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+            await modules.SourceManager.DisposeWatchersAsync();
+        }
+    }
+
+    [AvaloniaFact, Trait("Suite", "Headless")]
     public async Task DisplayedBacklinkCommandOpensThroughSourceBrowser()
     {
         WorkspaceWindowSmokeTests.SetupHeadless();
@@ -154,6 +236,8 @@ public sealed class BacklinkNavigationHeadlessTests
             Assert.Equal(Path.GetFullPath(nextWorkspace.Path), modules.Workspace.WorkspacePath);
             Assert.Null(modules.Document.SelectedDocument);
             Assert.Empty(modules.Document.Backlinks);
+            Assert.False(modules.Document.HasExplicitGraph);
+            Assert.Null(modules.Document.ExplicitGraph);
         }
         finally
         {
