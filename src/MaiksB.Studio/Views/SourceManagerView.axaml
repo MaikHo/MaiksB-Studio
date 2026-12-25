@@ -26,6 +26,7 @@
         </Grid>
         <StackPanel Spacing="4" IsVisible="{Binding HasSelectedSource}">
           <TextBlock x:Name="SelectedSourceAccessMode" Text="{Binding SelectedAccessModeLabel}" TextWrapping="Wrap" />
+          <TextBlock x:Name="BackgroundIndexStatus" Text="{Binding BackgroundIndexStatus}" TextWrapping="Wrap" />
           <Button x:Name="PrepareAccessModeButton" Command="{Binding PrepareAccessModeCommand}">
             <TextBlock Text="{Binding PrepareAccessModeLabel}" TextWrapping="Wrap" />
           </Button>

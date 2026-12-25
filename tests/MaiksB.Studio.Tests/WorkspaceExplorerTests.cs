@@ -618,6 +618,55 @@ public sealed class WorkspaceExplorerTests
         }
     }
 
+    [Fact, Trait("Suite", "Integration")]
+    public async Task WatcherNoticesKeepTheGenerationCapturedBeforeAnInFlightScan()
+    {
+        var data = NewRoot();
+        var source = NewRoot();
+        MarkdownSourceReconciler? reconciler = null;
+        var scanned = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(source, "note.md"), "background observation");
+            var store = await WorkspaceStore.OpenAsync(data, WorkspaceId.Create());
+            var sourceId = Guid.NewGuid().ToString("N");
+            await store.GrantSourceAsync(sourceId, source);
+            var grant = Assert.Single(await WorkspaceTestGrantReader.ReadEnabledAsync(store));
+            var scanner = new ActionAfterScanScanner(new MarkdownSourceScanner(), async () =>
+            {
+                if (Interlocked.Increment(ref calls) != 1) return;
+                scanned.TrySetResult();
+                await release.Task.WaitAsync(limit.Token);
+            });
+            reconciler = new MarkdownSourceReconciler(store, grant, new ReconcileSource(scanner));
+            var notices = System.Threading.Channels.Channel.CreateUnbounded<BackgroundReconciliationNotice>();
+            reconciler.BackgroundReconciled += _ => throw new InvalidOperationException("Synthetic observer failure");
+            reconciler.BackgroundReconciled += notice => notices.Writer.TryWrite(notice);
+            reconciler.Activate();
+            var first = Assert.IsType<long>(reconciler.RequestCatchUp());
+            await scanned.Task.WaitAsync(limit.Token);
+            var second = Assert.IsType<long>(reconciler.RequestCatchUp());
+            Assert.True(second > first);
+            release.TrySetResult();
+            var earlier = await notices.Reader.ReadAsync(limit.Token);
+            Assert.Equal(first, earlier.RequestedGeneration);
+            Assert.Equal(SourceReconciliationDisposition.Indexed, earlier.Result.Disposition);
+            var later = await notices.Reader.ReadAsync(limit.Token);
+            Assert.True(later.RequestedGeneration >= second);
+            Assert.Equal(SourceReconciliationDisposition.Indexed, later.Result.Disposition);
+        }
+        finally
+        {
+            release.TrySetResult();
+            if (reconciler is not null) await reconciler.DisposeAsync();
+            Directory.Delete(data, true);
+            Directory.Delete(source, true);
+        }
+    }
+
     private static async Task<IReadOnlyList<MaiksB.Studio.Core.Search.SearchHit>> SearchScopeAsync(WorkspaceStore store, string query, int limit = 20)
     {
         var scope = (await WorkspaceTestGrantReader.ReadEnabledAsync(store)).Select(source => source.SourceId).ToArray();

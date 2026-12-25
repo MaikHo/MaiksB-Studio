@@ -9,6 +9,7 @@ using AvaloniaEdit;
 using AvaloniaEdit.Highlighting;
 using AvaloniaEdit.Highlighting.Xshd;
 using MaiksB.Studio.Localization;
+using MaiksB.Studio.Core.Sources;
 using MaiksB.Studio.ViewModels;
 
 namespace MaiksB.Studio.Views;
@@ -130,6 +131,25 @@ public sealed partial class MarkdownDraftView : UserControl
             : _draft?.IsDirty == true
             ? (german ? "Ungespeicherte Änderungen" : "Unsaved changes")
             : (editable ? (german ? "Entwurf im Speicher" : "In-memory draft") : (german ? "Schreibgeschützt" : "Read-only"));
+        var warning = this.FindControl<TextBlock>("OriginalConflictStatus")!;
+        warning.Text = _draft?.ObservedConflict switch
+        {
+            SourceRevisionDifferenceKind.Changed => german
+                ? "Konflikt: Der Originaltext wurde außerhalb dieses Entwurfs geändert. Dein Entwurf bleibt erhalten."
+                : "Conflict: The original text changed outside this draft. Your draft is retained.",
+            SourceRevisionDifferenceKind.Missing => german
+                ? "Konflikt: Die ursprüngliche Datei fehlt im bestätigten Abgleich. Dein Entwurf bleibt erhalten."
+                : "Conflict: The original file is missing from the confirmed scan. Your draft is retained.",
+            SourceRevisionDifferenceKind.Ambiguous => german
+                ? "Konflikt: Die ursprüngliche Datei ist im bestätigten Abgleich nicht eindeutig. Dein Entwurf bleibt erhalten."
+                : "Conflict: The original file is ambiguous in the confirmed scan. Your draft is retained.",
+            _ => string.Empty
+        };
+        if (_draft?.ReconciliationUnconfirmed == true)
+            warning.Text = (warning.Text + " " + (german
+                ? "Hintergrundabgleich nicht bestätigt; erneut abgleichen."
+                : "Background reconciliation unconfirmed; retry reconciliation.")).Trim();
+        warning.IsVisible = warning.Text.Length != 0;
         var renderer = this.FindControl<MarkdownDocumentPresenter>("DraftPreview")!;
         var copy = WorkspaceCopy.For(_draft?.Language ?? UiLanguage.Deutsch);
         renderer.UnsupportedContent = copy.MarkdownUnsupported;

@@ -75,7 +75,7 @@ Ein alter Scan kann dieselbe Quellen-ID und denselben Pfad wie eine spätere Fre
 
 ## Erweiterungsentwurf: ausdrücklich schreibberechtigte Quelldateien (#258/#259)
 
-**Noch nicht implementiert.** Die akzeptierte Read-only-Vertrauensgrenze aus ADR 0026 bleibt für vorhandene lesende Pfade bestehen; sie reicht nicht als Schreibschutz. [ADR 0030](adr/0030-aktive-wissenspflege.md) ist die neue separate Entscheidungs- und Nachweisgrundlage. Vor Produktiv-Mutation müssen die nachstehenden Gefährdungen in den jeweils unterstützten Kombinationen geprüft sein.
+**Stand:** Modus/Migration und Edit-Open sind integriert (#265–#267); #268 ergänzt ausschließlich eine separat gewählte neue Kopie nach den dokumentierten Schutzprüfungen. Direkte Originalmutation bleibt ohne nachgewiesenen exklusiven Zugriff gesperrt. Die nachstehende Tabelle beschreibt die Schutzgrenzen für weitere produktive Mutationen. Die akzeptierte Read-only-Vertrauensgrenze aus ADR 0026 bleibt für vorhandene lesende Pfade bestehen; sie reicht nicht als Schreibschutz. [ADR 0030](adr/0030-aktive-wissenspflege.md) ist die neue separate Entscheidungs- und Nachweisgrundlage. Vor Produktiv-Mutation müssen die nachstehenden Gefährdungen in den jeweils unterstützten Kombinationen geprüft sein.
 
 | Angriffs-/Fehlerfall | Vorgeschlagene Schutzgrenze und Nachweis |
 | --- | --- |

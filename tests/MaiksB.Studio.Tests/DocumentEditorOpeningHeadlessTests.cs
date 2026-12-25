@@ -8,6 +8,8 @@ using Avalonia.Styling;
 using Avalonia.VisualTree;
 using AvaloniaEdit;
 using MaiksB.Studio.Core.Sources;
+using MaiksB.Studio.Core.Workspaces;
+using MaiksB.Studio.Infrastructure.Sources;
 using MaiksB.Studio.Localization;
 using MaiksB.Studio.ViewModels;
 using MaiksB.Studio.Views;
@@ -152,6 +154,172 @@ public sealed class DocumentEditorOpeningHeadlessTests
             await modules.SourceManager.DisposeWatchersAsync();
             root.Delete(true);
         }
+    }
+
+    [AvaloniaFact, Trait("Suite", "Headless")]
+    public async Task WatcherReconciliationShowsConflictAndFailureWithoutReplacingDirtyDraft()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var root = EditorTestPaths.CreateDirectory("maiksb-editor-external-");
+        var source = root.CreateSubdirectory("source").FullName;
+        var path = Path.Combine(source, "note.md");
+        const string original = "# Originalmarker";
+        const string external = "# Externalmarker";
+        const string authored = "# Authoredmarker";
+        await File.WriteAllTextAsync(path, original);
+        var scanner = new MaiksB.Studio.Infrastructure.Sources.MarkdownSourceScanner(new MarkdownScanLimits(MaxFileBytes: 64));
+        var modules = WorkspaceViewModelFixture.Create(scanner: scanner);
+        var window = new MainWindow(modules.Workspace, modules.Search, modules.Document, modules.SourceManager);
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        try
+        {
+            await modules.Workspace.OpenWorkspaceAsync(root.CreateSubdirectory("workspace").FullName);
+            await modules.SourceManager.ImportFolderAsync(source);
+            modules.SourceManager.SelectedSource = Assert.Single(modules.SourceManager.Sources);
+            await WorkspaceWindowSmokeTests.WaitForDocumentIdleAsync(modules.Document);
+            await modules.SourceManager.PrepareAccessModeCommand.Execute().ToTask();
+            await modules.SourceManager.ConfirmAccessModeCommand.Execute().ToTask();
+            await OpenDocument(modules.Browser, modules.Document);
+            var view = window.FindControl<DocumentView>("DocumentView")!;
+            view.FindControl<Button>("OpenMarkdownDraftButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitUntil(() => window.OwnedWindows.OfType<MarkdownDraftDialog>().Any(item => item.IsVisible));
+            var dialog = Assert.Single(window.OwnedWindows.OfType<MarkdownDraftDialog>());
+            var draftView = Assert.Single(dialog.GetVisualDescendants().OfType<MarkdownDraftView>());
+            var draft = Assert.IsType<MarkdownDraftViewModel>(draftView.DataContext);
+            var warning = draftView.FindControl<TextBlock>("OriginalConflictStatus")!;
+            var sourceManagerView = window.FindControl<SourceManagerView>("SourceManagerView")!;
+            var backgroundStatus = sourceManagerView.FindControl<TextBlock>("BackgroundIndexStatus")!;
+            Assert.True(draft.TryUpdateSource(authored));
+            var session = modules.Workspace.Presentation.CaptureOwner().Session!;
+            var grant = Assert.Single(modules.SourceManager.Sources);
+            Assert.Null(draft.ObservedConflict);
+            var oversized = Path.Combine(source, "oversized.md");
+            await File.WriteAllTextAsync(oversized, new string('x', 100));
+            await WaitUntil(() => draft.ReconciliationUnconfirmed && warning.IsVisible);
+            Assert.Contains("nicht bestätigt", warning.Text);
+            await WaitUntil(() => backgroundStatus.Text?.Contains("Suchstand kann veraltet sein", StringComparison.Ordinal) == true);
+            Assert.Null(draft.ObservedConflict);
+            Assert.Single(await session.SearchAsync(session.Id, "Originalmarker", 10, [grant.SourceId], default));
+
+            await File.WriteAllTextAsync(path, external);
+            File.Delete(oversized);
+            await WaitUntil(() => draft.ObservedConflict == SourceRevisionDifferenceKind.Changed && !draft.ReconciliationUnconfirmed);
+            Assert.Contains("Konflikt", warning.Text);
+            await WaitUntil(() => backgroundStatus.Text?.Contains("keine Live-Aktualitätsgarantie", StringComparison.Ordinal) == true);
+            Assert.Equal(authored, draft.Source);
+            Assert.Equal(authored, Assert.Single(dialog.GetVisualDescendants().OfType<TextEditor>()).Text);
+            Assert.True(draft.IsDirty);
+            Assert.Empty(await session.SearchAsync(session.Id, "Originalmarker", 10, [grant.SourceId], default));
+            Assert.Single(await session.SearchAsync(session.Id, "Externalmarker", 10, [grant.SourceId], default));
+            Assert.Empty(await session.SearchAsync(session.Id, "Authoredmarker", 10, [grant.SourceId], default));
+
+            // A subsequent equal text scan cannot silently clear the observed conflict.
+            await File.WriteAllTextAsync(path, original);
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            while (!(await session.SearchAsync(session.Id, "Originalmarker", 10, [grant.SourceId], timeout.Token)).Any())
+                await Task.Delay(20, timeout.Token);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(SourceRevisionDifferenceKind.Changed, draft.ObservedConflict);
+            Assert.Equal(authored, draft.Source);
+            Assert.Equal(original, await File.ReadAllTextAsync(path));
+
+            // A deleted original is a distinct confirmed conflict, not a rebinding.
+            File.Delete(path);
+            await WaitUntil(() => draft.ObservedConflict == SourceRevisionDifferenceKind.Missing);
+            Assert.Contains("fehlt", warning.Text);
+            Assert.Equal(authored, draft.Source);
+            Assert.Empty(await session.SearchAsync(session.Id, "Originalmarker", 10, [grant.SourceId], default));
+        }
+        finally
+        {
+            foreach (var dialog in window.OwnedWindows.OfType<MarkdownDraftDialog>().ToArray())
+            {
+                dialog.Close();
+                if (dialog.IsVisible) dialog.GetVisualDescendants().OfType<Button>()
+                    .Single(b => Equals(b.Content, "Entwurf ausdrücklich verwerfen")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            }
+            window.Close();
+            Dispatcher.UIThread.RunJobs();
+            await modules.SourceManager.DisposeWatchersAsync();
+            root.Delete(true);
+        }
+    }
+
+    [AvaloniaFact, Trait("Suite", "Headless")]
+    public async Task SourceManagerRejectsQueuedOldSourceAndOldWorkspaceIndexNotices()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var root = EditorTestPaths.CreateDirectory("maiksb-index-status-owner-");
+        var first = root.CreateSubdirectory("first").FullName;
+        var second = root.CreateSubdirectory("second").FullName;
+        await File.WriteAllTextAsync(Path.Combine(first, "one.md"), "# one");
+        await File.WriteAllTextAsync(Path.Combine(second, "two.md"), "# two");
+        var scanner = new MarkdownSourceScanner();
+        var notifiers = new Dictionary<string, TestReconciliationNotifications>();
+        var factory = new WorkspaceResourcesFactory(scanner, (_, grant, _) =>
+        {
+            var notifier = new TestReconciliationNotifications();
+            notifiers[grant.SourceId] = notifier;
+            return notifier;
+        });
+        var modules = WorkspaceViewModelFixture.Create(scanner: scanner, resourcesFactory: factory);
+        var window = new MainWindow(modules.Workspace, modules.Search, modules.Document, modules.SourceManager);
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        try
+        {
+            await modules.Workspace.OpenWorkspaceAsync(root.CreateSubdirectory("workspace").FullName);
+            await modules.SourceManager.ImportFolderAsync(first);
+            await modules.SourceManager.ImportFolderAsync(second);
+            var firstGrant = Assert.Single(modules.SourceManager.Sources, g => g.Root == first);
+            var secondGrant = Assert.Single(modules.SourceManager.Sources, g => g.Root == second);
+            var view = window.FindControl<SourceManagerView>("SourceManagerView")!;
+            var status = view.FindControl<TextBlock>("BackgroundIndexStatus")!;
+            modules.SourceManager.SelectedSource = firstGrant;
+            Dispatcher.UIThread.RunJobs();
+            var oldObserver = notifiers[firstGrant.SourceId].CaptureObservers();
+            Assert.NotNull(oldObserver);
+            modules.SourceManager.SelectedSource = secondGrant;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Contains("Noch kein", status.Text);
+            // Simulates a callback that was already copied by a worker before subscription removal.
+            oldObserver!(new(1, new(SourceReconciliationDisposition.IndexFailed)));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Contains("Noch kein", status.Text);
+
+            var currentObserver = notifiers[secondGrant.SourceId].CaptureObservers();
+            Assert.NotNull(currentObserver);
+            currentObserver!(new(1, new(SourceReconciliationDisposition.IndexFailed)));
+            await WaitUntil(() => status.Text?.Contains("Suchstand kann veraltet sein", StringComparison.Ordinal) == true);
+            await modules.Workspace.ToggleLanguage.Execute().ToTask();
+            Assert.Contains("search data may be stale", status.Text);
+            await modules.Workspace.OpenWorkspaceAsync(root.CreateSubdirectory("workspace2").FullName);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Null(modules.SourceManager.SelectedSource);
+            currentObserver(new(2, new(SourceReconciliationDisposition.IndexFailed)));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(string.Empty, modules.SourceManager.BackgroundIndexStatus);
+        }
+        finally
+        {
+            window.Close();
+            Dispatcher.UIThread.RunJobs();
+            await modules.SourceManager.DisposeWatchersAsync();
+            root.Delete(true);
+        }
+    }
+
+    private sealed class TestReconciliationNotifications : ISourceReconciler, ISourceReconciliationNotifications
+    {
+        public event Action<BackgroundReconciliationNotice>? BackgroundReconciled;
+        public Action<BackgroundReconciliationNotice>? CaptureObservers() => BackgroundReconciled;
+        public long? RequestCatchUp() => 1;
+        public void Activate() { }
+        public Task<SourceReconciliationResult> ReconcileAsync(SourceGrant expectedGrant, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new SourceReconciliationResult(SourceReconciliationDisposition.IndexFailed));
+        public void Dispose() { }
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
     private sealed class DraftPicker(string path) : IMarkdownNoteSaveFilePicker
