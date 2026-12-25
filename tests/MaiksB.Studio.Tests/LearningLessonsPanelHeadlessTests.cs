@@ -1187,7 +1187,9 @@ public sealed class LearningLessonsPanelHeadlessTests
             await WaitForAsync(() => vm.Paths.Count == 1);
             view.FindControl<ListBox>("LearningPathsList")!.SelectedItem = vm.Paths.Single();
             Dispatcher.UIThread.RunJobs();
-            await WaitForAsync(() => vm.LessonStatus == vm.Copy.LessonsEmpty);
+            // The empty-list result is published before the shared operation gate is released.
+            // Admission is only expected after the initial read has actually settled.
+            await WaitForAsync(() => vm.LessonStatus == vm.Copy.LessonsEmpty && !vm.IsBusy && !vm.HasPendingOperation);
             vm.LessonTitle = "Retry after rejection";
             var command = vm.CreateLessonCommand;
             Assert.True(await command.CanExecute.FirstAsync().ToTask());

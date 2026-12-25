@@ -186,6 +186,7 @@ public sealed class WorkspaceSnapshotRestorer : IWorkspaceSnapshotRestorer
                 notes.ExecuteNonQuery();
             }
             RewriteConversationWorkspaceIds(connection, transaction, sourceId, targetId, cancellationToken);
+            RewriteLearningAttemptWorkspaceIds(connection, transaction, sourceId, targetId, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             transaction.Commit();
         }
@@ -212,7 +213,7 @@ public sealed class WorkspaceSnapshotRestorer : IWorkspaceSnapshotRestorer
                     !string.Equals(key, ConversationPrefix + conversation.Id, StringComparison.Ordinal) ||
                     !string.Equals(conversation.WorkspaceId, sourceId.Value, StringComparison.Ordinal))
                     throw new WorkspaceDatabaseException("Inkonsistenter Gesprächseintrag.");
-                replacements.Add((key, RewriteConversationWorkspaceId(json, targetId)));
+                replacements.Add((key, RewriteStoredWorkspaceId(json, targetId)));
             }
         }
         foreach (var (key, value) in replacements)
@@ -227,7 +228,35 @@ public sealed class WorkspaceSnapshotRestorer : IWorkspaceSnapshotRestorer
         }
     }
 
-    private static string RewriteConversationWorkspaceId(string json, WorkspaceId targetId)
+    // Attempts are independent authoritative values. Validate the original identity before replacing only
+    // the typed identity field; do not activate any source grants or rewrite opaque authored content.
+    private static void RewriteLearningAttemptWorkspaceIds(SqliteConnection connection, SqliteTransaction transaction,
+        WorkspaceId sourceId, WorkspaceId targetId, CancellationToken cancellationToken)
+    {
+        string? afterKey = null;
+        const int pageSize = 128;
+        while (true)
+        {
+            var page = WorkspaceLearningExerciseAttemptStore.ReadAttemptRows(connection, transaction,
+                cancellationToken, afterKey, pageSize).ToArray();
+            if (page.Length == 0) return;
+            foreach (var (key, json, attempt) in page)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!string.Equals(attempt.WorkspaceId, sourceId.Value, StringComparison.Ordinal))
+                    throw new WorkspaceDatabaseException("Inkonsistenter Übungsversuch.");
+                using var update = connection.CreateCommand();
+                update.Transaction = transaction;
+                update.CommandText = "UPDATE workspace_values SET value=$value WHERE key=$key;";
+                update.Parameters.AddWithValue("$value", WorkspaceLearningExerciseAttemptStore.RewriteAttemptWorkspaceId(json, targetId));
+                update.Parameters.AddWithValue("$key", key);
+                if (update.ExecuteNonQuery() != 1) throw new WorkspaceDatabaseException("Übungsversuch änderte sich.");
+            }
+            afterKey = page[^1].Key;
+        }
+    }
+
+    private static string RewriteStoredWorkspaceId(string json, WorkspaceId targetId)
     {
         using var document = JsonDocument.Parse(json);
         if (document.RootElement.ValueKind != JsonValueKind.Object)
@@ -263,7 +292,7 @@ public sealed class WorkspaceSnapshotRestorer : IWorkspaceSnapshotRestorer
         _ = await session.ListBookmarksAsync(id.Value, cancellationToken).ConfigureAwait(false);
         var paths = await ((IWorkspaceLearningPathStore)session).ListLearningPathsAsync(cancellationToken).ConfigureAwait(false);
         var workspaceFile = ((WorkspaceStore)session).WorkspaceFilePath;
-        ValidateLearningRelationships(workspaceFile, paths.Select(path => path.Id).ToHashSet(StringComparer.Ordinal),
+        ValidateLearningRelationships(workspaceFile, id, paths.Select(path => path.Id).ToHashSet(StringComparer.Ordinal),
             cancellationToken);
         foreach (var path in paths)
         {
@@ -294,11 +323,20 @@ public sealed class WorkspaceSnapshotRestorer : IWorkspaceSnapshotRestorer
         EnsureIntegrity(connection);
     }
 
-    private static void ValidateLearningRelationships(string workspaceFile, IReadOnlySet<string> pathIds,
+    private static void ValidateLearningRelationships(string workspaceFile, WorkspaceId workspaceId, IReadOnlySet<string> pathIds,
         CancellationToken cancellationToken)
     {
         using var connection = Open(workspaceFile, SqliteOpenMode.ReadOnly);
         var lessonIds = new HashSet<string>(StringComparer.Ordinal);
+        var lessonPaths = new Dictionary<string, string>(StringComparer.Ordinal);
+        var referenceOwners = new Dictionary<string, LearningSourceOwner>(StringComparer.Ordinal);
+        void RegisterOwner(LearningSourceOwnerKind kind, string path, string? lesson, string item)
+        {
+            if (!LearningSourceOwner.TryCreate(kind, path, lesson, item, out var owner) ||
+                !referenceOwners.TryAdd(WorkspaceLearningSourceReferenceStore.Key(owner!), owner!))
+                throw new WorkspaceDatabaseException("Inkonsistente Lernquellenreferenz.");
+        }
+        foreach (var path in pathIds) RegisterOwner(LearningSourceOwnerKind.Path, path, null, path);
         foreach (var (key, json) in ReadLearningValues(connection, "learning.lesson.v1:", cancellationToken))
         {
             using var document = JsonDocument.Parse(json);
@@ -316,9 +354,12 @@ public sealed class WorkspaceSnapshotRestorer : IWorkspaceSnapshotRestorer
                 !pathIds.Contains(pathId) || !lessonIds.Add(id) ||
                 !WorkspaceLearningLesson.TryCreateStored(id, pathId, title, text, ticks, out _, completed))
                 throw new WorkspaceDatabaseException("Inkonsistente Lernreferenz.");
+            lessonPaths.Add(id, pathId);
+            RegisterOwner(LearningSourceOwnerKind.Lesson, pathId, id, id);
         }
 
         var exerciseCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+        var exerciseLessons = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var (key, json) in ReadLearningValues(connection, "learning.exercise.v1:", cancellationToken))
         {
             using var document = JsonDocument.Parse(json);
@@ -335,7 +376,20 @@ public sealed class WorkspaceSnapshotRestorer : IWorkspaceSnapshotRestorer
                 !lessonIds.Contains(lessonId) ||
                 !WorkspaceLearningExercise.TryCreateStored(id, lessonId, prompt, hint, ticks, out _))
                 throw new WorkspaceDatabaseException("Inkonsistente Lernreferenz.");
+            if (!exerciseLessons.TryAdd(id, lessonId))
+                throw new WorkspaceDatabaseException("Inkonsistente Übungs-ID.");
             IncrementLearningCount(exerciseCounts, lessonId, WorkspaceLearningExercise.MaximumPerLesson);
+            RegisterOwner(LearningSourceOwnerKind.Exercise, lessonPaths[lessonId], lessonId, id);
+        }
+
+        var attemptCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var (_, _, attempt) in WorkspaceLearningExerciseAttemptStore.ReadAttemptRows(connection, null, cancellationToken))
+        {
+            if (!string.Equals(attempt.WorkspaceId, workspaceId.Value, StringComparison.Ordinal) ||
+                !exerciseLessons.TryGetValue(attempt.ExerciseId, out var ownerLesson) ||
+                !string.Equals(ownerLesson, attempt.LessonId, StringComparison.Ordinal))
+                throw new WorkspaceDatabaseException("Inkonsistente Übungsversuch-Referenz.");
+            IncrementLearningCount(attemptCounts, attempt.ExerciseId, WorkspaceLearningExerciseAttempt.MaximumPerExercise);
         }
 
         var flashcardCounts = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -356,20 +410,31 @@ public sealed class WorkspaceSnapshotRestorer : IWorkspaceSnapshotRestorer
                 !WorkspaceLearningFlashcard.TryCreateStored(id, lessonId, front, back, ticks, out _))
                 throw new WorkspaceDatabaseException("Inkonsistente Lernreferenz.");
             IncrementLearningCount(flashcardCounts, lessonId, WorkspaceLearningFlashcard.MaximumPerLesson);
+            RegisterOwner(LearningSourceOwnerKind.Flashcard, lessonPaths[lessonId], lessonId, id);
         }
+        WorkspaceLearningSourceReferenceStore.ValidateRestoredReferences(connection, workspaceId.Value, referenceOwners, cancellationToken);
     }
 
     private static IEnumerable<(string Key, string Json)> ReadLearningValues(SqliteConnection connection,
         string prefix, CancellationToken cancellationToken)
     {
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT key,value FROM workspace_values WHERE substr(key,1,$length)=$prefix;";
-        command.Parameters.AddWithValue("$length", prefix.Length);
+        // SQLite does not equate TEXT and BLOB, so a textual prefix alone misses corrupt BLOB aliases.
+        command.CommandText = """
+            SELECT CASE WHEN typeof(key)='text' THEN key ELSE NULL END,
+                   CASE WHEN typeof(key)='text' AND typeof(value)='text' THEN value ELSE NULL END
+            FROM workspace_values
+            WHERE substr(CAST(key AS BLOB),1,length(CAST($prefix AS BLOB)))=CAST($prefix AS BLOB)
+                OR (typeof(key)='blob' AND substr(key,1,length($asciiPrefix))=$asciiPrefix);
+            """;
         command.Parameters.AddWithValue("$prefix", prefix);
+        command.Parameters.AddWithValue("$asciiPrefix", System.Text.Encoding.ASCII.GetBytes(prefix));
         using var reader = command.ExecuteReader();
         while (reader.Read())
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (reader.IsDBNull(0) || reader.IsDBNull(1))
+                throw new WorkspaceDatabaseException("Ungültiger Lernwert in der Workspace-Datenbank.");
             yield return (reader.GetString(0), reader.GetString(1));
         }
     }
