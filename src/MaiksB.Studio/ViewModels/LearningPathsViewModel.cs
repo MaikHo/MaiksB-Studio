@@ -85,7 +85,8 @@ public sealed partial class LearningPathsViewModel : ReactiveObject, IActivatabl
         IWorkspaceLearningLessonStore? lessonStore = null, LearningLessonOperations? lessonOperations = null,
         IWorkspaceLearningExerciseStore? exerciseStore = null, LearningExerciseOperations? exerciseOperations = null,
         IWorkspaceLearningFlashcardStore? flashcardStore = null, LearningFlashcardOperations? flashcardOperations = null,
-        IWorkspaceLearningExerciseAttemptStore? attemptStore = null)
+        IWorkspaceLearningExerciseAttemptStore? attemptStore = null, IWorkspaceLearningSourceReferenceStore? referenceStore = null,
+        IWorkspaceLearningPathFileExportStore? fileExportStore = null)
     {
         if (string.IsNullOrWhiteSpace(workspaceId.Value)) throw new ArgumentException("A workspace identity is required.", nameof(workspaceId));
         _workspaceId = workspaceId;
@@ -99,7 +100,11 @@ public sealed partial class LearningPathsViewModel : ReactiveObject, IActivatabl
         _flashcardOperations = flashcardOperations ?? new LearningFlashcardOperations();
         _language = language;
         _attemptStore = attemptStore;
+        _referenceStore = referenceStore;
+        _fileExportStore = fileExportStore;
+        InitializeFileExportCommand();
         InitializeAttemptCommands();
+        InitializeReferenceCommands();
         SetExerciseStatus(_exerciseStore is null ? Copy.ExercisesUnavailable : Copy.ExercisesInactive);
         SetFlashcardStatus(_flashcardStore is null || !CanUseFlashcards ? Copy.FlashcardsUnavailable : Copy.FlashcardsInactive);
         RefreshCommand = ReactiveCommand.CreateFromTask(RunRefreshAsync, this.WhenAnyValue(owner => owner.CanRefresh));
@@ -155,6 +160,8 @@ public sealed partial class LearningPathsViewModel : ReactiveObject, IActivatabl
             Disposable.Create(() =>
             {
                 _isActive = false;
+                ResetReferences();
+                InvalidateFileExport();
                 Interlocked.Increment(ref _activation);
                 Interlocked.Increment(ref _lessonSelection);
                 Interlocked.Increment(ref _exerciseSelection);
@@ -195,6 +202,12 @@ public sealed partial class LearningPathsViewModel : ReactiveObject, IActivatabl
             // prevents adapters that complete despite cancellation from publishing stale UI state.
             // Command exceptions are handled at their call sites so a later activation cannot misattribute them.
             ActiveToken = lifetime.Token;
+            if (WindowOperations is { } exportOperations)
+                exportOperations.WhenAnyValue(vm => vm.IsBusy).Subscribe(_ => RaiseExportProperties()).DisposeWith(disposables);
+            RaiseExportProperties();
+            this.WhenAnyValue(vm => vm.SelectedPath, vm => vm.SelectedLesson, vm => vm.SelectedExercise,
+                    vm => vm.SelectedFlashcard, vm => vm.IsBusy)
+                .Subscribe(_ => OnReferenceSelectionChanged()).DisposeWith(disposables);
             if (IsBusy)
             {
                 this.WhenAnyValue(owner => owner.IsBusy)
@@ -619,6 +632,7 @@ public sealed partial class LearningPathsViewModel : ReactiveObject, IActivatabl
         {
             if (ReferenceEquals(_selectedPath, value)) return;
             this.RaiseAndSetIfChanged(ref _selectedPath, value);
+            InvalidateFileExport();
             if (value is not null) Name = value.Name;
             Interlocked.Increment(ref _lessonSelection);
             Interlocked.Increment(ref _exerciseSelection);
@@ -1609,6 +1623,10 @@ public sealed partial class LearningPathsViewModel : ReactiveObject, IActivatabl
             _exerciseEditStatus = ReprojectExerciseEditStatus(_exerciseEditStatus, previousCopy, Copy);
             this.RaisePropertyChanged(nameof(Copy));
             ReprojectAttempts();
+            this.RaisePropertyChanged(nameof(ReferenceCopy));
+            this.RaisePropertyChanged(nameof(ExportCopy));
+            RaiseExportProperties();
+            RaiseReferenceProperties();
             this.RaisePropertyChanged(nameof(Status));
             this.RaisePropertyChanged(nameof(LessonStatus));
             RaiseLessonProgress();
@@ -1812,6 +1830,7 @@ public sealed partial class LearningPathsViewModel : ReactiveObject, IActivatabl
         if (_isBusy == isBusy) return;
         _isBusy = isBusy;
         this.RaisePropertyChanged(nameof(IsBusy));
+        RaiseExportProperties();
         RaiseLessonProgress();
         this.RaisePropertyChanged(nameof(CanRefresh));
         this.RaisePropertyChanged(nameof(CanCreate));

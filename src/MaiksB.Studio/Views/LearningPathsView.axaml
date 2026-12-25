@@ -26,6 +26,10 @@
     <TextBox x:Name="LearningPathsName" Text="{Binding Name, Mode=TwoWay}"
              Watermark="{Binding Copy.NamePlaceholder}" MaxLength="120" />
     <TextBlock x:Name="LearningPathsStatus" Text="{Binding Status}" TextWrapping="Wrap" />
+    <Button x:Name="LearningPathExportButton" Content="{Binding ExportCopy.Export}"
+            Command="{Binding ExportLearningPathCommand}" IsEnabled="{Binding CanExportLearningPath}" />
+    <TextBlock Text="{Binding ExportCopy.SavedOnly}" TextWrapping="Wrap" />
+    <TextBlock x:Name="LearningPathFileExportStatus" Text="{Binding LearningPathFileExportStatusText}" TextWrapping="Wrap" />
     <Border x:Name="LearningLessonsPanel" BorderThickness="1" BorderBrush="#808080" Padding="10" Margin="0,8,0,0">
       <StackPanel Spacing="6">
         <TextBlock Text="{Binding Copy.LessonsHeading}" FontSize="18" FontWeight="SemiBold" />
@@ -171,6 +175,23 @@
             <TextBlock x:Name="LearningFlashcardsStatus" Text="{Binding FlashcardStatus}" TextWrapping="Wrap" />
           </StackPanel>
         </Border>
+      </StackPanel>
+    </Border>
+    <Border BorderThickness="1" BorderBrush="#808080" Padding="8">
+      <StackPanel Spacing="6">
+        <TextBlock Text="{Binding ReferenceCopy.Heading}" FontSize="16" FontWeight="SemiBold" />
+        <WrapPanel Orientation="Horizontal">
+          <Button x:Name="LearningLoadPathReferences" Content="{Binding ReferenceCopy.LoadPath}" Command="{Binding LoadPathReferencesCommand}" IsEnabled="{Binding CanLoadPathReferences}" />
+          <Button x:Name="LearningLoadLessonReferences" Content="{Binding ReferenceCopy.LoadLesson}" Command="{Binding LoadLessonReferencesCommand}" IsEnabled="{Binding CanLoadLessonReferences}" />
+          <Button x:Name="LearningLoadExerciseReferences" Content="{Binding ReferenceCopy.LoadExercise}" Command="{Binding LoadExerciseReferencesCommand}" IsEnabled="{Binding CanLoadExerciseReferences}" />
+          <Button x:Name="LearningLoadFlashcardReferences" Content="{Binding ReferenceCopy.LoadFlashcard}" Command="{Binding LoadFlashcardReferencesCommand}" IsEnabled="{Binding CanLoadFlashcardReferences}" />
+        </WrapPanel>
+        <TextBlock Text="{Binding ReferenceTargetLabel}" TextWrapping="Wrap" FontWeight="SemiBold" />
+        <TextBlock Text="{Binding ReferenceCopy.Instructions}" TextWrapping="Wrap" />
+        <TextBox x:Name="LearningReferenceInput" Text="{Binding ReferenceText, Mode=TwoWay}" AcceptsReturn="True" TextWrapping="Wrap" MaxLength="8250" MinHeight="90" IsEnabled="{Binding CanEditReferences}" />
+        <TextBlock Text="{Binding ReferenceValidation}" TextWrapping="Wrap" />
+        <Button x:Name="LearningSaveReferences" Content="{Binding ReferenceCopy.Save}" Command="{Binding SaveReferencesCommand}" IsEnabled="{Binding CanSaveReferences}" />
+        <TextBlock Text="{Binding ReferenceStatus}" TextWrapping="Wrap" />
       </StackPanel>
     </Border>
   </StackPanel>

@@ -328,6 +328,15 @@ public sealed class WorkspaceSnapshotRestorer : IWorkspaceSnapshotRestorer
     {
         using var connection = Open(workspaceFile, SqliteOpenMode.ReadOnly);
         var lessonIds = new HashSet<string>(StringComparer.Ordinal);
+        var lessonPaths = new Dictionary<string, string>(StringComparer.Ordinal);
+        var referenceOwners = new Dictionary<string, LearningSourceOwner>(StringComparer.Ordinal);
+        void RegisterOwner(LearningSourceOwnerKind kind, string path, string? lesson, string item)
+        {
+            if (!LearningSourceOwner.TryCreate(kind, path, lesson, item, out var owner) ||
+                !referenceOwners.TryAdd(WorkspaceLearningSourceReferenceStore.Key(owner!), owner!))
+                throw new WorkspaceDatabaseException("Inkonsistente Lernquellenreferenz.");
+        }
+        foreach (var path in pathIds) RegisterOwner(LearningSourceOwnerKind.Path, path, null, path);
         foreach (var (key, json) in ReadLearningValues(connection, "learning.lesson.v1:", cancellationToken))
         {
             using var document = JsonDocument.Parse(json);
@@ -345,6 +354,8 @@ public sealed class WorkspaceSnapshotRestorer : IWorkspaceSnapshotRestorer
                 !pathIds.Contains(pathId) || !lessonIds.Add(id) ||
                 !WorkspaceLearningLesson.TryCreateStored(id, pathId, title, text, ticks, out _, completed))
                 throw new WorkspaceDatabaseException("Inkonsistente Lernreferenz.");
+            lessonPaths.Add(id, pathId);
+            RegisterOwner(LearningSourceOwnerKind.Lesson, pathId, id, id);
         }
 
         var exerciseCounts = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -368,6 +379,7 @@ public sealed class WorkspaceSnapshotRestorer : IWorkspaceSnapshotRestorer
             if (!exerciseLessons.TryAdd(id, lessonId))
                 throw new WorkspaceDatabaseException("Inkonsistente Übungs-ID.");
             IncrementLearningCount(exerciseCounts, lessonId, WorkspaceLearningExercise.MaximumPerLesson);
+            RegisterOwner(LearningSourceOwnerKind.Exercise, lessonPaths[lessonId], lessonId, id);
         }
 
         var attemptCounts = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -398,20 +410,31 @@ public sealed class WorkspaceSnapshotRestorer : IWorkspaceSnapshotRestorer
                 !WorkspaceLearningFlashcard.TryCreateStored(id, lessonId, front, back, ticks, out _))
                 throw new WorkspaceDatabaseException("Inkonsistente Lernreferenz.");
             IncrementLearningCount(flashcardCounts, lessonId, WorkspaceLearningFlashcard.MaximumPerLesson);
+            RegisterOwner(LearningSourceOwnerKind.Flashcard, lessonPaths[lessonId], lessonId, id);
         }
+        WorkspaceLearningSourceReferenceStore.ValidateRestoredReferences(connection, workspaceId.Value, referenceOwners, cancellationToken);
     }
 
     private static IEnumerable<(string Key, string Json)> ReadLearningValues(SqliteConnection connection,
         string prefix, CancellationToken cancellationToken)
     {
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT key,value FROM workspace_values WHERE substr(key,1,$length)=$prefix;";
-        command.Parameters.AddWithValue("$length", prefix.Length);
+        // SQLite does not equate TEXT and BLOB, so a textual prefix alone misses corrupt BLOB aliases.
+        command.CommandText = """
+            SELECT CASE WHEN typeof(key)='text' THEN key ELSE NULL END,
+                   CASE WHEN typeof(key)='text' AND typeof(value)='text' THEN value ELSE NULL END
+            FROM workspace_values
+            WHERE substr(CAST(key AS BLOB),1,length(CAST($prefix AS BLOB)))=CAST($prefix AS BLOB)
+                OR (typeof(key)='blob' AND substr(key,1,length($asciiPrefix))=$asciiPrefix);
+            """;
         command.Parameters.AddWithValue("$prefix", prefix);
+        command.Parameters.AddWithValue("$asciiPrefix", System.Text.Encoding.ASCII.GetBytes(prefix));
         using var reader = command.ExecuteReader();
         while (reader.Read())
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (reader.IsDBNull(0) || reader.IsDBNull(1))
+                throw new WorkspaceDatabaseException("Ungültiger Lernwert in der Workspace-Datenbank.");
             yield return (reader.GetString(0), reader.GetString(1));
         }
     }

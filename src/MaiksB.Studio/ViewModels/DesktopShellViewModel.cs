@@ -99,7 +99,9 @@ public sealed class DesktopShellViewModel : ReactiveObject
                     lessonStore: capability.Session as IWorkspaceLearningLessonStore,
                     exerciseStore: capability.Session as IWorkspaceLearningExerciseStore,
                     flashcardStore: capability.Session as IWorkspaceLearningFlashcardStore,
-                    attemptStore: capability.Session as IWorkspaceLearningExerciseAttemptStore)
+                    attemptStore: capability.Session as IWorkspaceLearningExerciseAttemptStore,
+                    referenceStore: capability.Session as IWorkspaceLearningSourceReferenceStore,
+                    fileExportStore: capability.Session as IWorkspaceLearningPathFileExportStore)
                 {
                     WindowOperations = Operations
                 };
