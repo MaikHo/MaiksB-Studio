@@ -140,6 +140,15 @@ internal sealed class UnixMarkdownTarget : IDisposable
 
     internal static MarkdownNativeObjectIdentity DirectoryIdentity(SafeFileHandle directory) => Observe(directory, DirectoryKind).Identity;
     internal static MarkdownNativeObjectIdentity RegularIdentity(SafeFileHandle file) => Observe(file, RegularKind).Identity;
+    /// <summary>Only a live Linux anonymous staging descriptor may prove a zero-link regular identity.</summary>
+    internal static MarkdownNativeObjectIdentity AnonymousRegularIdentity(SafeFileHandle file)
+    {
+        if (!OperatingSystem.IsLinux() || !IsSupported)
+            throw new NotSupportedException("Anonymous staging is not supported.");
+        var state = Observe(file, RegularKind, requireAnonymous: true);
+        return state.Identity;
+    }
+
     internal static MarkdownNativeObjectIdentity NamedRegularIdentity(SafeFileHandle directory, string name) =>
         Observe(directory, RegularKind, name).Identity;
 
@@ -181,7 +190,7 @@ internal sealed class UnixMarkdownTarget : IDisposable
         return new SafeFileHandle((IntPtr)fd, ownsHandle: true);
     }
 
-    private static NativeState Observe(SafeFileHandle handle, uint expectedKind, string? name = null)
+    private static NativeState Observe(SafeFileHandle handle, uint expectedKind, string? name = null, bool requireAnonymous = false)
     {
         var buffer = new byte[256];
         uint mode;
@@ -237,7 +246,8 @@ internal sealed class UnixMarkdownTarget : IDisposable
         }
         if (birthSeconds == 0 && birthNanos == 0)
             throw new NotSupportedException("Filesystem does not provide birth identity.");
-        if ((mode & TypeMask) != expectedKind || inode == 0 || links == 0 || size < 0 ||
+        if ((mode & TypeMask) != expectedKind || inode == 0 ||
+            (requireAnonymous ? links != 0 : links == 0) || size < 0 ||
             birthNanos >= 1_000_000_000 ||
             modifiedNanos >= 1_000_000_000 || changedNanos >= 1_000_000_000)
             throw new IOException("Unsupported native object.");

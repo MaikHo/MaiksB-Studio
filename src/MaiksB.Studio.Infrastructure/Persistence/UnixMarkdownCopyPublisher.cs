@@ -6,7 +6,8 @@ using System.Runtime.InteropServices;
 namespace MaiksB.Studio.Persistence;
 
 /// <summary>Separate new-file publication. Staging stays inside controlled workspace storage, never the chosen output directory.
-/// Linux links from the live staging descriptor; macOS clones from that descriptor. No existing destination is replaced.</summary>
+/// Linux prefers anonymous staging and links from its live descriptor; macOS clones from the private named stage.
+/// No existing destination is replaced.</summary>
 internal static class UnixMarkdownCopyPublisher
 {
     internal static WorkspaceDatabaseFiles.TextFilePublicationStatus Publish(string managedRoot, string directory,
@@ -31,6 +32,26 @@ internal static class UnixMarkdownCopyPublisher
             token.ThrowIfCancellationRequested();
             if (!mayPublish()) return WorkspaceDatabaseFiles.TextFilePublicationStatus.NotAuthorized;
             if (!SameParent() || !SameRoot()) return WorkspaceDatabaseFiles.TextFilePublicationStatus.DestinationNotAllowed;
+            if (OperatingSystem.IsLinux())
+            {
+                // Linux x64 O_TMPFILE | O_DIRECTORY (included in O_TMPFILE) | O_CLOEXEC | O_RDWR.
+                // No O_EXCL: the live descriptor must remain linkable. Nothing is named until publication.
+                var fd = OpenAnonymousAt(privateRoot, ".", 0x410000 | 0x80000 | 2, 384);
+                var error = fd < 0 ? Marshal.GetLastPInvokeError() : 0;
+                if (fd >= 0)
+                {
+                    using var handle = new SafeFileHandle((IntPtr)fd, ownsHandle: true);
+                    using var anonymousStream = new FileStream(handle, FileAccess.ReadWrite);
+                    ownedFile = UnixMarkdownTarget.AnonymousRegularIdentity(handle);
+                    if (ownedFile.Volume != rootIdentity.Volume || !SameRoot())
+                        return WorkspaceDatabaseFiles.TextFilePublicationStatus.DestinationNotAllowed;
+                    return PublishFromStream(anonymousStream);
+                }
+                // Only known unsupported-operation results retain the previous private, named stage.
+                // Permission, IO, resource and other ambiguous failures stop; never retry a failed publication.
+                if (error is not (21 or 22 or 95))
+                    return WorkspaceDatabaseFiles.TextFilePublicationStatus.Failed;
+            }
             // Atomic exclusive directory creation at the actual managed-root handle. Its 0700 contents
             // are under the existing trusted workspace-storage boundary (not a user-selected arbitrary directory).
             if (MkdirAt(privateRoot, stageName, 448) != 0) return WorkspaceDatabaseFiles.TextFilePublicationStatus.Failed;
@@ -45,6 +66,36 @@ internal static class UnixMarkdownCopyPublisher
             ownedFile = UnixMarkdownTarget.RegularIdentity(stream.SafeFileHandle);
             if (!SameRoot() || !StageDirectoryMatches() || UnixMarkdownTarget.NamedRegularIdentity(stage, "draft.tmp") != ownedFile)
                 return WorkspaceDatabaseFiles.TextFilePublicationStatus.DestinationNotAllowed;
+            return PublishFromStream(stream);
+        }
+        catch (OperationCanceledException) when (!published && token.IsCancellationRequested)
+        { return WorkspaceDatabaseFiles.TextFilePublicationStatus.Cancelled; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or NotSupportedException or
+            EntryPointNotFoundException or DllNotFoundException or System.Security.SecurityException)
+        { return published ? WorkspaceDatabaseFiles.TextFilePublicationStatus.OutcomeUnknown : WorkspaceDatabaseFiles.TextFilePublicationStatus.Failed; }
+        finally
+        {
+            // Cleanup is limited to the atomically reserved private 0700 workspace directory. Never unlink
+            // anything in the chosen output directory. Retain the staging data on an unknown identity.
+            try
+            {
+                if (ownedDirectory is not null && SameRoot())
+                {
+                    using var stage = UnixMarkdownTarget.BindChildDirectory(privateRoot, stageName);
+                    if (UnixMarkdownTarget.DirectoryIdentity(stage) == ownedDirectory &&
+                        ownedFile is not null && UnixMarkdownTarget.NamedRegularIdentity(stage, "draft.tmp") == ownedFile)
+                    {
+                        if (UnlinkAt(stage, "draft.tmp", 0) == 0)
+                            _ = UnlinkAt(privateRoot, stageName, OperatingSystem.IsMacOS() ? 0x80 : 0x200);
+                    }
+                }
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or NotSupportedException or EntryPointNotFoundException)
+            { /* Uncertain private staging remains untouched; it cannot overwrite an existing destination. */ }
+        }
+
+        WorkspaceDatabaseFiles.TextFilePublicationStatus PublishFromStream(FileStream stream)
+        {
             stream.Write(bytes);
             stream.Flush(flushToDisk: true);
             afterStaging?.Invoke();
@@ -79,31 +130,6 @@ internal static class UnixMarkdownCopyPublisher
                 { return WorkspaceDatabaseFiles.TextFilePublicationStatus.OutcomeUnknown; }
             });
         }
-        catch (OperationCanceledException) when (!published && token.IsCancellationRequested)
-        { return WorkspaceDatabaseFiles.TextFilePublicationStatus.Cancelled; }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or NotSupportedException or
-            EntryPointNotFoundException or DllNotFoundException or System.Security.SecurityException)
-        { return published ? WorkspaceDatabaseFiles.TextFilePublicationStatus.OutcomeUnknown : WorkspaceDatabaseFiles.TextFilePublicationStatus.Failed; }
-        finally
-        {
-            // Cleanup is limited to the atomically reserved private 0700 workspace directory. Never unlink
-            // anything in the chosen output directory. Retain the staging data on an unknown identity.
-            try
-            {
-                if (ownedDirectory is not null && SameRoot())
-                {
-                    using var stage = UnixMarkdownTarget.BindChildDirectory(privateRoot, stageName);
-                    if (UnixMarkdownTarget.DirectoryIdentity(stage) == ownedDirectory &&
-                        ownedFile is not null && UnixMarkdownTarget.NamedRegularIdentity(stage, "draft.tmp") == ownedFile)
-                    {
-                        if (UnlinkAt(stage, "draft.tmp", 0) == 0)
-                            _ = UnlinkAt(privateRoot, stageName, OperatingSystem.IsMacOS() ? 0x80 : 0x200);
-                    }
-                }
-            }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException or NotSupportedException or EntryPointNotFoundException)
-            { /* Uncertain private staging remains untouched; it cannot overwrite an existing destination. */ }
-        }
 
         bool SameParent()
         {
@@ -125,6 +151,9 @@ internal static class UnixMarkdownCopyPublisher
     }
 
 #pragma warning disable SYSLIB1054
+    [DllImport("libc", EntryPoint = "openat", SetLastError = true)]
+    private static extern int OpenAnonymousAt(SafeFileHandle directory,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string name, int flags, uint mode);
     [DllImport("libc", EntryPoint = "mkdirat", SetLastError = true)]
     private static extern int MkdirAt(SafeFileHandle directory, [MarshalAs(UnmanagedType.LPUTF8Str)] string name, uint mode);
     [DllImport("libc", EntryPoint = "fclonefileat", SetLastError = true)]
