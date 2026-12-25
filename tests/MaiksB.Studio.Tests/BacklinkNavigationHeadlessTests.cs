@@ -105,6 +105,53 @@ public sealed class BacklinkNavigationHeadlessTests
     }
 
     [AvaloniaFact, Trait("Suite", "Headless")]
+    public async Task ReindexShowsChangedRevisionWithoutReplacingDisplayedDocument()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        using var root = new TemporaryDirectory();
+        var (modules, window, sourcePath) = await OpenSearchHitAsync(root, selectSource: true);
+        try
+        {
+            var documentView = window.FindControl<DocumentView>("DocumentView")!;
+            var evidence = documentView.FindControl<TextBlock>("DocumentFreshnessEvidence");
+            Assert.NotNull(evidence);
+            Assert.False(evidence.IsEffectivelyVisible);
+            var prior = Assert.IsType<MarkdownDocument>(modules.Document.SelectedDocument);
+            const string changedContent = "changed synthetic target content";
+            await File.WriteAllTextAsync(Path.Combine(sourcePath, "target.md"), changedContent);
+            await modules.SourceManager.ReindexAsync();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Same(prior, modules.Document.SelectedDocument);
+            Assert.True(evidence.IsEffectivelyVisible);
+            Assert.Contains("target.md", evidence.Text);
+            Assert.Contains(DocumentRevision.Compute(prior.Content), evidence.Text);
+            Assert.Contains(DocumentRevision.Compute(changedContent), evidence.Text);
+            modules.Workspace.Language = MaiksB.Studio.Localization.UiLanguage.English;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Contains("Latest scan", evidence.Text);
+            await File.WriteAllTextAsync(Path.Combine(sourcePath, "target.md"), prior.Content);
+            await modules.SourceManager.ReindexAsync();
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(evidence.IsEffectivelyVisible);
+
+            await File.WriteAllTextAsync(Path.Combine(sourcePath, "target.md"), changedContent);
+            await modules.SourceManager.ReindexAsync();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(evidence.IsEffectivelyVisible);
+            await modules.SourceManager.RevokeCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(evidence.IsEffectivelyVisible);
+            Assert.Equal(string.Empty, evidence.Text);
+        }
+        finally
+        {
+            window.Close();
+            Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+            await modules.SourceManager.DisposeWatchersAsync();
+        }
+    }
+
+    [AvaloniaFact, Trait("Suite", "Headless")]
     public async Task NewSourceScanRejectsFirstPendingGraphAfterBrowseNavigation()
     {
         WorkspaceWindowSmokeTests.SetupHeadless();

@@ -80,6 +80,42 @@ public sealed class OpenSearchHitTests
         }
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task AmbiguousGrantReadbackNeverOpensDocument(bool afterScan, bool conflictingFirst)
+    {
+        SourceGrant active = new("source", Root, true);
+        SourceGrant conflict = new("source", Root, false);
+        SourceGrant[] duplicate = conflictingFirst ? [conflict, active] : [active, conflict];
+        var session = new FakeSession(WorkspaceId, [active])
+        {
+            GrantsByRead = afterScan ? [[active], duplicate] : [duplicate]
+        };
+        var scanner = new FakeScanner(Complete(Root, new MarkdownDocument("note.md", Content)));
+        var result = await new OpenSearchHit(scanner).ExecuteAsync(session, WorkspaceId, Hit(), [active]);
+        Assert.Equal(OpenSearchHitDisposition.NotAuthorized, result.Disposition);
+        Assert.Equal(afterScan ? 1 : 0, scanner.Calls);
+        Assert.Null(result.Document);
+        Assert.Null(result.Scan);
+        Assert.Null(result.Grant);
+    }
+
+    [Fact]
+    public async Task AmbiguousHostScopeNeverReadsGrantPort()
+    {
+        SourceGrant active = new("source", Root, true);
+        var session = new FakeSession(WorkspaceId, [active]);
+        var scanner = new FakeScanner(Complete(Root, new MarkdownDocument("note.md", Content)));
+        var result = await new OpenSearchHit(scanner).ExecuteAsync(session, WorkspaceId, Hit(),
+            [active, new("source", Root, false)]);
+        Assert.Equal(OpenSearchHitDisposition.NotAuthorized, result.Disposition);
+        Assert.Equal(0, session.GrantReads);
+        Assert.Equal(0, scanner.Calls);
+    }
+
     [Fact]
     public async Task CompleteBoundScanOpensOnlyExactPathAndMatchingRevision()
     {
@@ -162,6 +198,30 @@ public sealed class OpenSearchHitTests
                 failure: new InvalidOperationException("synthetic adapter failure")))
             .ExecuteAsync(new FakeSession(WorkspaceId, [new("source", Root, true)]), WorkspaceId, Hit(), [new("source", Root, true)]);
         Assert.Equal(OpenSearchHitDisposition.UnexpectedFailure, unexpected.Disposition);
+    }
+
+    [Fact]
+    public async Task RevisionObservationDoesNotTreatMissingOrAmbiguousDocumentsAsChangedText()
+    {
+        SourceGrant grant = new("source", Root, true);
+        var opened = await new OpenSearchHit(new FakeScanner(Complete(Root, new MarkdownDocument("note.md", Content))))
+            .ExecuteAsync(new FakeSession(WorkspaceId, [grant]), WorkspaceId, Hit(), [grant]);
+        var identity = Assert.IsType<OpenedSourceDocumentIdentity>(opened.OpenedDocumentIdentity);
+        Assert.Null(SourceRevisionObservation.Observe(identity, Complete(Root, new MarkdownDocument("note.md", Content))));
+        var changed = Assert.IsType<SourceRevisionObservation>(SourceRevisionObservation.Observe(identity,
+            Complete(Root, new MarkdownDocument("note.md", "different"))));
+        Assert.Equal(SourceRevisionDifferenceKind.Changed, changed.Kind);
+        Assert.Equal("note.md", changed.RelativePath);
+        Assert.Equal(identity.Revision, changed.DisplayedRevision);
+        Assert.Equal(DocumentRevision.Compute("different"), changed.ScannedRevision);
+        var missing = Assert.IsType<SourceRevisionObservation>(SourceRevisionObservation.Observe(identity, Complete(Root)));
+        Assert.Equal(SourceRevisionDifferenceKind.Missing, missing.Kind);
+        Assert.Null(missing.ScannedRevision);
+        var ambiguous = Assert.IsType<SourceRevisionObservation>(SourceRevisionObservation.Observe(identity,
+            Complete(Root, new MarkdownDocument("note.md", Content), new MarkdownDocument("note.md", "different"))));
+        Assert.Equal(SourceRevisionDifferenceKind.Ambiguous, ambiguous.Kind);
+        Assert.Null(ambiguous.ScannedRevision);
+        Assert.Null(SourceRevisionObservation.Observe(identity, new MarkdownScanResult(ScanStatus.Incomplete, [], SourcePath: Root)));
     }
 
     [Fact]

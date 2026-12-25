@@ -40,6 +40,7 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
     private MarkdownDocument? _selectedDocument;
     private IReadOnlyList<MarkdownBacklink> _backlinks = Array.Empty<MarkdownBacklink>();
     private MarkdownExplicitLinkGraph? _explicitGraph;
+    private SourceRevisionObservation? _freshness;
     private OpenedSourceDocumentIdentity? _currentOpenedIdentity;
     private string? _selectedDocumentSourceId;
     private DocumentStatusKind _documentStatus;
@@ -78,7 +79,7 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
                 .CombineLatest(this.WhenAnyValue(owner => owner.HasBacklinks), (idle, available) => idle && available));
         this.WhenActivated(disposables =>
         {
-            _presentation.WhenAnyValue(owner => owner.Language).Subscribe(_ => { this.RaisePropertyChanged(nameof(Copy)); this.RaisePropertyChanged(nameof(BacklinksHeading)); this.RaisePropertyChanged(nameof(BacklinkOpenLabel)); this.RaisePropertyChanged(nameof(GraphCopy)); this.RaisePropertyChanged(nameof(GraphSummary)); this.RaisePropertyChanged(nameof(ScanSummary)); this.RaisePropertyChanged(nameof(OperationErrorMessage)); this.RaisePropertyChanged(nameof(DocumentStatus)); }).DisposeWith(disposables);
+            _presentation.WhenAnyValue(owner => owner.Language).Subscribe(_ => { this.RaisePropertyChanged(nameof(Copy)); this.RaisePropertyChanged(nameof(BacklinksHeading)); this.RaisePropertyChanged(nameof(BacklinkOpenLabel)); this.RaisePropertyChanged(nameof(GraphCopy)); this.RaisePropertyChanged(nameof(GraphSummary)); this.RaisePropertyChanged(nameof(FreshnessEvidence)); this.RaisePropertyChanged(nameof(ScanSummary)); this.RaisePropertyChanged(nameof(OperationErrorMessage)); this.RaisePropertyChanged(nameof(DocumentStatus)); }).DisposeWith(disposables);
             _selectedSource.Subscribe(OnSelectedSourceChanged).DisposeWith(disposables);
         });
     }
@@ -96,7 +97,7 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
         var keepDocument = keepCurrentScan && _selectedDocumentSourceId == source?.SourceId;
         var scanChanged = _scan is not null && !keepCurrentScan;
         var lastScanChanged = _lastCompleteScan is not null && !keepLastScan;
-        var backlinksChanged = (_backlinks.Count > 0 || _explicitGraph is not null) && !keepDocument;
+        var backlinksChanged = (_backlinks.Count > 0 || _explicitGraph is not null || _freshness is not null) && !keepDocument;
         if (!keepCurrentScan) _scan = null;
         if (!keepLastScan) _lastCompleteScan = null;
         if (!keepDocument)
@@ -117,7 +118,7 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
         Publish(nameof(ScanSummary));
         if (lastScanChanged) Publish(nameof(LastCompleteScan));
         Publish(nameof(SelectedDocument));
-        if (backlinksChanged) { Publish(nameof(Backlinks)); Publish(nameof(HasBacklinks)); Publish(nameof(ExplicitGraph)); Publish(nameof(HasExplicitGraph)); Publish(nameof(GraphSummary)); }
+        if (backlinksChanged) { Publish(nameof(Backlinks)); Publish(nameof(HasBacklinks)); Publish(nameof(ExplicitGraph)); Publish(nameof(HasExplicitGraph)); Publish(nameof(GraphSummary)); Publish(nameof(HasFreshnessEvidence)); Publish(nameof(FreshnessEvidence)); }
         if (failures is { Count: 1 }) ExceptionDispatchInfo.Capture(failures[0]).Throw();
         if (failures is not null) throw new AggregateException("Document source transition observers failed.", failures);
     }
@@ -179,7 +180,7 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
         get => _selectedDocument;
         set
         {
-            var hadBacklinks = _backlinks.Count > 0 || _explicitGraph is not null;
+            var hadBacklinks = _backlinks.Count > 0 || _explicitGraph is not null || _freshness is not null;
             InvalidateOpenHitProjection();
             _browser?.InvalidateDocumentNavigation();
             _hasExplicitlyOpenedDocument = false;
@@ -209,11 +210,43 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
         ? string.Format(graph.IsComplete ? GraphCopy.Complete : GraphCopy.Limited, graph.Nodes.Count, graph.Edges.Count)
         : string.Empty;
 
+    /// <summary>A later authorized scan established a difference from the displayed document revision.</summary>
+    public bool HasFreshnessEvidence => _freshness is not null;
+
+    /// <summary>Localized relative path and revision evidence, not a live-file or semantic freshness claim.</summary>
+    public string FreshnessEvidence => _freshness is { } observation
+        ? string.Format(observation.Kind switch
+        {
+            SourceRevisionDifferenceKind.Changed => GraphCopy.RevisionChanged,
+            SourceRevisionDifferenceKind.Missing => GraphCopy.RevisionMissing,
+            _ => GraphCopy.RevisionAmbiguous
+        }, observation.RelativePath, observation.DisplayedRevision, observation.ScannedRevision)
+        : string.Empty;
+
     private void NotifyExplicitGraph()
     {
         this.RaisePropertyChanged(nameof(ExplicitGraph));
         this.RaisePropertyChanged(nameof(HasExplicitGraph));
         this.RaisePropertyChanged(nameof(GraphSummary));
+        this.RaisePropertyChanged(nameof(HasFreshnessEvidence));
+        this.RaisePropertyChanged(nameof(FreshnessEvidence));
+    }
+
+    private bool ObserveFreshness(SourceScanPresentation result)
+    {
+        if (_currentOpenedIdentity is not { } identity || identity.SourceId != result.SourceId)
+            return false;
+        // A visible, unique active grant and the already validated scan publication are prerequisites.
+        // Never infer freshness from another source, a partial scan or an unavailable scope.
+        SourceRevisionObservation? next = null;
+        var grants = _presentation.Sources.Where(source => source.SourceId == identity.SourceId).Take(2).ToArray();
+        if (result.Store?.Id == identity.WorkspaceId && result.SourceEpoch is { } sourceEpoch &&
+            _presentation.IsCurrentSourceProjection(identity.SourceId, sourceEpoch, requireVisible: true) &&
+            grants.Length == 1 && IsScanForSource(result.Scan, grants[0]))
+            next = SourceRevisionObservation.Observe(identity, result.Scan);
+        if (Equals(next, _freshness)) return false;
+        _freshness = next;
+        return true;
     }
 
     /// <summary>Localized heading for the explicit incoming links panel.</summary>
@@ -275,6 +308,7 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
         Publish(nameof(Backlinks));
         Publish(nameof(HasBacklinks));
         Publish(nameof(ExplicitGraph)); Publish(nameof(HasExplicitGraph)); Publish(nameof(GraphSummary));
+        Publish(nameof(HasFreshnessEvidence)); Publish(nameof(FreshnessEvidence));
         if (lastScanChanged) Publish(nameof(LastCompleteScan));
         if (errorChanged) { Publish(nameof(OperationError)); Publish(nameof(OperationErrorMessage)); }
         if (errorChanged || statusChanged) Publish(nameof(DocumentStatus));
@@ -298,11 +332,10 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
             Interlocked.Increment(ref _openHitRequestGeneration);
             _openHitRequestSourceId = null;
         }
-        if (_explicitGraph is not null && _selectedDocumentSourceId == result.SourceId)
-        {
-            _explicitGraph = null;
-            NotifyExplicitGraph();
-        }
+        var freshnessChanged = ObserveFreshness(result);
+        var graphChanged = _explicitGraph is not null && _selectedDocumentSourceId == result.SourceId;
+        if (graphChanged) _explicitGraph = null;
+        if (freshnessChanged || graphChanged) NotifyExplicitGraph();
         SetScan(result.Scan, selectFirstDocument: !_hasExplicitlyOpenedDocument);
         if (result.Scan.Status == ScanStatus.Complete)
         {
@@ -316,7 +349,7 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
     {
         List<Exception>? failures = null;
         var ownsDocument = _selectedDocumentSourceId == sourceId;
-        var backlinksChanged = (_backlinks.Count > 0 || _explicitGraph is not null) && (ownsDocument || _browser?.HasSource == true);
+        var backlinksChanged = (_backlinks.Count > 0 || _explicitGraph is not null || _freshness is not null) && (ownsDocument || _browser?.HasSource == true);
         var scanChanged = ownsDocument && _scan is not null;
         var documentChanged = ownsDocument && _selectedDocument is not null;
         var lastScanChanged = ownsDocument && _lastCompleteScan is not null;
@@ -342,7 +375,7 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
         if (scanChanged) Publish(nameof(Scan));
         if (ownsDocument) Publish(nameof(ScanSummary));
         if (documentChanged) Publish(nameof(SelectedDocument));
-        if (backlinksChanged) { Publish(nameof(Backlinks)); Publish(nameof(HasBacklinks)); Publish(nameof(ExplicitGraph)); Publish(nameof(HasExplicitGraph)); Publish(nameof(GraphSummary)); }
+        if (backlinksChanged) { Publish(nameof(Backlinks)); Publish(nameof(HasBacklinks)); Publish(nameof(ExplicitGraph)); Publish(nameof(HasExplicitGraph)); Publish(nameof(GraphSummary)); Publish(nameof(HasFreshnessEvidence)); Publish(nameof(FreshnessEvidence)); }
         if (lastScanChanged) Publish(nameof(LastCompleteScan));
         if (failures is { Count: 1 }) ExceptionDispatchInfo.Capture(failures[0]).Throw();
         if (failures is not null) throw new AggregateException("Document revocation reset observers failed.", failures);
@@ -354,7 +387,7 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
         if (!_uiDispatcher.CheckAccess())
             throw new InvalidOperationException("Browsed document projection must be committed on the UI thread.");
         if (_selectedDocumentSourceId != sourceId && document is null) return;
-        var hadBacklinks = _backlinks.Count > 0 || _explicitGraph is not null;
+        var hadBacklinks = _backlinks.Count > 0 || _explicitGraph is not null || _freshness is not null;
         InvalidateOpenHitProjection();
         if (document is null)
         {
@@ -442,6 +475,7 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
                 this.RaisePropertyChanged(nameof(LastCompleteScan));
                 _backlinks = backlinks;
                 _explicitGraph = graph;
+                _freshness = null;
                 SetExplicitlyOpenedDocument(hit.SourceId, document, opened.OpenedDocumentIdentity);
                 _browser?.SetPresentedDocumentContext(openedIdentity, BuildCandidates(scan));
                 NotifyExplicitGraph();
@@ -621,7 +655,7 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
     internal void ApplyBookmarkedDocument(BookmarkReference reference, MarkdownDocument document)
     {
         if (!_uiDispatcher.CheckAccess()) throw new InvalidOperationException("Bookmark document projection must be committed on the UI thread.");
-        var hadBacklinks = _backlinks.Count > 0 || _explicitGraph is not null;
+        var hadBacklinks = _backlinks.Count > 0 || _explicitGraph is not null || _freshness is not null;
         InvalidateOpenHitProjection();
         _browser?.InvalidateDocumentNavigation();
         _selectedDocumentSourceId = reference.SourceId;
@@ -639,7 +673,7 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
     {
         if (!_uiDispatcher.CheckAccess()) throw new InvalidOperationException("Bookmark document reset must be committed on the UI thread.");
         if (_selectedDocumentSourceId != reference.SourceId || _selectedDocument?.RelativePath != reference.RelativePath) return;
-        var hadBacklinks = _backlinks.Count > 0 || _explicitGraph is not null;
+        var hadBacklinks = _backlinks.Count > 0 || _explicitGraph is not null || _freshness is not null;
         InvalidateOpenHitProjection();
         _browser?.InvalidateDocumentNavigation();
         _selectedDocumentSourceId = null;
@@ -660,6 +694,7 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
         _openHitRequestSourceId = null;
         _backlinks = Array.Empty<MarkdownBacklink>();
         _explicitGraph = null;
+        _freshness = null;
         _currentOpenedIdentity = null;
     }
 

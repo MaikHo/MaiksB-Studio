@@ -63,9 +63,8 @@ public sealed class OpenSearchHit
             string.IsNullOrWhiteSpace(hit.Revision))
             return new(OpenSearchHitDisposition.NotAuthorized);
 
-        var authorizedGrant = authorizedSourceScope.FirstOrDefault(grant => grant.IsEnabled &&
-            string.Equals(grant.SourceId, hit.SourceId, StringComparison.Ordinal));
-        if (authorizedGrant is null || string.IsNullOrWhiteSpace(authorizedGrant.Root))
+        var authorizedGrant = FindUniqueGrant(authorizedSourceScope, hit.SourceId);
+        if (authorizedGrant is not { IsEnabled: true } || string.IsNullOrWhiteSpace(authorizedGrant.Root))
             return new(OpenSearchHitDisposition.NotAuthorized);
 
         try
@@ -136,8 +135,16 @@ public sealed class OpenSearchHit
 
     private static SourceGrant? FindMatchingGrant(IReadOnlyList<SourceGrant> grants, SourceGrant expected)
     {
-        var current = grants.FirstOrDefault(grant => string.Equals(grant.SourceId, expected.SourceId, StringComparison.Ordinal));
+        var current = FindUniqueGrant(grants, expected.SourceId);
         return current is { IsEnabled: true } && current.SameVersion(expected) && SameRoot(current.Root, expected.Root) ? current : null;
+    }
+
+    private static SourceGrant? FindUniqueGrant(IEnumerable<SourceGrant> grants, string sourceId)
+    {
+        // Count all entries, including disabled ones; conflicting or duplicate authority must fail closed.
+        var matches = grants.Where(grant => string.Equals(grant.SourceId, sourceId, StringComparison.Ordinal))
+            .Take(2).ToArray();
+        return matches.Length == 1 ? matches[0] : null;
     }
 
     private static bool SameRoot(string left, string right)
