@@ -51,6 +51,32 @@ public sealed partial class DocumentViewModel
         return draft;
     }
 
+    internal bool CanExportEditorCopy(MarkdownDraftViewModel draft) =>
+        ReferenceEquals(draft, _editorDraft) && draft.IsAuthorized && draft.Snapshot is not null &&
+        _editorOwnerCurrent?.Invoke() == true && _operations.IsActive && !_operations.IsBusy;
+
+    internal async Task<MarkdownDraftCopyStatus> ExportEditorCopyAsync(MarkdownDraftViewModel draft,
+        string destination, CancellationToken cancellationToken = default)
+    {
+        if (!CanExportEditorCopy(draft) || draft.Snapshot is not { } snapshot)
+            return MarkdownDraftCopyStatus.NotAuthorized;
+        var capture = _presentation.CaptureOwner();
+        if (capture.Session is null || capture.Session is not IWorkspaceMarkdownDraftCopyStore store ||
+            capture.Session.Id != snapshot.Identity.WorkspaceId)
+            return MarkdownDraftCopyStatus.NotAuthorized;
+        var source = draft.Source;
+        var result = MarkdownDraftCopyStatus.NotAuthorized;
+        await _operations.RunAsync(async (token, operation) =>
+        {
+            bool Current() => ReferenceEquals(draft, _editorDraft) && draft.IsAuthorized &&
+                _editorOwnerCurrent?.Invoke() == true && _operations.CanApply(operation, token);
+            result = await new ExportMarkdownDraftCopy().ExecuteAsync(capture.Session, store, snapshot, source,
+                destination, true, Current, token).ConfigureAwait(false);
+        }, cancellationToken, (_, _, _) => { result = MarkdownDraftCopyStatus.Failed; });
+        // The copy is not the original. Never reset dirty state or silently discard the draft here.
+        return result;
+    }
+
     private static bool EditorDisposed(IWorkspaceResources resources) => resources.IsDisposed ||
         resources is IWorkspaceRetirementState { IsRetired: true };
 

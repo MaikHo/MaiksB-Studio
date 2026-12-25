@@ -81,6 +81,40 @@ public sealed partial class MarkdownSourceScanner
     public Task<byte[]?> ReadEditBytesAsync(string root, MarkdownDocumentCandidate candidate, CancellationToken cancellationToken) =>
         Task.Run(() => OpenBytesCore(root, candidate, cancellationToken, markdownOnly: true), CancellationToken.None);
 
+    /// <inheritdoc />
+    public Task<MarkdownEditByteRead?> ReadBoundEditAsync(string root, MarkdownDocumentCandidate candidate,
+        CancellationToken cancellationToken) => Task.Run<MarkdownEditByteRead?>(() =>
+    {
+        ArgumentNullException.ThrowIfNull(candidate);
+        cancellationToken.ThrowIfCancellationRequested();
+        var fullRoot = Path.GetFullPath(root);
+        if (!MarkdownEditPathPolicy.IsAllowed(candidate.RelativePath) || HasExcludedDirectoryComponent(fullRoot) ||
+            candidate.Length < 0 || candidate.Length > Math.Min(_limits.MaxFileBytes, _limits.MaxTotalBytes)) return null;
+        if (!UnixMarkdownTarget.IsSupported)
+        {
+            // Unsupported platforms can still show a draft, but provide no native identity for a future commit.
+            var draftBytes = OpenBytesCore(root, candidate, cancellationToken, markdownOnly: true);
+            return draftBytes is null ? null : new MarkdownEditByteRead(draftBytes, null);
+        }
+        try
+        {
+            using var target = UnixMarkdownTarget.Open(fullRoot, candidate.RelativePath);
+            var bytes = target.ReadExact(candidate.Length, cancellationToken);
+            if (bytes is null || !target.StillNamesSameObject(fullRoot, candidate.RelativePath)) return null;
+            cancellationToken.ThrowIfCancellationRequested();
+            return new MarkdownEditByteRead(bytes, target.Identity);
+        }
+        catch (Exception error) when (error is NotSupportedException or EntryPointNotFoundException or DllNotFoundException)
+        {
+            // Absence of native proof is not an edit permission; keep the existing read-only draft workflow.
+            // Conflicting paths, links and actual I/O failures above do not enter this fallback.
+            var draftBytes = OpenBytesCore(root, candidate, cancellationToken, markdownOnly: true);
+            return draftBytes is null ? null : new MarkdownEditByteRead(draftBytes, null);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        { return null; }
+    }, CancellationToken.None);
+
     private MarkdownDocument? OpenCore(string root, MarkdownDocumentCandidate candidate, CancellationToken token)
     {
         var bytes = OpenBytesCore(root, candidate, token, markdownOnly: false);

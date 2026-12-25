@@ -11,12 +11,30 @@ public interface IMarkdownEditSnapshotReader
     Task<byte[]?> ReadEditBytesAsync(string root, MarkdownDocumentCandidate candidate, CancellationToken cancellationToken);
 }
 
+/// <summary>Platform-scoped device/mount and inode identity; not a path or write authorization.</summary>
+public sealed record MarkdownNativeObjectIdentity(string Volume, ulong FileId, long BirthSeconds, uint BirthNanos);
+
+/// <summary>Observed root, parent and regular-file identities from a handle-bound read.</summary>
+public sealed record MarkdownNativeEditIdentity(MarkdownNativeObjectIdentity Root,
+    MarkdownNativeObjectIdentity Parent, MarkdownNativeObjectIdentity File, long ChangedSeconds, uint ChangedNanos,
+    long ModifiedSeconds, uint ModifiedNanos);
+
+/// <summary>Bounded bytes and optional native proof. A missing proof permits a draft only, never a native commit.</summary>
+public sealed record MarkdownEditByteRead(byte[] Bytes, MarkdownNativeEditIdentity? NativeIdentity);
+
+/// <summary>Optional capability for an edit-open read tied to native object identities.</summary>
+public interface IMarkdownBoundEditReader
+{
+    /// <summary>Reads exact original bytes with native identity where supported, or fails closed on a conflicting path.</summary>
+    Task<MarkdownEditByteRead?> ReadBoundEditAsync(string root, MarkdownDocumentCandidate candidate, CancellationToken cancellationToken);
+}
+
 /// <summary>Exact opened source identity, original byte revision and decoded body. The BOM is separate metadata.</summary>
 public sealed class MarkdownEditSnapshot
 {
     internal MarkdownEditSnapshot(OpenedSourceDocumentIdentity identity, SourceGrant grant, string content,
-        string byteRevision, bool hasUtf8Bom)
-    { Identity = identity; Grant = grant; Content = content; ByteRevision = byteRevision; HasUtf8Bom = hasUtf8Bom; }
+        string byteRevision, bool hasUtf8Bom, MarkdownNativeEditIdentity? nativeIdentity)
+    { Identity = identity; Grant = grant; Content = content; ByteRevision = byteRevision; HasUtf8Bom = hasUtf8Bom; NativeIdentity = nativeIdentity; }
     /// <summary>Original workspace/source/path and decoded search revision, never future write authority.</summary>
     public OpenedSourceDocumentIdentity Identity { get; }
     /// <summary>Exact grant version observed before and after the snapshot; subsequent actions must revalidate.</summary>
@@ -27,6 +45,8 @@ public sealed class MarkdownEditSnapshot
     public string ByteRevision { get; }
     /// <summary>Whether the exact input began with a UTF-8 BOM.</summary>
     public bool HasUtf8Bom { get; }
+    /// <summary>Observed native identities, if supported; the writer must revalidate them before any commit.</summary>
+    public MarkdownNativeEditIdentity? NativeIdentity { get; }
 }
 
 /// <summary>Explicit edit-open outcome. Only Opened exposes content; none authorizes a file mutation.</summary>
@@ -88,7 +108,15 @@ public sealed class OpenMarkdownEditSnapshot(IMarkdownSourceBrowser browser, IMa
                 return new(MarkdownEditOpenDisposition.Unsupported);
             // No content read until exact grant, explicit intent and one exact inventory candidate are confirmed.
             if (!await CurrentGrant().ConfigureAwait(false)) return Denied();
-            var bytes = await reader.ReadEditBytesAsync(selected.Root, matches[0], cancellationToken).ConfigureAwait(false);
+            MarkdownNativeEditIdentity? nativeIdentity = null;
+            byte[]? bytes;
+            if (reader is IMarkdownBoundEditReader bound)
+            {
+                var bounded = await bound.ReadBoundEditAsync(selected.Root, matches[0], cancellationToken).ConfigureAwait(false);
+                bytes = bounded?.Bytes;
+                nativeIdentity = bounded?.NativeIdentity;
+            }
+            else bytes = await reader.ReadEditBytesAsync(selected.Root, matches[0], cancellationToken).ConfigureAwait(false);
             if (!await CurrentGrant().ConfigureAwait(false)) return Denied();
             if (bytes is null || bytes.LongLength != matches[0].Length) return new(MarkdownEditOpenDisposition.Conflict);
             // The original Browse revision includes a decoded BOM character when present. Compare before separating it.
@@ -101,7 +129,7 @@ public sealed class OpenMarkdownEditSnapshot(IMarkdownSourceBrowser browser, IMa
             var body = hasBom ? decoded[1..] : decoded;
             var revision = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
             if (!await CurrentGrant().ConfigureAwait(false)) return Denied();
-            return new(MarkdownEditOpenDisposition.Opened, new MarkdownEditSnapshot(identity, selected, body, revision, hasBom));
+            return new(MarkdownEditOpenDisposition.Opened, new MarkdownEditSnapshot(identity, selected, body, revision, hasBom, nativeIdentity));
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { return new(MarkdownEditOpenDisposition.Cancelled); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or NotSupportedException)

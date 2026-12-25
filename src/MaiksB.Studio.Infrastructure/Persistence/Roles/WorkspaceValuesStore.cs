@@ -1783,6 +1783,39 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
         transaction.Commit();
     }
 
+    internal WorkspaceDatabaseFiles.TextFilePublicationStatus PublishDraftCopyWhileAuthorized(SourceGrant expected,
+        string destination, Func<bool> isCurrent, CancellationToken token,
+        Func<WorkspaceDatabaseFiles.TextFilePublicationStatus> publish)
+    {
+        token.ThrowIfCancellationRequested();
+        using var connection = database.Open();
+        // Serialize the short publication boundary with source grant changes, exactly as index publication does.
+        using var transaction = connection.BeginTransaction(deferred: false);
+        if (!expected.PermitsExplicitWrite || ReadGrant(connection, transaction, expected.SourceId) != expected || !isCurrent())
+            return WorkspaceDatabaseFiles.TextFilePublicationStatus.NotAuthorized;
+        using (var command = connection.CreateCommand())
+        {
+            command.Transaction = transaction;
+            command.CommandText = "SELECT root FROM source_grants;";
+            using var reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                token.ThrowIfCancellationRequested();
+                if (SourcePathRules.Overlaps(reader.GetString(0), Path.GetFullPath(destination)))
+                    return WorkspaceDatabaseFiles.TextFilePublicationStatus.DestinationNotAllowed;
+            }
+        }
+        token.ThrowIfCancellationRequested();
+        if (!isCurrent()) return WorkspaceDatabaseFiles.TextFilePublicationStatus.NotAuthorized;
+        var result = publish();
+        // There is no DB mutation. If lock/transaction completion fails after publication, do not claim no effect.
+        try { transaction.Commit(); }
+        catch (SqliteException) when (result is WorkspaceDatabaseFiles.TextFilePublicationStatus.Exported or
+            WorkspaceDatabaseFiles.TextFilePublicationStatus.OutcomeUnknown)
+        { return WorkspaceDatabaseFiles.TextFilePublicationStatus.OutcomeUnknown; }
+        return result;
+    }
+
     internal bool CleanupIfDisabled(string sourceId, Action cleanup)
     {
         using var connection = database.Open();

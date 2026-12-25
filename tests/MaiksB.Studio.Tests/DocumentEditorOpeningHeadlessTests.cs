@@ -11,6 +11,7 @@ using MaiksB.Studio.Core.Sources;
 using MaiksB.Studio.Localization;
 using MaiksB.Studio.ViewModels;
 using MaiksB.Studio.Views;
+using MaiksB.Studio.Sources;
 
 namespace MaiksB.Studio.Tests;
 
@@ -40,6 +41,8 @@ public sealed class DocumentEditorOpeningHeadlessTests
             await OpenDocument(modules.Browser, modules.Document);
             var view = window.FindControl<DocumentView>("DocumentView")!;
             var button = view.FindControl<Button>("OpenMarkdownDraftButton")!;
+            var copyPath = Path.Combine(root.FullName, "copy.md");
+            view.DraftCopyPickerFactory = _ => new DraftPicker(copyPath);
             Assert.False(button.IsEnabled);
             await modules.SourceManager.PrepareAccessModeCommand.Execute().ToTask();
             await modules.SourceManager.ConfirmAccessModeCommand.Execute().ToTask();
@@ -60,6 +63,14 @@ public sealed class DocumentEditorOpeningHeadlessTests
             dialog.KeyTextInput("!");
             Assert.Equal("!" + text, editor.Text);
             Assert.Equal(text, await File.ReadAllTextAsync(path));
+            var copyButton = Assert.Single(dialog.GetVisualDescendants().OfType<Button>(), b => Equals(b.Content, "Neue Kopie speichern…"));
+            Assert.True(copyButton.IsEnabled);
+            Assert.False(Assert.Single(dialog.GetVisualDescendants().OfType<Button>(), b => Equals(b.Content, "Speichern (Original)")).IsEnabled);
+            copyButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitUntil(() => File.Exists(copyPath) && copyButton.IsEnabled);
+            Assert.Equal("!" + text, await File.ReadAllTextAsync(copyPath));
+            Assert.Equal(text, await File.ReadAllTextAsync(path));
+            Assert.True(Assert.IsType<MarkdownDraftViewModel>(Assert.Single(dialog.GetVisualDescendants().OfType<MarkdownDraftView>()).DataContext).IsDirty);
             // The very same admission is invoked before the native App shutdown coordinator.
             Assert.False(window.TryAdmitEditorShutdown());
             Dispatcher.UIThread.RunJobs();
@@ -141,6 +152,12 @@ public sealed class DocumentEditorOpeningHeadlessTests
             await modules.SourceManager.DisposeWatchersAsync();
             root.Delete(true);
         }
+    }
+
+    private sealed class DraftPicker(string path) : IMarkdownNoteSaveFilePicker
+    {
+        public MarkdownNoteFilePickerOperation PickFileAsync(string title, CancellationToken cancellationToken) =>
+            new(Task.FromResult<string?>(path));
     }
 
     private static async Task OpenDocument(SourceBrowserViewModel browser, DocumentViewModel document)
