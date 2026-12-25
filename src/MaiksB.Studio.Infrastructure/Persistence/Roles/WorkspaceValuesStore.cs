@@ -1714,7 +1714,7 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
         command.Transaction = transaction;
         command.CommandText = """
             INSERT INTO source_grants(source_id,root,enabled,formats,generation) VALUES($id,$root,1,$formats,$generation)
-            ON CONFLICT(source_id) DO UPDATE SET enabled=1, formats=excluded.formats, generation=excluded.generation;
+            ON CONFLICT(source_id) DO UPDATE SET enabled=1, formats=excluded.formats, generation=excluded.generation, access_mode=0;
             """;
         command.Parameters.AddWithValue("$id", sourceId);
         command.Parameters.AddWithValue("$root", fullRoot);
@@ -1730,11 +1730,46 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
     {
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = "SELECT root,enabled,formats,generation FROM source_grants WHERE source_id=$id;";
+        command.CommandText = "SELECT root,enabled,formats,generation,access_mode FROM source_grants WHERE source_id=$id;";
         command.Parameters.AddWithValue("$id", sourceId);
         using var reader = command.ExecuteReader();
-        return reader.Read() ? new(sourceId, reader.GetString(0), reader.GetInt32(1) == 1,
-            (SourceFormats)reader.GetInt32(2), reader.GetInt64(3)) : null;
+        if (!reader.Read()) return null;
+        var grant = new SourceGrant(sourceId, reader.GetString(0), reader.GetInt32(1) == 1,
+            (SourceFormats)reader.GetInt32(2), reader.GetInt64(3)) { AccessMode = ReadAccessMode(reader, 4) };
+        if (reader.Read()) throw new WorkspaceDatabaseException("Mehrdeutige Quellenfreigabe.");
+        return grant;
+    }
+
+    private static SourceAccessMode ReadAccessMode(SqliteDataReader reader, int ordinal)
+    {
+        if (reader.GetValue(ordinal) is not long value || value is not (0 or 1))
+            throw new WorkspaceDatabaseException("Ungültiger Quellenzugriffsmodus.");
+        return (SourceAccessMode)value;
+    }
+
+    internal SourceAccessModeChangeResult ChangeAccessMode(SourceGrant expected, SourceAccessMode mode,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        var current = ReadGrant(connection, transaction, expected.SourceId);
+        if (current is not { IsEnabled: true } || current != expected)
+            return new(SourceAccessModeChangeStatus.StaleOrUnavailable);
+        if (current.AccessMode == mode)
+            return new(SourceAccessModeChangeStatus.Unchanged, current);
+        var generation = checked(current.Generation + 1);
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "UPDATE source_grants SET access_mode=$mode,generation=$generation WHERE source_id=$id AND enabled=1;";
+        command.Parameters.AddWithValue("$mode", (int)mode);
+        command.Parameters.AddWithValue("$generation", generation);
+        command.Parameters.AddWithValue("$id", current.SourceId);
+        if (command.ExecuteNonQuery() != 1)
+            throw new WorkspaceDatabaseException("Veraltete Quellenfreigabe.");
+        cancellationToken.ThrowIfCancellationRequested();
+        transaction.Commit();
+        return new(SourceAccessModeChangeStatus.Changed, current with { AccessMode = mode, Generation = generation });
     }
 
     internal void PublishWhileAuthorized(SourceGrant expected, Action publish)
@@ -1765,7 +1800,7 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
         if (expected is not null && ReadGrant(connection, transaction, sourceId) != expected)
             throw new WorkspaceDatabaseException("Veraltete Quellenfreigabe.");
         using var command = connection.CreateCommand(); command.Transaction = transaction;
-        command.CommandText = "UPDATE source_grants SET enabled=0,generation=generation+1 WHERE source_id=$id AND enabled=1;";
+        command.CommandText = "UPDATE source_grants SET enabled=0,access_mode=0,generation=generation+1 WHERE source_id=$id AND enabled=1;";
         command.Parameters.AddWithValue("$id", sourceId); command.ExecuteNonQuery(); transaction.Commit();
     }
 
@@ -1799,15 +1834,15 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
         cancellationToken.ThrowIfCancellationRequested();
         using var connection = database.Open(); using var command = connection.CreateCommand();
         command.CommandText = includeDisabled
-            ? "SELECT source_id,root,enabled,formats,generation FROM source_grants ORDER BY source_id;"
-            : "SELECT source_id,root,enabled,formats,generation FROM source_grants WHERE enabled=1 ORDER BY source_id;";
+            ? "SELECT source_id,root,enabled,formats,generation,access_mode FROM source_grants ORDER BY source_id;"
+            : "SELECT source_id,root,enabled,formats,generation,access_mode FROM source_grants WHERE enabled=1 ORDER BY source_id;";
         using var reader = command.ExecuteReader(); var grants = new List<MaiksB.Studio.Core.Sources.SourceGrant>();
         while (reader.Read())
         {
             afterRead?.Invoke();
             cancellationToken.ThrowIfCancellationRequested();
-            grants.Add(new(reader.GetString(0), reader.GetString(1), reader.GetInt32(2) == 1,
-                (SourceFormats)reader.GetInt32(3), reader.GetInt64(4)));
+            grants.Add(new SourceGrant(reader.GetString(0), reader.GetString(1), reader.GetInt32(2) == 1,
+                (SourceFormats)reader.GetInt32(3), reader.GetInt64(4)) { AccessMode = ReadAccessMode(reader, 5) });
         }
         return grants;
     }

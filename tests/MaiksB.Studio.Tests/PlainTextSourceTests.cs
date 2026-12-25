@@ -106,7 +106,7 @@ public sealed class PlainTextSourceTests
             db.Open();
             using var cmd = db.CreateCommand();
             cmd.CommandText = """
-                ALTER TABLE source_grants DROP COLUMN generation;
+                ALTER TABLE source_grants DROP COLUMN access_mode; ALTER TABLE source_grants DROP COLUMN generation;
                 ALTER TABLE source_grants DROP COLUMN formats;
                 PRAGMA user_version=8;
                 """;

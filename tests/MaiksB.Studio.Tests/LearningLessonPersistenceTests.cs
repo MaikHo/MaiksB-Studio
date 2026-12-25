@@ -194,7 +194,7 @@ public sealed class LearningLessonPersistenceTests
             firstLessons = (IWorkspaceLearningLessonStore)first;
             var reopened = await firstLessons.GetLessonAsync(created.Id);
             Assert.Equal(renamed.Lesson, reopened);
-            Assert.Equal(9, ReadSchemaVersion(first.WorkspaceFilePath));
+            Assert.Equal(10, ReadSchemaVersion(first.WorkspaceFilePath));
         }
         finally { Directory.Delete(root, recursive: true); }
     }
@@ -277,7 +277,7 @@ public sealed class LearningLessonPersistenceTests
             lessons = (IWorkspaceLearningLessonStore)store;
             var reopened = await lessons.GetLessonAsync(created.Id);
             Assert.Equal(bounded.Lesson, reopened);
-            Assert.Equal(9, ReadSchemaVersion(store.WorkspaceFilePath));
+            Assert.Equal(10, ReadSchemaVersion(store.WorkspaceFilePath));
 
             SetLessonJson(store.WorkspaceFilePath, created.Id, "{");
             await Assert.ThrowsAsync<WorkspaceDatabaseException>(() =>
@@ -350,7 +350,7 @@ public sealed class LearningLessonPersistenceTests
             using var connection = SqliteTestConnectionFactory.Open(snapshotPath, SqliteOpenMode.ReadOnly);
             using var command = connection.CreateCommand();
             command.CommandText = "PRAGMA user_version;";
-            Assert.Equal(9, Convert.ToInt32(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture));
+            Assert.Equal(10, Convert.ToInt32(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture));
             command.CommandText = "SELECT id,kind FROM workspace_identity;";
             using (var identity = command.ExecuteReader())
             {

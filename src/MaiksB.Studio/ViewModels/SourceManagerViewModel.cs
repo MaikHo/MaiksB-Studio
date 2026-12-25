@@ -25,6 +25,7 @@ public sealed class SourceManagerViewModel : ReactiveObject, IActivatableViewMod
 
     private readonly ImportMarkdownSource _import;
     private readonly RevokeSource _revoke;
+    private readonly ChangeSourceAccessMode _changeAccess;
     private readonly WorkspacePresentationContext _workspace;
     private readonly WorkspaceOperationLifecycle _operations;
     private readonly IUiDispatcher _dispatcher;
@@ -32,18 +33,20 @@ public sealed class SourceManagerViewModel : ReactiveObject, IActivatableViewMod
     private readonly Action<SourceScanPresentation> _publishScan;
     private readonly Action<string> _sourceRevoked;
     private SourceGrant? _selectedSource;
+    private PendingAccessChange? _pendingAccess;
     private CancellationTokenSource _workspaceImportLifetime = new();
     private string? _pendingIndexSourceId;
     private Func<WorkspaceCopy, string>? _statusText;
     private SourceOperationError? _operationError;
 
-    internal SourceManagerViewModel(ImportMarkdownSource import, RevokeSource revoke,
+    internal SourceManagerViewModel(ImportMarkdownSource import, RevokeSource revoke, ChangeSourceAccessMode changeAccess,
         WorkspacePresentationContext workspace, WorkspaceOperationLifecycle operations,
         IUiDispatcher dispatcher, Action<SourceScanPresentation> publishScan, Action<string> sourceRevoked,
         IProgress<string>? scanProgress = null)
     {
         _import = import ?? throw new ArgumentNullException(nameof(import));
         _revoke = revoke ?? throw new ArgumentNullException(nameof(revoke));
+        _changeAccess = changeAccess ?? throw new ArgumentNullException(nameof(changeAccess));
         _workspace = workspace ?? throw new ArgumentNullException(nameof(workspace));
         _operations = operations ?? throw new ArgumentNullException(nameof(operations));
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
@@ -64,8 +67,16 @@ public sealed class SourceManagerViewModel : ReactiveObject, IActivatableViewMod
         RetryRevocationCleanupCommand = ReactiveCommand.CreateFromTask(token => RunOperationAsync(
             (ct, session) => RetryCleanupCoreAsync(ct, session), token), idle.CombineLatest(hasCleanup, (a, b) => a && b));
 
+        var canChange = this.WhenAnyValue(owner => owner.CanChangeAccessMode);
+        var pending = this.WhenAnyValue(owner => owner.HasPendingAccessChange);
+        PrepareAccessModeCommand = ReactiveCommand.Create(PrepareAccessMode, idle.CombineLatest(canChange, (a, b) => a && b));
+        ConfirmAccessModeCommand = ReactiveCommand.CreateFromTask(token => RunOperationAsync(ConfirmAccessModeAsync, token),
+            idle.CombineLatest(pending, (a, b) => a && b));
+        CancelAccessModeCommand = ReactiveCommand.Create(ClearPendingAccess, pending);
+
         this.WhenActivated(disposables =>
         {
+            Disposable.Create(ClearPendingAccess).DisposeWith(disposables);
             _workspace.WhenAnyValue(owner => owner.Language)
                 .Subscribe(_ => RaiseLocalizedProperties())
                 .DisposeWith(disposables);
@@ -85,7 +96,57 @@ public sealed class SourceManagerViewModel : ReactiveObject, IActivatableViewMod
     /// <summary>Whether disabled-source cleanup remains pending.</summary>
     public bool HasPendingRevocationCleanup => PendingRevocationCleanup.Count != 0;
     /// <summary>Currently selected authorized source for reindex or revocation.</summary>
-    public SourceGrant? SelectedSource { get => _selectedSource; set => this.RaiseAndSetIfChanged(ref _selectedSource, value); }
+    public SourceGrant? SelectedSource
+    {
+        get => _selectedSource;
+        set
+        {
+            if (_selectedSource == value) return;
+            ClearPendingAccess();
+            this.RaiseAndSetIfChanged(ref _selectedSource, value);
+            RaiseAccessModeProperties();
+        }
+    }
+
+    /// <summary>Whether an active selected grant has the separate local mode-change capability.</summary>
+    public bool CanChangeAccessMode => _selectedSource is { IsEnabled: true } grant &&
+        _workspace.CaptureOwner() is { Session: ISourceAccessModeStore, Resources: not null } &&
+        Enum.IsDefined(grant.AccessMode) && _workspace.Sources.Contains(grant) &&
+        (grant.AccessMode == SourceAccessMode.ReadWrite || !_workspace.IsSourceExcluded(grant.SourceId));
+    /// <summary>Whether to display the mode of the currently selected source.</summary>
+    public bool HasSelectedSource => _selectedSource is not null;
+
+    /// <summary>Visible localized mode of the selected source.</summary>
+    public string SelectedAccessModeLabel => _selectedSource?.AccessMode switch
+    {
+        SourceAccessMode.ReadOnly => German ? "Zugriff: Nur lesen" : "Access: Read-only",
+        SourceAccessMode.ReadWrite => German ? "Zugriff: Lesen und Schreiben" : "Access: Read/write",
+        _ => German ? "Keine Quelle ausgewählt" : "No source selected"
+    };
+    /// <summary>Localized action; pressing this alone does not grant anything.</summary>
+    public string PrepareAccessModeLabel => _selectedSource?.AccessMode == SourceAccessMode.ReadWrite
+        ? German ? "Schreibfreigabe widerrufen" : "Revoke write access"
+        : German ? "Schreibfreigabe vorbereiten" : "Prepare write access";
+    /// <summary>Whether a second, explicit confirmation is pending for this exact source.</summary>
+    public bool HasPendingAccessChange => _pendingAccess is not null;
+    /// <summary>Names the target and consequence before a separate confirmation.</summary>
+    public string AccessConfirmationText => _pendingAccess is not { } pending ? string.Empty :
+        pending.Mode == SourceAccessMode.ReadWrite
+            ? German ? $"Schreibfreigabe für {pending.Grant.Root} erteilen? Künftige explizite Dateiänderungen können Originaldateien verändern. Kein automatischer KI-, MCP- oder Git-Zugriff."
+                     : $"Allow writing to {pending.Grant.Root}? Future explicit file edits may change original files. No automatic AI, MCP or Git access."
+            : German ? $"Schreibfreigabe für {pending.Grant.Root} widerrufen? Der Lesezugriff bleibt bestehen."
+                     : $"Revoke write access to {pending.Grant.Root}? Read access remains.";
+    /// <summary>Localized explicit confirmation action.</summary>
+    public string ConfirmAccessModeLabel => German ? "Bestätigen" : "Confirm";
+    /// <summary>Localized cancellation action with no persistence effect.</summary>
+    public string CancelAccessModeLabel => German ? "Abbrechen" : "Cancel";
+    private bool German => _workspace.Language == UiLanguage.Deutsch;
+    /// <summary>Prepares one source-bound confirmation without touching persistence.</summary>
+    public ReactiveCommand<Unit, Unit> PrepareAccessModeCommand { get; }
+    /// <summary>Commits only the still-current, explicitly confirmed target.</summary>
+    public ReactiveCommand<Unit, Unit> ConfirmAccessModeCommand { get; }
+    /// <summary>Discards the staged confirmation.</summary>
+    public ReactiveCommand<Unit, Unit> CancelAccessModeCommand { get; }
     /// <summary>Safe source-operation failure category.</summary>
     public SourceOperationError? OperationError { get => _operationError; private set { if (_operationError == value) return; this.RaiseAndSetIfChanged(ref _operationError, value); this.RaisePropertyChanged(nameof(HasOperationError)); this.RaisePropertyChanged(nameof(OperationErrorMessage)); } }
     /// <summary>Whether a safe source-operation error should be shown.</summary>
@@ -129,6 +190,7 @@ public sealed class SourceManagerViewModel : ReactiveObject, IActivatableViewMod
     internal void ApplyWorkspaceAdoption(WorkspaceOpenPresentation opened)
     {
         RotateWorkspaceImportLifetime();
+        ClearPendingAccess();
         var selectionChanged = _selectedSource is not null;
         _selectedSource = null;
         _pendingIndexSourceId = null;
@@ -158,6 +220,7 @@ public sealed class SourceManagerViewModel : ReactiveObject, IActivatableViewMod
         Publish(() => this.RaisePropertyChanged(nameof(Status)));
         Publish(() => this.RaisePropertyChanged(nameof(Sources)));
         Publish(() => this.RaisePropertyChanged(nameof(CanImportText)));
+        Publish(RaiseAccessModeProperties);
 
         if (failures is null) return;
         if (failures.Count == 1) ExceptionDispatchInfo.Capture(failures[0]).Throw();
@@ -351,6 +414,86 @@ public sealed class SourceManagerViewModel : ReactiveObject, IActivatableViewMod
         });
     }
 
+    private void PrepareAccessMode()
+    {
+        ClearPendingAccess();
+        if (!CanChangeAccessMode || !_operations.IsActive || _selectedSource is not { } grant) return;
+        var owner = _workspace.CaptureOwner();
+        if (owner.Session is null || owner.Resources is null || _operations.CurrentSession is not { } operationSession ||
+            !_workspace.IsSourceProjectionCurrent(owner.Resources, owner.Session, grant.SourceId,
+                _workspace.SourceEpoch(grant.SourceId), requireVisible: true, allowUnavailable: true)) return;
+        _pendingAccess = new(owner, operationSession, grant, _workspace.SourceEpoch(grant.SourceId),
+            grant.AccessMode == SourceAccessMode.ReadOnly ? SourceAccessMode.ReadWrite : SourceAccessMode.ReadOnly);
+        RaiseAccessModeProperties();
+    }
+
+    private void ClearPendingAccess()
+    {
+        if (_pendingAccess is null) return;
+        _pendingAccess = null;
+        RaiseAccessModeProperties();
+    }
+
+    private void RaiseAccessModeProperties()
+    {
+        this.RaisePropertyChanged(nameof(CanChangeAccessMode));
+        this.RaisePropertyChanged(nameof(HasSelectedSource));
+        this.RaisePropertyChanged(nameof(SelectedAccessModeLabel));
+        this.RaisePropertyChanged(nameof(PrepareAccessModeLabel));
+        this.RaisePropertyChanged(nameof(HasPendingAccessChange));
+        this.RaisePropertyChanged(nameof(AccessConfirmationText));
+        this.RaisePropertyChanged(nameof(ConfirmAccessModeLabel));
+        this.RaisePropertyChanged(nameof(CancelAccessModeLabel));
+    }
+
+    private async Task ConfirmAccessModeAsync(CancellationToken token, WorkspaceOperationSession session)
+    {
+        var pending = _pendingAccess;
+        ClearPendingAccess();
+        if (pending is null || pending.OperationSession != session || SelectedSource != pending.Grant ||
+            pending.Owner.Session is not { } store || pending.Owner.Resources is not { } owner ||
+            !_workspace.IsCurrent(store, pending.Owner.WorkspaceEpoch) ||
+            !_workspace.IsSourceProjectionCurrent(owner, store, pending.Grant.SourceId, pending.SourceEpoch,
+                requireVisible: true, allowUnavailable: true) ||
+            !WorkspaceId.TryParse(store.Id, out var workspaceId)) return;
+        using var protection = _operations.TryBeginShutdownProtectedOperation();
+        if (protection is null) return;
+        using var capture = CaptureImport(token);
+        // Invalidate all old projections immediately. Neither a pending confirmation nor a late result
+        // is write authority. Failure leaves this source hidden until an explicit workspace reopen.
+        var epoch = _workspace.BeginSourceRevocation(pending.Grant.SourceId);
+        _workspace.RemoveVisibleSource(pending.Grant.SourceId);
+        this.RaisePropertyChanged(nameof(Sources));
+        SelectedSource = null;
+        _sourceRevoked(pending.Grant.SourceId);
+
+        bool Current() => _workspace.IsCurrent(store, pending.Owner.WorkspaceEpoch) &&
+            _workspace.SourceEpoch(pending.Grant.SourceId) == epoch && _operations.CanApply(session, capture.Token);
+        var result = await _changeAccess.ExecuteAsync(workspaceId, store, owner, pending.Grant, pending.Mode,
+            explicitlyConfirmed: true, Current, capture.Token).ConfigureAwait(false);
+        await OnUiAsync(() =>
+        {
+            if (!_workspace.IsCurrent(store, pending.Owner.WorkspaceEpoch) ||
+                _workspace.SourceEpoch(pending.Grant.SourceId) != epoch || !CanApplyRevocation(session)) return;
+            if (result.Disposition == SourceAccessChangeDisposition.Applied && result.Grant is { } updated &&
+                _operations.CanApply(session, capture.Token))
+            {
+                _workspace.SetSourceRevocationState(updated.SourceId, false, true);
+                if (_workspace.AddVisibleSource(updated)) this.RaisePropertyChanged(nameof(Sources));
+                SelectedSource = updated;
+                SetStatus(copy => _workspace.Language == UiLanguage.Deutsch
+                    ? "Quellenzugriffsmodus gespeichert." : "Source access mode saved.");
+            }
+            else
+                SetStatus(copy => _workspace.Language == UiLanguage.Deutsch
+                    ? "Zugriffsmodus nicht sicher bestätigt. Arbeitsbereich erneut öffnen."
+                    : "Access mode not safely confirmed. Reopen the workspace.");
+        });
+    }
+
+    private sealed record PendingAccessChange(WorkspaceOwnerCapture Owner, WorkspaceOperationSession OperationSession,
+        SourceGrant Grant, int SourceEpoch, SourceAccessMode Mode);
+
     private async Task RevokeSelectedCoreAsync(CancellationToken token, WorkspaceOperationSession? session)
     {
         var grant = await OnUiAsync(() => SelectedSource);
@@ -442,7 +585,7 @@ public sealed class SourceManagerViewModel : ReactiveObject, IActivatableViewMod
 
     private void AddPending(SourceGrant grant)
     {
-        if (!PendingRevocationCleanup.Any(item => item.SourceId == grant.SourceId)) PendingRevocationCleanup.Add(grant with { IsEnabled = false });
+        if (!PendingRevocationCleanup.Any(item => item.SourceId == grant.SourceId)) PendingRevocationCleanup.Add(grant with { IsEnabled = false, AccessMode = SourceAccessMode.ReadOnly });
         this.RaisePropertyChanged(nameof(HasPendingRevocationCleanup));
     }
 
@@ -521,6 +664,7 @@ public sealed class SourceManagerViewModel : ReactiveObject, IActivatableViewMod
 
     private void RaiseLocalizedProperties()
     {
+        RaiseAccessModeProperties();
         this.RaisePropertyChanged(nameof(SourcesLabel)); this.RaisePropertyChanged(nameof(ImportLabel));
         this.RaisePropertyChanged(nameof(ImportTextLabel));
         this.RaisePropertyChanged(nameof(SourceTrustNotice));

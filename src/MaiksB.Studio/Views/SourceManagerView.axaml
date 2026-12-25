@@ -24,6 +24,21 @@
           <Button x:Name="ReindexButton" Command="{Binding ReindexCommand}"><TextBlock Text="{Binding ReindexLabel}" /></Button>
           <Button Grid.Column="1" x:Name="RevokeButton" Command="{Binding RevokeCommand}"><TextBlock Text="{Binding RevokeLabel}" /></Button>
         </Grid>
+        <StackPanel Spacing="4" IsVisible="{Binding HasSelectedSource}">
+          <TextBlock x:Name="SelectedSourceAccessMode" Text="{Binding SelectedAccessModeLabel}" TextWrapping="Wrap" />
+          <Button x:Name="PrepareAccessModeButton" Command="{Binding PrepareAccessModeCommand}">
+            <TextBlock Text="{Binding PrepareAccessModeLabel}" TextWrapping="Wrap" />
+          </Button>
+          <StackPanel Spacing="4" IsVisible="{Binding HasPendingAccessChange}">
+            <TextBlock x:Name="AccessModeConfirmation" Text="{Binding AccessConfirmationText}" TextWrapping="Wrap" />
+            <Button x:Name="ConfirmAccessModeButton" Command="{Binding ConfirmAccessModeCommand}">
+              <TextBlock Text="{Binding ConfirmAccessModeLabel}" />
+            </Button>
+            <Button x:Name="CancelAccessModeButton" Command="{Binding CancelAccessModeCommand}">
+              <TextBlock Text="{Binding CancelAccessModeLabel}" />
+            </Button>
+          </StackPanel>
+        </StackPanel>
         <Button x:Name="CancelImportButton" Command="{Binding Operations.CancelOperationCommand}"><TextBlock Text="{Binding CancelLabel}" /></Button>
         <Button x:Name="RetryRevocationCleanupButton" Command="{Binding RetryRevocationCleanupCommand}"
                 IsVisible="{Binding HasPendingRevocationCleanup}"><TextBlock Text="{Binding RetryCleanupLabel}" /></Button>
