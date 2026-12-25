@@ -17,7 +17,7 @@ public sealed record ExplicitGraphCopy(string Heading, string Description, strin
             "Nodes: {0}, directed edges: {1} (complete projection).",
             "Nodes: {0}, directed edges: {1} (limited or ambiguous).",
             "Directed edges", "Nodes and text revisions", "Occurrences",
-            "{0}: Latest scan contains a different text revision.\nDisplayed: {1}\nLatest scan: {2}\nThe displayed document was not replaced automatically.",
+            "{0}: Latest complete scan contains a different text revision.\nDisplayed: {1}\nLatest complete scan: {2}\nThe displayed document was not replaced automatically.",
             "{0}: Not found in the latest complete scan.\nDisplayed text revision: {1}",
             "{0}: Ambiguous in the latest complete scan.\nDisplayed text revision: {1}");
 }

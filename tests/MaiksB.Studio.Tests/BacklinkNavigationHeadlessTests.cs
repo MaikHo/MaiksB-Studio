@@ -128,7 +128,7 @@ public sealed class BacklinkNavigationHeadlessTests
             Assert.Contains(DocumentRevision.Compute(changedContent), evidence.Text);
             modules.Workspace.Language = MaiksB.Studio.Localization.UiLanguage.English;
             Dispatcher.UIThread.RunJobs();
-            Assert.Contains("Latest scan", evidence.Text);
+            Assert.Contains("Latest complete scan", evidence.Text);
             await File.WriteAllTextAsync(Path.Combine(sourcePath, "target.md"), prior.Content);
             await modules.SourceManager.ReindexAsync();
             Dispatcher.UIThread.RunJobs();
@@ -142,6 +142,60 @@ public sealed class BacklinkNavigationHeadlessTests
             Dispatcher.UIThread.RunJobs();
             Assert.False(evidence.IsEffectivelyVisible);
             Assert.Equal(string.Empty, evidence.Text);
+        }
+        finally
+        {
+            window.Close();
+            Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Loaded);
+            await modules.SourceManager.DisposeWatchersAsync();
+        }
+    }
+
+    [AvaloniaTheory, Trait("Suite", "Headless")]
+    [InlineData("incomplete")]
+    [InlineData("failed")]
+    [InlineData("unbound")]
+    [InlineData("foreign-workspace")]
+    [InlineData("old-grant")]
+    [InlineData("different-format")]
+    [InlineData("stale-epoch")]
+    public async Task UnprovenScanCannotEraseLastCompleteRevisionEvidence(string variant)
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        using var root = new TemporaryDirectory();
+        var (modules, window, sourcePath) = await OpenSearchHitAsync(root, selectSource: true);
+        try
+        {
+            var prior = Assert.IsType<MarkdownDocument>(modules.Document.SelectedDocument);
+            await File.WriteAllTextAsync(Path.Combine(sourcePath, "target.md"), "changed synthetic target content");
+            await modules.SourceManager.ReindexAsync();
+            Assert.True(modules.Document.HasFreshnessEvidence);
+            var expected = modules.Document.FreshnessEvidence;
+            var owner = modules.Workspace.Presentation.CaptureOwner();
+            var session = Assert.IsAssignableFrom<IWorkspaceSession>(owner.Session);
+            var grant = Assert.Single(modules.SourceManager.Sources);
+            var epoch = modules.Workspace.Presentation.SourceEpoch(grant.SourceId);
+            var complete = new MarkdownScanResult(ScanStatus.Complete, [prior], SourcePath: grant.Root)
+            { Grant = grant, WorkspaceId = session.Id };
+            var candidate = variant switch
+            {
+                "incomplete" => complete with { Status = ScanStatus.Incomplete },
+                "failed" => complete with { Status = ScanStatus.Failed },
+                "unbound" => complete with { Grant = null, WorkspaceId = null },
+                "foreign-workspace" => complete with { WorkspaceId = "foreign" },
+                "old-grant" => complete with { Grant = grant with { Generation = grant.Generation + 1 } },
+                "different-format" => complete with { Grant = grant with { Formats = SourceFormats.MarkdownAndText } },
+                _ => complete
+            };
+            modules.Document.ApplySourceScan(new SourceScanPresentation(candidate, grant.SourceId, session,
+                owner.WorkspaceEpoch, variant == "stale-epoch" ? epoch + 1 : epoch, null, CancellationToken.None));
+            Assert.True(modules.Document.HasFreshnessEvidence);
+            Assert.Equal(expected, modules.Document.FreshnessEvidence);
+
+            // Deliver a new complete, correctly bound scan through the same seam.
+            modules.Document.ApplySourceScan(new SourceScanPresentation(complete, grant.SourceId, session,
+                owner.WorkspaceEpoch, epoch, null, CancellationToken.None));
+            Assert.False(modules.Document.HasFreshnessEvidence);
         }
         finally
         {

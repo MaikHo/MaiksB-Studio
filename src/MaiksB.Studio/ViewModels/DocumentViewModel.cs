@@ -236,14 +236,19 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
     {
         if (_currentOpenedIdentity is not { } identity || identity.SourceId != result.SourceId)
             return false;
-        // A visible, unique active grant and the already validated scan publication are prerequisites.
-        // Never infer freshness from another source, a partial scan or an unavailable scope.
-        SourceRevisionObservation? next = null;
+        // Only a new complete, explicitly bound scan can change the last complete observation.
+        // Partial/unbound/foreign results establish nothing; source/document transitions clear separately.
         var grants = _presentation.Sources.Where(source => source.SourceId == identity.SourceId).Take(2).ToArray();
-        if (result.Store?.Id == identity.WorkspaceId && result.SourceEpoch is { } sourceEpoch &&
-            _presentation.IsCurrentSourceProjection(identity.SourceId, sourceEpoch, requireVisible: true) &&
-            grants.Length == 1 && IsScanForSource(result.Scan, grants[0]))
-            next = SourceRevisionObservation.Observe(identity, result.Scan);
+        if (result.Store?.Id != identity.WorkspaceId ||
+            result.Scan.WorkspaceId != identity.WorkspaceId ||
+            result.Scan.Status != ScanStatus.Complete ||
+            result.SourceEpoch is not { } sourceEpoch ||
+            !_presentation.IsCurrentSourceProjection(identity.SourceId, sourceEpoch, requireVisible: true) ||
+            grants.Length != 1 || result.Scan.Grant is not { IsEnabled: true } scannedGrant ||
+            scannedGrant.SourceId != identity.SourceId || !scannedGrant.SameVersion(grants[0]) ||
+            !IsScanForSource(result.Scan, grants[0]) || !IsScanForSource(result.Scan, scannedGrant))
+            return false;
+        var next = SourceRevisionObservation.Observe(identity, result.Scan);
         if (Equals(next, _freshness)) return false;
         _freshness = next;
         return true;
