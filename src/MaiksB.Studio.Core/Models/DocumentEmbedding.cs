@@ -110,7 +110,7 @@ public sealed class EmbedDocument(ILocalEmbeddingProvider provider)
             throw new ArgumentException("An explicit bounded model identifier and revision are required.", parameterName);
     }
 
-    private static List<SegmentSlice> Segment(string content)
+    internal static List<SegmentSlice> Segment(string content)
     {
         var segments = new List<SegmentSlice>();
         if (content.Length == 0) return segments;
@@ -144,5 +144,5 @@ public sealed class EmbedDocument(ILocalEmbeddingProvider provider)
         return segments;
     }
 
-    private sealed record SegmentSlice(int StartUtf16, int EndUtf16, string Text);
+    internal sealed record SegmentSlice(int StartUtf16, int EndUtf16, string Text);
 }

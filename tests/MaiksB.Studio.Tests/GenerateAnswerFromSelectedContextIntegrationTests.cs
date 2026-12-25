@@ -121,6 +121,26 @@ public sealed class GenerateAnswerFromSelectedContextIntegrationTests
         Assert.Null(provider.LastPrompt);
     }
 
+    [Fact, Trait("Suite", "Integration")]
+    public async Task SQLiteGrantRevokedDuringModelStreamSuppressesCompleteAnswer()
+    {
+        using var fixture = await CreateIndexedWorkspaceAsync();
+        var provider = new RecordingProvider(async ct => await fixture.Store.DisableSourceAsync(fixture.Grant.SourceId, ct));
+        var approval = new AllowTransfer();
+        var selected = Assert.Single(fixture.Hits, hit => hit.RelativePath == "selected.md");
+        var result = await CreateGenerator(provider, approval).ExecuteAsync(fixture.Store, fixture.Store.Id,
+            [selected], [fixture.Grant], provider.ProviderId, "synthetic-model", "What supports the claim?");
+        Assert.Equal(1, provider.Calls);
+        Assert.Equal(1, approval.Calls);
+        using var prompt = JsonDocument.Parse(provider.LastPrompt!);
+        Assert.Equal(SelectedContent, prompt.RootElement.GetProperty("sources")[0].GetProperty("content").GetString());
+        Assert.Empty(await WorkspaceTestGrantReader.ReadEnabledAsync(fixture.Store));
+        Assert.Equal(SelectedAnswerStatus.ResultNotAuthorized, result.Status);
+        Assert.Null(result.AnswerText);
+        Assert.Empty(result.References);
+        Assert.Empty(result.UnmappedReferences);
+    }
+
     private static async Task<IndexedWorkspace> CreateIndexedWorkspaceAsync()
     {
         var root = new TemporaryDirectory();
@@ -164,7 +184,7 @@ public sealed class GenerateAnswerFromSelectedContextIntegrationTests
         public void Dispose() => Root.Dispose();
     }
 
-    private sealed class RecordingProvider : ITextModelProvider
+    private sealed class RecordingProvider(Func<CancellationToken, Task>? beforeCompletion = null) : ITextModelProvider
     {
         public string ProviderId => "synthetic-integration";
         public int Calls { get; private set; }
@@ -186,6 +206,7 @@ public sealed class GenerateAnswerFromSelectedContextIntegrationTests
             var key = parsed.RootElement.GetProperty("sources")[0].GetProperty("key").GetString();
             var response = JsonSerializer.Serialize(new { answer = "Synthetic answer", references = new[] { key } });
             yield return new TextModelTextDelta(response);
+            if (beforeCompletion is not null) await beforeCompletion(cancellationToken);
             yield return new TextModelStreamCompleted();
             await Task.CompletedTask;
         }

@@ -11,7 +11,7 @@ using System.Runtime.ExceptionServices;
 namespace MaiksB.Studio.ViewModels;
 
 /// <summary>Owns the local search query, revision-bound results, selection, and their UI-thread handoff.</summary>
-public sealed class SearchViewModel : ReactiveObject, IActivatableViewModel
+public sealed partial class SearchViewModel : ReactiveObject, IActivatableViewModel
 {
     private enum SearchStatusKind { Empty, WorkspaceClosed, NoSourcesSelected, Results, ExpectedFailure, UnexpectedFailure }
     private readonly record struct SearchStatusValue(SearchStatusKind Kind, int ResultCount = 0);
@@ -44,7 +44,8 @@ public sealed class SearchViewModel : ReactiveObject, IActivatableViewModel
     private CancellationTokenSource _filterChanged = new();
 
     internal SearchViewModel(SearchDocuments searchDocuments, WorkspacePresentationContext workspace,
-        WorkspaceOperationLifecycle operations, IUiDispatcher dispatcher)
+        WorkspaceOperationLifecycle operations, IUiDispatcher dispatcher,
+        MaiksB.Studio.Core.Models.EmbedSelectedSearchHitWithCache? embedding = null, SearchWithLocalQueryEmbedding? hybrid = null)
     {
         _searchDocuments = searchDocuments ?? throw new ArgumentNullException(nameof(searchDocuments));
         _workspace = workspace ?? throw new ArgumentNullException(nameof(workspace));
@@ -57,20 +58,26 @@ public sealed class SearchViewModel : ReactiveObject, IActivatableViewModel
         var idle = _operations.WhenAnyValue(owner => owner.IsBusy).Select(busy => !busy);
         SearchCommand = ReactiveCommand.CreateFromTask(token =>
             _operations.RunAsync((ct, session) => SearchAsync(ct, session), token, ReportUnexpected, ClearStatus), idle);
+        InitializeEmbedding(embedding, idle);
+        InitializeHybrid(hybrid, idle);
         RefreshSourceOptions();
 
         this.WhenActivated(disposables =>
         {
+            Disposable.Create(InvalidateHybrid).DisposeWith(disposables);
             _workspace.WhenAnyValue(owner => owner.Language)
                 .Subscribe(_ =>
                 {
                     RaiseSearchLabels();
+                    RaiseEmbeddingLabels();
+                    RaiseHybridLabels();
                     RefreshSourceLabels();
                 })
                 .DisposeWith(disposables);
             _workspace.WhenAnyValue(owner => owner.Sources)
                 .Subscribe(_ =>
                 {
+                    InvalidateEmbedding();
                     _sourceContexts = null;
                     RefreshSourceLabels();
                     RefreshSourceOptions();
@@ -83,7 +90,16 @@ public sealed class SearchViewModel : ReactiveObject, IActivatableViewModel
     public ViewModelActivator Activator { get; } = new();
 
     /// <summary>The bounded literal query for the current workspace.</summary>
-    public string SearchQuery { get => _searchQuery; set => this.RaiseAndSetIfChanged(ref _searchQuery, value); }
+    public string SearchQuery
+    {
+        get => _searchQuery;
+        set
+        {
+            if (_searchQuery == value) return;
+            this.RaiseAndSetIfChanged(ref _searchQuery, value);
+            InvalidateHybrid();
+        }
+    }
 
     /// <summary>The bounded, revision-bound results of the last completed search.</summary>
     public ObservableCollection<SearchHit> Results { get; } = new();
@@ -123,6 +139,7 @@ public sealed class SearchViewModel : ReactiveObject, IActivatableViewModel
             {
                 this.RaiseAndSetIfChanged(ref _selectedHit, value);
                 this.RaisePropertyChanged(nameof(SelectedResult));
+                InvalidateEmbedding();
             }
         }
     }
@@ -163,6 +180,7 @@ public sealed class SearchViewModel : ReactiveObject, IActivatableViewModel
     internal void ClearForWorkspaceChange()
     {
         // Adoption publishes the new root and Sources snapshot atomically without a Sources property event.
+        InvalidateEmbedding();
         _sourceContexts = null;
         AdvanceFilterGeneration();
         _isAllSources = true;
@@ -353,6 +371,7 @@ public sealed class SearchViewModel : ReactiveObject, IActivatableViewModel
 
     private void OnResultsChanged(object? sender, NotifyCollectionChangedEventArgs args)
     {
+        InvalidateEmbedding();
         var previousHit = _selectedHit;
         if (args.Action == NotifyCollectionChangedAction.Add && args.NewItems is not null)
         {

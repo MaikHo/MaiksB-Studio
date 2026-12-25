@@ -225,7 +225,152 @@ public sealed class LocalChatShellHeadlessTests
         }
     }
 
-    private sealed class ContextProvider(bool invalid) : ITextModelProvider
+    [AvaloniaTheory, Trait("Suite", "Headless")]
+    [InlineData("two")]
+    [InlineData("four")]
+    [InlineData("change-during")]
+    [InlineData("open-stale-first")]
+    [InlineData("stale-first")]
+    [InlineData("revoke-first")]
+    [InlineData("selection-change")]
+    [InlineData("cancel")]
+    [InlineData("limit")]
+    [InlineData("duplicate")]
+    [InlineData("clear")]
+    public async Task MultipleContextHitsAreExplicitBoundedAndMappedToExactReference(string action)
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var provider = new ContextProvider(false, includeAll: true);
+        using var services = DesktopServices.CreateProvider(provider);
+        var window = services.GetRequiredService<MainWindow>();
+        var root = Directory.CreateTempSubdirectory();
+        var shell = window.ViewModel!;
+        var chat = shell.Chat!;
+        try
+        {
+            window.Show();
+            await shell.Workspace.OpenWorkspaceAsync(root.CreateSubdirectory("workspace").FullName);
+            var first = root.CreateSubdirectory("first").FullName;
+            var second = root.CreateSubdirectory("second").FullName;
+            await File.WriteAllTextAsync(Path.Combine(first, "one.md"), "shared marker first");
+            await File.WriteAllTextAsync(Path.Combine(second, "two.md"), "shared marker second");
+            await File.WriteAllTextAsync(Path.Combine(second, "three.md"), "shared marker third unrelated");
+            await File.WriteAllTextAsync(Path.Combine(second, "four.md"), "shared marker fourth unrelated");
+            await File.WriteAllTextAsync(Path.Combine(second, "five.md"), "shared marker fifth unrelated");
+            await shell.Sources.ImportFolderAsync(first);
+            await shell.Sources.ImportFolderAsync(second);
+            shell.Search.SearchQuery = "shared marker";
+            await shell.Search.SearchCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Equal(5, shell.Search.Results.Count);
+            var one = shell.Search.Results.Single(h => h.RelativePath == "one.md");
+            var two = shell.Search.Results.Single(h => h.RelativePath == "two.md");
+            shell.Search.SelectedHit = one;
+            Press(window, window.FindControl<Button>("ChatToggle")!);
+            var view = window.FindControl<LocalChatPanelView>("ChatView")!;
+            view.FindControl<ComboBox>("ChatProviderSelector")!.SelectedIndex = 0;
+            view.FindControl<TextBox>("ChatModelId")!.Text = "synthetic-model";
+            view.FindControl<TextBox>("ChatPromptInput")!.Text = "Question?";
+            Press(window, view.FindControl<Button>("ChatSelectContext")!);
+            shell.Search.SelectedHit = two;
+            Press(window, view.FindControl<Button>("ChatAddContext")!);
+            Assert.Contains(one.Revision, chat.SelectedContextDisplay);
+            Assert.Contains(two.Revision, chat.SelectedContextDisplay);
+            Assert.Equal(0, provider.Calls);
+            if (action == "clear")
+            {
+                Press(window, view.FindControl<Button>("ChatClearContext")!);
+                Assert.False(chat.HasSelectedContext);
+                Assert.Equal(0, provider.Calls);
+                return;
+            }
+            if (action == "duplicate")
+            {
+                Press(window, view.FindControl<Button>("ChatAddContext")!);
+                Assert.Equal(1, chat.SelectedContextDisplay.Split(two.Revision, StringSplitOptions.None).Length - 1);
+            }
+            if (action is "limit" or "four")
+            {
+                foreach (var name in action == "limit" ? new[] { "three.md", "four.md", "five.md" } : new[] { "three.md", "four.md" })
+                {
+                    shell.Search.SelectedHit = shell.Search.Results.Single(h => h.RelativePath == name);
+                    Press(window, view.FindControl<Button>("ChatAddContext")!);
+                }
+                Assert.Contains("four.md", chat.SelectedContextDisplay);
+                Assert.DoesNotContain("five.md", chat.SelectedContextDisplay);
+                Assert.Equal(0, provider.Calls);
+                if (action == "limit") return;
+            }
+            if (action == "stale-first") await File.WriteAllTextAsync(Path.Combine(first, "one.md"), "changed");
+            if (action == "selection-change") shell.Search.SelectedHit = null;
+            Press(window, view.FindControl<Button>("ChatSendContext")!);
+            if (action is "stale-first" or "selection-change")
+            {
+                await UntilAsync(() => !chat.IsBusy);
+                Assert.Equal(0, provider.Calls);
+                Assert.Empty(chat.Response);
+                return;
+            }
+            await UntilAsync(() => provider.Calls == 1);
+            using (var json = System.Text.Json.JsonDocument.Parse(provider.Prompt!))
+                Assert.Equal(action == "four" ? 4 : 2, json.RootElement.GetProperty("sources").GetArrayLength());
+            Assert.Contains("shared marker first", provider.Prompt);
+            Assert.Contains("shared marker second", provider.Prompt);
+            if (action == "four")
+            {
+                Assert.Contains("shared marker third unrelated", provider.Prompt);
+                Assert.Contains("shared marker fourth unrelated", provider.Prompt);
+                Assert.DoesNotContain("shared marker fifth unrelated", provider.Prompt);
+            }
+            else Assert.DoesNotContain("unrelated", provider.Prompt);
+            if (action == "revoke-first") await shell.Presentation.CaptureOwner().Session!.DisableSourceAsync(one.SourceId);
+            if (action == "cancel") Press(window, view.FindControl<Button>("ChatCancelButton")!);
+            if (action == "change-during") shell.Search.SelectedHit = null;
+            provider.Release.TrySetResult();
+            await UntilAsync(() => !chat.IsBusy);
+            if (action is "two" or "duplicate" or "open-stale-first" or "four")
+            {
+                Assert.Equal("synthetic answer", chat.Response);
+                Assert.Equal(action == "four" ? 4 : 2, chat.ContextReferenceChoices.Count);
+                Assert.False(chat.HasMappedContextReference); // no implicit choice for multiple references
+                Assert.Contains(one.Revision, chat.ContextReferences);
+                Assert.Contains(two.Revision, chat.ContextReferences);
+                Assert.False(chat.CanSaveConversation);
+                var selector = view.FindControl<ComboBox>("ChatContextReferenceSelector")!;
+                selector.SelectedItem = chat.ContextReferenceChoices.Single(c => c.Provenance.RelativePath == "one.md");
+                Assert.True(chat.HasMappedContextReference);
+                Assert.Equal(action == "four" ? "four.md" : two.RelativePath, shell.Search.SelectedHit?.RelativePath); // mapped reference is independent of anchor
+                var beforeOpen = shell.Document.SelectedDocument;
+                if (action == "open-stale-first") await File.WriteAllTextAsync(Path.Combine(first, "one.md"), "changed after answer");
+                Press(window, view.FindControl<Button>("ChatOpenContextReference")!);
+                await UntilAsync(() => !chat.IsBusy);
+                if (action == "open-stale-first")
+                {
+                    Assert.Same(beforeOpen, shell.Document.SelectedDocument);
+                    Assert.True(chat.IsEnabled);
+                }
+                else
+                {
+                    Assert.Equal("one.md", shell.Document.SelectedDocument?.RelativePath);
+                    Assert.False(chat.IsEnabled);
+                }
+            }
+            else
+            {
+                Assert.Empty(chat.Response);
+                Assert.Empty(chat.ContextReferenceChoices);
+            }
+        }
+        finally
+        {
+            provider.Release.TrySetResult();
+            if (window.IsVisible) window.Close();
+            var resources = shell.Presentation.CaptureOwner().Resources;
+            if (resources is not null) await resources.DisposeAsync();
+            root.Delete(true);
+        }
+    }
+
+    private sealed class ContextProvider(bool invalid, bool includeAll = false) : ITextModelProvider
     {
         public string ProviderId => "ollama";
         public int Calls { get; private set; }
@@ -243,10 +388,11 @@ public sealed class LocalChatShellHeadlessTests
             ModelId = modelId;
             Prompt = prompt;
             using var json = System.Text.Json.JsonDocument.Parse(prompt);
-            var key = json.RootElement.GetProperty("sources")[0].GetProperty("key").GetString();
+            var keys = json.RootElement.GetProperty("sources").EnumerateArray().Select(e => e.GetProperty("key").GetString()).ToArray();
+            var referenceKeys = includeAll ? keys : new[] { keys[0], "unoffered-key" };
             await Release.Task; // Even a late provider response must not reappear after cancellation.
             yield return new TextModelTextDelta(invalid ? "invalid" : System.Text.Json.JsonSerializer.Serialize(
-                new { answer = "synthetic answer", references = new[] { key, "unoffered-key" } }));
+                new { answer = "synthetic answer", references = referenceKeys }));
             yield return new TextModelStreamCompleted();
         }
     }
@@ -356,18 +502,21 @@ public sealed class LocalChatShellHeadlessTests
             await UntilAsync(() => chat.CanExportFile && export.IsEffectivelyEnabled);
             Assert.Equal(0, picker.Calls);
             Assert.Equal("JSON-Datei speichern …", export.Content);
+            await UntilAsync(() => chat.CanExportFile && export.IsEffectivelyEnabled);
             Press(window, export);
             await UntilAsync(() => chat.StorageStatus == "Dateiexport abgebrochen.");
             Assert.Equal(1, picker.Calls);
             Assert.True(chat.HasTranscript);
             var target = Path.Combine(root.FullName, "selected.json");
             picker.Path = target;
+            await UntilAsync(() => chat.CanExportFile && export.IsEffectivelyEnabled);
             Press(window, export);
             await UntilAsync(() => chat.StorageStatus == "JSON-Datei gespeichert.");
             Assert.Equal(first.ToStorageJson(), await File.ReadAllTextAsync(target));
             await File.WriteAllTextAsync(target, "nicht ersetzen");
             chat.Language = Localization.UiLanguage.English;
             Assert.Equal("Save JSON file…", export.Content);
+            await UntilAsync(() => chat.CanExportFile && export.IsEffectivelyEnabled);
             Press(window, export);
             await UntilAsync(() => chat.StorageStatus == "Destination file already exists and was not overwritten.");
             Assert.Equal("nicht ersetzen", await File.ReadAllTextAsync(target));
@@ -376,6 +525,7 @@ public sealed class LocalChatShellHeadlessTests
             var lateDestination = Path.Combine(root.FullName, "late.json");
             var pending = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
             picker.Pending = pending;
+            await UntilAsync(() => chat.CanExportFile && export.IsEffectivelyEnabled);
             Press(window, export);
             await UntilAsync(() => picker.Calls == 4 && chat.IsStorageOperationPending);
             Assert.False(window.FindControl<Button>("ChatToggle")!.IsEffectivelyEnabled);

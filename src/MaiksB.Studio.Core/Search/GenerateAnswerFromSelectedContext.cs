@@ -23,7 +23,9 @@ public enum SelectedAnswerStatus
     /// <summary>The host denied the transfer or workspace/source authority failed the late readback.</summary>
     TransferNotApproved,
     /// <summary>The host could not complete its transfer decision.</summary>
-    TransferApprovalFailed
+    TransferApprovalFailed,
+    /// <summary>A completed request no longer has current workspace/source authority to expose its result.</summary>
+    ResultNotAuthorized
 }
 
 /// <summary>Identity-only input for an explicit host decision immediately before a selected-context model request.</summary>
@@ -175,7 +177,14 @@ public sealed class GenerateAnswerFromSelectedContext
         if (!completed) return Empty(SelectedAnswerStatus.ModelFailed);
         if (!TryParseResponse(generated.ToString(), offered, out var answer, out var references, out var unmapped))
             return Empty(SelectedAnswerStatus.InvalidModelResponse);
-        if (cancellationToken.IsCancellationRequested) return Empty(SelectedAnswerStatus.Cancelled);
+        // A provider can complete after the selection has lost its authority. The transfer
+        // has already happened, so distinguish result suppression from denial before sending.
+        var resultValidation = await BuildSelectedRetrievalContext.RevalidateGrantsAsync(session, workspaceId,
+            context.ConfirmedGrants, cancellationToken).ConfigureAwait(false);
+        if (resultValidation == RetrievalContextStatus.Cancelled || cancellationToken.IsCancellationRequested)
+            return Empty(SelectedAnswerStatus.Cancelled);
+        if (resultValidation != RetrievalContextStatus.Ready)
+            return Empty(SelectedAnswerStatus.ResultNotAuthorized);
         return new SelectedAnswerResult(SelectedAnswerStatus.Ready, answer, Array.AsReadOnly(references),
             Array.AsReadOnly(unmapped), references.Length == 0 || unmapped.Length > 0, true);
     }
@@ -189,7 +198,7 @@ public sealed class GenerateAnswerFromSelectedContext
         try
         {
             _ = s_strictUtf8.GetByteCount(response);
-            using var document = JsonDocument.Parse(response, new JsonDocumentOptions { MaxDepth = 8 });
+            using var document = JsonDocument.Parse(response, new JsonDocumentOptions { MaxDepth = 8, AllowDuplicateProperties = false });
             var root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("answer", out var answerElement) ||
                 answerElement.ValueKind != JsonValueKind.String || !root.TryGetProperty("references", out var refsElement) ||

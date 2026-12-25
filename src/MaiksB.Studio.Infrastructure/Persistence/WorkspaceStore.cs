@@ -7,11 +7,12 @@ using MaiksB.Studio.Core.Notes;
 using MaiksB.Studio.Core.LearningPaths;
 using MaiksB.Studio.Core.Research;
 using MaiksB.Studio.Core.Conversations;
+using MaiksB.Studio.Core.Models;
 
 namespace MaiksB.Studio.Persistence;
 
 /// <summary>Small local store with separate authoritative workspace and rebuildable index files.</summary>
-internal sealed class WorkspaceStore : IWorkspaceSession, IVersionedSourceGrantStore, IWorkspaceNoteStore, IWorkspaceConversationStore, IWorkspaceConversationListStore, IWorkspaceConversationFileExportStore, IWorkspaceNoteMarkdownExportStore, IWorkspaceSnapshotStore, IWorkspaceLearningPathStore, IWorkspaceLearningLessonStore, IWorkspaceLearningExerciseStore, IWorkspaceLearningFlashcardStore, IWorkspaceLearningExerciseAttemptStore, IWorkspaceLearningSourceReferenceStore, IWorkspaceLearningPathFileExportStore, IWorkspaceResearchExperimentStore, IWorkspaceIndexWriteRetirement
+internal sealed class WorkspaceStore : IWorkspaceSession, IVersionedSourceGrantStore, IWorkspaceNoteStore, IWorkspaceConversationStore, IWorkspaceConversationListStore, IWorkspaceConversationFileExportStore, IWorkspaceNoteMarkdownExportStore, IWorkspaceSnapshotStore, IWorkspaceLearningPathStore, IWorkspaceLearningLessonStore, IWorkspaceLearningExerciseStore, IWorkspaceLearningFlashcardStore, IWorkspaceLearningExerciseAttemptStore, IWorkspaceLearningSourceReferenceStore, IWorkspaceLearningPathFileExportStore, IWorkspaceResearchExperimentStore, IWorkspaceIndexWriteRetirement, IWorkspaceEmbeddingCacheStore
 {
     private const int MaxSourcesPerWorkspace = 512;
     private readonly WorkspaceDatabaseFiles _databases;
@@ -581,11 +582,60 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IVersionedSourceGrantS
     public Task WriteAsync(Action<MaiksB.Studio.Persistence.WorkspaceWriteSession> write, CancellationToken cancellationToken = default) =>
         _values.WriteAsync(write, cancellationToken);
 
+    Task<EmbeddingCacheEntry?> IWorkspaceEmbeddingCacheStore.ReadEmbeddingAsync(
+        EmbeddingCacheKey key, SourceGrant expected, CancellationToken token) => Task.Run(() =>
+    {
+        if (key.WorkspaceId != Id || !key.IsValid() || !key.Matches(expected)) return null;
+        EmbeddingCacheEntry? value = null;
+        try { _values.PublishWhileAuthorized(expected, () => { _indexWriteAdmission.AdmitTransaction(); value = new DerivedEmbeddingCacheStore(_databases.Index).Read(key, token); }); }
+        catch (InvalidOperationException) { return null; }
+        catch (SqliteException error) { throw WorkspaceDatabaseFiles.ExplainSqliteError(error); }
+        token.ThrowIfCancellationRequested();
+        return value;
+    }, token);
+
+    Task<IReadOnlyList<EmbeddingCacheEntry>?> IWorkspaceEmbeddingCacheStore.ListEmbeddingsAsync(
+        string workspaceId, SourceGrant expected, string modelId, string modelRevision, int dimensions,
+        CancellationToken token) => Task.Run<IReadOnlyList<EmbeddingCacheEntry>?>(() =>
+    {
+        if (workspaceId != Id || !expected.IsEnabled ||
+            !MaiksB.Studio.Core.Workspaces.WorkspaceId.TryParse(expected.SourceId, out _) || expected.Generation < 0 ||
+            !Enum.IsDefined(expected.Formats) || !EmbeddingCacheKey.IsValidProfile(modelId, modelRevision, dimensions)) return null;
+        IReadOnlyList<EmbeddingCacheEntry>? values = null;
+        try
+        {
+            _values.PublishWhileAuthorized(expected, () =>
+            {
+                _indexWriteAdmission.AdmitTransaction();
+                values = new DerivedEmbeddingCacheStore(_databases.Index).List(Id, expected,
+                    modelId, modelRevision, dimensions, token);
+            });
+        }
+        catch (InvalidOperationException) { return null; }
+        catch (SqliteException error) { throw WorkspaceDatabaseFiles.ExplainSqliteError(error); }
+        token.ThrowIfCancellationRequested();
+        return values;
+    }, token);
+
+    Task<bool> IWorkspaceEmbeddingCacheStore.SaveEmbeddingAsync(
+        EmbeddingCacheEntry entry, SourceGrant expected, CancellationToken token) => Task.Run(() =>
+    {
+        if (entry.Key.WorkspaceId != Id || !entry.Key.IsValid() || !entry.Key.Matches(expected)) return false;
+        bool written = false;
+        try { _values.PublishWhileAuthorized(expected, () => written = new DerivedEmbeddingCacheStore(_databases.Index)
+            .Save(entry, token, _indexWriteAdmission.AdmitTransaction)); }
+        catch (InvalidOperationException) { return false; }
+        catch (SqliteException error) { throw WorkspaceDatabaseFiles.ExplainSqliteError(error); }
+        return written;
+    }, token);
+
     /// <summary>Adds or replaces one derived index entry, never workspace content.</summary>
-    public Task SetIndexEntryAsync(string key, string value, CancellationToken cancellationToken = default) => _derivedIndex.SetEntryAsync(key, value, cancellationToken);
+    public Task SetIndexEntryAsync(string key, string value, CancellationToken cancellationToken = default) => key?.StartsWith(DerivedEmbeddingCacheStore.Prefix, StringComparison.Ordinal) == true
+        ? throw new ArgumentException("Reserved derived cache key.", nameof(key)) : _derivedIndex.SetEntryAsync(key!, value, cancellationToken);
 
     /// <summary>Reads one derived index entry.</summary>
-    public Task<string?> GetIndexEntryAsync(string key, CancellationToken cancellationToken = default) => _derivedIndex.GetEntryAsync(key, cancellationToken);
+    public Task<string?> GetIndexEntryAsync(string key, CancellationToken cancellationToken = default) => key?.StartsWith(DerivedEmbeddingCacheStore.Prefix, StringComparison.Ordinal) == true
+        ? throw new ArgumentException("Reserved derived cache key.", nameof(key)) : _derivedIndex.GetEntryAsync(key!, cancellationToken);
 
     /// <summary>Clears only derived entries atomically; workspace data remains untouched.</summary>
     public Task RebuildIndexAsync(CancellationToken cancellationToken = default) =>
