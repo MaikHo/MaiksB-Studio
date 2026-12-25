@@ -2,6 +2,7 @@
                           xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                           xmlns:rxui="using:Avalonia.ReactiveUI"
                           xmlns:vm="using:MaiksB.Studio.ViewModels"
+                          xmlns:src="using:MaiksB.Studio.Core.Sources"
                           x:Class="MaiksB.Studio.Views.SourceBrowserView"
                           x:DataType="vm:SourceBrowserViewModel">
   <StackPanel Spacing="6">
@@ -25,5 +26,22 @@
     <Button x:CompileBindings="False" x:Name="OpenDocumentButton" Command="{Binding OpenDocumentCommand}"
             CommandParameter="{Binding SelectedCandidate}"><TextBlock Text="{Binding OpenLabel}" /></Button>
     <TextBlock x:Name="OpenDocumentStatus" Text="{Binding OpeningStatus}" TextWrapping="Wrap" />
+    <Expander x:Name="DuplicateComparisonPanel" Header="{Binding ComparisonCopy.Heading}" IsVisible="{Binding HasSource}">
+      <StackPanel Spacing="6">
+        <TextBlock Text="{Binding ComparisonCopy.First}" />
+        <ComboBox x:Name="ComparisonFirstSelector" ItemsSource="{Binding Candidates}" SelectedItem="{Binding ComparisonFirst, Mode=TwoWay}"
+                  AutomationProperties.Name="{Binding ComparisonCopy.First}" HorizontalAlignment="Stretch">
+          <ComboBox.ItemTemplate><DataTemplate x:DataType="src:MarkdownDocumentCandidate"><TextBlock Text="{Binding RelativePath}" TextTrimming="CharacterEllipsis" /></DataTemplate></ComboBox.ItemTemplate>
+        </ComboBox>
+        <TextBlock Text="{Binding ComparisonCopy.Second}" />
+        <ComboBox x:Name="ComparisonSecondSelector" ItemsSource="{Binding Candidates}" SelectedItem="{Binding ComparisonSecond, Mode=TwoWay}"
+                  AutomationProperties.Name="{Binding ComparisonCopy.Second}" HorizontalAlignment="Stretch">
+          <ComboBox.ItemTemplate><DataTemplate x:DataType="src:MarkdownDocumentCandidate"><TextBlock Text="{Binding RelativePath}" TextTrimming="CharacterEllipsis" /></DataTemplate></ComboBox.ItemTemplate>
+        </ComboBox>
+        <Button x:Name="CompareTextButton" Command="{Binding CompareTextCommand}"><TextBlock Text="{Binding ComparisonCopy.Compare}" /></Button>
+        <TextBlock x:Name="ComparisonStatusText" Text="{Binding ComparisonStatus}" TextWrapping="Wrap" />
+        <TextBlock x:Name="ComparisonEvidenceText" Text="{Binding ComparisonEvidence}" TextWrapping="Wrap" />
+      </StackPanel>
+    </Expander>
   </StackPanel>
 </rxui:ReactiveUserControl>
