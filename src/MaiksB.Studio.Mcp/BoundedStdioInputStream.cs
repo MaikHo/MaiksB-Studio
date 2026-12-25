@@ -1,8 +1,9 @@
 using System.Text;
+using System.Text.Json;
 
 namespace MaiksB.Studio.Mcp;
 
-/// <summary>Limits one UTF-8 newline-delimited protocol frame before the SDK parses it.</summary>
+/// <summary>Limits one UTF-8 newline-delimited protocol frame and rejects ambiguous JSON property names before SDK binding.</summary>
 internal sealed class BoundedStdioInputStream(Stream input, int maximumFrameBytes) : Stream
 {
     private static readonly UTF8Encoding s_strictUtf8 = new(false, true);
@@ -33,7 +34,7 @@ internal sealed class BoundedStdioInputStream(Stream input, int maximumFrameByte
                 var newline = Array.IndexOf(_pending, (byte)'\n', scan, _end - scan);
                 if (newline >= 0)
                 {
-                    ValidateUtf8(_pending.AsSpan(_start, newline - _start));
+                    ValidateFrame(_pending.AsMemory(_start, newline - _start));
                     _validatedEnd = newline + 1;
                     break;
                 }
@@ -68,6 +69,32 @@ internal sealed class BoundedStdioInputStream(Stream input, int maximumFrameByte
         _pending.AsMemory(_start, count).CopyTo(buffer);
         _start += count;
         return count;
+    }
+
+    private static void ValidateFrame(ReadOnlyMemory<byte> frame)
+    {
+        ValidateUtf8(frame.Span);
+        try
+        {
+            using var unique = JsonDocument.Parse(frame, new JsonDocumentOptions { AllowDuplicateProperties = false });
+        }
+        catch (JsonException)
+        {
+            // Preserve the SDK's existing handling of malformed JSON. Both parses use the same syntax
+            // and depth rules; the only option differing here is duplicate property-name acceptance.
+            try
+            {
+                using var permissive = JsonDocument.Parse(frame);
+            }
+            catch (JsonException)
+            {
+                return;
+            }
+
+            // The complete bounded frame is valid JSON but ambiguous. Never pass it to the SDK's
+            // dictionary binder, where repeated argument names may already have collapsed to one.
+            throw new InvalidDataException("The MCP input frame contained duplicate JSON property names.");
+        }
     }
 
     private static void ValidateUtf8(ReadOnlySpan<byte> bytes)

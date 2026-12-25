@@ -85,6 +85,32 @@ public sealed class McpStdioUtf8Tests
         }
     }
 
+    [Fact]
+    [Trait("Suite", "Integration")]
+    public async Task DuplicateFrameDoesNotLeakAnyBytesAfterAnEarlierValidFrame()
+    {
+        var valid = Encoding.UTF8.GetBytes("""{"left":{"id":1},"right":{"id":2}}""" + "\n");
+        var duplicate = Encoding.UTF8.GetBytes("""{"query":"one","qu\u0065ry":"two"}""" + "\n");
+        foreach (var input in new[]
+        {
+            new ChunkedReadStream([.. valid, .. duplicate]),
+            new ChunkedReadStream([.. valid, .. duplicate[..8]], duplicate[8..]),
+        })
+        {
+            using var stream = new BoundedStdioInputStream(input, 128);
+            var buffer = new byte[128];
+            var count = await stream.ReadAsync(buffer);
+            // The first complete frame is usable; identical names in distinct objects are not duplicates.
+            Assert.Equal(valid.Length, count);
+            Assert.Equal(valid, buffer[..count]);
+            Array.Clear(buffer);
+            await Assert.ThrowsAsync<InvalidDataException>(() => stream.ReadAsync(buffer).AsTask());
+            Assert.Equal(new byte[128], buffer);
+            await Assert.ThrowsAsync<InvalidDataException>(() => stream.ReadAsync(buffer).AsTask());
+            Assert.Equal(new byte[128], buffer);
+        }
+    }
+
     [Theory]
     [Trait("Suite", "Integration")]
     [InlineData("a\né🚀\r\n", 2)]
