@@ -29,6 +29,7 @@
             <TextBlock Text="{Binding HybridNotice}" TextWrapping="Wrap" />
             <Button x:Name="HybridSearchButton" Command="{Binding HybridSearchCommand}" Content="{Binding HybridSearchLabel}" />
             <TextBlock x:Name="HybridStatus" Text="{Binding HybridStatus}" TextWrapping="Wrap" />
+            <TextBlock x:Name="HybridSnapshotNotice" Text="{Binding HybridSnapshotNotice}" IsVisible="{Binding HasHybridSnapshotNotice}" TextWrapping="Wrap" />
             <ListBox x:Name="HybridResults" ItemsSource="{Binding HybridRows}" SelectedItem="{Binding SelectedHybridResult, Mode=TwoWay}" MaxHeight="160">
               <ListBox.ItemTemplate>
                 <DataTemplate x:DataType="vm:HybridResultPresentation">

@@ -79,7 +79,7 @@ public static class DesktopServices
             DocumentViewModel? document = null;
             var sourceManager = new SourceManagerViewModel(provider.GetRequiredService<ImportMarkdownSource>(),
                 provider.GetRequiredService<RevokeSource>(), provider.GetRequiredService<ChangeSourceAccessMode>(), presentation, operations, dispatcher,
-                scan => document?.ApplySourceScan(scan), sourceId => ApplySourceRevocation(sourceId, search, document));
+                scan => ApplySourceScan(scan, search, document), sourceId => ApplySourceRevocation(sourceId, search, document));
             document = new DocumentViewModel(search.WhenAnyValue(owner => owner.SelectedHit), search.IsSelected, search.CaptureOpenScope,
                 sourceManager.WhenAnyValue(owner => owner.SelectedSource), presentation, operations,
                 provider.GetRequiredService<OpenSearchHit>(), dispatcher,
@@ -163,6 +163,18 @@ public static class DesktopServices
         if (failures is null) return;
         if (failures.Count == 1) ExceptionDispatchInfo.Capture(failures[0]).Throw();
         throw new AggregateException("Multiple workspace presentation observers failed.", failures);
+    }
+
+    internal static void ApplySourceScan(SourceScanPresentation scan, SearchViewModel search, DocumentViewModel? document)
+    {
+        List<Exception>? failures = null;
+        try { search.ObserveSearchScan(scan); }
+        catch (Exception error) { (failures ??= []).Add(error); }
+        try { document?.ApplySourceScan(scan); }
+        catch (Exception error) { (failures ??= []).Add(error); }
+        if (failures is null) return;
+        if (failures.Count == 1) ExceptionDispatchInfo.Capture(failures[0]).Throw();
+        throw new AggregateException("Multiple source scan observers failed.", failures);
     }
 
     private static void ApplySourceRevocation(string sourceId, SearchViewModel search, DocumentViewModel? document)

@@ -85,7 +85,8 @@ public sealed partial class DocumentViewModel : ReactiveObject, IActivatableView
             _presentation.WhenAnyValue(owner => owner.Language).Subscribe(language => { if (_editorDraft is { } draft) draft.Language = language; this.RaisePropertyChanged(nameof(OpenEditorLabel)); }).DisposeWith(disposables);
             _operations.WhenAnyValue(owner => owner.IsBusy).Subscribe(_ => this.RaisePropertyChanged(nameof(CanOpenEditorDraft))).DisposeWith(disposables);
             Disposable.Create(InvalidateEditorDraft).DisposeWith(disposables);
-            _presentation.WhenAnyValue(owner => owner.Language).Subscribe(_ => { this.RaisePropertyChanged(nameof(Copy)); this.RaisePropertyChanged(nameof(BacklinksHeading)); this.RaisePropertyChanged(nameof(BacklinkOpenLabel)); this.RaisePropertyChanged(nameof(GraphCopy)); this.RaisePropertyChanged(nameof(GraphSummary)); this.RaisePropertyChanged(nameof(GapCandidateEvidence)); this.RaisePropertyChanged(nameof(FreshnessEvidence)); this.RaisePropertyChanged(nameof(ScanSummary)); this.RaisePropertyChanged(nameof(OperationErrorMessage)); this.RaisePropertyChanged(nameof(DocumentStatus)); }).DisposeWith(disposables);
+            Disposable.Create(StopDocumentProjectionObservation).DisposeWith(disposables);
+            _presentation.WhenAnyValue(owner => owner.Language).Subscribe(_ => { this.RaisePropertyChanged(nameof(Copy)); this.RaisePropertyChanged(nameof(BacklinksHeading)); this.RaisePropertyChanged(nameof(BacklinkOpenLabel)); this.RaisePropertyChanged(nameof(LinkProjectionNotice)); this.RaisePropertyChanged(nameof(GraphCopy)); this.RaisePropertyChanged(nameof(GraphSummary)); this.RaisePropertyChanged(nameof(GapCandidateEvidence)); this.RaisePropertyChanged(nameof(FreshnessEvidence)); this.RaisePropertyChanged(nameof(ScanSummary)); this.RaisePropertyChanged(nameof(OperationErrorMessage)); this.RaisePropertyChanged(nameof(DocumentStatus)); }).DisposeWith(disposables);
             _selectedSource.Subscribe(OnSelectedSourceChanged).DisposeWith(disposables);
         });
     }
@@ -354,10 +355,16 @@ public sealed partial class DocumentViewModel : ReactiveObject, IActivatableView
             Interlocked.Increment(ref _openHitRequestGeneration);
             _openHitRequestSourceId = null;
         }
+        _browser?.ObserveComparisonScan(result);
         var freshnessChanged = ObserveFreshness(result);
-        var graphChanged = _explicitGraph is not null && _selectedDocumentSourceId == result.SourceId;
-        if (graphChanged) _explicitGraph = null;
-        if (freshnessChanged || graphChanged) NotifyExplicitGraph();
+        if (result.SourceId is not null && _selectedDocumentSourceId == result.SourceId)
+        {
+            // The explicit scan supersedes even a previously queued watcher observation.
+            StopDocumentProjectionObservation();
+            WithdrawLinkProjection(freshnessChanged);
+        }
+        else if (freshnessChanged)
+            NotifyExplicitGraph();
         SetScan(result.Scan, selectFirstDocument: !_hasExplicitlyOpenedDocument);
         if (result.Scan.Status == ScanStatus.Complete)
         {
@@ -471,12 +478,14 @@ public sealed partial class DocumentViewModel : ReactiveObject, IActivatableView
                 return false;
             IReadOnlyList<MarkdownBacklink> backlinks;
             MarkdownExplicitLinkGraph graph;
+            ProjectionRevision[] inventory;
             try
             {
                 backlinks = await MarkdownBacklinkFinder.FindAsync(scan, capture.Session.Id, grant, openedIdentity, token)
                     .ConfigureAwait(false);
                 graph = await Task.Run(() => MarkdownExplicitLinkGraphFinder.Find(scan,
                     capture.Session.Id, grant, openedIdentity, token), token).ConfigureAwait(false);
+                inventory = await Task.Run(() => CaptureProjectionInventory(scan, token), token).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
@@ -499,6 +508,7 @@ public sealed partial class DocumentViewModel : ReactiveObject, IActivatableView
                 _explicitGraph = graph;
                 _freshness = null;
                 SetExplicitlyOpenedDocument(hit.SourceId, document, opened.OpenedDocumentIdentity);
+                ObserveDocumentProjection(capture.Session, capture.Resources, capture.WorkspaceEpoch, capture.SourceEpoch, grant, openedIdentity, inventory);
                 _browser?.SetPresentedDocumentContext(openedIdentity, BuildCandidates(scan));
                 NotifyExplicitGraph();
                 this.RaisePropertyChanged(nameof(Backlinks)); this.RaisePropertyChanged(nameof(HasBacklinks)); committed = true;
@@ -712,6 +722,8 @@ public sealed partial class DocumentViewModel : ReactiveObject, IActivatableView
 
     private void InvalidateOpenHitProjection()
     {
+        StopDocumentProjectionObservation();
+        SetLinkProjectionWithdrawn(false);
         InvalidateEditorDraft();
         Interlocked.Increment(ref _openHitRequestGeneration);
         _openHitRequestSourceId = null;
@@ -723,6 +735,8 @@ public sealed partial class DocumentViewModel : ReactiveObject, IActivatableView
 
     private void SetExplicitlyOpenedDocument(string sourceId, MarkdownDocument document, OpenedSourceDocumentIdentity? identity = null)
     {
+        StopDocumentProjectionObservation();
+        SetLinkProjectionWithdrawn(false);
         InvalidateEditorDraft();
         _browser?.InvalidateDocumentNavigation();
         _selectedDocumentSourceId = sourceId;

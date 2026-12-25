@@ -74,6 +74,9 @@ public sealed class FindIdenticalSourceTextCandidatesTests
 
         Assert.Equal(FindIdenticalSourceTextCandidatesDisposition.Complete, result.Disposition);
         Assert.Empty(result.Candidates);
+        Assert.Equal(new[] { "a.md", "b.md" }, result.VerifiedDocuments.Select(identity => identity.RelativePath));
+        Assert.All(result.VerifiedDocuments, identity => Assert.Equal(Workspace, identity.WorkspaceId));
+        Assert.Equal(2, result.VerifiedDocuments.Select(identity => identity.Revision).Distinct().Count());
     }
 
     [Fact, Trait("Suite", "Unit")]
@@ -87,6 +90,7 @@ public sealed class FindIdenticalSourceTextCandidatesTests
 
         Assert.Equal(FindIdenticalSourceTextCandidatesDisposition.RevisionChanged, result.Disposition);
         Assert.Empty(result.Candidates);
+        Assert.Empty(result.VerifiedDocuments);
     }
 
     [Fact, Trait("Suite", "Unit")]

@@ -9,3 +9,37 @@ Der Konflikthinweis bleibt auch bei einer später gleichen Textrevision erhalten
 Der Teilschnitt betrifft den geöffneten Entwurf und die tatsächliche Hintergrund-FTS-Reconciliation, nicht sämtliche #263-Akzeptanzkriterien. Insbesondere bleiben produktive bestätigte Save-/Create-/Move-/Delete-Operationen, die vollständige projektweite Status-/Indexdarstellung und End-to-End-Abnahmen für sämtliche abgeleiteten Projektionen offen. Keine native Bedien- oder Release-Abnahme.
 
 Im Quellenmanager wird zusätzlich beim ausgewählten Source-Grant der letzte beobachtete Hintergrundabgleich angezeigt. Ein unbekannter, nicht verfügbarer oder fehlgeschlagener Zustand wird nicht als aktueller Index dargestellt. Manuelle Reindex-Meldungen bleiben getrennt. Es wird nur der bestehende Reconciler beobachtet; keine zusätzliche Scananforderung durch Auswahl, keine Hintergrund-Dokumenttexte in der UI-Queue. Workspace-/Grant-/Epoch-/Auswahlwechsel und Deaktivierung lösen den Beobachter ab; verspätete Meldungen werden verworfen. Ein bestätigter Abgleich ist kein Nachweis unveränderter Dateien nach diesem Zeitpunkt.
+
+Für einen explizit geöffneten Suchtreffer verwenden Graph und Backlinks denselben
+revisionsgebundenen Scan. Ein neuer bestätigter Hintergrundabgleich wird anhand
+eines sortierten Inventars aus relativen Pfaden und Textrevisionen verglichen.
+Unveränderte Inventare lassen die eingefrorene Projektion bestehen; ein geändertes
+Inventar oder ein nicht bestätigter Lauf desselben aktiven Watchers zieht die
+bisherigen Link-/Graph-Nachweise konservativ zurück. Der Benutzer sieht den Hinweis,
+das Dokument erneut zu öffnen. Ein neuer expliziter Reindex zieht die Projektion
+ebenfalls zurück und verwirft ältere Beobachter. Das angezeigte Dokument und seine
+Revision sowie ein eventuell vorhandener ungespeicherter Entwurf bleiben unverändert.
+Nur eine korrekt gebundene vollständige Indexbestätigung darf die separate
+Textrevision-Beobachtung ändern. Der Beobachter prüft Workspace-, Source- und
+Grant-Identität, Hint-Generation und Reconciler-Owner; die UI erhält ausschließlich
+Metadaten. Ein Catch-up läuft über denselben vorhandenen Reconciler, nicht über
+einen zweiten Index. Dies ist ein konservativer Snapshot-Entzug, keine dauerhafte
+Graph- oder Backlink-Indexierung, keine Live-Aktualitätsgarantie und kein Nachweis
+einer produktiven Quellmutation.
+
+Auch Volltext- und Hybrid-Trefferlisten sind sichtbar Momentaufnahmen der letzten
+ausdrücklichen Suche. Ein beobachteter, vollständig gebundener Quellenabgleich
+prüft die angezeigten relativen Trefferpfade und Textrevisionen; fehlen diese
+oder sind sie verändert/mehrdeutig, bleibt ein Hinweis zur erneuten Suche.
+Fehlgeschlagene Hintergrundabgleiche derselben aktuellen Quelle bleiben als
+nicht bestätigt sichtbar, bis der Benutzer die betreffende Suche erneut
+ausführt. Die bisherigen Ergebnisobjekte werden nicht auf neuere Revisionen
+umgebogen; ihr Öffnen bzw. die Embedding-Freigabe verwendet weiterhin die
+bestehende Revision-/Grant-Prüfung. Das beobachtet nur den vorhandenen Watcher
+und den expliziten Scan-Handoff, löst keinen zusätzlichen Vollscan, keine
+erneute Suche und keinen Modellaufruf aus. Ein bereits laufender Scan kann beim
+Beginn der Beobachtung fertig werden; der Hinweis beschreibt deshalb eine
+beobachtete Nichtübereinstimmung und keine garantierte zeitliche Live-Änderung.
+Neue Treffer und die Rangfolge werden erst bei erneuter ausdrücklicher Suche
+berechnet, nicht aufgrund der Beobachtung. Unveränderte Treffer belegen keine
+Vollständigkeit.

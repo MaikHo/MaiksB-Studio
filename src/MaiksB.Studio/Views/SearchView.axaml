@@ -25,6 +25,9 @@
         </ItemsControl>
       </ScrollViewer>
     </StackPanel>
-    <TextBlock Grid.Row="2" x:Name="SearchStatus" Text="{Binding Status}" TextWrapping="Wrap" />
+    <StackPanel Grid.Row="2" Spacing="0">
+      <TextBlock x:Name="SearchStatus" Text="{Binding Status}" TextWrapping="Wrap" />
+      <TextBlock x:Name="SearchSnapshotNotice" Text="{Binding SearchSnapshotNotice}" IsVisible="{Binding HasSearchSnapshotNotice}" TextWrapping="Wrap" />
+    </StackPanel>
   </Grid>
 </rxui:ReactiveUserControl>

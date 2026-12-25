@@ -15,7 +15,13 @@ public sealed record IdenticalSourceTextCandidate(string Revision,
 /// <summary>Safe outcome of checking explicitly selected documents for exactly equal read text.</summary>
 public sealed record FindIdenticalSourceTextCandidatesResult(
     FindIdenticalSourceTextCandidatesDisposition Disposition,
-    IReadOnlyList<IdenticalSourceTextCandidate> Candidates);
+    IReadOnlyList<IdenticalSourceTextCandidate> Candidates)
+{
+    /// <summary>Final verified identities of all unique selections, including different texts.
+    /// Empty for every incomplete outcome; not an authority for a later open.</summary>
+    public IReadOnlyList<OpenedSourceDocumentIdentity> VerifiedDocuments { get; init; } =
+        Array.Empty<OpenedSourceDocumentIdentity>();
+}
 
 /// <summary>Whether an explicit identical-text check completed or was refused.</summary>
 public enum FindIdenticalSourceTextCandidatesDisposition
@@ -45,7 +51,7 @@ public sealed class FindIdenticalSourceTextCandidates(BrowseSourceDocuments brow
 
     /// <summary>
     /// Reads each unique selection in two phases through <see cref="BrowseSourceDocuments.OpenBatchAsync"/>,
-    /// each with a fresh per-source inventory, and returns only same-revision groups. The caller must cancel
+    /// each with a fresh per-source inventory, and returns same-revision groups plus verified identities. The caller must cancel
     /// when its active workspace session is retired; results are not authorization for later display or open.
     /// </summary>
     public async Task<FindIdenticalSourceTextCandidatesResult> ExecuteAsync(
@@ -132,7 +138,8 @@ public sealed class FindIdenticalSourceTextCandidates(BrowseSourceDocuments brow
                     .Select(identity => new IdenticalSourceTextEvidence(
                         identity.SourceId, identity.RelativePath, identity.Revision)).ToArray()))
             .ToArray();
-        return new(FindIdenticalSourceTextCandidatesDisposition.Complete, groups);
+        return new(FindIdenticalSourceTextCandidatesDisposition.Complete, groups)
+        { VerifiedDocuments = Array.AsReadOnly(second.Identities.ToArray()) };
     }
 
     private async Task<PhaseResult> ReadPhaseAsync(IWorkspaceSourceGrantReader session, string workspaceId,
