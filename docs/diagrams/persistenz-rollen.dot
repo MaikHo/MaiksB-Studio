@@ -1,0 +1,16 @@
+digraph PersistenzRollen {
+  graph [rankdir=TB, bgcolor="#ffffff", pad="0.10", nodesep="0.10", ranksep="0.28", fontname="DejaVu Sans", fontcolor="#16263b", labelloc=t, label="Autorität und Ableitung", fontsize=17];
+  node [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=15, color="#43566d", fontcolor="#16263b", margin="0.11,0.07", penwidth=1.2, fillcolor="#f0f5fa"];
+  edge [fontname="DejaVu Sans", fontsize=12, color="#43566d", fontcolor="#16263b", arrowsize=0.7];
+  workspace [label="workspace.sqlite\nWerte und Freigaben", fillcolor="#dbeafe", color="#1d4ed8"];
+  scan [label="Lesender Quellscan\naktuelle Freigabe"];
+  index [label="index.sqlite\nFTS aus Scan\nEmbeddings separat\nkeine Freigabe", fillcolor="#dcfce7", color="#166534"];
+  snapshot [label="Snapshot\nnur Workspace\nkein Index", fillcolor="#fef3c7", color="#92400e"];
+  restore [label="Neuer Workspace\nGrants passiv\nIndex leer", fillcolor="#fef3c7", color="#92400e"];
+  workspace -> scan;
+  scan -> index;
+  workspace -> snapshot [label="Backup"];
+  snapshot -> restore [label="Restore"];
+  {rank=same; scan; snapshot;}
+  {rank=same; index; restore;}
+}
