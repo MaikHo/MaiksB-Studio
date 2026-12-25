@@ -57,9 +57,9 @@
   <data name="Changed" xml:space="preserve"><value>Conversation changed. Open it again.</value></data>
   <data name="ExportError" xml:space="preserve"><value>Could not display JSON. Open the conversation again.</value></data>
   <data name="DeleteError" xml:space="preserve"><value>Deletion could not be confirmed. Open the conversation again.</value></data>
-  <data name="SelectContext" xml:space="preserve"><value>Use selected search result</value></data>
-  <data name="SendContext" xml:space="preserve"><value>Send question with this source</value></data>
-  <data name="ContextNotice" xml:space="preserve"><value>Only this displayed document revision is sent to the selected loopback model after revalidation. LAN context transfer is unavailable. Answers and references remain unverified and are not saved.</value></data>
+  <data name="SelectContext" xml:space="preserve"><value>Replace context with selected result</value></data>
+  <data name="SendContext" xml:space="preserve"><value>Send question with displayed sources</value></data>
+  <data name="ContextNotice" xml:space="preserve"><value>At most four displayed document revisions are sent to the selected loopback model after revalidation. LAN context transfer is unavailable. Answers and references remain unverified and are not saved.</value></data>
   <data name="ContextReferences" xml:space="preserve"><value>Mapped references; content not verified</value></data>
   <data name="MissingContextEvidence" xml:space="preserve"><value>At least one reference is missing or unmapped.</value></data>
   <data name="ContextRejected" xml:space="preserve"><value>Source unavailable or transfer not allowed. Select again.</value></data>
@@ -81,4 +81,7 @@
   <data name="HistoryUnavailable" xml:space="preserve"><value>Conversation list unavailable. Reload it.</value></data>
   <data name="HistoryEmpty" xml:space="preserve"><value>No saved conversations on this page.</value></data>
   <data name="HistoryReady" xml:space="preserve"><value>Conversation list loaded.</value></data>
+  <data name="AddContext" xml:space="preserve"><value>Add selected result (max. 4)</value></data>
+  <data name="ClearContext" xml:space="preserve"><value>Clear selection</value></data>
+  <data name="ChooseContextReference" xml:space="preserve"><value>Choose reference to open</value></data>
 </root>

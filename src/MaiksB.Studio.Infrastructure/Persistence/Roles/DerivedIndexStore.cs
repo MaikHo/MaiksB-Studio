@@ -24,9 +24,11 @@ internal sealed class DerivedIndexStore(IIndexDatabaseOpener database)
 
     internal void DeleteSearchRows(string sourceId)
     {
-        using var connection = database.Open(); using var command = connection.CreateCommand();
-        command.CommandText = "DELETE FROM search_fts WHERE source_id=$id;";
-        command.Parameters.AddWithValue("$id", sourceId); command.ExecuteNonQuery();
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        WorkspaceDatabaseFiles.Execute(connection, transaction, "DELETE FROM search_fts WHERE source_id=$id;", ("$id", sourceId));
+        DerivedEmbeddingCacheStore.DeleteForSource(connection, transaction, sourceId);
+        transaction.Commit();
     }
 
     internal IReadOnlyCollection<string> GetIndexedSourceIds(CancellationToken cancellationToken)
@@ -47,6 +49,7 @@ internal sealed class DerivedIndexStore(IIndexDatabaseOpener database)
         admitTransaction();
         using var transaction = connection.BeginTransaction(deferred: false);
         WorkspaceDatabaseFiles.Execute(connection, transaction, "DELETE FROM search_fts WHERE source_id=$id;", ("$id", sourceId));
+        DerivedEmbeddingCacheStore.DeleteForSource(connection, transaction, sourceId);
         foreach (var document in scan.Documents)
         {
             cancellationToken.ThrowIfCancellationRequested();

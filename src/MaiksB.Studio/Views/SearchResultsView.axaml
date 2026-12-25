@@ -3,7 +3,7 @@
              xmlns:vm="using:MaiksB.Studio.ViewModels"
              x:Class="MaiksB.Studio.Views.SearchResultsView"
              x:DataType="vm:SearchViewModel">
-  <Grid>
+  <Grid RowDefinitions="*,Auto">
     <ListBox x:Name="SearchResultList" x:CompileBindings="False" ItemsSource="{Binding PresentedResults}" SelectedItem="{Binding SelectedResult, Mode=TwoWay}">
       <ListBox.ItemTemplate>
         <DataTemplate>
@@ -15,5 +15,32 @@
         </DataTemplate>
       </ListBox.ItemTemplate>
     </ListBox>
+    <Expander Grid.Row="1" IsVisible="{Binding HasEmbeddingHost}" Header="{Binding EmbeddingHeading}" x:Name="EmbeddingExpander">
+      <ScrollViewer MaxHeight="220" VerticalScrollBarVisibility="Auto">
+        <StackPanel Spacing="4">
+          <TextBlock Text="{Binding EmbeddingNotice}" TextWrapping="Wrap" />
+          <TextBlock x:Name="EmbeddingSelection" Text="{Binding EmbeddingSelectionDisplay}" TextWrapping="Wrap" />
+          <TextBox x:Name="EmbeddingModel" AutomationProperties.Name="{Binding EmbeddingModelLabel}" Watermark="{Binding EmbeddingModelLabel}" Text="{Binding EmbeddingModel, Mode=TwoWay}" />
+          <TextBox x:Name="EmbeddingRevision" AutomationProperties.Name="{Binding EmbeddingRevisionLabel}" Watermark="{Binding EmbeddingRevisionLabel}" Text="{Binding EmbeddingRevision, Mode=TwoWay}" />
+          <TextBox x:Name="EmbeddingDimensions" AutomationProperties.Name="{Binding EmbeddingDimensionsLabel}" Watermark="{Binding EmbeddingDimensionsLabel}" Text="{Binding EmbeddingDimensions, Mode=TwoWay}" />
+          <Button x:Name="EmbedSelectedButton" Command="{Binding EmbedSelectedCommand}" Content="{Binding EmbedSelectedLabel}" />
+          <TextBlock x:Name="EmbeddingStatus" Text="{Binding EmbeddingStatus}" TextWrapping="Wrap" />
+          <StackPanel Spacing="4" IsVisible="{Binding HasHybridHost}">
+            <TextBlock Text="{Binding HybridNotice}" TextWrapping="Wrap" />
+            <Button x:Name="HybridSearchButton" Command="{Binding HybridSearchCommand}" Content="{Binding HybridSearchLabel}" />
+            <TextBlock x:Name="HybridStatus" Text="{Binding HybridStatus}" TextWrapping="Wrap" />
+            <ListBox x:Name="HybridResults" ItemsSource="{Binding HybridRows}" SelectedItem="{Binding SelectedHybridResult, Mode=TwoWay}" MaxHeight="160">
+              <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:HybridResultPresentation">
+                  <TextBlock Text="{Binding Display}" TextWrapping="Wrap" Margin="0,3" />
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+            <Button x:Name="OpenHybridResultButton" Command="{Binding OpenHybridResultCommand}" Content="{Binding OpenHybridResultLabel}" />
+            <TextBlock x:Name="HybridOpenStatus" Text="{Binding HybridOpenStatus}" TextWrapping="Wrap" />
+          </StackPanel>
+        </StackPanel>
+      </ScrollViewer>
+    </Expander>
   </Grid>
 </UserControl>

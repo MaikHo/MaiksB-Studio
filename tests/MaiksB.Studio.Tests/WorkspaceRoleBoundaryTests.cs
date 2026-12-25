@@ -12,6 +12,7 @@ public sealed class WorkspaceRoleBoundaryTests
     {
         AssertAdapterOpener(typeof(WorkspaceValuesStore), typeof(IWorkspaceDatabaseOpener));
         AssertAdapterOpener(typeof(DerivedIndexStore), typeof(IIndexDatabaseOpener));
+        AssertAdapterOpener(typeof(DerivedEmbeddingCacheStore), typeof(IIndexDatabaseOpener));
         Assert.NotEqual(typeof(IWorkspaceDatabaseOpener), typeof(IIndexDatabaseOpener));
     }
 

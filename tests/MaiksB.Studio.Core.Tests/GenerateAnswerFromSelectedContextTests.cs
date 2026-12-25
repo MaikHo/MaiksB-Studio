@@ -339,6 +339,56 @@ public sealed class GenerateAnswerFromSelectedContextTests
         }
     }
 
+    [Theory]
+    [InlineData("""{"answer":"first","answer":"second","references":[]}""")]
+    [InlineData("""{"answer":"first","ans\u0077er":"second","references":[]}""")]
+    [InlineData("""{"answer":"answer","references":["unoffered"],"references":[]}""")]
+    public async Task AmbiguousModelEnvelopeIsRejected(string response)
+    {
+        var provider = new StubProvider(response);
+        var result = await CreateUseCase(Body, provider).ExecuteAsync(new GrantReader([s_grant]), Workspace,
+            [Hit(Body)], [s_grant], "synthetic", "fixed-model", "question");
+        Assert.Equal(SelectedAnswerStatus.InvalidModelResponse, result.Status);
+        Assert.Null(result.AnswerText);
+        Assert.Empty(result.References);
+    }
+
+    [Theory]
+    [InlineData("revoked")]
+    [InlineData("regranted")]
+    [InlineData("duplicate")]
+    [InlineData("read-failed")]
+    [InlineData("workspace-changed")]
+    [InlineData("cancelled")]
+    public async Task AuthorityChangedDuringGenerationDoesNotExposeCompletedAnswer(string change)
+    {
+        var grants = new List<SourceGrant> { s_grant };
+        var reader = new GrantReader(grants);
+        using var cancellation = new CancellationTokenSource();
+        var provider = new StubProvider(prompt =>
+        {
+            using var document = JsonDocument.Parse(prompt);
+            var key = document.RootElement.GetProperty("sources")[0].GetProperty("key").GetString()!;
+            switch (change)
+            {
+                case "revoked": grants.Clear(); break;
+                case "regranted": grants[0] = s_grant with { Generation = s_grant.Generation + 1 }; break;
+                case "duplicate": grants.Add(s_grant with { Generation = s_grant.Generation + 1 }); break;
+                case "read-failed": reader.FailRead = true; break;
+                case "workspace-changed": reader.WorkspaceId = "different-workspace"; break;
+                case "cancelled": reader.BeforeRead = cancellation.Cancel; break;
+            }
+            return Response("complete response", key);
+        });
+        var result = await CreateUseCase(Body, provider).ExecuteAsync(reader, Workspace,
+            [Hit(Body)], [s_grant], "synthetic", "fixed-model", "question", cancellation.Token);
+        Assert.Equal(change == "cancelled" ? SelectedAnswerStatus.Cancelled : SelectedAnswerStatus.ResultNotAuthorized,
+            result.Status);
+        Assert.Null(result.AnswerText);
+        Assert.Empty(result.References);
+        Assert.Equal(1, provider.Calls);
+    }
+
     private static async Task AssertQuestionRejectedBeforeReads(string question)
     {
         var scanner = new SyntheticScanner(Body);

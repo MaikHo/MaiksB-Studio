@@ -57,9 +57,9 @@
   <data name="Changed" xml:space="preserve"><value>Gespräch hat sich geändert. Bitte erneut öffnen.</value></data>
   <data name="ExportError" xml:space="preserve"><value>JSON konnte nicht angezeigt werden. Bitte erneut öffnen.</value></data>
   <data name="DeleteError" xml:space="preserve"><value>Löschung nicht bestätigt. Bitte erneut öffnen.</value></data>
-  <data name="SelectContext" xml:space="preserve"><value>Ausgewählten Suchtreffer übernehmen</value></data>
-  <data name="SendContext" xml:space="preserve"><value>Frage mit dieser Quelle senden</value></data>
-  <data name="ContextNotice" xml:space="preserve"><value>Nur diese angezeigte Dokumentrevision wird nach erneuter Prüfung an das ausgewählte Loopback-Modell gesendet. LAN-Kontexttransfer ist nicht verfügbar. Antworten und Belege bleiben unbestätigt und werden nicht gespeichert.</value></data>
+  <data name="SelectContext" xml:space="preserve"><value>Kontext durch Suchtreffer ersetzen</value></data>
+  <data name="SendContext" xml:space="preserve"><value>Frage mit angezeigten Quellen senden</value></data>
+  <data name="ContextNotice" xml:space="preserve"><value>Höchstens vier angezeigte Dokumentrevisionen werden nach erneuter Prüfung an das ausgewählte Loopback-Modell gesendet. LAN-Kontexttransfer ist nicht verfügbar. Antworten und Belege bleiben unbestätigt und werden nicht gespeichert.</value></data>
   <data name="ContextReferences" xml:space="preserve"><value>Zugeordnete, nicht inhaltlich geprüfte Quellen</value></data>
   <data name="MissingContextEvidence" xml:space="preserve"><value>Mindestens ein Beleg fehlt oder ist nicht zugeordnet.</value></data>
   <data name="ContextRejected" xml:space="preserve"><value>Fundstelle nicht mehr verfügbar oder Übertragung nicht erlaubt. Erneut auswählen.</value></data>
@@ -81,4 +81,7 @@
   <data name="HistoryUnavailable" xml:space="preserve"><value>Gesprächsliste nicht verfügbar. Bitte erneut laden.</value></data>
   <data name="HistoryEmpty" xml:space="preserve"><value>Keine Gespräche auf dieser Seite gespeichert.</value></data>
   <data name="HistoryReady" xml:space="preserve"><value>Gesprächsliste geladen.</value></data>
+  <data name="AddContext" xml:space="preserve"><value>Weiteren Suchtreffer hinzufügen (max. 4)</value></data>
+  <data name="ClearContext" xml:space="preserve"><value>Auswahl leeren</value></data>
+  <data name="ChooseContextReference" xml:space="preserve"><value>Beleg zum Öffnen auswählen</value></data>
 </root>

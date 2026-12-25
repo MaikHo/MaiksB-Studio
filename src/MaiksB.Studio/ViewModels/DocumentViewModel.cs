@@ -351,20 +351,23 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
         OpenSelectedHitCoreAsync(hit, cancellationToken, null);
 
     // A citation must never silently open a different revision after a stale hit is reconciled.
-    internal Task<bool> OpenReferencedSearchHitAsync(SearchHit hit, CancellationToken cancellationToken) =>
-        OpenSelectedHitCoreAsync(hit, cancellationToken, null, reconcileStale: false);
+    internal Task<bool> OpenReferencedSearchHitAsync(SearchHit hit, CancellationToken cancellationToken,
+        Func<bool>? isReferenceCurrent = null) =>
+        OpenSelectedHitCoreAsync(hit, cancellationToken, null, reconcileStale: false, isReferenceCurrent);
 
     private async Task<bool> OpenSelectedHitCoreAsync(SearchHit hit, CancellationToken token, WorkspaceOperationSession? session,
-        bool reconcileStale = true)
+        bool reconcileStale = true, Func<bool>? isReferenceCurrent = null)
     {
         var requestGeneration = Interlocked.Increment(ref _openHitRequestGeneration);
+        var referenceCurrent = true;
         var capture = await _uiDispatcher.InvokeAsync(() =>
         {
+            referenceCurrent = isReferenceCurrent?.Invoke() ?? true;
             var owner = _presentation.CaptureOwner();
             return (owner.Session, owner.Resources, owner.WorkspaceEpoch, SourceEpoch: _presentation.SourceEpoch(hit.SourceId),
                 Scope: _captureOpenScope());
         });
-        if (capture.Session is null || capture.Resources is null || !ReferenceEquals(capture.Resources.Session, capture.Session) ||
+        if (!referenceCurrent || capture.Session is null || capture.Resources is null || !ReferenceEquals(capture.Resources.Session, capture.Session) ||
             !_operations.CanApply(session, token)) return false;
         var opened = await _openSearchHit.ExecuteAsync(capture.Session, capture.Session.Id, hit, capture.Scope, token).ConfigureAwait(false);
         if (token.IsCancellationRequested || requestGeneration != Volatile.Read(ref _openHitRequestGeneration) ||
@@ -391,7 +394,8 @@ public sealed class DocumentViewModel : ReactiveObject, IActivatableViewModel
             {
                 if (requestGeneration != Volatile.Read(ref _openHitRequestGeneration) || !_operations.CanApply(session, token) ||
                     !_presentation.IsSourceProjectionCurrent(capture.Resources, capture.Session,
-                        hit.SourceId, capture.SourceEpoch, requireVisible: true) || !_isSelectedHit(hit) ||
+                        hit.SourceId, capture.SourceEpoch, requireVisible: true) ||
+                    !(isReferenceCurrent?.Invoke() ?? _isSelectedHit(hit)) ||
                     !_presentation.Sources.Any(source => source.SourceId == hit.SourceId && source.SameVersion(grant) && SourcePathRules.SamePath(source.Root, grant.Root))) return;
                 SetScan(scan, false); _lastCompleteScan = scan;
                 this.RaisePropertyChanged(nameof(LastCompleteScan)); SetExplicitlyOpenedDocument(hit.SourceId, document, opened.OpenedDocumentIdentity);

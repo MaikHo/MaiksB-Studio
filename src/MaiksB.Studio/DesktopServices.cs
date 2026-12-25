@@ -25,7 +25,8 @@ public static class DesktopServices
     /// <returns>A validated provider owning shared services for one desktop application lifetime.</returns>
     public static ServiceProvider CreateProvider() => CreateProvider(null);
 
-    internal static ServiceProvider CreateProvider(ITextModelProvider? testProvider)
+    internal static ServiceProvider CreateProvider(ITextModelProvider? testProvider, ILocalEmbeddingProvider? testEmbedding = null,
+        IMarkdownSourceScanner? testOpenScanner = null)
     {
         var services = new ServiceCollection();
         services.AddSingleton<MarkdownSourceScanner>();
@@ -37,7 +38,14 @@ public static class DesktopServices
         services.AddSingleton<OpenBookmark>(provider => new OpenBookmark(provider.GetRequiredService<BrowseSourceDocuments>()));
         services.AddSingleton<ReconcileSource>();
         services.AddSingleton<SearchDocuments>();
-        services.AddSingleton<OpenSearchHit>();
+        services.AddSingleton(provider => new OpenSearchHit(testOpenScanner ?? provider.GetRequiredService<IMarkdownSourceScanner>()));
+        services.AddSingleton<ILocalEmbeddingProvider>(_ => testEmbedding ?? new OllamaEmbeddingAdapter(
+            new LocalModelProviderProfile(new Uri("http://127.0.0.1:11434/"), TimeSpan.FromSeconds(30))));
+        services.AddSingleton<EmbedSelectedSearchHitWithCache>();
+        services.AddSingleton<LocalEmbeddingProbe>();
+        services.AddSingleton<RankCachedSemanticDocuments>();
+        services.AddSingleton<SearchCachedHybridDocuments>();
+        services.AddSingleton<SearchWithLocalQueryEmbedding>();
         services.AddSingleton<BuildSelectedRetrievalContext>();
         services.AddSingleton<IUiDispatcher, AvaloniaUiDispatcher>();
         services.AddSingleton<IWorkspaceIdentityResolver, WorkspaceIdentityResolver>();
@@ -63,7 +71,8 @@ public static class DesktopServices
             var dispatcher = provider.GetRequiredService<IUiDispatcher>();
             var presentation = new WorkspacePresentationContext();
             var operations = new WorkspaceOperationLifecycle(dispatcher);
-            var search = new SearchViewModel(provider.GetRequiredService<SearchDocuments>(), presentation, operations, dispatcher);
+            var search = new SearchViewModel(provider.GetRequiredService<SearchDocuments>(), presentation, operations, dispatcher,
+                provider.GetRequiredService<EmbedSelectedSearchHitWithCache>(), provider.GetRequiredService<SearchWithLocalQueryEmbedding>());
             DocumentViewModel? document = null;
             var sourceManager = new SourceManagerViewModel(provider.GetRequiredService<ImportMarkdownSource>(),
                 provider.GetRequiredService<RevokeSource>(), presentation, operations, dispatcher,
@@ -72,6 +81,7 @@ public static class DesktopServices
                 sourceManager.WhenAnyValue(owner => owner.SelectedSource), presentation, operations,
                 provider.GetRequiredService<OpenSearchHit>(), dispatcher,
                 indexed => sourceManager?.ConfirmIndexed(indexed));
+            search.BindHybridOpen((hit, token, current) => document.OpenReferencedSearchHitAsync(hit, token, current));
             var bookmarks = new BookmarkViewModel(provider.GetRequiredService<BookmarkOperations>(),
                 provider.GetRequiredService<OpenBookmark>(), presentation, operations, dispatcher,
                 (reference, openedDocument) =>

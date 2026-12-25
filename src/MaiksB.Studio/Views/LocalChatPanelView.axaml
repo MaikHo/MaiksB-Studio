@@ -24,7 +24,11 @@
     <WrapPanel ItemSpacing="6"><Button x:Name="ChatSendButton" Command="{Binding SendCommand}" Content="{Binding Labels.Send}" /><Button x:Name="ChatCancelButton" Command="{Binding CancelCommand}" Content="{Binding Labels.Cancel}" /></WrapPanel>
     <StackPanel IsVisible="{Binding HasContextHost}" Spacing="6">
       <TextBlock Text="{Binding ContextNotice}" TextWrapping="Wrap" />
-      <Button x:Name="ChatSelectContext" Command="{Binding SelectContextCommand}" Content="{Binding SelectContextLabel}" />
+      <WrapPanel ItemSpacing="6">
+        <Button x:Name="ChatSelectContext" Command="{Binding SelectContextCommand}" Content="{Binding SelectContextLabel}" />
+        <Button x:Name="ChatAddContext" Command="{Binding AddContextCommand}" Content="{Binding AddContextLabel}" />
+        <Button x:Name="ChatClearContext" Command="{Binding ClearContextCommand}" Content="{Binding ClearContextLabel}" />
+      </WrapPanel>
       <TextBox x:Name="ChatSelectedContext" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" IsVisible="{Binding HasSelectedContext}" Text="{Binding SelectedContextDisplay, Mode=OneWay}" />
       <Button x:Name="ChatSendContext" Content="{Binding SendContextLabel}" Command="{Binding SendWithContextCommand}" />
     </StackPanel>
@@ -32,6 +36,13 @@
     <TextBox x:Name="ChatResponse" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" Text="{Binding Response}" AutomationProperties.Name="{Binding Labels.Title}" />
     <StackPanel IsVisible="{Binding HasContextReferences}">
       <TextBlock Text="{Binding ContextReferencesLabel}" TextWrapping="Wrap" />
+      <ComboBox x:Name="ChatContextReferenceSelector" IsVisible="{Binding HasContextReferenceChoices}"
+                ItemsSource="{Binding ContextReferenceChoices}" SelectedItem="{Binding SelectedContextReference, Mode=TwoWay}"
+                AutomationProperties.Name="{Binding ChooseContextReferenceLabel}">
+        <ComboBox.ItemTemplate>
+          <DataTemplate x:DataType="vm:ContextReferenceChoice"><TextBlock Text="{Binding Display}" TextWrapping="Wrap" /></DataTemplate>
+        </ComboBox.ItemTemplate>
+      </ComboBox>
       <Button x:Name="ChatOpenContextReference" IsVisible="{Binding HasMappedContextReference}" Command="{Binding OpenContextReferenceCommand}" Content="{Binding OpenContextReferenceLabel}" />
       <TextBox x:Name="ChatContextReferences" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" Text="{Binding ContextReferences, Mode=OneWay}" />
     </StackPanel>

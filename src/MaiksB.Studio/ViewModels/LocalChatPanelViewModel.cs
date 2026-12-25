@@ -3,6 +3,7 @@ using System.Reactive;
 using System.Reactive.Linq;
 using System.Text;
 using MaiksB.Studio.Core.Models;
+using MaiksB.Studio.Core.Search;
 using MaiksB.Studio.Localization;
 using ReactiveUI;
 
@@ -15,7 +16,7 @@ public sealed partial class LocalChatPanelViewModel : ReactiveObject, IDisposabl
 
     /// <summary>Owns its cancellation source from admission through provider drain and terminal presentation.</summary>
     private sealed class Operation(OperationKind kind, int epoch, string providerId, string? modelId, string? prompt,
-        ITextModelProvider provider, StreamTextModelRequest request, SelectedHitChatSelection? selection = null)
+        ITextModelProvider provider, StreamTextModelRequest request, SelectedHitChatSelection? selection = null, RetrievalProvenance? reference = null)
     {
         public OperationKind Kind { get; } = kind;
         public int Epoch { get; } = epoch;
@@ -25,6 +26,7 @@ public sealed partial class LocalChatPanelViewModel : ReactiveObject, IDisposabl
         public ITextModelProvider Provider { get; } = provider;
         public StreamTextModelRequest Request { get; } = request;
         public SelectedHitChatSelection? Selection { get; } = selection;
+        public RetrievalProvenance? Reference { get; } = reference;
         public CancellationTokenSource Cancellation { get; } = new();
         public volatile bool Invalidated;
     }
@@ -109,7 +111,11 @@ public sealed partial class LocalChatPanelViewModel : ReactiveObject, IDisposabl
         CheckConnectionCommand = ReactiveCommand.CreateFromTask(CheckConnectionAsync, canCheck.CombineLatest(storageIdle, (ready, idle) => ready && idle));
         ActivatePrivateLanProfileCommand = ReactiveCommand.Create(ActivatePrivateLanProfile, canActivateLan.CombineLatest(storageIdle, (ready, idle) => ready && idle));
         SendCommand = ReactiveCommand.CreateFromTask(SendAsync, canSend.CombineLatest(storageIdle, (ready, idle) => ready && idle));
-        SelectContextCommand = ReactiveCommand.Create(SelectContext, this.WhenAnyValue(x => x.IsBusy, x => x.IsEnabled, (busy, enabled) => !busy && enabled).CombineLatest(storageIdle, (ready, idle) => ready && idle));
+        var canSelectContext = this.WhenAnyValue(x => x.IsBusy, x => x.IsEnabled, (busy, enabled) => !busy && enabled)
+            .CombineLatest(storageIdle, (ready, idle) => ready && idle);
+        SelectContextCommand = ReactiveCommand.Create(() => SelectContext(false), canSelectContext);
+        AddContextCommand = ReactiveCommand.Create(() => SelectContext(true), canSelectContext);
+        ClearContextCommand = ReactiveCommand.Create(ClearContextFromUser, canSelectContext);
         SendWithContextCommand = ReactiveCommand.CreateFromTask(SendWithContextAsync, canSend.CombineLatest(storageIdle, (ready, idle) => ready && idle).CombineLatest(this.WhenAnyValue(x => x.HasSelectedContext, x => x.UseExplicitLanProfile, (selected, lan) => selected && !lan), (ready, context) => ready && context));
         OpenContextReferenceCommand = ReactiveCommand.CreateFromTask(OpenContextReferenceAsync, this.WhenAnyValue(x => x.HasMappedContextReference, x => x.IsBusy, x => x.IsEnabled, (mapped, busy, enabled) => mapped && !busy && enabled).CombineLatest(storageIdle, (ready, idle) => ready && idle));
         CancelCommand = ReactiveCommand.Create(Cancel,
@@ -515,7 +521,8 @@ public sealed partial class LocalChatPanelViewModel : ReactiveObject, IDisposabl
                 if (sends && (string.IsNullOrWhiteSpace(ModelId) ||
                     (!UsesManualModelEntry && (_model is null || !_models.Contains(_model))) || string.IsNullOrWhiteSpace(_prompt))) return;
                 var candidate = new Operation(kind, _epoch, _providerId,
-                    sends ? ModelId : null, sends ? _prompt : null, provider, request, selection);
+                    sends ? ModelId : null, sends ? _prompt : null, provider, request, selection,
+                    kind == OperationKind.OpenReference ? SelectedContextReference?.Provenance : null);
                 if (Interlocked.CompareExchange(ref _active, candidate, null) is not null)
                 {
                     candidate.Cancellation.Dispose();
