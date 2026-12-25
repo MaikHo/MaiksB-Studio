@@ -1,0 +1,25 @@
+digraph Quellenabgleich {
+  graph [rankdir=TB, bgcolor="#ffffff", pad="0.10", nodesep="0.12", ranksep="0.25", fontname="DejaVu Sans", fontcolor="#16263b", labelloc=t, label="Reindex: Prüfpfad", fontsize=17];
+  node [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=15, color="#43566d", fontcolor="#16263b", margin="0.10,0.06", penwidth=1.2, fillcolor="#f0f5fa"];
+  edge [fontname="DejaVu Sans", fontsize=12, color="#43566d", fontcolor="#16263b", arrowsize=0.65];
+  start [label="Manuell oder Hinweis"];
+  first [label="Workspace und Grant\naktuell?"];
+  scan [label="Scan vollständig,\nRoot korrekt?"];
+  recheck [label="Grant noch aktuell?"];
+  commit [label="Indexcommit\nGrant + Owner-Gate", fillcolor="#dcfce7", color="#166534"];
+  after [label="Nach Commit: Grant\nund Abbruch prüfen"];
+  ui [label="UI nur bei aktuellen\nEpochen", fillcolor="#dbeafe", color="#1d4ed8"];
+  fail [label="Abbruch /\nFehler\nkein neuer\nUI-Inhalt", fillcolor="#fee2e2", color="#b91c1c"];
+  start -> first;
+  first -> scan [label=" ja"];
+  scan -> recheck [label=" ja"];
+  recheck -> commit [label=" ja"];
+  commit -> after [label=" bestätigt"];
+  after -> ui [label=" gültig"];
+  first -> fail [constraint=false, style=dashed];
+  scan -> fail [constraint=false, style=dashed];
+  recheck -> fail [constraint=false, style=dashed];
+  commit -> fail [constraint=false, style=dashed];
+  after -> fail [constraint=false, style=dashed];
+  {rank=same; recheck; fail;}
+}
