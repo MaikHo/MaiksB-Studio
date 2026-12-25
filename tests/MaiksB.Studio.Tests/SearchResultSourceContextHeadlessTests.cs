@@ -45,6 +45,13 @@ public sealed class SearchResultSourceContextHeadlessTests
             Assert.Equal(2, modules.Search.Results.Count);
             var original = modules.Search.Results.Single(hit => hit.RelativePath == "old.md");
             var untouched = modules.Search.Results.Single(hit => hit.RelativePath == "other.md");
+            // Anchor an explicitly opened document, not the source-manager's automatically
+            // refreshed scan preview. A rejected stale hit must leave this identity intact.
+            modules.Search.SelectedHit = untouched;
+            Assert.True(await modules.Document.OpenSelectedHitAsync(untouched));
+            var explicitlyOpened = Assert.IsType<MarkdownDocument>(modules.Document.SelectedDocument);
+            Assert.Equal("other.md", explicitlyOpened.RelativePath);
+            Assert.Equal("olduniqueftsmarker", explicitlyOpened.Content);
             var owner = modules.Workspace.Presentation.CaptureOwner();
             var watcher = Assert.IsType<MaiksB.Studio.Infrastructure.Sources.MarkdownSourceReconciler>(
                 owner.Resources!.GetReconciler(grant.SourceId));
@@ -65,7 +72,8 @@ public sealed class SearchResultSourceContextHeadlessTests
             Assert.Contains(untouched, modules.Search.Results);
             modules.Search.SelectedHit = original;
             Assert.False(await modules.Document.OpenSelectedHitAsync(original));
-            Assert.NotEqual("newuniqueftsmarker", modules.Document.SelectedDocument?.Content);
+            Assert.Same(explicitlyOpened, modules.Document.SelectedDocument);
+            Assert.Equal("olduniqueftsmarker", modules.Document.SelectedDocument.Content);
             await SearchWorkspaceAsync(modules.Search, "newuniqueftsmarker");
             var refreshed = Assert.Single(modules.Search.Results);
             Assert.Equal("old.md", refreshed.RelativePath);

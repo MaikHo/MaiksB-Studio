@@ -323,6 +323,54 @@ public sealed class MarkdownEditSnapshotTests
             Assert.Empty(Directory.GetFileSystemEntries(Path.Combine(fixture.Path, "displaced-output")));
     }
 
+    [Fact, Trait("Suite", "Integration")]
+    public void LinuxAnonymousCopyDoesNotExposeAStagingNameOnSupportedFilesystem()
+    {
+        if (!OperatingSystem.IsLinux() || !UnixMarkdownTarget.IsSupported) return;
+        using var fixture = new TestDirectory();
+        var managed = Directory.CreateDirectory(Path.Combine(fixture.Path, "workspace")).FullName;
+        var outside = Directory.CreateDirectory(Path.Combine(fixture.Path, "copies")).FullName;
+        // Independent capability probe: only established x64 Linux ABI and known unsupported responses.
+        var fd = OpenAnonymousProbe(managed, 0x410000 | 0x80000 | 2, 384);
+        if (fd < 0 && System.Runtime.InteropServices.Marshal.GetLastPInvokeError() is 21 or 22 or 95) return;
+        Assert.True(fd >= 0);
+        using (var probe = new Microsoft.Win32.SafeHandles.SafeFileHandle((IntPtr)fd, ownsHandle: true))
+        {
+            Assert.Throws<IOException>(() => UnixMarkdownTarget.RegularIdentity(probe));
+            Assert.NotNull(UnixMarkdownTarget.AnonymousRegularIdentity(probe));
+        }
+        var named = Path.Combine(managed, "named.tmp");
+        using (var file = new FileStream(named, FileMode.CreateNew, FileAccess.ReadWrite))
+        {
+            Assert.NotNull(UnixMarkdownTarget.RegularIdentity(file.SafeFileHandle));
+            Assert.Throws<IOException>(() => UnixMarkdownTarget.AnonymousRegularIdentity(file.SafeFileHandle));
+        }
+        File.Delete(named);
+
+        var bytes = Encoding.UTF8.GetBytes("## synthetic\r\n**raw** 😀");
+        using var cancel = new CancellationTokenSource();
+        var checkpoints = 0;
+        var status = UnixMarkdownCopyPublisher.Publish(managed, outside, "copy.md", bytes,
+            () => true, default, () => { Assert.Empty(Directory.GetFileSystemEntries(managed)); checkpoints++; },
+            action => action());
+        Assert.Equal(WorkspaceDatabaseFiles.TextFilePublicationStatus.Exported, status);
+        Assert.Equal(1, checkpoints);
+        Assert.Equal(bytes, File.ReadAllBytes(Path.Combine(outside, "copy.md")));
+        Assert.Empty(Directory.GetFileSystemEntries(managed));
+
+        var cancelled = UnixMarkdownCopyPublisher.Publish(managed, outside, "cancel.md", bytes,
+            () => true, cancel.Token, () => { Assert.Empty(Directory.GetFileSystemEntries(managed)); cancel.Cancel(); },
+            action => action());
+        Assert.Equal(WorkspaceDatabaseFiles.TextFilePublicationStatus.Cancelled, cancelled);
+        Assert.False(File.Exists(Path.Combine(outside, "cancel.md")));
+        Assert.Empty(Directory.GetFileSystemEntries(managed));
+    }
+
+    [System.Runtime.InteropServices.DllImport("libc", EntryPoint = "open", SetLastError = true)]
+    private static extern int OpenAnonymousProbe(
+        [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPUTF8Str)] string path,
+        int flags, uint mode);
+
     private sealed class BlockingReader(IMarkdownEditSnapshotReader inner) : IMarkdownEditSnapshotReader
     {
         public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);

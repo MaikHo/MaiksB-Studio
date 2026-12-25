@@ -182,6 +182,8 @@ public sealed class DocumentEditorOpeningHeadlessTests
             await modules.SourceManager.ConfirmAccessModeCommand.Execute().ToTask();
             await OpenDocument(modules.Browser, modules.Document);
             var view = window.FindControl<DocumentView>("DocumentView")!;
+            var copyPath = Path.Combine(root.FullName, "copy-after-conflict.md");
+            view.DraftCopyPickerFactory = _ => new DraftPicker(copyPath);
             view.FindControl<Button>("OpenMarkdownDraftButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await WaitUntil(() => window.OwnedWindows.OfType<MarkdownDraftDialog>().Any(item => item.IsVisible));
             var dialog = Assert.Single(window.OwnedWindows.OfType<MarkdownDraftDialog>());
@@ -214,6 +216,33 @@ public sealed class DocumentEditorOpeningHeadlessTests
             Assert.Single(await session.SearchAsync(session.Id, "Externalmarker", 10, [grant.SourceId], default));
             Assert.Empty(await session.SearchAsync(session.Id, "Authoredmarker", 10, [grant.SourceId], default));
 
+            // The real dialog still offers a deliberate, separate new copy after confirmed external changes.
+            // On supported Unix it must leave the external revision, pending draft and FTS unchanged.
+            var copyButton = Assert.Single(dialog.GetVisualDescendants().OfType<Button>(), b => Equals(b.Content, "Neue Kopie speichern…"));
+            var originalSave = Assert.Single(dialog.GetVisualDescendants().OfType<Button>(), b => Equals(b.Content, "Speichern (Original)"));
+            Assert.False(originalSave.IsEnabled);
+            if (UnixMarkdownTarget.IsSupported)
+            {
+                Assert.True(copyButton.IsEnabled);
+                copyButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await WaitUntil(() => File.Exists(copyPath) && copyButton.IsEnabled);
+                Assert.Equal(authored, await File.ReadAllTextAsync(copyPath));
+                Assert.Equal(external, await File.ReadAllTextAsync(path));
+                Assert.True(draft.IsDirty);
+                Assert.Equal(SourceRevisionDifferenceKind.Changed, draft.ObservedConflict);
+                Assert.Single(await session.SearchAsync(session.Id, "Externalmarker", 10, [grant.SourceId], default));
+                Assert.Empty(await session.SearchAsync(session.Id, "Authoredmarker", 10, [grant.SourceId], default));
+
+                // Explicit choice of a new source-internal destination must not become a hidden create action.
+                copyPath = Path.Combine(source, "forbidden-copy.md");
+                copyButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await WaitUntil(() => copyButton.IsEnabled && dialog.GetVisualDescendants().OfType<TextBlock>()
+                    .Any(t => t.Text?.Contains("außerhalb verwalteter Daten", StringComparison.Ordinal) == true));
+                Assert.False(File.Exists(copyPath));
+                Assert.Equal(external, await File.ReadAllTextAsync(path));
+                Assert.True(draft.IsDirty);
+            }
+
             // A subsequent equal text scan cannot silently clear the observed conflict.
             await File.WriteAllTextAsync(path, original);
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
@@ -230,6 +259,19 @@ public sealed class DocumentEditorOpeningHeadlessTests
             Assert.Contains("fehlt", warning.Text);
             Assert.Equal(authored, draft.Source);
             Assert.Empty(await session.SearchAsync(session.Id, "Originalmarker", 10, [grant.SourceId], default));
+            if (UnixMarkdownTarget.IsSupported)
+            {
+                copyPath = Path.Combine(root.FullName, "copy-after-delete.md");
+                Assert.True(copyButton.IsEnabled);
+                copyButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await WaitUntil(() => File.Exists(copyPath) && copyButton.IsEnabled);
+                Assert.Equal(authored, await File.ReadAllTextAsync(copyPath));
+                Assert.False(File.Exists(path)); // no recreation of the missing original
+                Assert.False(originalSave.IsEnabled);
+                Assert.Equal(SourceRevisionDifferenceKind.Missing, draft.ObservedConflict);
+                Assert.True(draft.IsDirty);
+                Assert.Empty(await session.SearchAsync(session.Id, "Authoredmarker", 10, [grant.SourceId], default));
+            }
         }
         finally
         {
