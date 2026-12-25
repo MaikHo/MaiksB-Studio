@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Markup.Xaml;
 using MaiksB.Studio.ViewModels;
+using MaiksB.Studio.Sources;
 using Avalonia.ReactiveUI;
 using ReactiveUI;
 using System.Reactive.Disposables;
@@ -12,6 +13,8 @@ namespace MaiksB.Studio.Views;
 public sealed partial class DocumentView : ReactiveUserControl<DocumentViewModel>
 {
     private bool _openingEditor;
+    internal Func<Window, IMarkdownNoteSaveFilePicker> DraftCopyPickerFactory { get; set; } =
+        owner => new AvaloniaMarkdownNoteSaveFilePicker(owner);
     /// <summary>Search module projected into the document tab through native Avalonia bindings.</summary>
     public static readonly StyledProperty<SearchViewModel?> SearchProperty =
         AvaloniaProperty.Register<DocumentView, SearchViewModel?>(nameof(Search));
@@ -60,7 +63,7 @@ public sealed partial class DocumentView : ReactiveUserControl<DocumentViewModel
                 return;
             }
             // An invalidated dirty draft may be reopened only as a hidden buffer to discard or keep; content stays inaccessible.
-            dialog = new MarkdownDraftDialog(draft) { RequestedThemeVariant = parent.RequestedThemeVariant };
+            dialog = new MarkdownDraftDialog(draft, model, DraftCopyPickerFactory) { RequestedThemeVariant = parent.RequestedThemeVariant };
             await dialog.ShowDialog(parent);
         }
         catch (Exception error) when (error is InvalidOperationException or ArgumentException)

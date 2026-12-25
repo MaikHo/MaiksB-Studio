@@ -48,6 +48,9 @@ public sealed class MarkdownEditSnapshotTests
         Assert.Equal(Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant(), snapshot.ByteRevision);
         Assert.Equal(identity, snapshot.Identity);
         Assert.Equal(rw, snapshot.Grant);
+        if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+            Assert.NotNull(snapshot.NativeIdentity);
+        else Assert.Null(snapshot.NativeIdentity);
         Assert.Equal(bytes, await File.ReadAllBytesAsync(path));
         // A same-length external edit must not be presented as the previously opened revision.
         var changed = bytes.ToArray(); changed[bom ? 3 : 0] = (byte)'!';
@@ -132,6 +135,192 @@ public sealed class MarkdownEditSnapshotTests
         Assert.Equal(MarkdownEditOpenDisposition.NotAuthorized, result.Disposition);
         Assert.Null(result.Snapshot);
         Assert.Equal(text, await File.ReadAllTextAsync(Path.Combine(root, "safe.md")));
+    }
+
+    [Theory, Trait("Suite", "Integration")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SavePreflightPreservesOnDiskOriginalAndRejectsLateExternalEdit(bool bom)
+    {
+        using var fixture = new TestDirectory();
+        var root = Directory.CreateDirectory(Path.Combine(fixture.Path, "source")).FullName;
+        var path = Path.Combine(root, "note.md");
+        const string raw = "## original\r\n**fett**\n😀";
+        const string draft = "## geändert\n:::unknown\r\n[Link](a.md)\n😀";
+        var prefix = bom ? new byte[] { 0xEF, 0xBB, 0xBF } : [];
+        var bytes = prefix.Concat(Encoding.UTF8.GetBytes(raw)).ToArray();
+        await File.WriteAllBytesAsync(path, bytes);
+        var id = WorkspaceId.Create();
+        var session = await WorkspaceStore.OpenAsync(Path.Combine(fixture.Path, "workspace"), id);
+        await session.GrantSourceAsync(Guid.NewGuid().ToString("N"), root);
+        var ro = Assert.Single(await ((ISourceGrantStore)session).GetSourceGrantsAsync(id.Value, default));
+        var rw = Assert.IsType<SourceGrant>((await ((ISourceAccessModeStore)session)
+            .ChangeAccessModeAsync(id.Value, ro, SourceAccessMode.ReadWrite, default)).Grant);
+        var scanner = new MarkdownSourceScanner();
+        var browse = new BrowseSourceDocuments(scanner);
+        var listed = Assert.Single((await browse.ListAsync(session, id.Value, rw, [rw])).Candidates);
+        var identity = Assert.IsType<OpenedSourceDocumentIdentity>((await browse.OpenAsync(session, id.Value, rw, [rw], listed)).OpenedDocumentIdentity);
+        var edit = new OpenMarkdownEditSnapshot(scanner, scanner);
+        var snapshot = Assert.IsType<MarkdownEditSnapshot>((await edit.ExecuteAsync(session, id.Value, identity, rw, [rw], true, () => true)).Snapshot);
+        var prepare = new PrepareMarkdownSave(edit);
+        var timeBefore = File.GetLastWriteTimeUtc(path);
+        var result = await prepare.ExecuteAsync(session, id.Value, snapshot, [rw], draft, true, () => true);
+        Assert.Equal(MarkdownSavePreparationDisposition.Prepared, result.Disposition);
+        Assert.Equal(prefix.Concat(Encoding.UTF8.GetBytes(draft)), Assert.IsType<PreparedMarkdownSave>(result.Candidate).CopyBytes());
+        Assert.Equal(bytes, await File.ReadAllBytesAsync(path));
+        Assert.Equal(timeBefore, File.GetLastWriteTimeUtc(path));
+        Assert.Single(Directory.GetFiles(root));
+        bytes[bom ? 3 : 0] = (byte)'!';
+        await File.WriteAllBytesAsync(path, bytes);
+        var conflict = await prepare.ExecuteAsync(session, id.Value, snapshot, [rw], draft, true, () => true);
+        Assert.Equal(MarkdownSavePreparationDisposition.Conflict, conflict.Disposition);
+        Assert.Null(conflict.Candidate);
+        Assert.Equal(bytes, await File.ReadAllBytesAsync(path));
+        Assert.Single(Directory.GetFiles(root));
+    }
+
+    [Theory, Trait("Suite", "Integration")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BoundSavePreflightRejectsSameBytesOnReplacedFileOrParent(bool replaceParent)
+    {
+        if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS()) return;
+        using var fixture = new TestDirectory();
+        var root = Directory.CreateDirectory(Path.Combine(fixture.Path, "source")).FullName;
+        var parent = Directory.CreateDirectory(Path.Combine(root, "folder")).FullName;
+        var path = Path.Combine(parent, "note.md");
+        const string text = "## same bytes";
+        await File.WriteAllTextAsync(path, text);
+        var id = WorkspaceId.Create();
+        var session = await WorkspaceStore.OpenAsync(Path.Combine(fixture.Path, "workspace"), id);
+        await session.GrantSourceAsync(Guid.NewGuid().ToString("N"), root);
+        var ro = Assert.Single(await ((ISourceGrantStore)session).GetSourceGrantsAsync(id.Value, default));
+        var rw = Assert.IsType<SourceGrant>((await ((ISourceAccessModeStore)session)
+            .ChangeAccessModeAsync(id.Value, ro, SourceAccessMode.ReadWrite, default)).Grant);
+        var scanner = new MarkdownSourceScanner();
+        var browse = new BrowseSourceDocuments(scanner);
+        var listed = Assert.Single((await browse.ListAsync(session, id.Value, rw, [rw])).Candidates);
+        var identity = Assert.IsType<OpenedSourceDocumentIdentity>((await browse.OpenAsync(session, id.Value, rw, [rw], listed)).OpenedDocumentIdentity);
+        var edit = new OpenMarkdownEditSnapshot(scanner, scanner);
+        var snapshot = Assert.IsType<MarkdownEditSnapshot>((await edit.ExecuteAsync(session, id.Value, identity, rw, [rw], true, () => true)).Snapshot);
+        Assert.NotNull(snapshot.NativeIdentity);
+        // Keep the displaced object alive so inode reuse cannot make this probe nondeterministic.
+        if (replaceParent)
+        {
+            Directory.Move(parent, Path.Combine(fixture.Path, "displaced-parent"));
+            Directory.CreateDirectory(parent);
+        }
+        else File.Move(path, Path.Combine(fixture.Path, "displaced.md"));
+        await File.WriteAllTextAsync(path, text);
+        var result = await new PrepareMarkdownSave(edit).ExecuteAsync(session, id.Value, snapshot, [rw], "# edited", true, () => true);
+        Assert.Equal(MarkdownSavePreparationDisposition.Conflict, result.Disposition);
+        Assert.Null(result.Candidate);
+        Assert.Equal(text, await File.ReadAllTextAsync(path));
+    }
+
+    [Fact, Trait("Suite", "Integration")]
+    public async Task BoundReadRejectsSymlinkAndHardlinkEvenWithIdenticalBytes()
+    {
+        if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS()) return;
+        using var fixture = new TestDirectory();
+        var root = Directory.CreateDirectory(Path.Combine(fixture.Path, "source")).FullName;
+        var outside = Path.Combine(fixture.Path, "outside.md");
+        await File.WriteAllTextAsync(outside, "safe");
+        var alias = Path.Combine(root, "note.md");
+        File.CreateSymbolicLink(alias, outside);
+        var scanner = new MarkdownSourceScanner();
+        Assert.Null(await scanner.ReadBoundEditAsync(root, new("note.md", 4), default));
+        File.Delete(alias);
+        Assert.Equal(0, LinkUnix(outside, alias));
+        Assert.Null(await scanner.ReadBoundEditAsync(root, new("note.md", 4), default));
+        Assert.Equal("safe", await File.ReadAllTextAsync(outside));
+    }
+
+    [System.Runtime.InteropServices.DllImport("libc", EntryPoint = "link", SetLastError = true)]
+    private static extern int LinkUnix(
+        [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPUTF8Str)] string original,
+        [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPUTF8Str)] string alias);
+
+    [Theory, Trait("Suite", "Integration")]
+    [InlineData("success")]
+    [InlineData("target-appears")]
+    [InlineData("revoked")]
+    [InlineData("cancelled")]
+    [InlineData("source-target")]
+    [InlineData("parent-replaced")]
+    [InlineData("grant-added")]
+    public async Task SeparateDraftCopyNeverReplacesOriginalOrAnExistingDestination(string scenario)
+    {
+        using var fixture = new TestDirectory();
+        var root = Directory.CreateDirectory(Path.Combine(fixture.Path, "source")).FullName;
+        var source = Path.Combine(root, "note.md");
+        var outside = Directory.CreateDirectory(Path.Combine(fixture.Path, "copies")).FullName;
+        var destination = scenario == "source-target" ? Path.Combine(root, "new.md") : Path.Combine(outside, "new.md");
+        var original = new byte[] { 0xEF, 0xBB, 0xBF }.Concat(Encoding.UTF8.GetBytes("## old\r\n")).ToArray();
+        await File.WriteAllBytesAsync(source, original);
+        var id = WorkspaceId.Create();
+        var session = await WorkspaceStore.OpenAsync(Path.Combine(fixture.Path, "workspace"), id);
+        await session.GrantSourceAsync(Guid.NewGuid().ToString("N"), root);
+        var ro = Assert.Single(await ((ISourceGrantStore)session).GetSourceGrantsAsync(id.Value, default));
+        var rw = Assert.IsType<SourceGrant>((await ((ISourceAccessModeStore)session)
+            .ChangeAccessModeAsync(id.Value, ro, SourceAccessMode.ReadWrite, default)).Grant);
+        var scanner = new MarkdownSourceScanner();
+        var browse = new BrowseSourceDocuments(scanner);
+        var listed = Assert.Single((await browse.ListAsync(session, id.Value, rw, [rw])).Candidates);
+        var identity = Assert.IsType<OpenedSourceDocumentIdentity>((await browse.OpenAsync(session, id.Value, rw, [rw], listed)).OpenedDocumentIdentity);
+        var snapshot = Assert.IsType<MarkdownEditSnapshot>((await new OpenMarkdownEditSnapshot(scanner, scanner)
+            .ExecuteAsync(session, id.Value, identity, rw, [rw], true, () => true)).Snapshot);
+        const string draft = "## geändert\n:::unknown\r\n😀";
+        var expected = new byte[] { 0xEF, 0xBB, 0xBF }.Concat(Encoding.UTF8.GetBytes(draft)).ToArray();
+        // A separate copy remains possible after the original changed; it never replaces that newer stand.
+        var externallyChanged = new byte[] { 0xEF, 0xBB, 0xBF }.Concat(Encoding.UTF8.GetBytes("## newer")).ToArray();
+        await File.WriteAllBytesAsync(source, externallyChanged);
+        using var cancel = new CancellationTokenSource();
+        session.DraftCopyStagedCheckpointOverride = () =>
+        {
+            if (scenario == "target-appears") File.WriteAllText(destination, "external copy");
+            if (scenario == "revoked") session.DisableGrantAsync(rw, default).GetAwaiter().GetResult();
+            if (scenario == "cancelled") cancel.Cancel();
+            if (scenario == "parent-replaced" && (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()))
+            {
+                Directory.Move(outside, Path.Combine(fixture.Path, "displaced-output"));
+                Directory.CreateDirectory(outside);
+            }
+            if (scenario == "grant-added") session.GrantSourceAsync(Guid.NewGuid().ToString("N"), outside).GetAwaiter().GetResult();
+        };
+        var result = await new ExportMarkdownDraftCopy().ExecuteAsync(session, session, snapshot, draft, destination,
+            true, () => true, cancel.Token);
+        if (OperatingSystem.IsWindows() && scenario != "source-target")
+        {
+            // No fallback to a path-only writer: the user chose strict source safety.
+            Assert.Equal(MarkdownDraftCopyStatus.Unsupported, result);
+            Assert.False(File.Exists(destination));
+            Assert.Equal(externallyChanged, await File.ReadAllBytesAsync(source));
+            return;
+        }
+        Assert.Equal(scenario switch
+        {
+            "success" => MarkdownDraftCopyStatus.Exported,
+            "target-appears" => MarkdownDraftCopyStatus.DestinationExists,
+            "revoked" => MarkdownDraftCopyStatus.NotAuthorized,
+            "cancelled" => MarkdownDraftCopyStatus.Cancelled,
+            "parent-replaced" => MarkdownDraftCopyStatus.NotAuthorized,
+            _ => MarkdownDraftCopyStatus.DestinationNotAllowed
+        }, result);
+        Assert.Equal(externallyChanged, await File.ReadAllBytesAsync(source));
+        if (scenario == "success")
+        {
+            Assert.Equal(expected, await File.ReadAllBytesAsync(destination));
+            Assert.Equal(MarkdownDraftCopyStatus.DestinationExists, await new ExportMarkdownDraftCopy()
+                .ExecuteAsync(session, session, snapshot, "different", destination, true, () => true));
+            Assert.Equal(expected, await File.ReadAllBytesAsync(destination));
+        }
+        else if (scenario == "target-appears") Assert.Equal("external copy", await File.ReadAllTextAsync(destination));
+        else Assert.False(File.Exists(destination));
+        Assert.DoesNotContain(Directory.GetFiles(outside), file => Path.GetFileName(file).StartsWith(".maiksb-draft-copy-", StringComparison.Ordinal));
+        Assert.Empty(Directory.GetDirectories(Path.Combine(fixture.Path, "workspace"), ".maiksb-draft-copy-*", SearchOption.AllDirectories));
+        if (scenario == "parent-replaced")
+            Assert.Empty(Directory.GetFileSystemEntries(Path.Combine(fixture.Path, "displaced-output")));
     }
 
     private sealed class BlockingReader(IMarkdownEditSnapshotReader inner) : IMarkdownEditSnapshotReader

@@ -153,7 +153,7 @@ internal sealed class WorkspaceDatabaseFiles
         catch (System.Security.SecurityException) { }
     }
 
-    internal enum TextFilePublicationStatus { Exported, DestinationExists, DestinationNotAllowed, Cancelled, Failed }
+    internal enum TextFilePublicationStatus { Exported, DestinationExists, DestinationNotAllowed, Cancelled, Failed, NotAuthorized, OutcomeUnknown, Unsupported }
 
     /// <summary>Publishes only the supplied authoritative note text to a caller-selected Markdown file.</summary>
     internal WorkspaceNoteMarkdownExportResult ExportWorkspaceNoteMarkdown(WorkspaceNote note,
@@ -180,10 +180,34 @@ internal sealed class WorkspaceDatabaseFiles
 
     private static bool IsWindowsPathSeparator(char character) => character is '/' or '\\';
 
+    internal MarkdownDraftCopyStatus PublishMarkdownDraftCopy(byte[] bytes, string destinationPath,
+        IReadOnlyList<SourceGrant> grants, CancellationToken token, Func<bool> mayPublish, Action? afterStaging,
+        Func<Func<TextFilePublicationStatus>, TextFilePublicationStatus> publishUnderGrant) =>
+        PublishWorkspaceBytes(bytes, destinationPath, grants, token, [".md", ".markdown", ".mdown"],
+            ".maiksb-draft-copy-", afterStaging, null, mayPublish, requireCheckedParent: true, publishUnderGrant) switch
+        {
+            TextFilePublicationStatus.Exported => MarkdownDraftCopyStatus.Exported,
+            TextFilePublicationStatus.DestinationExists => MarkdownDraftCopyStatus.DestinationExists,
+            TextFilePublicationStatus.DestinationNotAllowed => MarkdownDraftCopyStatus.DestinationNotAllowed,
+            TextFilePublicationStatus.NotAuthorized => MarkdownDraftCopyStatus.NotAuthorized,
+            TextFilePublicationStatus.OutcomeUnknown => MarkdownDraftCopyStatus.OutcomeUnknown,
+            TextFilePublicationStatus.Unsupported => MarkdownDraftCopyStatus.Unsupported,
+            TextFilePublicationStatus.Cancelled => MarkdownDraftCopyStatus.Cancelled,
+            _ => MarkdownDraftCopyStatus.Failed
+        };
+
     /// <summary>Publishes validated local text into one explicitly selected file without replacement.</summary>
     internal TextFilePublicationStatus PublishWorkspaceText(string text, string destinationPath,
         IReadOnlyList<SourceGrant> grants, CancellationToken cancellationToken, string[] extensions,
-        string stagingPrefix, Action? afterStaging = null, Action? afterPublicationBeforeCleanup = null)
+        string stagingPrefix, Action? afterStaging = null, Action? afterPublicationBeforeCleanup = null) =>
+        PublishWorkspaceBytes(new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(text),
+            destinationPath, grants, cancellationToken, extensions, stagingPrefix, afterStaging, afterPublicationBeforeCleanup);
+
+    private TextFilePublicationStatus PublishWorkspaceBytes(byte[] content, string destinationPath,
+        IReadOnlyList<SourceGrant> grants, CancellationToken cancellationToken, string[] extensions,
+        string stagingPrefix, Action? afterStaging, Action? afterPublicationBeforeCleanup,
+        Func<bool>? mayPublish = null, bool requireCheckedParent = false,
+        Func<Func<TextFilePublicationStatus>, TextFilePublicationStatus>? publishUnderGrant = null)
     {
         string? temporaryPath = null;
         try
@@ -209,16 +233,30 @@ internal sealed class WorkspaceDatabaseFiles
             if (string.IsNullOrEmpty(directory) || !Directory.Exists(directory))
                 return TextFilePublicationStatus.Failed;
 
+            if (requireCheckedParent)
+            {
+                if (!Path.IsPathFullyQualified(destinationPath) || content.LongLength > new MarkdownScanLimits().MaxFileBytes ||
+                    !MarkdownEditPathPolicy.IsAllowed(Path.GetRelativePath(Path.GetPathRoot(fullDestination)!, fullDestination)
+                        .Replace(Path.DirectorySeparatorChar, '/'))) return TextFilePublicationStatus.DestinationNotAllowed;
+                MaiksB.Studio.Infrastructure.Sources.MarkdownSourceScanner.ValidateExplicitRoot(directory);
+                if (mayPublish?.Invoke() != true) return TextFilePublicationStatus.NotAuthorized;
+                return MaiksB.Studio.Infrastructure.Sources.UnixMarkdownTarget.IsSupported && publishUnderGrant is not null
+                    ? UnixMarkdownCopyPublisher.Publish(Path.GetDirectoryName(_workspacePath)!, directory, Path.GetFileName(fullDestination), content,
+                        mayPublish, cancellationToken, afterStaging, publishUnderGrant)
+                    : TextFilePublicationStatus.Unsupported;
+            }
             var stagingPath = Path.Combine(directory, $"{stagingPrefix}{Guid.NewGuid():N}.tmp");
             using (var staging = CreateSnapshotStagingFile(stagingPath))
             {
                 temporaryPath = stagingPath;
-                var content = new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(text);
                 staging.Write(content);
                 staging.Flush(flushToDisk: true);
             }
 
             afterStaging?.Invoke();
+            cancellationToken.ThrowIfCancellationRequested();
+            if (requireCheckedParent) MaiksB.Studio.Infrastructure.Sources.MarkdownSourceScanner.ValidateExplicitRoot(directory);
+            if (mayPublish is not null && !mayPublish()) return TextFilePublicationStatus.NotAuthorized;
             cancellationToken.ThrowIfCancellationRequested();
             if (!NoReplaceFilePublisher.TryPublish(temporaryPath, fullDestination))
                 return TextFilePublicationStatus.DestinationExists;

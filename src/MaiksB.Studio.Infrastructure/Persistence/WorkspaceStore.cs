@@ -12,7 +12,7 @@ using MaiksB.Studio.Core.Models;
 namespace MaiksB.Studio.Persistence;
 
 /// <summary>Small local store with separate authoritative workspace and rebuildable index files.</summary>
-internal sealed class WorkspaceStore : IWorkspaceSession, IVersionedSourceGrantStore, ISourceAccessModeStore, IWorkspaceNoteStore, IWorkspaceConversationStore, IWorkspaceConversationListStore, IWorkspaceConversationFileExportStore, IWorkspaceNoteMarkdownExportStore, IWorkspaceSnapshotStore, IWorkspaceLearningPathStore, IWorkspaceLearningLessonStore, IWorkspaceLearningExerciseStore, IWorkspaceLearningFlashcardStore, IWorkspaceLearningExerciseAttemptStore, IWorkspaceLearningSourceReferenceStore, IWorkspaceLearningPathFileExportStore, IWorkspaceResearchExperimentStore, IWorkspaceIndexWriteRetirement, IWorkspaceEmbeddingCacheStore
+internal sealed class WorkspaceStore : IWorkspaceSession, IVersionedSourceGrantStore, ISourceAccessModeStore, IWorkspaceNoteStore, IWorkspaceConversationStore, IWorkspaceConversationListStore, IWorkspaceConversationFileExportStore, IWorkspaceNoteMarkdownExportStore, IWorkspaceMarkdownDraftCopyStore, IWorkspaceSnapshotStore, IWorkspaceLearningPathStore, IWorkspaceLearningLessonStore, IWorkspaceLearningExerciseStore, IWorkspaceLearningFlashcardStore, IWorkspaceLearningExerciseAttemptStore, IWorkspaceLearningSourceReferenceStore, IWorkspaceLearningPathFileExportStore, IWorkspaceResearchExperimentStore, IWorkspaceIndexWriteRetirement, IWorkspaceEmbeddingCacheStore
 {
     private const int MaxSourcesPerWorkspace = 512;
     private readonly WorkspaceDatabaseFiles _databases;
@@ -27,6 +27,7 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IVersionedSourceGrantS
     internal Action? NoteExportReadCheckpointOverride { get; set; }
     internal Action? NoteExportGrantReadCheckpointOverride { get; set; }
     internal Action? NoteExportStagedCheckpointOverride { get; set; }
+    internal Action? DraftCopyStagedCheckpointOverride { get; set; }
     internal Action? NoteExportCleanupCheckpointOverride { get; set; }
     internal Action? SnapshotValidatedCheckpointOverride { get; set; }
     internal Action? ConversationExportStagedCheckpointOverride { get; set; }
@@ -160,6 +161,29 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IVersionedSourceGrantS
         {
             return new WorkspaceNoteMarkdownExportResult(WorkspaceNoteMarkdownExportStatus.Failed);
         }
+    }, CancellationToken.None);
+
+    string IWorkspaceMarkdownDraftCopyStore.WorkspaceId => Id;
+
+    Task<MarkdownDraftCopyStatus> IWorkspaceMarkdownDraftCopyStore.ExportDraftCopyAsync(SourceGrant expected,
+        byte[] rawBytes, string destination, Func<bool> isCurrent, CancellationToken cancellationToken) => Task.Run(() =>
+    {
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var grants = _values.GetGrants(cancellationToken);
+            bool GrantCurrent(IReadOnlyList<SourceGrant> current) => isCurrent() && expected.PermitsExplicitWrite &&
+                current.Where(g => g.SourceId == expected.SourceId).ToArray() is [var match] && match == expected;
+            if (!GrantCurrent(grants)) return MarkdownDraftCopyStatus.NotAuthorized;
+            return _databases.PublishMarkdownDraftCopy(rawBytes, destination, grants, cancellationToken,
+                isCurrent, DraftCopyStagedCheckpointOverride,
+                publish => _values.PublishDraftCopyWhileAuthorized(expected, destination, isCurrent, cancellationToken, publish));
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        { return MarkdownDraftCopyStatus.Cancelled; }
+        catch (Exception exception) when (exception is WorkspacePersistenceException or SqliteException or
+            IOException or UnauthorizedAccessException or NotSupportedException or System.Security.SecurityException)
+        { return MarkdownDraftCopyStatus.Failed; }
     }, CancellationToken.None);
 
     Task<WorkspaceSnapshotResult> IWorkspaceSnapshotStore.CreateSnapshotAsync(string workspaceId,
