@@ -1,0 +1,159 @@
+diff --git a/tests/MaiksB.Studio.Tests/LocalChatShellHeadlessTests.cs b/tests/MaiksB.Studio.Tests/LocalChatShellHeadlessTests.cs
+index 612e743..a056f37 100644
+--- a/tests/MaiksB.Studio.Tests/LocalChatShellHeadlessTests.cs
++++ b/tests/MaiksB.Studio.Tests/LocalChatShellHeadlessTests.cs
+@@ -544,0 +545,154 @@ public sealed class LocalChatShellHeadlessTests
++    // Private laboratory harness only; never included in the repository or automatic CI.
++    [AvaloniaFact, Trait("Suite", "RealLoopbackLab")]
++    public async Task PrivateRealLoopbackRagSmoke()
++    {
++        WorkspaceWindowSmokeTests.SetupHeadless();
++        var model = Environment.GetEnvironmentVariable("B_STUDIO_REALMODEL_TEST")
++            ?? throw new InvalidOperationException("Explicit synthetic laboratory model required.");
++        var proofFile = Environment.GetEnvironmentVariable("B_STUDIO_REALMODEL_PROOF")
++            ?? throw new InvalidOperationException("Explicit private synthetic evidence destination required.");
++        var action = Environment.GetEnvironmentVariable("B_STUDIO_REALMODEL_ACTION") ?? "success";
++        Assert.Contains(action, new[] { "success", "cancel", "revoke" });
++        var seconds = int.Parse(Environment.GetEnvironmentVariable("B_STUDIO_REALMODEL_TIMEOUT") ?? "30",
++            System.Globalization.CultureInfo.InvariantCulture);
++        using var real = new MaiksB.Studio.Infrastructure.Models.OllamaTextModelProvider(
++            new MaiksB.Studio.Infrastructure.Models.LocalModelProviderProfile(
++                new Uri("http://127.0.0.1:11434/"), TimeSpan.FromSeconds(seconds)));
++        var provider = new RealLaboratoryProvider(real);
++        using var services = DesktopServices.CreateProvider(provider);
++        var window = services.GetRequiredService<MainWindow>();
++        var root = Directory.CreateTempSubdirectory();
++        var shell = window.ViewModel!;
++        var chat = shell.Chat!;
++        var timer = System.Diagnostics.Stopwatch.StartNew();
++        try
++        {
++            var available = await provider.ListModelsAsync(CancellationToken.None);
++            Assert.Contains(available, item => item.Id == model);
++            window.Show();
++            await shell.Workspace.OpenWorkspaceAsync(root.CreateSubdirectory("workspace").FullName);
++            var source = root.CreateSubdirectory("source").FullName;
++            await File.WriteAllTextAsync(Path.Combine(source, "chosen.md"),
++                "# Synthetic experiment\nUnique verification needle. The exact experiment code is CERULEAN-37.\n");
++            await File.WriteAllTextAsync(Path.Combine(source, "unselected.md"), "Unselected synthetic decoy: MAGENTA-99.");
++            await shell.Sources.ImportFolderAsync(source);
++            shell.Search.SearchQuery = "Unique verification needle";
++            await shell.Search.SearchCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(10));
++            var hit = Assert.Single(shell.Search.Results);
++            shell.Search.SelectedHit = hit;
++            Press(window, window.FindControl<Button>("ChatToggle")!);
++            var view = window.FindControl<LocalChatPanelView>("ChatView")!;
++            view.FindControl<ComboBox>("ChatProviderSelector")!.SelectedIndex = 0;
++            view.FindControl<TextBox>("ChatModelId")!.Text = model;
++            view.FindControl<TextBox>("ChatPromptInput")!.Text =
++                "What is the exact experiment code? Use only the selected source. Answer with code only and its offered reference key. Return only the specified JSON object, not Markdown.";
++            Press(window, view.FindControl<Button>("ChatSelectContext")!);
++            Assert.True(chat.HasSelectedContext);
++            Assert.Equal(0, provider.Calls);
++            timer.Restart();
++            Press(window, view.FindControl<Button>("ChatSendContext")!);
++            if (action is "cancel" or "revoke")
++            {
++                await provider.FirstDelta.Task.WaitAsync(TimeSpan.FromSeconds(seconds));
++                if (action == "cancel") Press(window, view.FindControl<Button>("ChatCancelButton")!);
++                else await shell.Presentation.CaptureOwner().Session!.DisableSourceAsync(hit.SourceId);
++            }
++            using (var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(seconds + 30)))
++            {
++                while (provider.Calls == 0 || chat.IsBusy) await Task.Delay(20, deadline.Token);
++            }
++            timer.Stop();
++            Assert.Equal(1, provider.Calls);
++            Assert.Contains("CERULEAN-37", provider.Prompt);
++            Assert.DoesNotContain("MAGENTA-99", provider.Prompt);
++            if (action != "success")
++            {
++                Assert.Empty(chat.Response);
++                Assert.Empty(chat.ContextReferences);
++                Assert.False(chat.CanSaveConversation);
++                if (action == "cancel")
++                {
++                    Assert.True(provider.Token.IsCancellationRequested);
++                    Assert.False(provider.Completed);
++                }
++                else
++                {
++                    Assert.True(provider.Completed, "Negative revoke must see a real completed provider result.");
++                    // Prove model output would be eligible for parsing, not an unrelated malformed-response failure.
++                    using var response = System.Text.Json.JsonDocument.Parse(provider.RawText);
++                    using var offered = System.Text.Json.JsonDocument.Parse(provider.Prompt!);
++                    Assert.Equal("CERULEAN-37", response.RootElement.GetProperty("answer").GetString());
++                    var offeredKey = offered.RootElement.GetProperty("sources")[0].GetProperty("key").GetString();
++                    Assert.Contains(response.RootElement.GetProperty("references").EnumerateArray(),
++                        item => item.GetString() == offeredKey);
++                }
++                return;
++            }
++            Assert.True(provider.Completed, "Real provider did not emit a successful terminal stream event.");
++            Assert.Contains("CERULEAN-37", chat.Response);
++            Assert.DoesNotContain("MAGENTA-99", chat.Response);
++            Assert.Contains(hit.Revision, chat.ContextReferences);
++            Assert.Contains(hit.RelativePath, chat.ContextReferences);
++            Assert.Single(chat.ContextReferenceChoices);
++            Assert.False(chat.CanSaveConversation);
++            File.WriteAllText(proofFile + ".before-open", System.Text.Json.JsonSerializer.Serialize(new
++            {
++                answer = chat.Response, references = chat.ContextReferences, status = chat.StatusText,
++                saveAllowed = chat.CanSaveConversation, hit.RelativePath, hit.Revision
++            }, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
++            Press(window, view.FindControl<Button>("ChatOpenContextReference")!);
++            await UntilAsync(() => !chat.IsBusy);
++            Assert.Equal("chosen.md", shell.Document.SelectedDocument?.RelativePath);
++            Assert.False(chat.IsEnabled);
++        }
++        finally
++        {
++            File.WriteAllText(proofFile, System.Text.Json.JsonSerializer.Serialize(new
++            {
++                timeoutSeconds = seconds, action, model, provider.Calls, provider.Prompt, provider.RawText,
++                firstDeltaReceived = provider.FirstDelta.Task.IsCompleted, cancelled = provider.Token.IsCancellationRequested,
++                provider.Completed, provider.Error, elapsedMilliseconds = timer.ElapsedMilliseconds,
++                status = chat.StatusText, answer = chat.Response, references = chat.ContextReferences,
++                opened = shell.Document.SelectedDocument?.RelativePath
++            }, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
++            if (window.IsVisible) window.Close();
++            var resources = shell.Presentation.CaptureOwner().Resources;
++            if (resources is not null) await resources.DisposeAsync();
++            root.Delete(true);
++        }
++    }
++
++    private sealed class RealLaboratoryProvider(ITextModelProvider inner) : ITextModelProvider
++    {
++        public string ProviderId => inner.ProviderId;
++        public int Calls { get; private set; }
++        public TaskCompletionSource FirstDelta { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
++        public CancellationToken Token { get; private set; }
++        public string? Prompt { get; private set; }
++        public string RawText => _raw.ToString();
++        public bool Completed { get; private set; }
++        public string? Error { get; private set; }
++        private readonly System.Text.StringBuilder _raw = new();
++        public Task<TextModelProviderStatus> CheckConnectionAsync(CancellationToken token) => inner.CheckConnectionAsync(token);
++        public Task<IReadOnlyList<TextModel>> ListModelsAsync(CancellationToken token) => inner.ListModelsAsync(token);
++        public async IAsyncEnumerable<TextModelStreamEvent> StreamAsync(string modelId, string prompt,
++            [EnumeratorCancellation] CancellationToken token)
++        {
++            Calls++;
++            Prompt = prompt;
++            Token = token;
++            await using var events = inner.StreamAsync(modelId, prompt, token).GetAsyncEnumerator(token);
++            while (true)
++            {
++                bool next;
++                try { next = await events.MoveNextAsync(); }
++                catch (Exception ex) { Error = ex is TextModelProviderException problem ? problem.Kind.ToString() : ex.GetType().Name; throw; }
++                if (!next) break;
++                var item = events.Current;
++                if (item is TextModelTextDelta delta) { _raw.Append(delta.Text); FirstDelta.TrySetResult(); }
++                if (item is TextModelStreamCompleted) Completed = true;
++                yield return item;
++            }
++        }
++    }
++
