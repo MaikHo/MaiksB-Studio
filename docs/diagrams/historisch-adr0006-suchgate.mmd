@@ -1,0 +1,6 @@
+flowchart LR
+  V[Views und Code-Behind] --> VM[WorkspaceViewModel]
+  VM --> UC[Core: SearchDocuments und Port]
+  UC --> P[Infrastructure: WorkspaceStore / SQLite]
+  VM --> S[Scanner und Reconciler, bestehender Adapter]
+  S --> P

@@ -1,0 +1,17 @@
+digraph Historical {
+  graph [rankdir=TB, bgcolor="#ffffff", pad="0.10", nodesep="0.15", ranksep="0.27", fontname="DejaVu Sans", fontcolor="#16263b", labelloc=t, fontsize=17];
+  node [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=15, color="#43566d", fontcolor="#16263b", margin="0.10,0.07", penwidth=1.2, fillcolor="#f0f5fa"];
+  edge [fontname="DejaVu Sans", fontsize=12, color="#43566d", fontcolor="#16263b", arrowsize=0.65];
+  graph [label="Historische Workspace-Übergabe"];
+  picker [label="Nutzer → Picker\nRoot auswählen", fillcolor="#dbeafe", color="#1d4ed8"];
+  prepare [label="Core → Ports / Adapter\nPrepareAsync\npassive Ressourcen", fillcolor="#f0f5fa", color="#43566d"];
+  gate [label="UI-Dispatcher\nAttempt, Session, Cancel prüfen", fillcolor="#f0f5fa", color="#43566d"];
+  adopt [label="Context: AdoptWorkspace\nRetire alter Owner\nvor Publikation", fillcolor="#dcfce7", color="#166534"];
+  publish [label="Module zurücksetzen\nneuer Owner Activate()", fillcolor="#dbeafe", color="#1d4ed8"];
+  dispose [label="Alter Owner DisposeAsync\noder passive Vorbereitung\nfreigeben", fillcolor="#f0f5fa", color="#43566d"];
+  picker -> prepare [label="Root + Cancellation"];
+  prepare -> gate [label="Preparation"];
+  gate -> adopt [label="gültig"];
+  adopt -> publish [label="neue Epoche"];
+  publish -> dispose [label="nach UI-Übergabe"];
+}

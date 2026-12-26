@@ -36,101 +36,13 @@ Der frühere Main-Commit 6ee2300eaab61ba72e5897f886889367dba5ca7c und der am 6. 
 
 ## Komponenten- und Abhängigkeitsbild
 
-```mermaid
-flowchart TB
-  subgraph Host[Desktop-Host · MaiksB.Studio]
-    App[App]
-    Compose[DesktopServices · Microsoft DI composition]
-    Window[MainWindow · native Window-/Pickeradapter]
-    Shell[DesktopShellViewModel · Modulreferenzen]
-    WS[WorkspaceViewModel]
-    SM[SourceManagerViewModel]
-    Search[SearchViewModel]
-    Doc[DocumentViewModel]
-    WV[WorkspaceView]
-    SV[SourceManagerView]
-    SeV[SearchView / SearchResultsView]
-    DV[DocumentView]
-    Presenter[MarkdownDocumentPresenter]
-    Renderer[MarkdownDocumentRenderer]
-    Ctx[WorkspacePresentationContext · Owner/Snapshot/Epochen]
-    Ops[WorkspaceOperationLifecycle · Aktivierung/Busy/Cancel/Picker]
-    UI[UI Dispatcher]
-    App --> Compose --> Window
-    Window --> Shell
-    Shell --> WS
-    Shell --> SM
-    Shell --> Search
-    Shell --> Doc
-    Window --> WV
-    Window --> SV
-    Window --> SeV
-    Window --> DV
-    WV -.binds.-> WS
-    SV -.binds.-> SM
-    SeV -.binds.-> Search
-    DV -.binds.-> Doc
-    DV --> Presenter --> Renderer
-    WS --> Ctx
-    SM --> Ctx
-    Search --> Ctx
-    Doc --> Ctx
-    WS --> Ops
-    SM --> Ops
-    Search --> Ops
-    Doc --> Ops
-    UI -.marshals UI commits.-> WS
-    UI -.marshals UI commits.-> SM
-    UI -.marshals UI commits.-> Search
-    UI -.marshals UI commits.-> Doc
-  end
-  subgraph Core[MaiksB.Studio.Core · BCL-only]
-    Open[OpenWorkspace.PrepareAsync]
-    Import[ImportMarkdownSource]
-    Reconcile[ReconcileSource]
-    Revoke[RevokeSource]
-    SearchUC[SearchDocuments]
-    Hit[OpenSearchHit]
-    Ports[Core Ports / IDs / Outcomes]
-    Open --> Ports
-    Import --> Ports
-    Reconcile --> Ports
-    Revoke --> Ports
-    SearchUC --> Ports
-    Hit --> Ports
-  end
-  subgraph Infra[MaiksB.Studio.Infrastructure]
-    Identity[WorkspaceIdentityResolver]
-    Factories[WorkspaceStoreFactory / WorkspaceResourcesFactory]
-    Session[WorkspaceStore · Session-Fassade]
-    Values[WorkspaceValuesStore · Werte/Grants]
-    Index[DerivedIndexStore · FTS/Index]
-    Scanner[MarkdownSourceScanner]
-    Owner[WorkspaceResources]
-    Reconciler[MarkdownSourceReconciler · ISourceReconciler]
-    Identity --> Session
-    Factories --> Session
-    Session --> Values
-    Session --> Index
-    Factories --> Owner
-    Owner --> Reconciler
-    Admission[WorkspaceIndexWriteAdmission · flüchtiges Gate]
-    Owner -->|via Session-Port geschlossen| Admission
-    Index -->|prüft vor Transaktionsbeginn| Admission
-    Reconciler --> Scanner
-  end
-  Compose --> Infra
-  WS --> Open
-  SM --> Import
-  SM --> Revoke
-  Search --> SearchUC
-  Doc --> Hit
-  SM -->|current owner lookup| Ctx
-  Doc -->|current owner lookup| Ctx
-  Ctx -->|bound ISourceReconciler| Owner
-  Reconciler --> Reconcile
-  Infra -.implements.-> Ports
-```
+**Historische Übersicht (vereinfachte Darstellung).** Der vollständige Originaldiagrammtext bleibt unverändert versioniert.
+
+![Historische v1-Schichten und Rollen](diagrams/historisch-v1-schichten.png)
+
+**Textalternative:** Die Views binden an die jeweiligen ViewModels; MainWindow und DesktopServices bilden den Composition Root und DesktopShellViewModel enthält Modulreferenzen. Context, Lifecycle und Dispatcher halten den UI-Zustand, nicht die fachliche Freigabe. Die ViewModels rufen OpenWorkspace, Import, Revoke, Search und OpenSearchHit im Core auf. Infrastructure implementiert dessen Ports; der WorkspaceStore trennt Werte/Grants vom abgeleiteten FTS-Index. WorkspaceResources besitzt Scanner/Reconciler; beim Retirement schließt der Owner das Index-Admission-Gate, das der Index vor Transaktionsbeginn prüft. Der Core bleibt BCL-only.
+
+[Originale Mermaid-Quelle](diagrams/historisch-v1-schichten.mmd) · [Graphviz-Quelle der Übersicht](diagrams/historisch-v1-schichten.dot)
 
 Das C4-ähnliche Bild ist kein vollständiger DI-Graph. Die Produktionsrichtung: Desktop kennt Core und Infrastructure; Infrastructure implementiert Core-Verträge; Core referenziert weder Avalonia noch Microsoft DI, SQLite- oder konkrete Dateisystemadapter. Testprojekte ergänzen eigene Testkanten und gehören nicht zum Produktionsgraph.
 
@@ -142,38 +54,13 @@ App erstellt in App() den ServiceProvider über DesktopServices.CreateProvider()
 
 Die Views binden an ihr jeweiliges Modul. MainWindow hält die native Grenze für Ordnerdialog und Fensterevents: [OnClosing](../src/MaiksB.Studio/MainWindow.axaml.cs#L76) cancelt den normalen Close und meldet ihn an App. [App.OnShutdownRequested](../src/MaiksB.Studio/App.axaml.cs#L51) cancelt auch den abbrechbaren Framework-Hook; BeginControlledShutdown verhindert parallele Versuche, CompleteControlledShutdownAsync wartet asynchron auf den bestehenden Coordinator und reiht die finale Shutdown-Phase auf dem Dispatcher ein. DesktopShutdownCoordinator.RequestShutdownAsync deaktiviert Operations und Picker am Dispatcher, stoppt Watcher, drainiert diese Tasks innerhalb des Budgets und beginnt erst danach das terminale Dispose des Ressourcenowners. Der DI-Provider wird am App.Exit-Rand von OnExit freigegeben. Das Fenster selbst besitzt keine Core-Shutdown-Policy. ADRs [0019](adr/0019-window-operation-lifecycle.md) und [0020](adr/0020-ordered-desktop-shutdown.md) dokumentieren Reihenfolge, Fehlerzustände und Plattformgrenzen.
 
-```mermaid
-sequenceDiagram
-  actor User as Nutzer
-  participant Window as MainWindow / Picker
-  participant VM as WorkspaceViewModel
-  participant UC as Core OpenWorkspace.PrepareAsync
-  participant Ports as Identity / Session / Resources Ports
-  participant Infra as Infrastructure Adapter
-  participant Dispatcher as UI Dispatcher
-  participant Context as WorkspacePresentationContext
-  participant Compose as DesktopServices callback
-  participant OldOwner as verdrängter WorkspaceResources-Owner
-  User->>Window: Root im nativen Picker auswählen
-  Window->>VM: Picker-Ergebnis / OpenWorkspaceCoreAsync(root)
-  VM->>UC: PrepareAsync(root, cancellation)
-  UC->>Ports: Resolver, SessionFactory, ResourcesFactory
-  Ports->>Infra: gebundene Marker-/SQLite-/Owneradapter
-  Infra-->>UC: Identität, Session, Grants, passive Resources
-  UC->>UC: überlappende aktive Grants ggf. deaktivieren
-  Note over UC,Infra: Vorbereitung kann Marker/Stores erzeugen und autoritative Grants ändern. Kein Rollbackversprechen
-  UC-->>VM: WorkspaceOpenPreparation
-  VM->>Dispatcher: OnUiAsync (nur nach Attempt-/Session-/Cancelprüfung)
-  Dispatcher->>Context: Ressourcen übertragen, AdoptWorkspace(Session, Owner, Snapshot)
-  Context->>OldOwner: Retire vor Publikation, kein Drain im Dispatcher
-  Context-->>VM: vorheriger Owner + neuer Workspace-Epoch
-  VM->>Compose: ApplyWorkspaceAdoption(Preparation)
-  Compose->>Compose: Document-, Search- und Source-Module zurücksetzen
-  VM->>Infra: neuer Owner Activate() nach Publikation
-  VM-->>Window: Workspace-Bindings/Status publiziert
-  VM->>OldOwner: DisposeAsync() nach UI-Übergabe, falls vorhanden
-  Note over VM,OldOwner: Nicht übernommene vorbereitete Ressourcen werden im finally ebenfalls asynchron freigegeben
-```
+**Historische Übersicht (vereinfachte Darstellung).** Der vollständige Originaldiagrammtext bleibt unverändert versioniert.
+
+![Historische v1-Workspace-Übergabe](diagrams/historisch-v1-workspace-uebergabe.png)
+
+**Textalternative:** PrepareAsync kann Marker oder Stores anlegen und überlappende aktive Grants deaktivieren; dafür gibt es kein Rollbackversprechen. Der neue Owner ist zunächst passiv. Der Dispatcher übernimmt ihn nur nach Attempt-/Session-/Cancellation-Prüfung. AdoptWorkspace zieht den verdrängten Owner vor Publikation aus dem Index-Admission-Verkehr, ohne im Dispatcher auf Drain zu warten. DesktopServices setzt Document-, Search- und Source-Module zurück; der neue Owner wird nach der Publikation aktiviert. Der verdrängte Owner sowie nicht übernommene vorbereitete Ressourcen werden anschließend asynchron freigegeben.
+
+[Originale Mermaid-Quelle](diagrams/historisch-v1-workspace-uebergabe.mmd) · [Graphviz-Quelle der Übersicht](diagrams/historisch-v1-workspace-uebergabe.dot)
 
 WorkspaceViewModel.OpenWorkspaceCoreAsync ruft OpenWorkspace.PrepareAsync auf, nicht ExecuteAsync. Die Vorbereitung bleibt UI-unabhängig, ist aber nicht insgesamt schreibfrei: Core kann bei überlappenden aktiven Grants DisableSourceAsync aufrufen, Workspace-Identitätsmarker/Stores können initialisiert werden, und persistente Änderungen werden bei später verworfener oder abgebrochener Präsentationsübergabe nicht automatisch zurückgerollt. Passive Ressourcen werden erst nach Prüfung im UI-Übergang übernommen. Der tatsächliche Ablauf ist: Preparation → UI-Dispatchergrenze (inline, falls Threadzugriff besteht) → Context.AdoptWorkspace (Admission des alten Owners schließen) → DesktopServices.ApplyWorkspaceAdoption Callback für die Modulresets → Propertypublikation und Aktivierung des neuen Owners → finally-DisposeAsync des verdrängten Owners. Ein nicht übernommener Owner wird ebenfalls freigegeben. Synchron werfende Observer werden an den Modulgrenzen gesammelt; der Host behauptet keinen Rollback.
 

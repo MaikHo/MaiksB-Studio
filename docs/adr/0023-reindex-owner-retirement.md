@@ -20,28 +20,13 @@ Die Infrastructure-Sitzung besitzt `WorkspaceIndexWriteAdmission`. `DerivedIndex
 
 Die Grenze bedeutet präzise: Beginnt der Adapter seine Transaktions-Admission zuerst, darf die dazugehörige komplette SQLite-Transaktion fertiglaufen, auch wenn kurz darauf A retired wird. Retirement wartet nicht auf eine bereits zugelassene Transaktion und behauptet weder Rollback noch Atomarität. Gewinnt Retirement zuerst, startet keine nachfolgende `IndexCompleteSource`- oder Rebuild-Transaktion aus A. Autoritative Grant-Deaktivierung und `CleanupRevokedSourceAsync` bleiben in ihrer bestehenden Revoke-Reihenfolge und werden durch diese indexerspezifische Admission nicht gesperrt. Der Scanner selbst darf noch fertiglaufen; seine verspätete Arbeit ändert den alten FTS-Stand nicht.
 
-```mermaid
-sequenceDiagram
-    participant Host as WorkspaceViewModel / UI
-    participant Context as WorkspacePresentationContext
-    participant Owner as IWorkspaceResources A
-    participant Core as ReconcileSource
-    participant Scanner as MarkdownSourceReconciler / Scanner
-    participant Store as WorkspaceStore
-    participant Index as DerivedIndexStore / index.sqlite
-    Host->>Core: Prepare B (ohne Retirement)
-    Core-->>Host: passiver Owner B
-    Host->>Context: AdoptWorkspace(B)
-    Context->>Owner: Retire()
-    Owner->>Store: Retirement-Gate schließen
-    Context-->>Host: B-Owner / B-Epoche publiziert
-    Host-->>Host: B-UI darf sichtbar werden
-    Scanner-->>Core: alter vollständiger Scan A nach TCS-Freigabe
-    Core->>Store: IndexCompleteSourceAsync(A)
-    Store->>Index: AdmitTransaction direkt vor BeginTransaction
-    Index-->>Store: OwnerRetired, keine DELETE/INSERT
-    Host->>Owner: DisposeAsync nach Dispatcher-Await
-```
+**Historische Übersicht (vereinfachte Darstellung).** Der vollständige Originaldiagrammtext bleibt unverändert versioniert.
+
+![Historischer Owner-Wechsel (ADR 0023)](../diagrams/historisch-adr0023-owner-retirement.png)
+
+**Textalternative:** Prepare B erzeugt einen passiven Owner ohne Retirement. Bei AdoptWorkspace(B) schließt Retire() des bisherigen Owners A über WorkspaceStore das Retirement-Gate, bevor B publiziert wird. Ein erst danach vollständiger Scan A darf beim späteren IndexCompleteSourceAsync(A) wegen OwnerRetired nicht in die Indextransaktion eintreten; es gibt kein DELETE/INSERT. Bereits vorher zugelassene Transaktionen sind davon nicht rückwirkend betroffen. Der Host gibt A mit DisposeAsync nach Dispatcher-Await frei.
+
+[Originale Mermaid-Quelle](../diagrams/historisch-adr0023-owner-retirement.mmd) · [Graphviz-Quelle der Übersicht](../diagrams/historisch-adr0023-owner-retirement.dot)
 
 ## Cancellation, Scope und Datenintegrität
 

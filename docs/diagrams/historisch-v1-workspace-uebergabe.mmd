@@ -1,0 +1,30 @@
+sequenceDiagram
+  actor User as Nutzer
+  participant Window as MainWindow / Picker
+  participant VM as WorkspaceViewModel
+  participant UC as Core OpenWorkspace.PrepareAsync
+  participant Ports as Identity / Session / Resources Ports
+  participant Infra as Infrastructure Adapter
+  participant Dispatcher as UI Dispatcher
+  participant Context as WorkspacePresentationContext
+  participant Compose as DesktopServices callback
+  participant OldOwner as verdrängter WorkspaceResources-Owner
+  User->>Window: Root im nativen Picker auswählen
+  Window->>VM: Picker-Ergebnis / OpenWorkspaceCoreAsync(root)
+  VM->>UC: PrepareAsync(root, cancellation)
+  UC->>Ports: Resolver, SessionFactory, ResourcesFactory
+  Ports->>Infra: gebundene Marker-/SQLite-/Owneradapter
+  Infra-->>UC: Identität, Session, Grants, passive Resources
+  UC->>UC: überlappende aktive Grants ggf. deaktivieren
+  Note over UC,Infra: Vorbereitung kann Marker/Stores erzeugen und autoritative Grants ändern. Kein Rollbackversprechen
+  UC-->>VM: WorkspaceOpenPreparation
+  VM->>Dispatcher: OnUiAsync (nur nach Attempt-/Session-/Cancelprüfung)
+  Dispatcher->>Context: Ressourcen übertragen, AdoptWorkspace(Session, Owner, Snapshot)
+  Context->>OldOwner: Retire vor Publikation, kein Drain im Dispatcher
+  Context-->>VM: vorheriger Owner + neuer Workspace-Epoch
+  VM->>Compose: ApplyWorkspaceAdoption(Preparation)
+  Compose->>Compose: Document-, Search- und Source-Module zurücksetzen
+  VM->>Infra: neuer Owner Activate() nach Publikation
+  VM-->>Window: Workspace-Bindings/Status publiziert
+  VM->>OldOwner: DisposeAsync() nach UI-Übergabe, falls vorhanden
+  Note over VM,OldOwner: Nicht übernommene vorbereitete Ressourcen werden im finally ebenfalls asynchron freigegeben

@@ -1,0 +1,93 @@
+flowchart TB
+  subgraph Host[Desktop-Host · MaiksB.Studio]
+    App[App]
+    Compose[DesktopServices · Microsoft DI composition]
+    Window[MainWindow · native Window-/Pickeradapter]
+    Shell[DesktopShellViewModel · Modulreferenzen]
+    WS[WorkspaceViewModel]
+    SM[SourceManagerViewModel]
+    Search[SearchViewModel]
+    Doc[DocumentViewModel]
+    WV[WorkspaceView]
+    SV[SourceManagerView]
+    SeV[SearchView / SearchResultsView]
+    DV[DocumentView]
+    Presenter[MarkdownDocumentPresenter]
+    Renderer[MarkdownDocumentRenderer]
+    Ctx[WorkspacePresentationContext · Owner/Snapshot/Epochen]
+    Ops[WorkspaceOperationLifecycle · Aktivierung/Busy/Cancel/Picker]
+    UI[UI Dispatcher]
+    App --> Compose --> Window
+    Window --> Shell
+    Shell --> WS
+    Shell --> SM
+    Shell --> Search
+    Shell --> Doc
+    Window --> WV
+    Window --> SV
+    Window --> SeV
+    Window --> DV
+    WV -.binds.-> WS
+    SV -.binds.-> SM
+    SeV -.binds.-> Search
+    DV -.binds.-> Doc
+    DV --> Presenter --> Renderer
+    WS --> Ctx
+    SM --> Ctx
+    Search --> Ctx
+    Doc --> Ctx
+    WS --> Ops
+    SM --> Ops
+    Search --> Ops
+    Doc --> Ops
+    UI -.marshals UI commits.-> WS
+    UI -.marshals UI commits.-> SM
+    UI -.marshals UI commits.-> Search
+    UI -.marshals UI commits.-> Doc
+  end
+  subgraph Core[MaiksB.Studio.Core · BCL-only]
+    Open[OpenWorkspace.PrepareAsync]
+    Import[ImportMarkdownSource]
+    Reconcile[ReconcileSource]
+    Revoke[RevokeSource]
+    SearchUC[SearchDocuments]
+    Hit[OpenSearchHit]
+    Ports[Core Ports / IDs / Outcomes]
+    Open --> Ports
+    Import --> Ports
+    Reconcile --> Ports
+    Revoke --> Ports
+    SearchUC --> Ports
+    Hit --> Ports
+  end
+  subgraph Infra[MaiksB.Studio.Infrastructure]
+    Identity[WorkspaceIdentityResolver]
+    Factories[WorkspaceStoreFactory / WorkspaceResourcesFactory]
+    Session[WorkspaceStore · Session-Fassade]
+    Values[WorkspaceValuesStore · Werte/Grants]
+    Index[DerivedIndexStore · FTS/Index]
+    Scanner[MarkdownSourceScanner]
+    Owner[WorkspaceResources]
+    Reconciler[MarkdownSourceReconciler · ISourceReconciler]
+    Identity --> Session
+    Factories --> Session
+    Session --> Values
+    Session --> Index
+    Factories --> Owner
+    Owner --> Reconciler
+    Admission[WorkspaceIndexWriteAdmission · flüchtiges Gate]
+    Owner -->|via Session-Port geschlossen| Admission
+    Index -->|prüft vor Transaktionsbeginn| Admission
+    Reconciler --> Scanner
+  end
+  Compose --> Infra
+  WS --> Open
+  SM --> Import
+  SM --> Revoke
+  Search --> SearchUC
+  Doc --> Hit
+  SM -->|current owner lookup| Ctx
+  Doc -->|current owner lookup| Ctx
+  Ctx -->|bound ISourceReconciler| Owner
+  Reconciler --> Reconcile
+  Infra -.implements.-> Ports
