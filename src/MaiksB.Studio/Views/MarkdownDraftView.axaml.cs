@@ -145,6 +145,10 @@ public sealed partial class MarkdownDraftView : UserControl
                 : "Conflict: The original file is ambiguous in the confirmed scan. Your draft is retained.",
             _ => string.Empty
         };
+        if (_draft?.ObservedConflict is not null)
+            warning.Text += german
+                ? " Weiter bearbeiten oder bei Bedarf eine neue Kopie speichern. Zum erneuten Lesen: Entwurf bewusst schließen (Änderungen ggf. verwerfen), Dateiliste aktualisieren und die vorhandene, eindeutige Datei im Explorer erneut öffnen."
+                : " Keep editing or save a separate new copy if needed. To reread the original: deliberately close the draft (discard changes if necessary), refresh the file list and reopen the file in the explorer if it exists and is unambiguous.";
         if (_draft?.ReconciliationUnconfirmed == true)
             warning.Text = (warning.Text + " " + (german
                 ? "Hintergrundabgleich nicht bestätigt; erneut abgleichen."

@@ -208,6 +208,10 @@ public sealed class DocumentEditorOpeningHeadlessTests
             File.Delete(oversized);
             await WaitUntil(() => draft.ObservedConflict == SourceRevisionDifferenceKind.Changed && !draft.ReconciliationUnconfirmed);
             Assert.Contains("Konflikt", warning.Text);
+            Assert.Contains("im Explorer erneut öffnen", warning.Text);
+            draft.Language = UiLanguage.English;
+            Assert.Contains("reopen the file in the explorer", warning.Text);
+            draft.Language = UiLanguage.Deutsch;
             await WaitUntil(() => backgroundStatus.Text?.Contains("keine Live-Aktualitätsgarantie", StringComparison.Ordinal) == true);
             Assert.Equal(authored, draft.Source);
             Assert.Equal(authored, Assert.Single(dialog.GetVisualDescendants().OfType<TextEditor>()).Text);
@@ -272,6 +276,43 @@ public sealed class DocumentEditorOpeningHeadlessTests
                 Assert.True(draft.IsDirty);
                 Assert.Empty(await session.SearchAsync(session.Id, "Authoredmarker", 10, [grant.SourceId], default));
             }
+
+            // Explicitly reread through the existing browse boundary, never by rebinding the dirty draft.
+            const string recreated = "# Recreatedmarker";
+            await File.WriteAllTextAsync(path, recreated);
+            await WaitUntil(() => draft.ObservedConflict == SourceRevisionDifferenceKind.Changed && !draft.ReconciliationUnconfirmed);
+            Assert.Equal(authored, draft.Source);
+            dialog.Close();
+            Assert.True(dialog.IsVisible);
+            Assert.Single(dialog.GetVisualDescendants().OfType<Button>(), b => Equals(b.Content, "Weiter bearbeiten"))
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(authored, draft.Source);
+            dialog.Close();
+            Assert.Single(dialog.GetVisualDescendants().OfType<Button>(), b => Equals(b.Content, "Entwurf ausdrücklich verwerfen"))
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitUntil(() => !dialog.IsVisible && !modules.Document.HasEditorDraft);
+            Assert.False(draft.IsAuthorized);
+            // Old selected revision is not silently rebound, including after the previous file disappeared.
+            var openDraftButton = view.FindControl<Button>("OpenMarkdownDraftButton")!;
+            openDraftButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitUntil(() => view.FindControl<TextBlock>("MarkdownDraftOpenStatus")!.Text?.Contains(
+                "Quelle und Revision erneut prüfen", StringComparison.Ordinal) == true);
+            Assert.False(modules.Document.HasEditorDraft);
+            Assert.DoesNotContain(window.OwnedWindows.OfType<MarkdownDraftDialog>(), item => item.IsVisible);
+            await modules.Browser.BrowseSourceCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(10));
+            await OpenDocument(modules.Browser, modules.Document);
+            openDraftButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitUntil(() => window.OwnedWindows.OfType<MarkdownDraftDialog>().Any(item => item.IsVisible));
+            var reopened = Assert.Single(window.OwnedWindows.OfType<MarkdownDraftDialog>(), item => item.IsVisible);
+            var fresh = Assert.IsType<MarkdownDraftViewModel>(Assert.Single(reopened.GetVisualDescendants().OfType<MarkdownDraftView>()).DataContext);
+            Assert.NotSame(draft, fresh);
+            Assert.Equal(recreated, fresh.Source);
+            Assert.Equal(recreated, Assert.Single(reopened.GetVisualDescendants().OfType<TextEditor>()).Text);
+            Assert.False(fresh.IsDirty);
+            Assert.Null(fresh.ObservedConflict);
+            reopened.Close();
+            await WaitUntil(() => !reopened.IsVisible && !modules.Document.HasEditorDraft);
+            Assert.Equal(recreated, await File.ReadAllTextAsync(path));
         }
         finally
         {
