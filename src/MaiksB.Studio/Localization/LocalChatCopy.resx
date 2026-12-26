@@ -84,4 +84,12 @@
   <data name="AddContext" xml:space="preserve"><value>Weiteren Suchtreffer hinzufügen (max. 4)</value></data>
   <data name="ClearContext" xml:space="preserve"><value>Auswahl leeren</value></data>
   <data name="ChooseContextReference" xml:space="preserve"><value>Beleg zum Öffnen auswählen</value></data>
+  <data name="PrepareGapReview" xml:space="preserve"><value>KI-Frage: Wissenslücken</value></data>
+  <data name="PrepareContradictionReview" xml:space="preserve"><value>KI-Frage: Widersprüche</value></data>
+  <data name="EvidenceReviewNotice" xml:space="preserve"><value>Optional: Wähle die relevanten Fundstellen, für Widersprüche mindestens zwei. Bei leerem Nachrichtenfeld kannst du eine Prüffrage vorbereiten. Es wird noch nichts gesendet.</value></data>
+  <data name="EvidenceReviewPreparedNotice" xml:space="preserve"><value>Prüffrage: Ergänze bei Bedarf deine Fragestellung. Sende ausschließlich mit den angezeigten Quellen an das gewählte Loopback-Modell. Zum Verlassen des Prüfmodus leere die Frage.</value></data>
+  <data name="GapReviewQuestion" xml:space="preserve"><value>Welche möglichen fachlichen Wissenslücken sind in den ausgewählten Fundstellen erkennbar? Trenne ausdrücklich im Text belegte Hinweise von Vermutungen und fehlendem Kontext. Nenne nur angebotene Quellenbelege, erkläre Unsicherheiten und mögliche Gegenbelege. Behaupte keine vollständige Abdeckung. Melde, wenn keine begründete Vermutung möglich ist.</value></data>
+  <data name="ContradictionReviewQuestion" xml:space="preserve"><value>Gibt es mögliche fachliche Widersprüche zwischen den ausgewählten Fundstellen? Vergleiche konkrete Aussagen im jeweiligen Kontext. Unterschiedliche Formulierungen allein sind kein Widerspruch. Nenne nur angebotene Quellenbelege, trenne Beobachtung, Vermutung und fehlende Evidenz. Melde, wenn der Vergleich nicht entscheidbar ist.</value></data>
+  <data name="ReviewPrepared" xml:space="preserve"><value>Prüffrage vorbereitet. Keine Anfrage wurde gesendet.</value></data>
+  <data name="ReviewCompleted" xml:space="preserve"><value>KI-Prüfvorschlag vollständig – fachlich ungeprüft, kein bestätigter Befund.</value></data>
 </root>
