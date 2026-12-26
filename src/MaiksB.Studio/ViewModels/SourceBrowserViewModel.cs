@@ -828,6 +828,7 @@ public sealed partial class SourceBrowserViewModel : ReactiveObject, IActivatabl
         this.RaisePropertyChanged(nameof(ComparisonCopy));
         this.RaisePropertyChanged(nameof(ComparisonStatus));
         this.RaisePropertyChanged(nameof(ComparisonEvidence));
+        this.RaisePropertyChanged(nameof(ReviewCandidateText));
         this.RaisePropertyChanged(nameof(PinnedComparisonLabel));
     }
 

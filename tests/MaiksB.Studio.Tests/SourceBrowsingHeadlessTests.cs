@@ -1661,9 +1661,19 @@ public sealed class SourceBrowsingHeadlessTests
             var button = view.FindControl<Button>("CompareTextButton")!;
             var evidence = view.FindControl<TextBlock>("ComparisonEvidenceText")!;
             var status = view.FindControl<TextBlock>("ComparisonStatusText")!;
+            var review = view.FindControl<Expander>("KnowledgeReviewPanel")!;
+            var reason = view.FindControl<TextBox>("KnowledgeReviewReason")!;
+            var gap = view.FindControl<Button>("MarkKnowledgeGapButton")!;
+            var contradiction = view.FindControl<Button>("MarkContradictionButton")!;
+            var draft = view.FindControl<TextBox>("KnowledgeReviewDraft")!;
+            var discard = view.FindControl<Button>("ClearReviewCandidateButton")!;
             Dispatcher.UIThread.RunJobs();
             Assert.False(button.Command!.CanExecute(Unit.Default));
             Assert.Same(modules.Browser.CompareTextCommand, button.Command);
+            Assert.False(review.IsVisible);
+            Assert.False(modules.Browser.HasReviewPair);
+            modules.Browser.ReviewReason = "must not survive without evidence";
+            Assert.Empty(modules.Browser.ReviewReason);
             Assert.Null(first.SelectedItem);
             Assert.Null(second.SelectedItem);
             Assert.Empty(modules.Browser.ComparisonEvidence);
@@ -1690,18 +1700,75 @@ public sealed class SourceBrowsingHeadlessTests
             Assert.DoesNotContain(setup.SourcePath, evidence.Text!, StringComparison.Ordinal);
             Assert.DoesNotContain("c.md", evidence.Text!, StringComparison.Ordinal);
             Assert.Null(modules.Document.SelectedDocument);
+            Assert.True(review.IsVisible);
+            review.IsExpanded = true;
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(gap.Command!.CanExecute(Unit.Default));
+            Assert.False(contradiction.Command!.CanExecute(Unit.Default));
+            Assert.False(draft.IsVisible);
+            reason.Text = "Both documents omit the definition I need.";
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(reason.Text, modules.Browser.ReviewReason);
+            Assert.True(gap.Command.CanExecute(Unit.Default));
+            Assert.False(contradiction.Command.CanExecute(Unit.Default));
+            await modules.Browser.MarkKnowledgeGapCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(draft.IsVisible);
+            Assert.Contains(modules.Browser.ComparisonCopy.ManualCandidate, draft.Text!, StringComparison.Ordinal);
+            Assert.Contains(modules.Browser.ComparisonCopy.PossibleGap, draft.Text!, StringComparison.Ordinal);
+            Assert.Contains("a.md", draft.Text!, StringComparison.Ordinal);
+            Assert.Contains("b.md", draft.Text!, StringComparison.Ordinal);
+            Assert.Contains(DocumentRevision.Compute(text), draft.Text!, StringComparison.Ordinal);
+            Assert.DoesNotContain(text, draft.Text!, StringComparison.Ordinal);
+            Assert.DoesNotContain(setup.SourcePath, draft.Text!, StringComparison.Ordinal);
             modules.Workspace.Language = UiLanguage.English;
             Dispatcher.UIThread.RunJobs();
             Assert.Equal("Text identical at the time of comparison (duplicate candidate, no merge).", status.Text);
             Assert.Contains("Checked text revision", evidence.Text!, StringComparison.Ordinal);
+            Assert.Contains("Manual candidate – not verified", draft.Text!, StringComparison.Ordinal);
+            Assert.Contains("Both documents omit the definition I need.", draft.Text!, StringComparison.Ordinal);
 
             second.SelectedItem = c;
             Dispatcher.UIThread.RunJobs();
+            Assert.False(modules.Browser.HasReviewPair);
+            Assert.Empty(modules.Browser.ReviewReason);
+            Assert.Empty(modules.Browser.ReviewCandidateText);
+            Assert.False(draft.IsVisible);
             Assert.Empty(modules.Browser.ComparisonEvidence);
             await modules.Browser.CompareTextCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(10));
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(modules.Browser.ComparisonCopy.Different, status.Text);
             Assert.Empty(modules.Browser.ComparisonEvidence);
+            Assert.True(modules.Browser.HasReviewPair);
+            Assert.False(modules.Browser.HasReviewCandidate);
+            Assert.False(contradiction.Command.CanExecute(Unit.Default)); // Different does not mean contradictory.
+            modules.Browser.ReviewReason = new string('x', 513);
+            Assert.Empty(modules.Browser.ReviewReason);
+            reason.Text = "  ";
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(contradiction.Command.CanExecute(Unit.Default));
+            reason.Text = "Check whether these statements use the same assumptions.";
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(contradiction.Command.CanExecute(Unit.Default));
+            await modules.Browser.MarkContradictionCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(draft.IsVisible);
+            Assert.Contains("Possible contradiction", draft.Text!, StringComparison.Ordinal);
+            Assert.Contains("Manual candidate – not verified", draft.Text!, StringComparison.Ordinal);
+            Assert.Contains(DocumentRevision.Compute(text), draft.Text!, StringComparison.Ordinal);
+            Assert.Contains(DocumentRevision.Compute("not the same text"), draft.Text!, StringComparison.Ordinal);
+            Assert.Contains("c.md", draft.Text!, StringComparison.Ordinal);
+            Assert.DoesNotContain("b.md", draft.Text!, StringComparison.Ordinal);
+            Assert.DoesNotContain("not the same text", draft.Text!, StringComparison.Ordinal);
+            reason.Text = "Changed hypothesis";
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(draft.IsVisible);
+            Assert.Empty(modules.Browser.ReviewCandidateText);
+            await modules.Browser.MarkContradictionCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+            await modules.Browser.ClearReviewCandidateCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(discard.IsVisible);
+            Assert.Empty(modules.Browser.ReviewReason);
             await modules.Browser.BrowseSourceCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(10));
             Assert.Null(modules.Browser.ComparisonFirst);
             Assert.Null(modules.Browser.ComparisonSecond);
@@ -1714,6 +1781,9 @@ public sealed class SourceBrowsingHeadlessTests
             Dispatcher.UIThread.RunJobs();
             await modules.Browser.CompareTextCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(10));
             Assert.NotEmpty(modules.Browser.ComparisonEvidence);
+            modules.Browser.ReviewReason = "A remaining user hypothesis";
+            await modules.Browser.MarkKnowledgeGapCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(modules.Browser.HasReviewCandidate);
             var otherWorkspace = Directory.CreateDirectory(Path.Combine(root.Path, "other-workspace")).FullName;
             await modules.Workspace.OpenWorkspaceAsync(otherWorkspace);
             Dispatcher.UIThread.RunJobs();
@@ -1721,6 +1791,9 @@ public sealed class SourceBrowsingHeadlessTests
             Assert.Null(modules.Browser.ComparisonSecond);
             Assert.Empty(modules.Browser.ComparisonEvidence);
             Assert.False(modules.Browser.CanCompareSelection);
+            Assert.False(modules.Browser.HasReviewPair);
+            Assert.Empty(modules.Browser.ReviewReason);
+            Assert.Empty(modules.Browser.ReviewCandidateText);
         }
         finally
         {
@@ -1839,6 +1912,11 @@ public sealed class SourceBrowsingHeadlessTests
             await vm.CompareTextCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(10));
             var originalStatus = initiallyEqual ? vm.ComparisonCopy.Identical : vm.ComparisonCopy.Different;
             Assert.Equal(originalStatus, vm.ComparisonStatus);
+            vm.ReviewReason = "Manually check these two references.";
+            await vm.MarkKnowledgeGapCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(vm.HasReviewCandidate);
+            Assert.Contains(firstGrant.SourceId, vm.ReviewCandidateText, StringComparison.Ordinal);
+            Assert.Contains(secondGrant.SourceId, vm.ReviewCandidateText, StringComparison.Ordinal);
             var oldFirst = notifiers[firstGrant.SourceId].CaptureObservers();
             Assert.NotNull(oldFirst);
             MarkdownScanResult Scan(SourceGrant grant, string content, SourceGrant? observed = null) =>
@@ -1855,11 +1933,15 @@ public sealed class SourceBrowsingHeadlessTests
             Publish(oldFirst!, 1, Scan(firstGrant, different, firstGrant with { Generation = firstGrant.Generation + 1 }));
             Publish(oldFirst!, 1, Scan(firstGrant, text));
             Assert.Equal(originalStatus, vm.ComparisonStatus);
+            Assert.True(vm.HasReviewCandidate);
             // Two real scans can share one hint generation. The second reports the changed pinned source.
             await File.WriteAllTextAsync(firstPath, different);
             Publish(oldFirst!, 1, Scan(firstGrant, different));
             Assert.Equal(vm.ComparisonCopy.Stale, vm.ComparisonStatus);
             Assert.Empty(vm.ComparisonEvidence);
+            Assert.False(vm.HasReviewPair);
+            Assert.Empty(vm.ReviewReason);
+            Assert.Empty(vm.ReviewCandidateText);
             Assert.True(vm.HasPinnedComparison);
             Assert.True(vm.CanCompareSelection);
 
@@ -1869,11 +1951,17 @@ public sealed class SourceBrowsingHeadlessTests
             Publish(oldFirst!, 2, Scan(firstGrant, text));
             Assert.Equal(newStatus, vm.ComparisonStatus);
 
+            vm.ReviewReason = "New comparison only.";
+            await vm.MarkKnowledgeGapCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(vm.HasReviewCandidate);
             var currentSecond = notifiers[secondGrant.SourceId].CaptureObservers();
             Assert.NotNull(currentSecond);
             Publish(currentSecond!, 3, Scan(secondGrant, initiallyEqual ? different : text));
             Assert.Equal(vm.ComparisonCopy.Stale, vm.ComparisonStatus);
             Assert.Empty(vm.ComparisonEvidence);
+            Assert.False(vm.HasReviewPair);
+            Assert.Empty(vm.ReviewReason);
+            Assert.Empty(vm.ReviewCandidateText);
             Assert.True(vm.CanCompareSelection);
             await vm.CompareTextCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(10));
             Assert.Equal(newStatus, vm.ComparisonStatus);
@@ -1886,6 +1974,9 @@ public sealed class SourceBrowsingHeadlessTests
                 owner.Session, owner.WorkspaceEpoch, currentEpoch, null, CancellationToken.None));
             Assert.Equal(vm.ComparisonCopy.Stale, vm.ComparisonStatus);
             Assert.Empty(vm.ComparisonEvidence);
+            Assert.False(vm.HasReviewPair);
+            Assert.Empty(vm.ReviewReason);
+            Assert.Empty(vm.ReviewCandidateText);
             await vm.CompareTextCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(10));
             Assert.Equal(newStatus, vm.ComparisonStatus);
             var activeSecond = notifiers[secondGrant.SourceId].CaptureObservers()!;
@@ -1893,9 +1984,19 @@ public sealed class SourceBrowsingHeadlessTests
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(vm.ComparisonCopy.Stale, vm.ComparisonStatus);
             Assert.Empty(vm.ComparisonEvidence);
+            Assert.False(vm.HasReviewPair);
+            Assert.Empty(vm.ReviewReason);
+            Assert.Empty(vm.ReviewCandidateText);
+            await vm.CompareTextCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(10));
+            vm.ReviewReason = "Active hypothesis before revocation.";
+            await vm.MarkKnowledgeGapCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(vm.HasReviewCandidate);
             modules.Browser.OnSourceRevoked(firstGrant.SourceId);
             Assert.False(vm.HasPinnedComparison);
             Assert.False(vm.CanCompareSelection);
+            Assert.False(vm.HasReviewPair);
+            Assert.Empty(vm.ReviewReason);
+            Assert.Empty(vm.ReviewCandidateText);
             Publish(currentSecond!, 4, Scan(secondGrant, text));
             Assert.Empty(vm.ComparisonEvidence);
         }

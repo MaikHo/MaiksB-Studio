@@ -143,6 +143,7 @@ public sealed partial class SourceBrowserViewModel
     private void InitializeComparisonCommand()
     {
         var idle = _operations.WhenAnyValue(owner => owner.IsBusy).Select(busy => !busy);
+        InitializeKnowledgeReviewCommands(idle);
         CompareTextCommand = ReactiveCommand.CreateFromTask(RunComparisonAsync,
             idle.CombineLatest(this.WhenAnyValue(owner => owner.CanCompareSelection), (ready, selected) => ready && selected));
         PinComparisonFirstCommand = ReactiveCommand.Create(PinComparisonFirst,
@@ -175,11 +176,13 @@ public sealed partial class SourceBrowserViewModel
         _comparisonCancellation = null;
         _comparisonState = ComparisonState.Idle;
         _comparisonEvidence = null;
+        ClearReviewState();
         try { cancellation?.Cancel(); }
         catch (ObjectDisposedException) { }
         catch (Exception error) { (failures ??= []).Add(error); }
         Publish(nameof(ComparisonStatus), ref failures);
         Publish(nameof(ComparisonEvidence), ref failures);
+        PublishReviewState(ref failures);
     }
 
     private void ResetComparison(ref List<Exception>? failures, bool preservePinned = false)
@@ -205,8 +208,10 @@ public sealed partial class SourceBrowserViewModel
         VerifyUiThread();
         _comparisonState = state;
         _comparisonEvidence = evidence;
+        ClearReviewState();
         this.RaisePropertyChanged(nameof(ComparisonStatus));
         this.RaisePropertyChanged(nameof(ComparisonEvidence));
+        PublishReviewState();
     }
 
     private async Task RunComparisonAsync(CancellationToken commandToken)
@@ -219,6 +224,8 @@ public sealed partial class SourceBrowserViewModel
         var listingGeneration = _listingGeneration;
         var selectionGeneration = _selectionGeneration;
         StopComparisonObservation();
+        ClearReviewState();
+        PublishReviewState();
         var generation = ++_comparisonGeneration;
         var selected = new SelectedSourceDocument[] { first, new(source, second) };
         using var cancellation = new CancellationTokenSource();

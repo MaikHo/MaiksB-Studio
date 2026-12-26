@@ -44,6 +44,7 @@ public sealed partial class SourceBrowserViewModel
         }
         foreach (var source in sources)
             BindComparisonWatcher(observation, source);
+        PublishReviewState();
     }
 
     private bool IsComparisonObservationCurrent(ComparisonObservation observation) =>
