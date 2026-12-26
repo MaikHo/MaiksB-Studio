@@ -32,3 +32,22 @@ Graphviz ist nur zum erneuten Erzeugen der Quelldiagramme nötig, keine neue Anw
 - Die zwei neuen PNG-Dateien wurden mit Graphviz erzeugt, mit Pillow 13.0.0 tatsächlich geöffnet und validiert. Acht lokale Bilddarstellungen der exakt ausgelieferten Grafik geprüft: beide PNGs auf hell/dunkel hinterlegten Ansichten mit 390 bzw. 1363 Pixeln Breite und 24 Pixel Rand. Alle Beschriftungen, Pfeile und Verzweigungen lesbar, nichts abgeschnitten. Bei 390 Pixeln verbleiben 342 Pixel Bildbreite. Breites Layout beschränkt die Grafik auf ihre intrinsische Breite bzw. 980 Pixel.
 - Die Zielansicht für die neuen PNGs ist die öffentliche Repository-Dokumentation. Die aktuelle echte GitHub-Ansicht (inklusive vorhandener Mermaid-Blöcke) ist noch **nicht** erneut visuell geprüft. Keine vermeintliche Browser-/Hosting-Abnahme aus lokalen Bildprüfungen ableiten. Kein separates B-Studio-Pages-Angebot in diesem Auftrag zugesagt.
 - B-Studio selbst lädt keine Bilder und führt weder JavaScript noch Mermaid aus. Dort sind die benachbarten Textalternativen maßgeblich; kein neuer lokaler Viewer-/Native-Test durchgeführt. Die #24-Grenze bleibt unverändert. Kein Release.
+
+
+## Ergänzung 26.12.2026 – historische Ansichten bei schmaler GitHub-Darstellung
+
+Die tatsächliche öffentliche Prüfung auf Main `ee7ada226d142551adae668561958077cbe6a82b` ist im [Issue #142](https://github.com/MaikHo/MaiksB-Studio/issues/142#issuecomment-8081166494) dokumentiert. Die beiden #257-PNGs bestanden alle acht Sichtfälle (390/1280 px, Hell/Dunkel). Alle fünf historischen Mermaid-Blöcke renderten in 20 Fällen; bei 390 px waren Labels unlesbar klein bzw. durch den GitHub-Viewer verdeckt. Die beiden großen Sequenzen waren teilweise auch bei 1280 px betroffen. Dies ist ein Darstellungsproblem der Standardansicht, kein neuer Produktfehler.
+
+Die historische Detailquelle bleibt als unveränderter Mermaid-Dateiinhalt erhalten. Eine vereinfachte statische, schmalere Übersicht und die sichtbare Textalternative sind nun die vorgesehene Standardansicht. Die Alternativen erläutern die historische Dokumentation, nicht die Vollständigkeit des aktuellen Produkts.
+
+| Historischer Abschnitt | Statische Übersicht | Originalquelle |
+| --- | --- | --- |
+| [Architekturabnahme v1](architektur-abnahme-v1.md) – Schichten | [PNG](diagrams/historisch-v1-schichten.png), [DOT](diagrams/historisch-v1-schichten.dot) | [Mermaid](diagrams/historisch-v1-schichten.mmd) |
+| [Architekturabnahme v1](architektur-abnahme-v1.md) – Workspace-Übergabe | [PNG](diagrams/historisch-v1-workspace-uebergabe.png), [DOT](diagrams/historisch-v1-workspace-uebergabe.dot) | [Mermaid](diagrams/historisch-v1-workspace-uebergabe.mmd) |
+| [Offline-Explorer](abnahme-offline-explorer-v1.md) | [PNG](diagrams/historisch-offline-explorer.png), [DOT](diagrams/historisch-offline-explorer.dot) | [Mermaid](diagrams/historisch-offline-explorer.mmd) |
+| [ADR 0006](adr/0006.md) | [PNG](diagrams/historisch-adr0006-suchgate.png), [DOT](diagrams/historisch-adr0006-suchgate.dot) | [Mermaid](diagrams/historisch-adr0006-suchgate.mmd) |
+| [ADR 0023](adr/0023-reindex-owner-retirement.md) | [PNG](diagrams/historisch-adr0023-owner-retirement.png), [DOT](diagrams/historisch-adr0023-owner-retirement.dot) | [Mermaid](diagrams/historisch-adr0023-owner-retirement.mmd) |
+
+Die PNGs werden mit Graphviz 2.42.4, DejaVu Sans und 192 dpi aus dem jeweiligen DOT-Quelltext erzeugt. Die Markdown-Textalternativen stehen bewusst außerhalb aktiver HTML-Elemente. Die Quelldateien sind verlinkt; kein ausführbarer Diagrammcode und kein Image-Load im B-Studio-Viewer, kein neuer Renderer oder produktiver Build-Schritt. #24 und Release-Gate #11 bleiben unverändert.
+
+Die tatsächlich veröffentlichte GitHub-Ansicht und die Quelllinks sind am vorgesehenen PR bzw. später am integrierten Stand nochmals zu prüfen. Dieses Dokument behauptet keine Abnahme der neuen Darstellung auf GitHub.

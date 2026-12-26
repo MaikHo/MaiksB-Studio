@@ -1,0 +1,9 @@
+flowchart LR
+  A[SourceBrowserView / DocumentView] --> B[SourceBrowserViewModel]
+  B --> C[BrowseSourceDocuments]
+  C --> D[Workspace-gebundener Grant-Reader]
+  C --> E[IMarkdownSourceBrowser]
+  E --> F[Infrastructure: lokale Metadaten und gezieltes Lesen]
+  B --> G[DocumentViewModel: UI-neutrales Dokument]
+  G --> H[MarkdownDocumentPresenter / Markdig AST]
+  H -->|Native Eingabe liefert Proposal| B

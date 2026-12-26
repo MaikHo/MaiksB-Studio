@@ -1,0 +1,20 @@
+sequenceDiagram
+    participant Host as WorkspaceViewModel / UI
+    participant Context as WorkspacePresentationContext
+    participant Owner as IWorkspaceResources A
+    participant Core as ReconcileSource
+    participant Scanner as MarkdownSourceReconciler / Scanner
+    participant Store as WorkspaceStore
+    participant Index as DerivedIndexStore / index.sqlite
+    Host->>Core: Prepare B (ohne Retirement)
+    Core-->>Host: passiver Owner B
+    Host->>Context: AdoptWorkspace(B)
+    Context->>Owner: Retire()
+    Owner->>Store: Retirement-Gate schließen
+    Context-->>Host: B-Owner / B-Epoche publiziert
+    Host-->>Host: B-UI darf sichtbar werden
+    Scanner-->>Core: alter vollständiger Scan A nach TCS-Freigabe
+    Core->>Store: IndexCompleteSourceAsync(A)
+    Store->>Index: AdmitTransaction direkt vor BeginTransaction
+    Index-->>Store: OwnerRetired, keine DELETE/INSERT
+    Host->>Owner: DisposeAsync nach Dispatcher-Await

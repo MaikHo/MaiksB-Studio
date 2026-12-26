@@ -10,17 +10,13 @@ Vorher blieb nach Öffnen eines bestehenden Workspaces die Liste genehmigter Que
 
 ## Architektur und Entscheidungen
 
-```mermaid
-flowchart LR
-  A[SourceBrowserView / DocumentView] --> B[SourceBrowserViewModel]
-  B --> C[BrowseSourceDocuments]
-  C --> D[Workspace-gebundener Grant-Reader]
-  C --> E[IMarkdownSourceBrowser]
-  E --> F[Infrastructure: lokale Metadaten und gezieltes Lesen]
-  B --> G[DocumentViewModel: UI-neutrales Dokument]
-  G --> H[MarkdownDocumentPresenter / Markdig AST]
-  H -->|Native Eingabe liefert Proposal| B
-```
+**Historische Übersicht (vereinfachte Darstellung).** Der vollständige Originaldiagrammtext bleibt unverändert versioniert.
+
+![Historischer Offline-Explorer](diagrams/historisch-offline-explorer.png)
+
+**Textalternative:** SourceBrowserViewModel ruft BrowseSourceDocuments auf; der Use Case nutzt den gebundenen Grant-Reader und IMarkdownSourceBrowser, dessen Adapter lokale Metadaten und gezieltes Lesen liefert. Das ViewModel überträgt das UI-neutrale Dokument an DocumentViewModel und der Presenter stellt es über den Markdig AST dar. Native Eingabe erzeugt nur einen Proposal an den Browser-ViewModel; sie autorisiert keinen Zugriff.
+
+[Originale Mermaid-Quelle](diagrams/historisch-offline-explorer.mmd) · [Graphviz-Quelle der Übersicht](diagrams/historisch-offline-explorer.dot)
 
 - **#63 · Liste vor Text.** [ADR 0024](adr/0024-read-only-source-browsing.md). Der [Core-Use-Case](../src/MaiksB.Studio.Core/Sources/BrowseSourceDocuments.cs) koordiniert Scope, Grant-Lesung und Kandidatenmitgliedschaft. [Infrastructure](../src/MaiksB.Studio.Infrastructure/Sources/MarkdownSourceBrowser.cs) teilt Filter und Budgets des Scanners; die Liste liest keine Dokumenttexte. Nur der ausgewählte und revalidierte Kandidat wird gelesen. Grants liegen weiterhin autoritativ im Workspace-Store; FTS bleibt abgeleitet und ist nicht Teil dieses Lesepfads.
 - **#24 · Link als Vorschlag, nicht als Autorisierung.** [ADR 0025](adr/0025-safe-relative-markdown-navigation.md). Markdig 1.6.0 (BSD-2-Clause, unverändert) liefert Syntax; der [Presenter](../src/MaiksB.Studio/Views/MarkdownDocumentPresenter.cs) rendert statisch bzw. erzeugt einen nativen Button für einen sicher aufgelösten Kandidaten. Der [Browser-VM](../src/MaiksB.Studio/ViewModels/SourceBrowserViewModel.cs) prüft expliziten Darstellungskontext, Kandidatenliste und Epochen; Core revalidiert den Grant auch für Zurück. Fehlende Datei und Widerruf sind getrennt. Zurück ist bewusst begrenzt und kein allgemeiner Verlauf. Keine neue Rendering- oder Autorisierungsbibliothek; kein zweiter Operations-Lifecycle und keine Ablage eigener Suchtreffer.
