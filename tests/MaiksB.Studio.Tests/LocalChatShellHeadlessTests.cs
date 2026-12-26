@@ -370,6 +370,178 @@ public sealed class LocalChatShellHeadlessTests
         }
     }
 
+    [AvaloniaTheory, Trait("Suite", "Headless")]
+    [InlineData("gap")]
+    [InlineData("gap-one")]
+    [InlineData("contradiction")]
+    [InlineData("stale")]
+    [InlineData("revoke")]
+    [InlineData("cancel")]
+    [InlineData("prompt-cleared")]
+    [InlineData("selection-change")]
+    [InlineData("clear")]
+    [InlineData("one-source")]
+    [InlineData("lan")]
+    public async Task EvidenceReviewUsesOnlyExplicitContextAndRemainsUnverified(string action)
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var provider = new ContextProvider(false, includeAll: true);
+        using var services = DesktopServices.CreateProvider(provider);
+        var window = services.GetRequiredService<MainWindow>();
+        var root = Directory.CreateTempSubdirectory();
+        var shell = window.ViewModel!;
+        var chat = shell.Chat!;
+        try
+        {
+            window.Show();
+            await shell.Workspace.OpenWorkspaceAsync(root.CreateSubdirectory("workspace").FullName);
+            var first = root.CreateSubdirectory("first").FullName;
+            var second = root.CreateSubdirectory("second").FullName;
+            var firstPath = Path.Combine(first, "one.md");
+            await File.WriteAllTextAsync(firstPath, "test marker apples");
+            await File.WriteAllTextAsync(Path.Combine(second, "two.md"), "test marker pears");
+            await File.WriteAllTextAsync(Path.Combine(second, "unselected.md"), "test marker unrelated private sample");
+            await shell.Sources.ImportFolderAsync(first);
+            await shell.Sources.ImportFolderAsync(second);
+            shell.Search.SearchQuery = "test marker";
+            await shell.Search.SearchCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(10));
+            var one = shell.Search.Results.Single(h => h.RelativePath == "one.md");
+            var two = shell.Search.Results.Single(h => h.RelativePath == "two.md");
+            shell.Search.SelectedHit = one;
+            Press(window, window.FindControl<Button>("ChatToggle")!);
+            var view = window.FindControl<LocalChatPanelView>("ChatView")!;
+            Button ButtonFor(string name) => view.FindControl<Button>(name)!;
+            var gap = ButtonFor("ChatPrepareGapReview");
+            var contradiction = ButtonFor("ChatPrepareContradictionReview");
+            var send = ButtonFor("ChatSendButton");
+            var sendContext = ButtonFor("ChatSendContext");
+            var prompt = view.FindControl<TextBox>("ChatPromptInput")!;
+            Assert.False(gap.IsEffectivelyEnabled);
+            view.FindControl<ComboBox>("ChatProviderSelector")!.SelectedIndex = 0;
+            view.FindControl<TextBox>("ChatModelId")!.Text = "synthetic-model";
+            Press(window, ButtonFor("ChatSelectContext"));
+            Assert.True(gap.IsEffectivelyEnabled);
+            Assert.False(contradiction.IsEffectivelyEnabled);
+            await chat.PrepareContradictionReviewCommand.Execute().ToTask();
+            Assert.Empty(chat.Prompt);
+            Assert.Equal(0, provider.Calls);
+            if (action != "gap-one")
+            {
+                shell.Search.SelectedHit = two;
+                Press(window, ButtonFor("ChatAddContext"));
+                Assert.True(contradiction.IsEffectivelyEnabled);
+            }
+            prompt.Text = "Keep my question";
+            Assert.False(contradiction.IsEffectivelyEnabled);
+            await chat.PrepareContradictionReviewCommand.Execute().ToTask();
+            Assert.Equal("Keep my question", chat.Prompt);
+            prompt.Text = string.Empty;
+            if (action is "gap" or "gap-one")
+            {
+                Assert.Equal("KI-Frage: Wissenslücken", gap.Content);
+                Press(window, gap);
+                Assert.Contains("Wissenslücken", chat.Prompt);
+            }
+            else
+            {
+                Press(window, window.FindControl<Button>("LanguageButton")!);
+                Assert.Equal("AI question: contradictions", contradiction.Content);
+                Press(window, contradiction);
+                Assert.Contains("possible substantive contradictions", chat.Prompt);
+            }
+            Assert.True(chat.IsEvidenceReviewPrepared);
+            Assert.True(view.FindControl<TextBlock>("ChatReviewPreparedNotice")!.IsEffectivelyVisible);
+            Assert.False(send.IsEffectivelyEnabled);
+            Assert.True(sendContext.IsEffectivelyEnabled);
+            Assert.Equal(0, provider.Calls);
+            await chat.SendCommand.Execute().ToTask();
+            Assert.Equal(0, provider.Calls);
+            prompt.Text = chat.Prompt + "\nUser follow-up";
+            Assert.True(chat.IsEvidenceReviewPrepared);
+            if (action == "clear")
+            {
+                prompt.Text = string.Empty;
+                Assert.False(chat.IsEvidenceReviewPrepared);
+                Assert.Empty(chat.Response);
+                Assert.Equal(0, provider.Calls);
+                return;
+            }
+            if (action == "one-source")
+            {
+                Press(window, ButtonFor("ChatSelectContext"));
+                Assert.False(sendContext.IsEffectivelyEnabled);
+                await chat.SendWithContextCommand.Execute().ToTask();
+                Assert.Equal(0, provider.Calls);
+                Assert.Empty(chat.Response);
+                return;
+            }
+            if (action == "lan")
+            {
+                chat.UseExplicitLanProfile = true;
+                Assert.False(sendContext.IsEffectivelyEnabled);
+                Assert.False(send.IsEffectivelyEnabled);
+                await chat.SendWithContextCommand.Execute().ToTask();
+                Assert.Equal(0, provider.Calls);
+                return;
+            }
+            if (action == "stale") await File.WriteAllTextAsync(firstPath, "new revision");
+            Press(window, sendContext);
+            if (action == "stale")
+            {
+                await UntilAsync(() => !chat.IsBusy);
+                Assert.Equal(0, provider.Calls);
+                Assert.Empty(chat.Response);
+                return;
+            }
+            await UntilAsync(() => provider.Calls == 1);
+            using (var json = System.Text.Json.JsonDocument.Parse(provider.Prompt!))
+            {
+                Assert.Equal(chat.Prompt, json.RootElement.GetProperty("question").GetString());
+                Assert.Equal(action == "gap-one" ? 1 : 2, json.RootElement.GetProperty("sources").GetArrayLength());
+            }
+            Assert.Contains("test marker apples", provider.Prompt);
+            if (action == "gap-one") Assert.DoesNotContain("test marker pears", provider.Prompt);
+            else Assert.Contains("test marker pears", provider.Prompt);
+            Assert.DoesNotContain("unrelated private sample", provider.Prompt);
+            if (action == "revoke") await shell.Presentation.CaptureOwner().Session!.DisableSourceAsync(one.SourceId);
+            if (action == "cancel") Press(window, ButtonFor("ChatCancelButton"));
+            if (action == "prompt-cleared")
+            {
+                var oldPrompt = chat.Prompt;
+                prompt.Text = string.Empty;
+                Assert.False(chat.IsEvidenceReviewPrepared);
+                prompt.Text = oldPrompt;
+            }
+            if (action == "selection-change") shell.Search.SelectedHit = null;
+            provider.Release.TrySetResult();
+            await UntilAsync(() => !chat.IsBusy);
+            if (action is "gap" or "gap-one" or "contradiction")
+            {
+                Assert.Equal("synthetic answer", chat.Response);
+                Assert.Contains(action is "gap" or "gap-one" ? "fachlich ungeprüft" : "content unverified", chat.StatusText);
+                Assert.Equal(action == "gap-one" ? 1 : 2, chat.ContextReferenceChoices.Count);
+                Assert.False(chat.CanSaveConversation);
+                prompt.Text = string.Empty;
+                Assert.Empty(chat.Response);
+                Assert.Empty(chat.ContextReferenceChoices);
+                Assert.False(chat.IsEvidenceReviewPrepared);
+            }
+            else
+            {
+                Assert.Empty(chat.Response);
+                Assert.Empty(chat.ContextReferenceChoices);
+            }
+        }
+        finally
+        {
+            provider.Release.TrySetResult();
+            if (window.IsVisible) window.Close();
+            var resources = shell.Presentation.CaptureOwner().Resources;
+            if (resources is not null) await resources.DisposeAsync();
+            root.Delete(true);
+        }
+    }
+
     private sealed class ContextProvider(bool invalid, bool includeAll = false) : ITextModelProvider
     {
         public string ProviderId => "ollama";

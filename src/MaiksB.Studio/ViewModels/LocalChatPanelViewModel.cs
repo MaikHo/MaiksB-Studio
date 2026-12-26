@@ -16,7 +16,7 @@ public sealed partial class LocalChatPanelViewModel : ReactiveObject, IDisposabl
 
     /// <summary>Owns its cancellation source from admission through provider drain and terminal presentation.</summary>
     private sealed class Operation(OperationKind kind, int epoch, string providerId, string? modelId, string? prompt,
-        ITextModelProvider provider, StreamTextModelRequest request, SelectedHitChatSelection? selection = null, RetrievalProvenance? reference = null)
+        ITextModelProvider provider, StreamTextModelRequest request, SelectedHitChatSelection? selection = null, RetrievalProvenance? reference = null, EvidenceReviewKind? reviewKind = null)
     {
         public OperationKind Kind { get; } = kind;
         public int Epoch { get; } = epoch;
@@ -27,6 +27,7 @@ public sealed partial class LocalChatPanelViewModel : ReactiveObject, IDisposabl
         public StreamTextModelRequest Request { get; } = request;
         public SelectedHitChatSelection? Selection { get; } = selection;
         public RetrievalProvenance? Reference { get; } = reference;
+        public EvidenceReviewKind? ReviewKind { get; } = reviewKind;
         public CancellationTokenSource Cancellation { get; } = new();
         public volatile bool Invalidated;
     }
@@ -110,13 +111,21 @@ public sealed partial class LocalChatPanelViewModel : ReactiveObject, IDisposabl
         LoadModelsCommand = ReactiveCommand.CreateFromTask(LoadModelsAsync, canLoad.CombineLatest(storageIdle, (ready, idle) => ready && idle));
         CheckConnectionCommand = ReactiveCommand.CreateFromTask(CheckConnectionAsync, canCheck.CombineLatest(storageIdle, (ready, idle) => ready && idle));
         ActivatePrivateLanProfileCommand = ReactiveCommand.Create(ActivatePrivateLanProfile, canActivateLan.CombineLatest(storageIdle, (ready, idle) => ready && idle));
-        SendCommand = ReactiveCommand.CreateFromTask(SendAsync, canSend.CombineLatest(storageIdle, (ready, idle) => ready && idle));
+        SendCommand = ReactiveCommand.CreateFromTask(SendAsync, canSend.CombineLatest(storageIdle, (ready, idle) => ready && idle)
+            .CombineLatest(this.WhenAnyValue(x => x.IsEvidenceReviewPrepared), (ready, review) => ready && !review));
         var canSelectContext = this.WhenAnyValue(x => x.IsBusy, x => x.IsEnabled, (busy, enabled) => !busy && enabled)
             .CombineLatest(storageIdle, (ready, idle) => ready && idle);
         SelectContextCommand = ReactiveCommand.Create(() => SelectContext(false), canSelectContext);
         AddContextCommand = ReactiveCommand.Create(() => SelectContext(true), canSelectContext);
         ClearContextCommand = ReactiveCommand.Create(ClearContextFromUser, canSelectContext);
-        SendWithContextCommand = ReactiveCommand.CreateFromTask(SendWithContextAsync, canSend.CombineLatest(storageIdle, (ready, idle) => ready && idle).CombineLatest(this.WhenAnyValue(x => x.HasSelectedContext, x => x.UseExplicitLanProfile, (selected, lan) => selected && !lan), (ready, context) => ready && context));
+        var canPrepareReview = canSelectContext.CombineLatest(this.WhenAnyValue(x => x.Prompt, x => x.UseExplicitLanProfile,
+            (prompt, lan) => string.IsNullOrWhiteSpace(prompt) && !lan), (ready, empty) => ready && empty);
+        PrepareGapReviewCommand = ReactiveCommand.Create(() => PrepareEvidenceReview(EvidenceReviewKind.Gap),
+            canPrepareReview.CombineLatest(this.WhenAnyValue(x => x.ContextSelectionCount), (ready, count) => ready && count >= 1));
+        PrepareContradictionReviewCommand = ReactiveCommand.Create(() => PrepareEvidenceReview(EvidenceReviewKind.Contradiction),
+            canPrepareReview.CombineLatest(this.WhenAnyValue(x => x.ContextSelectionCount), (ready, count) => ready && count >= 2));
+        SendWithContextCommand = ReactiveCommand.CreateFromTask(SendWithContextAsync, canSend.CombineLatest(storageIdle, (ready, idle) => ready && idle).CombineLatest(this.WhenAnyValue(x => x.HasSelectedContext, x => x.UseExplicitLanProfile, (selected, lan) => selected && !lan), (ready, context) => ready && context)
+            .CombineLatest(this.WhenAnyValue(x => x.HasRequiredReviewSources), (ready, enough) => ready && enough));
         OpenContextReferenceCommand = ReactiveCommand.CreateFromTask(OpenContextReferenceAsync, this.WhenAnyValue(x => x.HasMappedContextReference, x => x.IsBusy, x => x.IsEnabled, (mapped, busy, enabled) => mapped && !busy && enabled).CombineLatest(storageIdle, (ready, idle) => ready && idle));
         CancelCommand = ReactiveCommand.Create(Cancel,
             this.WhenAnyValue(x => x.IsBusy, x => x.IsStorageOperationPending, (busy, pending) => busy || pending));
@@ -280,7 +289,23 @@ public sealed partial class LocalChatPanelViewModel : ReactiveObject, IDisposabl
         }
     }
     /// <summary>Prompt submitted only by the explicit send command.</summary>
-    public string Prompt { get => _prompt; set { EnsureUiThread(); if (_prompt != value) ResetSnapshot(); this.RaiseAndSetIfChanged(ref _prompt, value); } }
+    public string Prompt
+    {
+        get => _prompt;
+        set
+        {
+            EnsureUiThread();
+            if (_prompt != value) ResetSnapshot();
+            if (IsEvidenceReviewPrepared && string.IsNullOrWhiteSpace(value))
+            {
+                SetEvidenceReviewKind(null);
+                Response = string.Empty;
+                ClearContextResult();
+                if (!IsBusy) SetStatus("Ready");
+            }
+            this.RaiseAndSetIfChanged(ref _prompt, value);
+        }
+    }
     /// <summary>Plain text response only; no Markdown/HTML/link navigation is applied.</summary>
     public string Response { get => _response; private set => this.RaiseAndSetIfChanged(ref _response, value); }
     /// <summary>Safe localized status corresponding to the current operation state.</summary>
@@ -509,9 +534,11 @@ public sealed partial class LocalChatPanelViewModel : ReactiveObject, IDisposabl
                 var request = CurrentRequest;
                 if (provider is null || request is null) return;
                 var sends = kind is OperationKind.Send or OperationKind.SendWithContext;
+                if (kind == OperationKind.Send && IsEvidenceReviewPrepared) return;
                 var selection = kind is OperationKind.SendWithContext or OperationKind.OpenReference ? _selectedContext : null;
                 if (kind is OperationKind.SendWithContext or OperationKind.OpenReference &&
                     (_useExplicitLanProfile || selection is null || _contextHost?.IsCurrent(selection) != true ||
+                    kind == OperationKind.SendWithContext && !HasRequiredReviewSources ||
                     kind == OperationKind.OpenReference && !HasMappedContextReference))
                 {
                     ClearSelectedContext();
@@ -522,7 +549,8 @@ public sealed partial class LocalChatPanelViewModel : ReactiveObject, IDisposabl
                     (!UsesManualModelEntry && (_model is null || !_models.Contains(_model))) || string.IsNullOrWhiteSpace(_prompt))) return;
                 var candidate = new Operation(kind, _epoch, _providerId,
                     sends ? ModelId : null, sends ? _prompt : null, provider, request, selection,
-                    kind == OperationKind.OpenReference ? SelectedContextReference?.Provenance : null);
+                    kind == OperationKind.OpenReference ? SelectedContextReference?.Provenance : null,
+                    kind == OperationKind.SendWithContext ? _evidenceReviewKind : null);
                 if (Interlocked.CompareExchange(ref _active, candidate, null) is not null)
                 {
                     candidate.Cancellation.Dispose();
@@ -565,7 +593,7 @@ public sealed partial class LocalChatPanelViewModel : ReactiveObject, IDisposabl
         var terminalKey = invalidated ? "Cancelled" : terminal;
         var pending = new TerminalPresentation(operation, terminalKey,
             invalidated || operation.Kind == OperationKind.Send && terminalKey != "Completed" ||
-            operation.Kind == OperationKind.SendWithContext && terminalKey != "ContextCompleted");
+            operation.Kind == OperationKind.SendWithContext && terminalKey is not ("ContextCompleted" or "ReviewCompleted"));
         Volatile.Write(ref _pendingTerminalPresentation, pending);
         try
         {

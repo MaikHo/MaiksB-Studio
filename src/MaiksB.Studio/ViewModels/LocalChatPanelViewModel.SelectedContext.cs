@@ -9,6 +9,8 @@ public sealed record ContextReferenceChoice(string Display, RetrievalProvenance 
 
 public sealed partial class LocalChatPanelViewModel
 {
+    private enum EvidenceReviewKind { Gap, Contradiction }
+    private EvidenceReviewKind? _evidenceReviewKind;
     private SelectedHitChatHost? _contextHost;
     private SelectedHitChatSelection? _selectedContext;
     private string _referenceText = string.Empty;
@@ -34,6 +36,53 @@ public sealed partial class LocalChatPanelViewModel
     public ReactiveCommand<Unit, Unit> ClearContextCommand { get; }
     /// <summary>Explicitly sends only the displayed hit and question to the selected loopback model.</summary>
     public ReactiveCommand<Unit, Unit> SendWithContextCommand { get; }
+    /// <summary>Prepares a question only; no source is read or sent.</summary>
+    public ReactiveCommand<Unit, Unit> PrepareGapReviewCommand { get; }
+    /// <summary>Prepares a cross-document comparison question only.</summary>
+    public ReactiveCommand<Unit, Unit> PrepareContradictionReviewCommand { get; }
+    /// <summary>Explicitly selected references, not document contents.</summary>
+    public int ContextSelectionCount => _selectedContext?.Items.Count ?? 0;
+    /// <summary>A prepared review cannot be sent by the context-free chat command.</summary>
+    public bool IsEvidenceReviewPrepared => _evidenceReviewKind is not null;
+    /// <summary>Only a contradiction review requires more than one explicit source.</summary>
+    public bool HasRequiredReviewSources => _evidenceReviewKind switch
+    {
+        EvidenceReviewKind.Gap => ContextSelectionCount >= 1,
+        EvidenceReviewKind.Contradiction => ContextSelectionCount >= 2,
+        _ => true
+    };
+    /// <summary>Localized question preparation action for possible gaps.</summary>
+    public string PrepareGapReviewLabel => Text("PrepareGapReview");
+    /// <summary>Localized question preparation action for possible contradictions.</summary>
+    public string PrepareContradictionReviewLabel => Text("PrepareContradictionReview");
+    /// <summary>Explains the explicit context and question preparation boundaries.</summary>
+    public string EvidenceReviewNotice => Text("EvidenceReviewNotice");
+    /// <summary>Explains how to send or leave the active review mode.</summary>
+    public string EvidenceReviewPreparedNotice => Text("EvidenceReviewPreparedNotice");
+
+    private void PrepareEvidenceReview(EvidenceReviewKind kind)
+    {
+        EnsureUiThread();
+        if (!IsEnabled || IsBusy || IsDisposed || IsStorageOperationPending || _useExplicitLanProfile ||
+            !string.IsNullOrWhiteSpace(Prompt) || _selectedContext is not { } selection ||
+            _contextHost?.IsCurrent(selection) != true ||
+            selection.Items.Count < (kind == EvidenceReviewKind.Contradiction ? 2 : 1)) return;
+        // Only a generic, editable question is prepared. Actual read/transfer still requires SendWithContext.
+        SetEvidenceReviewKind(kind);
+        Prompt = Text(kind == EvidenceReviewKind.Gap ? "GapReviewQuestion" : "ContradictionReviewQuestion");
+        ClearContextResult();
+        Response = string.Empty;
+        SetStatus("ReviewPrepared");
+    }
+
+    private void SetEvidenceReviewKind(EvidenceReviewKind? kind)
+    {
+        if (_evidenceReviewKind == kind) return;
+        _evidenceReviewKind = kind;
+        this.RaisePropertyChanged(nameof(IsEvidenceReviewPrepared));
+        this.RaisePropertyChanged(nameof(HasRequiredReviewSources));
+    }
+
     /// <summary>Exact immutable selection displayed before the explicit send.</summary>
     public bool HasSelectedContext => _selectedContext is not null;
     /// <summary>Identity only: relative path, source ID and exact revision.</summary>
@@ -131,6 +180,12 @@ public sealed partial class LocalChatPanelViewModel
     {
         this.RaisePropertyChanged(nameof(HasContextHost));
         this.RaisePropertyChanged(nameof(HasSelectedContext));
+        this.RaisePropertyChanged(nameof(ContextSelectionCount));
+        this.RaisePropertyChanged(nameof(HasRequiredReviewSources));
+        this.RaisePropertyChanged(nameof(PrepareGapReviewLabel));
+        this.RaisePropertyChanged(nameof(PrepareContradictionReviewLabel));
+        this.RaisePropertyChanged(nameof(EvidenceReviewNotice));
+        this.RaisePropertyChanged(nameof(EvidenceReviewPreparedNotice));
         this.RaisePropertyChanged(nameof(SelectedContextDisplay));
         this.RaisePropertyChanged(nameof(SelectContextLabel));
         this.RaisePropertyChanged(nameof(AddContextLabel));
@@ -170,7 +225,7 @@ public sealed partial class LocalChatPanelViewModel
                     SelectedContextReference = _contextReferenceChoices.Count == 1 ? _contextReferenceChoices[0] : null;
                     this.RaisePropertyChanged(nameof(ContextReferences));
                     this.RaisePropertyChanged(nameof(HasContextReferences));
-                    terminal = "ContextCompleted";
+                    terminal = operation.ReviewKind is null ? "ContextCompleted" : "ReviewCompleted";
                 }).ConfigureAwait(false);
             }
             else if (result?.Status == SelectedAnswerStatus.ModelFailed) terminal = "Failed";
@@ -182,7 +237,8 @@ public sealed partial class LocalChatPanelViewModel
         finally { await FinishOperationAsync(operation, terminal).ConfigureAwait(false); }
     }
     private bool IsContextSendCurrent(Operation operation) => !_useExplicitLanProfile &&
-        ReferenceEquals(operation.Selection, _selectedContext) && ModelId == operation.ModelId &&
+        ReferenceEquals(operation.Selection, _selectedContext) && operation.ReviewKind == _evidenceReviewKind &&
+        HasRequiredReviewSources && ModelId == operation.ModelId &&
         Prompt == operation.Prompt && SelectedProviderId == operation.ProviderId &&
         operation.Selection is { } selection && _contextHost?.IsCurrent(selection) == true;
 

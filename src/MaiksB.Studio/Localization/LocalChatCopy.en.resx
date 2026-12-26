@@ -84,4 +84,12 @@
   <data name="AddContext" xml:space="preserve"><value>Add selected result (max. 4)</value></data>
   <data name="ClearContext" xml:space="preserve"><value>Clear selection</value></data>
   <data name="ChooseContextReference" xml:space="preserve"><value>Choose reference to open</value></data>
+  <data name="PrepareGapReview" xml:space="preserve"><value>AI question: knowledge gaps</value></data>
+  <data name="PrepareContradictionReview" xml:space="preserve"><value>AI question: contradictions</value></data>
+  <data name="EvidenceReviewNotice" xml:space="preserve"><value>Optional: Choose relevant references, at least two for contradictions. With an empty message field, prepare a review question. Nothing is sent yet.</value></data>
+  <data name="EvidenceReviewPreparedNotice" xml:space="preserve"><value>Review question: Add your question if needed. Send only with the displayed sources to the selected loopback model. Clear the question to leave review mode.</value></data>
+  <data name="GapReviewQuestion" xml:space="preserve"><value>What possible knowledge gaps can be identified in the selected sources? Separate observed evidence from hypotheses and missing context. Cite only offered source references, explain uncertainty and possible counterevidence. Do not claim complete coverage. Say when no justified hypothesis can be made.</value></data>
+  <data name="ContradictionReviewQuestion" xml:space="preserve"><value>Are there possible substantive contradictions between the selected sources? Compare specific statements in their context. Different wording alone is not a contradiction. Cite only offered source references, distinguish observations, hypotheses and missing evidence. Say when the comparison is inconclusive.</value></data>
+  <data name="ReviewPrepared" xml:space="preserve"><value>Review question prepared. No request was sent.</value></data>
+  <data name="ReviewCompleted" xml:space="preserve"><value>AI review suggestion complete – content unverified, not a confirmed finding.</value></data>
 </root>

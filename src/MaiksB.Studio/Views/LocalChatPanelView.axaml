@@ -30,6 +30,12 @@
         <Button x:Name="ChatClearContext" Command="{Binding ClearContextCommand}" Content="{Binding ClearContextLabel}" />
       </WrapPanel>
       <TextBox x:Name="ChatSelectedContext" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" IsVisible="{Binding HasSelectedContext}" Text="{Binding SelectedContextDisplay, Mode=OneWay}" />
+      <TextBlock Text="{Binding EvidenceReviewNotice}" TextWrapping="Wrap" />
+      <WrapPanel ItemSpacing="6">
+        <Button x:Name="ChatPrepareGapReview" Command="{Binding PrepareGapReviewCommand}" Content="{Binding PrepareGapReviewLabel}" />
+        <Button x:Name="ChatPrepareContradictionReview" Command="{Binding PrepareContradictionReviewCommand}" Content="{Binding PrepareContradictionReviewLabel}" />
+      </WrapPanel>
+      <TextBlock x:Name="ChatReviewPreparedNotice" Text="{Binding EvidenceReviewPreparedNotice}" IsVisible="{Binding IsEvidenceReviewPrepared}" TextWrapping="Wrap" />
       <Button x:Name="ChatSendContext" Content="{Binding SendContextLabel}" Command="{Binding SendWithContextCommand}" />
     </StackPanel>
     <TextBlock x:Name="ChatStatus" Text="{Binding StatusText}" TextWrapping="Wrap" />
