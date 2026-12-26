@@ -48,6 +48,27 @@
         <Button x:Name="CompareTextButton" Command="{Binding CompareTextCommand}"><TextBlock Text="{Binding ComparisonCopy.Compare}" /></Button>
         <TextBlock x:Name="ComparisonStatusText" Text="{Binding ComparisonStatus}" TextWrapping="Wrap" />
         <TextBlock x:Name="ComparisonEvidenceText" Text="{Binding ComparisonEvidence}" TextWrapping="Wrap" />
+        <Expander x:Name="KnowledgeReviewPanel" Header="{Binding ComparisonCopy.ReviewHeading}" IsVisible="{Binding HasReviewPair}">
+          <StackPanel Spacing="6">
+            <TextBlock Text="{Binding ComparisonCopy.ReviewHint}" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding ComparisonCopy.ReviewReason}" />
+            <TextBox x:Name="KnowledgeReviewReason" Text="{Binding ReviewReason, Mode=TwoWay}" MaxLength="512"
+                     IsUndoEnabled="False" AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="100"
+                     AutomationProperties.Name="{Binding ComparisonCopy.ReviewReason}" />
+            <Button x:Name="MarkKnowledgeGapButton" Command="{Binding MarkKnowledgeGapCommand}">
+              <TextBlock Text="{Binding ComparisonCopy.PossibleGap}" TextWrapping="Wrap" />
+            </Button>
+            <Button x:Name="MarkContradictionButton" Command="{Binding MarkContradictionCommand}">
+              <TextBlock Text="{Binding ComparisonCopy.PossibleContradiction}" TextWrapping="Wrap" />
+            </Button>
+            <TextBox x:Name="KnowledgeReviewDraft" IsVisible="{Binding HasReviewCandidate}" Text="{Binding ReviewCandidateText, Mode=OneWay}"
+                     IsUndoEnabled="False" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="180"
+                     AutomationProperties.Name="{Binding ComparisonCopy.ManualCandidate}" />
+            <Button x:Name="ClearReviewCandidateButton" IsVisible="{Binding HasReviewCandidate}" Command="{Binding ClearReviewCandidateCommand}">
+              <TextBlock Text="{Binding ComparisonCopy.ClearReview}" TextWrapping="Wrap" />
+            </Button>
+          </StackPanel>
+        </Expander>
       </StackPanel>
     </Expander>
   </StackPanel>
