@@ -186,6 +186,15 @@ public sealed partial class MarkdownDraftView : UserControl
     private void OnKeyDown(object? sender, KeyEventArgs args)
     {
         var primary = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
+        // AvaloniaEdit 11.3.0 provides primary+Y; also support the conventional shifted Z.
+        // Only intercept within the raw editor. Search/replace fields keep their own undo stack.
+        if (args.Key == Key.Z && args.KeyModifiers == (primary | KeyModifiers.Shift) &&
+            _editor.IsVisible && _editor.TextArea.IsKeyboardFocusWithin)
+        {
+            args.Handled = true;
+            if (_draft?.CanEdit == true) _editor.Redo();
+            return;
+        }
         if ((args.KeyModifiers & primary) != primary || args.Key is not (Key.F or Key.H)) return;
         if (_draft?.Mode == MarkdownDraftMode.Preview) SetMode(MarkdownDraftMode.Split);
         this.FindControl<TextBox>(args.Key == Key.H && _draft?.CanEdit == true ? "ReplaceText" : "FindText")!.Focus();

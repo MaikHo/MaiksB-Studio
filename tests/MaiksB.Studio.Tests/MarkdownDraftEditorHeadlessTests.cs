@@ -165,4 +165,58 @@ public sealed class MarkdownDraftEditorHeadlessTests
         finally { window.Close(); }
     }
 
+    [AvaloniaFact, Trait("Suite", "Headless")]
+    public void PlatformPrimaryShiftZRedoesOnlyFocusedEditableMarkdownSource()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var vm = new MarkdownDraftViewModel(new MarkdownDocument("a.md", Raw), true, UiLanguage.English);
+        var view = new MarkdownDraftView { DataContext = vm };
+        var window = new Window { Content = view, Width = 900, Height = 600 };
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            var editor = view.FindControl<TextEditor>("RawEditor")!;
+            var primary = OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control;
+            var redo = primary | RawInputModifiers.Shift;
+            Assert.True(editor.TextArea.Focus());
+            editor.Document.Insert(0, "## New\n");
+            Assert.Equal("## New\n" + Raw, vm.Source);
+            window.KeyPress(Key.Z, primary, PhysicalKey.Z, "z");
+            window.KeyRelease(Key.Z, primary, PhysicalKey.Z, "z");
+            Assert.Equal(Raw, vm.Source);
+            Assert.False(vm.IsDirty);
+            window.KeyPress(Key.Z, redo, PhysicalKey.Z, "Z");
+            window.KeyRelease(Key.Z, redo, PhysicalKey.Z, "Z");
+            Assert.Equal("## New\n" + Raw, vm.Source);
+            Assert.True(vm.IsDirty);
+            Assert.Equal(vm.Source, view.FindControl<MarkdownDocumentPresenter>("DraftPreview")!.Document!.Content);
+            Assert.True(editor.Undo());
+            Assert.Equal(Raw, vm.Source);
+            Assert.True(view.FindControl<TextBox>("FindText")!.Focus());
+            window.KeyPress(Key.Z, redo, PhysicalKey.Z, "Z");
+            window.KeyRelease(Key.Z, redo, PhysicalKey.Z, "Z");
+            Assert.Equal(Raw, vm.Source);
+            Assert.False(vm.IsDirty);
+            var previewMode = view.FindControl<Button>("PreviewMode")!;
+            previewMode.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.True(previewMode.Focus());
+            window.KeyPress(Key.Z, redo, PhysicalKey.Z, "Z");
+            window.KeyRelease(Key.Z, redo, PhysicalKey.Z, "Z");
+            Assert.Equal(MarkdownDraftMode.Preview, vm.Mode);
+            Assert.Equal(Raw, vm.Source);
+            view.FindControl<Button>("SplitMode")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.True(editor.TextArea.Focus());
+            window.KeyPress(Key.Z, redo | RawInputModifiers.Alt, PhysicalKey.Z, "Z");
+            window.KeyRelease(Key.Z, redo | RawInputModifiers.Alt, PhysicalKey.Z, "Z");
+            Assert.Equal(Raw, vm.Source);
+            vm.Freeze();
+            window.KeyPress(Key.Z, redo, PhysicalKey.Z, "Z");
+            window.KeyRelease(Key.Z, redo, PhysicalKey.Z, "Z");
+            Assert.Equal(Raw, vm.Source);
+            Assert.False(vm.IsDirty);
+        }
+        finally { window.Close(); }
+    }
+
 }
