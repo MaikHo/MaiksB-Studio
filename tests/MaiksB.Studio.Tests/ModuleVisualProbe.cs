@@ -265,7 +265,7 @@ public sealed class ModuleVisualProbe
                 Equals(b.Content, "Calculate preview"));
             Press(impact, calculate);
             await WaitFor(() => impact.GetVisualDescendants().OfType<TextBlock>().Any(x =>
-                x.Text?.Contains("Affected Markdown files:", StringComparison.Ordinal) == true));
+                x.Text?.Contains("Affected files in scan:", StringComparison.Ordinal) == true));
             Capture(impact, "impact-result-min-en-dark");
             var closeImpact = Assert.Single(impact.GetVisualDescendants().OfType<Button>(), b => Equals(b.Content, "Close"));
             Assert.True(closeImpact.IsEffectivelyVisible && closeImpact.IsEffectivelyEnabled);

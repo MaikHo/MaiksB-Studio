@@ -38,10 +38,10 @@ public sealed record MarkdownFileImpactResult(MarkdownFileImpactStatus Status,
     /// <summary>Current affected note bindings, or null when coverage is unknown.</summary>
     public IReadOnlyList<BookmarkReference>? NoteReferences { get; init; }
 
-    /// <summary>Affected bindings without a matching scanned Markdown revision.</summary>
+    /// <summary>Affected bindings without a matching scanned document revision.</summary>
     public int UnverifiedNoteReferences { get; init; }
 
-    /// <summary>Observed Markdown paths and hypothetical successors, bounded independently of links.</summary>
+    /// <summary>Observed authorized document paths and hypothetical successors, bounded independently of links.</summary>
     public IReadOnlyList<(string Before, string? After)> Documents { get; init; } = [];
 }
 
@@ -78,6 +78,10 @@ public static class MarkdownFileImpactPreview
             return Empty(MarkdownFileImpactStatus.IncompleteSnapshot);
         var source = directory ?? identity.RelativePath;
         bool Affected(string path) => directory is null ? path == source : path.StartsWith(source + "/", StringComparison.Ordinal);
+        // TXT is a literal format, never an editor target. It can nonetheless be affected by
+        // a hypothetical whole-folder operation when explicitly included in the source grant.
+        bool IncludedPath(string path) => directory is null ? MarkdownEditPathPolicy.IsAllowed(path) :
+            AllowedDescendant(path, currentGrant.Formats);
         bool InvalidDestination(string path) => directory is null
             ? !MarkdownEditPathPolicy.IsAllowed(path)
             : !MarkdownEditPathPolicy.IsAllowedDirectory(path) || path.StartsWith(source + "/", StringComparison.OrdinalIgnoreCase);
@@ -108,7 +112,7 @@ public static class MarkdownFileImpactPreview
                 folders[parent] = parent;
             }
             if (directory is not null && Affected(path) &&
-                (!AllowedDescendant(path) || Project(path) is { } projected && !AllowedDescendant(projected)))
+                (!IncludedPath(path) || Project(path) is { } projected && !IncludedPath(projected)))
                 return Empty(MarkdownFileImpactStatus.IncompleteSnapshot);
         }
         if (!docs.TryGetValue(identity.RelativePath, out var selected) ||
@@ -122,7 +126,7 @@ public static class MarkdownFileImpactPreview
             return Empty(MarkdownFileImpactStatus.KnownCollision);
 
         var after = docs.Keys.Select(Project).OfType<string>().ToHashSet(StringComparer.Ordinal);
-        var changes = docs.Keys.Where(path => Affected(path) && MarkdownEditPathPolicy.IsAllowed(path))
+        var changes = docs.Keys.Where(path => Affected(path) && IncludedPath(path))
             .Take(MaxEntries + 1).Select(path => (path, Project(path))).ToArray();
         var links = new List<MarkdownLinkImpact>();
         var limited = false;
@@ -159,7 +163,7 @@ public static class MarkdownFileImpactPreview
                 if (reference.WorkspaceId.Value != workspaceId || reference.SourceId != currentGrant.SourceId ||
                     !Affected(reference.RelativePath)) continue;
                 var path = reference.RelativePath;
-                if (MarkdownEditPathPolicy.IsAllowed(path) && docs.TryGetValue(path, out var document))
+                if (IncludedPath(path) && docs.TryGetValue(path, out var document))
                 {
                     if (!revisions.TryGetValue(path, out var revision))
                         revisions[path] = revision = DocumentRevision.Compute(document.Content);
@@ -176,7 +180,7 @@ public static class MarkdownFileImpactPreview
         // Do not expose a foreign bookmark, even if its path and revision happen to be identical.
         var matching = bookmarks.Where(b => b.WorkspaceId.Value == workspaceId &&
             b.SourceId == currentGrant.SourceId &&
-            Affected(b.RelativePath) && MarkdownEditPathPolicy.IsAllowed(b.RelativePath))
+            Affected(b.RelativePath) && IncludedPath(b.RelativePath))
             .OrderBy(b => b.RelativePath, StringComparer.Ordinal).ThenBy(b => b.Revision, StringComparer.Ordinal).Take(MaxEntries + 1).ToArray();
         token.ThrowIfCancellationRequested();
         return new(MarkdownFileImpactStatus.Observed, links.AsReadOnly(),
@@ -189,10 +193,12 @@ public static class MarkdownFileImpactPreview
             };
     }
 
-    // The directory policy checks every segment of the full parent path, including for literal text.
-    private static bool AllowedDescendant(string path) =>
-        MarkdownEditPathPolicy.IsAllowedDirectory(path[..path.LastIndexOf('/')]) &&
-        (path.EndsWith(".txt", StringComparison.OrdinalIgnoreCase) || MarkdownEditPathPolicy.IsAllowed(path));
+    // Apply the strict directory policy to every segment, including the final filename.
+    // In particular, literal text must not bypass protected leaf names or device names.
+    private static bool AllowedDescendant(string path, SourceFormats formats) =>
+        MarkdownEditPathPolicy.IsAllowedDirectory(path) &&
+        (MarkdownEditPathPolicy.IsAllowed(path) ||
+         formats == SourceFormats.MarkdownAndText && path.EndsWith(".txt", StringComparison.OrdinalIgnoreCase));
 
     private static IEnumerable<string> Parents(string path)
     {

@@ -46,8 +46,8 @@ internal sealed class MarkdownImpactDialog : Window
         var panel = new StackPanel { Spacing = 8, Children = {
             new TextBlock { Text = draft.Snapshot?.Identity.RelativePath, TextWrapping = TextWrapping.Wrap },
             new TextBlock { TextWrapping = TextWrapping.Wrap, Text = de
-                ? "Markdown-Verweise dieser Quelle, Lesezeichen und Notizreferenzen. Lernpfade, Experimente und Gespräche sind nicht geprüft. Keine Änderungen oder Umleitungen. Nicht-Markdown-Einträge, Symlinks und weitere Inhalte außerhalb des Scans sind unbekannt."
-                : "Markdown links in this source, bookmarks and note references. Learning paths, experiments and conversations are excluded. No changes or redirects. Non-Markdown entries, symlinks and other contents outside the scan are unknown." },
+                ? "Markdown-Verweise dieser Quelle, Lesezeichen und Notizreferenzen. Lernpfade, Experimente und Gespräche sind nicht geprüft. Keine Änderungen oder Umleitungen. Dateiliste aus dem Scan (Markdown und ausdrücklich freigegebenes TXT). Andere Inhalte, Symlinks und leere Ordner sind unbekannt."
+                : "Markdown links in this source, bookmarks and note references. Learning paths, experiments and conversations are excluded. No changes or redirects. File list from the scan (Markdown and explicitly authorized TXT). Other contents, symlinks and empty folders are unknown." },
             folder, mode, path, output } };
         var body = new ScrollViewer { Content = panel, VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
@@ -145,7 +145,7 @@ internal sealed class MarkdownImpactDialog : Window
                 : "Open draft has unsaved changes. These are excluded.");
         if (result.Limited)
             lines.Add(de ? "Gekürzt auf 128 Einträge pro Kategorie." : "Limited to 128 entries per category.");
-        lines.Add(de ? $"Betroffene Markdown-Dateien: {result.Documents.Count}" : $"Affected Markdown files: {result.Documents.Count}");
+        lines.Add(de ? $"Betroffene Dateien im Scan: {result.Documents.Count}" : $"Affected files in scan: {result.Documents.Count}");
         foreach (var document in result.Documents)
             lines.Add($"{document.Before} → {document.After ?? "–"}");
         lines.Add(de ? $"Betroffene Lesezeichen: {result.Bookmarks.Count}" : $"Affected bookmarks: {result.Bookmarks.Count}");
