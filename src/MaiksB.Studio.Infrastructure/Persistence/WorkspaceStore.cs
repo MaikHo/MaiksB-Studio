@@ -261,6 +261,14 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IVersionedSourceGrantS
         catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
     }, cancellationToken);
 
+    /// <inheritdoc/>
+    public Task<IReadOnlyList<BookmarkReference>?> ReadNoteReferencesAsync(CancellationToken cancellationToken) =>
+        Task.Run(() =>
+        {
+            try { return _values.ReadNoteReferences(Id, cancellationToken); }
+            catch (SqliteException exception) { throw WorkspaceDatabaseFiles.ExplainSqliteError(exception); }
+        }, cancellationToken);
+
     /// <summary>Atomically updates a note when its persisted revision matches the supplied precondition.</summary>
     public async Task<bool> UpdateNoteAsync(WorkspaceNote note, WorkspaceNote expectedSnapshot,
         CancellationToken cancellationToken = default)

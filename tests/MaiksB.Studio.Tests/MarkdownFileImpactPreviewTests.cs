@@ -24,6 +24,37 @@ public sealed class MarkdownFileImpactPreviewTests
     ];
 
     [Fact]
+    public async Task NotesRequireSameWorkspaceSourceAffectedPathAndExactScannedRevision()
+    {
+        var opened = await Open(Documents);
+        BookmarkReference Binding(string path, string content, WorkspaceId? workspace = null, string? source = null)
+        {
+            Assert.True(BookmarkReference.TryCreate(workspace ?? Workspace, source ?? Grant.SourceId,
+                path, DocumentRevision.Compute(content), out var binding));
+            return binding!;
+        }
+        var current = Binding(Selected, Content);
+        var neighbor = Binding("notes/neighbor.md", "old");
+        BookmarkReference[] bindings = [current, neighbor, Binding(Selected, "stale"),
+            Binding("notes/missing.md", "missing"), Binding("unrelated.md", "[unchanged](notes/neighbor.md)"),
+            Binding(Selected, Content, WorkspaceId.Create()), Binding(Selected, Content, source: Guid.NewGuid().ToString("N"))];
+        MarkdownFileImpactResult Preview(BookmarkReference[]? notes, string? directory = null, SourceGrant? grant = null) =>
+            MarkdownFileImpactPreview.Analyze(opened, Workspace.Value, grant ?? Grant,
+                MarkdownFileImpactKind.Delete, null, [], false, directory: directory, noteReferences: notes);
+
+        var file = Preview(bindings);
+        Assert.Equal(current, Assert.Single(file.NoteReferences!));
+        Assert.Equal(1, file.UnverifiedNoteReferences);
+        var folder = Preview(bindings, "notes");
+        Assert.Equal(new[] { current, neighbor }, folder.NoteReferences);
+        Assert.Equal(2, folder.UnverifiedNoteReferences);
+        Assert.Null(Preview(null).NoteReferences);
+        Assert.Empty(Preview([]).NoteReferences!);
+        Assert.Null(Preview(Enumerable.Repeat(current, 129).ToArray()).NoteReferences);
+        Assert.Null(Preview(bindings, grant: Grant with { Generation = 4 }).NoteReferences);
+    }
+
+    [Fact]
     public async Task RelocationReportsIncomingBreakNewResolutionAndOutgoingRetarget()
     {
         var opened = await Open(Documents);

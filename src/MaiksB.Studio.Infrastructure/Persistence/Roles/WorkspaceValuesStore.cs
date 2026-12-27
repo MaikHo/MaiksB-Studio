@@ -1511,6 +1511,33 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
         return hasNote ? ReadNote(reader, workspaceId) : null;
     }
 
+    internal IReadOnlyList<BookmarkReference>? ReadNoteReferences(string workspaceId, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        using var connection = database.Open();
+        using var command = connection.CreateCommand();
+        // Bound rows before filtering. Reject malformed or oversized fields before materializing strings.
+        command.CommandText = """
+            SELECT source_workspace_id, source_id, source_relative_path, source_revision,
+                (source_workspace_id IS NULL OR (typeof(source_workspace_id)='text' AND length(CAST(source_workspace_id AS BLOB))<=128))
+                AND (source_id IS NULL OR (typeof(source_id)='text' AND length(CAST(source_id AS BLOB))<=128))
+                AND (source_relative_path IS NULL OR (typeof(source_relative_path)='text' AND length(CAST(source_relative_path AS BLOB))<=16384))
+                AND (source_revision IS NULL OR (typeof(source_revision)='text' AND length(CAST(source_revision AS BLOB))<=256))
+            FROM notes LIMIT $limit;
+            """;
+        command.Parameters.AddWithValue("$limit", IWorkspaceNoteStore.ReferenceScanLimit + 1);
+        using var reader = command.ExecuteReader();
+        var references = new List<BookmarkReference>();
+        var count = 0;
+        while (reader.Read())
+        {
+            token.ThrowIfCancellationRequested();
+            if (++count > IWorkspaceNoteStore.ReferenceScanLimit || !reader.GetBoolean(4)) return null;
+            if (ReadSourceReference(reader, workspaceId) is { } reference) references.Add(reference);
+        }
+        return references.AsReadOnly();
+    }
+
     internal IReadOnlyList<WorkspaceNote> ListNotes(string workspaceId, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();

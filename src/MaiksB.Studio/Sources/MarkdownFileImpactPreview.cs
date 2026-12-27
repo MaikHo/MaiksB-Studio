@@ -35,6 +35,12 @@ public sealed record MarkdownFileImpactResult(MarkdownFileImpactStatus Status,
     IReadOnlyList<MarkdownLinkImpact> Links, IReadOnlyList<BookmarkReference> Bookmarks,
     bool DirtyDocumentAffected, bool Limited)
 {
+    /// <summary>Current affected note bindings, or null when coverage is unknown.</summary>
+    public IReadOnlyList<BookmarkReference>? NoteReferences { get; init; }
+
+    /// <summary>Affected bindings without a matching scanned Markdown revision.</summary>
+    public int UnverifiedNoteReferences { get; init; }
+
     /// <summary>Observed Markdown paths and hypothetical successors, bounded independently of links.</summary>
     public IReadOnlyList<(string Before, string? After)> Documents { get; init; } = [];
 }
@@ -55,7 +61,7 @@ public static class MarkdownFileImpactPreview
     public static MarkdownFileImpactResult Analyze(OpenSearchHitResult opened, string workspaceId,
         SourceGrant currentGrant, MarkdownFileImpactKind kind, string? destination,
         IReadOnlyList<BookmarkReference> bookmarks, bool draftIsDirty, CancellationToken token = default,
-        string? directory = null)
+        string? directory = null, IReadOnlyList<BookmarkReference>? noteReferences = null)
     {
         ArgumentNullException.ThrowIfNull(opened);
         ArgumentNullException.ThrowIfNull(currentGrant);
@@ -141,6 +147,32 @@ public static class MarkdownFileImpactPreview
             }
         }
 
+        List<BookmarkReference>? current = null;
+        var unverified = 0;
+        if (noteReferences is { Count: <= MaxEntries })
+        {
+            current = [];
+            var revisions = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var reference in noteReferences)
+            {
+                token.ThrowIfCancellationRequested();
+                if (reference.WorkspaceId.Value != workspaceId || reference.SourceId != currentGrant.SourceId ||
+                    !Affected(reference.RelativePath)) continue;
+                var path = reference.RelativePath;
+                if (MarkdownEditPathPolicy.IsAllowed(path) && docs.TryGetValue(path, out var document))
+                {
+                    if (!revisions.TryGetValue(path, out var revision))
+                        revisions[path] = revision = DocumentRevision.Compute(document.Content);
+                    if (revision == reference.Revision)
+                    {
+                        current.Add(reference);
+                        continue;
+                    }
+                }
+                unverified++;
+            }
+        }
+
         // Do not expose a foreign bookmark, even if its path and revision happen to be identical.
         var matching = bookmarks.Where(b => b.WorkspaceId.Value == workspaceId &&
             b.SourceId == currentGrant.SourceId &&
@@ -150,7 +182,11 @@ public static class MarkdownFileImpactPreview
         return new(MarkdownFileImpactStatus.Observed, links.AsReadOnly(),
             Array.AsReadOnly(matching.Take(MaxEntries).ToArray()), draftIsDirty,
             limited || matching.Length > MaxEntries || changes.Length > MaxEntries)
-            { Documents = Array.AsReadOnly(changes.Take(MaxEntries).ToArray()) };
+            {
+                Documents = Array.AsReadOnly(changes.Take(MaxEntries).ToArray()),
+                NoteReferences = current?.AsReadOnly(),
+                UnverifiedNoteReferences = unverified
+            };
     }
 
     // The directory policy checks every segment of the full parent path, including for literal text.

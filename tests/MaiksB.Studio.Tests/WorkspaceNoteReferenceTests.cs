@@ -10,6 +10,26 @@ public sealed class WorkspaceNoteReferenceTests
 {
     [Fact]
     [Trait("Suite", "Integration")]
+    public async Task BoundedReferenceReadDistinguishesEmptyFromIncompleteAndHonorsCancellation()
+    {
+        var root = Directory.CreateTempSubdirectory("maiksb-note-limit-");
+        try
+        {
+            var store = await WorkspaceStore.OpenAsync(root.FullName, WorkspaceId.Create());
+            var notes = store.Notes;
+            for (var index = 0; index < IWorkspaceNoteStore.ReferenceScanLimit; index++)
+                await notes.CreateNoteAsync(WorkspaceNote.Create("synthetic"));
+            Assert.Empty((await notes.ReadNoteReferencesAsync(default))!);
+            await notes.CreateNoteAsync(WorkspaceNote.Create("overflow"));
+            Assert.Null(await notes.ReadNoteReferencesAsync(default));
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                notes.ReadNoteReferencesAsync(new CancellationToken(true)));
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
+    [Fact]
+    [Trait("Suite", "Integration")]
     public async Task NewNoteCannotStartWithASourceReference()
     {
         var root = Path.Combine(Path.GetTempPath(), "maiksb-note-reference-" + Guid.NewGuid().ToString("N"));
