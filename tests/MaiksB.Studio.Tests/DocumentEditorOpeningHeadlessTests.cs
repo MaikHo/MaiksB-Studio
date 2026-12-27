@@ -65,6 +65,20 @@ public sealed class DocumentEditorOpeningHeadlessTests
             dialog.KeyTextInput("!");
             Assert.Equal("!" + text, editor.Text);
             Assert.Equal(text, await File.ReadAllTextAsync(path));
+            var impact = Assert.Single(dialog.GetVisualDescendants().OfType<Button>(), b => Equals(b.Content, "Auswirkungen prüfen…"));
+            impact.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitUntil(() => dialog.OwnedWindows.OfType<MarkdownImpactDialog>().Any());
+            var preview = Assert.Single(dialog.OwnedWindows.OfType<MarkdownImpactDialog>());
+            var calculate = Assert.Single(preview.GetVisualDescendants().OfType<Button>(), b => Equals(b.Content, "Vorschau berechnen"));
+            Assert.Single(preview.GetVisualDescendants().OfType<ComboBox>()).SelectedIndex = 1;
+            calculate.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitUntil(() => calculate.IsEnabled);
+            Assert.Contains(preview.GetVisualDescendants().OfType<TextBlock>(), block =>
+                block.Text?.Contains("ungespeicherten Änderungen", StringComparison.Ordinal) == true);
+            calculate.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            preview.Close();
+            await WorkspaceWindowSmokeTests.WaitForDocumentIdleAsync(modules.Document);
+            Assert.Equal(text, await File.ReadAllTextAsync(path));
             var copyButton = Assert.Single(dialog.GetVisualDescendants().OfType<Button>(), b => Equals(b.Content, "Neue Kopie speichern…"));
             Assert.True(copyButton.IsEnabled);
             Assert.False(Assert.Single(dialog.GetVisualDescendants().OfType<Button>(), b => Equals(b.Content, "Speichern (Original)")).IsEnabled);
@@ -135,6 +149,7 @@ public sealed class DocumentEditorOpeningHeadlessTests
             Assert.False(modules.Document.ReleaseEditorDraft(draft, explicitlyDiscarded: false));
             await modules.SourceManager.PrepareAccessModeCommand.Execute().ToTask();
             await modules.SourceManager.ConfirmAccessModeCommand.Execute().ToTask();
+            Assert.Null(await modules.Document.InspectImpactAsync(draft, MarkdownFileImpactKind.Delete, null, default));
             Assert.False(draft.IsAuthorized);
             Assert.False(draft.CanEdit);
             Assert.Equal(string.Empty, draft.Source);
@@ -145,6 +160,45 @@ public sealed class DocumentEditorOpeningHeadlessTests
             Assert.Same(draft, await modules.Document.OpenEditorDraftAsync());
             Assert.Equal(string.Empty, draft.Source);
             Assert.True(modules.Document.ReleaseEditorDraft(draft, explicitlyDiscarded: true));
+            Assert.Equal("# old", await File.ReadAllTextAsync(path));
+        }
+        finally
+        {
+            window.Close();
+            Dispatcher.UIThread.RunJobs();
+            await modules.SourceManager.DisposeWatchersAsync();
+            root.Delete(true);
+        }
+    }
+
+    [AvaloniaFact, Trait("Suite", "Headless")]
+    public async Task ImpactCannotFollowDraftIntoAnotherWorkspace()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var root = EditorTestPaths.CreateDirectory("maiksb-editor-impact-");
+        var source = root.CreateSubdirectory("source").FullName;
+        var path = Path.Combine(source, "note.md");
+        await File.WriteAllTextAsync(path, "# old");
+        var modules = WorkspaceViewModelFixture.Create();
+        var window = new MainWindow(modules.Workspace, modules.Search, modules.Document, modules.SourceManager);
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        try
+        {
+            await modules.Workspace.OpenWorkspaceAsync(root.CreateSubdirectory("workspace").FullName);
+            await modules.SourceManager.ImportFolderAsync(source);
+            modules.SourceManager.SelectedSource = Assert.Single(modules.SourceManager.Sources);
+            await WorkspaceWindowSmokeTests.WaitForDocumentIdleAsync(modules.Document);
+            await modules.SourceManager.PrepareAccessModeCommand.Execute().ToTask();
+            await modules.SourceManager.ConfirmAccessModeCommand.Execute().ToTask();
+            await OpenDocument(modules.Browser, modules.Document);
+            var draft = Assert.IsType<MarkdownDraftViewModel>(await modules.Document.OpenEditorDraftAsync());
+            var preview = await modules.Document.InspectImpactAsync(draft, MarkdownFileImpactKind.Relocate, "other.md", default);
+            Assert.Equal(MarkdownFileImpactStatus.Observed, preview?.Status);
+            await modules.Workspace.OpenWorkspaceAsync(root.CreateSubdirectory("other-workspace").FullName);
+            Assert.NotEqual(draft.Snapshot!.Identity.WorkspaceId, modules.Workspace.Presentation.CaptureOwner().Session!.Id);
+            Assert.Null(await modules.Document.InspectImpactAsync(draft, MarkdownFileImpactKind.Relocate, "other.md", default));
+            Assert.False(File.Exists(Path.Combine(source, "other.md")));
             Assert.Equal("# old", await File.ReadAllTextAsync(path));
         }
         finally
@@ -207,6 +261,7 @@ public sealed class DocumentEditorOpeningHeadlessTests
             await File.WriteAllTextAsync(path, external);
             File.Delete(oversized);
             await WaitUntil(() => draft.ObservedConflict == SourceRevisionDifferenceKind.Changed && !draft.ReconciliationUnconfirmed);
+            Assert.Null(await modules.Document.InspectImpactAsync(draft, MarkdownFileImpactKind.Delete, null, default));
             Assert.Contains("Konflikt", warning.Text);
             Assert.Contains("im Explorer erneut öffnen", warning.Text);
             draft.Language = UiLanguage.English;
