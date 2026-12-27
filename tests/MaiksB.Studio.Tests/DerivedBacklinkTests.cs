@@ -101,6 +101,9 @@ public sealed class DerivedBacklinkTests
                 new SearchHit(a.Id, current.SourceId, "target.md", DocumentRevision.Compute("target"), ""), [current]);
             Assert.Single((await ((IBacklinkIndex)a).ReadOriginsAsync(current, reopened.Scan!,
                 reopened.OpenedDocumentIdentity!, default))!);
+            ((IWorkspaceIndexWriteRetirement)a).RetireIndexWrites();
+            Assert.Null(await ((IBacklinkIndex)a).ReadOriginsAsync(current, reopened.Scan!,
+                reopened.OpenedDocumentIdentity!, default));
             Assert.Equal("origin.md", Assert.Single((await Read(b, second))!).RelativePath);
         }
         finally { temp.Delete(true); }

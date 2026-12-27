@@ -667,10 +667,15 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IVersionedSourceGrantS
             result = DerivedBacklinks.Read(() =>
             {
                 string? payload = null;
-                _values.PublishWhileAuthorized(grant, () => payload = DerivedBacklinks.ReadPayload(_databases.Index, grant));
+                _values.PublishWhileAuthorized(grant, () =>
+                {
+                    _indexWriteAdmission.AdmitTransaction();
+                    payload = DerivedBacklinks.ReadPayload(_databases.Index, grant);
+                });
                 return payload;
             }, grant, scan, target, token);
         }
+        catch (WorkspaceOwnerRetiredException) { return null; }
         catch (Exception error) when (error is InvalidOperationException or WorkspaceDatabaseException or
             SqliteException or System.Text.Json.JsonException) { return null; }
         token.ThrowIfCancellationRequested();
