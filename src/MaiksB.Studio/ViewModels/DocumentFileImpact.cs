@@ -7,6 +7,11 @@ namespace MaiksB.Studio.ViewModels;
 
 public sealed partial class DocumentViewModel
 {
+    internal bool CanPublishImpact(MarkdownDraftViewModel draft, long epoch) =>
+        _uiDispatcher.CheckAccess() && draft.ImpactEpoch == epoch && CanReadCurrentDraft(draft) &&
+        CaptureEditorTarget() is { } target && draft.Snapshot is { } original &&
+        original.Grant == target.Grant && original.Identity == target.Identity;
+
     internal async Task<MarkdownFileImpactResult?> InspectImpactAsync(MarkdownDraftViewModel draft,
         MarkdownFileImpactKind kind, string? destination, CancellationToken cancellationToken)
     {
@@ -16,9 +21,10 @@ public sealed partial class DocumentViewModel
             !WorkspaceId.TryParse(target.Session.Id, out var workspace)) return null;
 
         var id = target.Identity;
+        var epoch = draft.ImpactEpoch;
         var dirty = draft.IsDirty;
         var source = draft.Source;
-        bool Current() => ReferenceEquals(draft, _editorDraft) && draft.IsAuthorized &&
+        bool Current() => draft.ImpactEpoch == epoch && ReferenceEquals(draft, _editorDraft) && draft.IsAuthorized &&
             _editorOwnerCurrent?.Invoke() == true && ReferenceEquals(source, draft.Source) &&
             !cancellationToken.IsCancellationRequested;
 

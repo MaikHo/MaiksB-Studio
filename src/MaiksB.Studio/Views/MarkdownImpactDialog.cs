@@ -35,10 +35,16 @@ internal sealed class MarkdownImpactDialog : Window
             output } };
         Content = new ScrollViewer { Margin = new Thickness(16), Content = panel };
         var lifetime = new CancellationTokenSource();
+        long generation = 0;
+        void InvalidatePreview()
+        {
+            generation++;
+            output.Text = string.Empty;
+        }
         void DraftChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
         {
             if (!draft.IsAuthorized || args.PropertyName == nameof(draft.Source)) Close();
-            else if (args.PropertyName == nameof(draft.ObservedConflict)) output.Text = string.Empty;
+            else if (args.PropertyName == nameof(draft.ImpactEpoch)) InvalidatePreview();
         }
         draft.PropertyChanged += DraftChanged;
         Closed += (_, _) =>
@@ -51,21 +57,34 @@ internal sealed class MarkdownImpactDialog : Window
         mode.SelectionChanged += (_, _) =>
         {
             path.IsVisible = mode.SelectedIndex == 0;
-            output.Text = string.Empty;
+            InvalidatePreview();
         };
-        path.TextChanged += (_, _) => output.Text = string.Empty;
+        path.TextChanged += (_, _) => InvalidatePreview();
         inspect.Click += async (_, _) =>
         {
             if (!inspect.IsEnabled || !IsVisible) return;
             var token = lifetime.Token;
+            var request = ++generation;
+            var epoch = draft.ImpactEpoch;
             var delete = mode.SelectedIndex == 1;
             inspect.IsEnabled = mode.IsEnabled = path.IsEnabled = false;
             output.Text = de ? "Prüfung läuft…" : "Checking…";
-            var result = await owner.InspectImpactAsync(draft,
-                delete ? MarkdownFileImpactKind.Delete : MarkdownFileImpactKind.Relocate, delete ? null : path.Text, token);
+            MarkdownFileImpactResult? result = null;
+            try
+            {
+                result = await owner.InspectImpactAsync(draft,
+                    delete ? MarkdownFileImpactKind.Delete : MarkdownFileImpactKind.Relocate, delete ? null : path.Text, token);
+            }
+            catch (Exception error) when (error is OperationCanceledException or InvalidOperationException
+                or IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                // Display only the generic unavailable message for a still-current request.
+            }
             if (token.IsCancellationRequested) return;
             inspect.IsEnabled = mode.IsEnabled = path.IsEnabled = true;
-            output.Text = Describe(result, de);
+            // Re-enabling controls can synchronously dispatch a newer request or a reconciliation notice.
+            if (token.IsCancellationRequested || request != generation || !IsVisible) return;
+            output.Text = owner.CanPublishImpact(draft, epoch) ? Describe(result, de) : string.Empty;
         };
     }
 
