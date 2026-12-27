@@ -53,7 +53,7 @@ public sealed class DocumentEditorOpeningHeadlessTests
             await OpenDocument(modules.Browser, modules.Document, "notes/note.md");
             Dispatcher.UIThread.RunJobs();
             Assert.True(button.IsEnabled);
-            Assert.Equal("Markdown-Entwurf öffnen", button.Content);
+            Assert.Equal("Markdown-Entwurf öffnen", Assert.IsType<TextBlock>(button.Content).Text);
             button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await WaitUntil(() => window.OwnedWindows.OfType<MarkdownDraftDialog>().Any(item => item.IsVisible));
             var dialog = Assert.Single(window.OwnedWindows.OfType<MarkdownDraftDialog>());

@@ -4,20 +4,22 @@
              xmlns:vm="using:MaiksB.Studio.ViewModels"
              x:Class="MaiksB.Studio.Views.WorkspaceView"
              x:DataType="vm:WorkspaceViewModel">
-  <StackPanel Spacing="4" HorizontalAlignment="Right">
-    <TextBlock FontSize="18" FontWeight="SemiBold" Text="{Binding WorkspaceHeader}" TextTrimming="CharacterEllipsis" />
+  <StackPanel Spacing="3" HorizontalAlignment="Stretch">
+    <TextBlock FontSize="14" FontWeight="SemiBold" Text="{Binding WorkspaceHeader}" TextTrimming="CharacterEllipsis"
+               IsVisible="{Binding IsWorkspaceOpen}" ToolTip.Tip="{Binding WorkspaceHeader}" AutomationProperties.Name="{Binding WorkspaceHeader}" />
+    <WrapPanel ItemSpacing="5" LineSpacing="3">
     <Button x:Name="OpenWorkspaceButton" Command="{Binding OpenWorkspaceCommand}"
             AutomationProperties.Name="{Binding OpenWorkspaceLabel}">
       <TextBlock Text="{Binding OpenWorkspaceLabel}" />
     </Button>
     <Button x:Name="WorkspaceBackupRestoreToggle"
             AutomationProperties.Name="{Binding WorkspaceBackupRestoreLabel}">
-      <TextBlock Text="{Binding WorkspaceBackupRestoreLabel}" TextTrimming="CharacterEllipsis" />
+      <TextBlock Text="Backup" ToolTip.Tip="{Binding WorkspaceBackupRestoreLabel}" />
       <Button.Flyout>
         <Flyout Placement="Bottom">
           <Border MaxWidth="320" MaxHeight="260" Padding="10"
                   BorderThickness="1" BorderBrush="{DynamicResource ThemeBorderLowBrush}"
-                  Background="{DynamicResource ThemeControlLowBrush}">
+                  Background="{DynamicResource SystemControlBackgroundChromeMediumLowBrush}">
             <ScrollViewer MaxHeight="240" VerticalScrollBarVisibility="Auto">
               <StackPanel Spacing="4">
                 <Button x:Name="SaveWorkspaceSnapshotButton" Command="{Binding SaveWorkspaceSnapshotCommand}"
@@ -41,9 +43,11 @@
         </Flyout>
       </Button.Flyout>
     </Button>
-    <StackPanel IsVisible="{Binding HasRecentWorkspaces}" Spacing="2">
-      <TextBlock Text="{Binding RecentWorkspacesLabel}" />
-      <ComboBox x:Name="RecentWorkspaceSelector"
+    </WrapPanel>
+    <StackPanel IsVisible="{Binding HasAlternativeRecentWorkspaces}" Spacing="2">
+      <TextBlock Text="{Binding RecentWorkspacesLabel}" FontSize="12" />
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="5">
+      <ComboBox x:Name="RecentWorkspaceSelector" HorizontalAlignment="Stretch"
                 ItemsSource="{Binding RecentWorkspaces}"
                 SelectedItem="{Binding SelectedRecentWorkspace, Mode=TwoWay}"
                 AutomationProperties.Name="{Binding RecentWorkspacesLabel}">
@@ -54,12 +58,13 @@
           </DataTemplate>
         </ComboBox.ItemTemplate>
       </ComboBox>
-      <Button x:Name="OpenRecentWorkspaceButton" Command="{Binding OpenRecentWorkspaceCommand}"
+      <Button Grid.Column="1" x:Name="OpenRecentWorkspaceButton" Command="{Binding OpenRecentWorkspaceCommand}"
               AutomationProperties.Name="{Binding OpenRecentWorkspaceLabel}">
         <TextBlock Text="{Binding OpenRecentWorkspaceLabel}" />
       </Button>
+      </Grid>
     </StackPanel>
-    <TextBlock x:Name="WorkspaceStatus" Text="{Binding Status}" TextTrimming="CharacterEllipsis" />
+    <TextBlock x:Name="WorkspaceStatus" Text="{Binding Status}" TextWrapping="Wrap" IsVisible="{Binding HasOperationError}" />
   </StackPanel>
   <rxui:ReactiveUserControl.Styles>
     <Style Selector="ComboBoxItem" x:DataType="vm:RecentWorkspaceEntry">

@@ -212,12 +212,21 @@ public sealed class SearchResultSourceContextHeadlessTests
                 modules.Workspace.Presentation.AddVisibleSource(second);
             });
             var searchView = Assert.IsType<SearchView>(window.Content);
+            var filterButton = searchView.FindControl<Button>("SearchFilters")!;
+            var flyout = Assert.IsType<Flyout>(filterButton.Flyout);
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                flyout.ShowAt(filterButton);
+                Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+                Assert.True(flyout.IsOpen);
+            });
             var filter = searchView.FindControl<CheckBox>("AllGrantedSources")!;
             var choices = searchView.FindControl<ItemsControl>("SourceFilterOptions")!;
-            var sourceScrollViewer = choices.FindAncestorOfType<ScrollViewer>()!;
+            var sourceScrollViewer = Assert.IsType<ScrollViewer>(flyout.Content);
+            var sourceOptionsPanel = Assert.IsType<StackPanel>(sourceScrollViewer.Content);
             choicesWindow = await Dispatcher.UIThread.InvokeAsync(() =>
             {
-                sourceScrollViewer.Content = null;
+                sourceOptionsPanel.Children.Remove(choices);
                 choices.DataContext = modules.Search;
                 choices.Height = 72;
                 choices.Template = new FuncControlTemplate<ItemsControl>((_, _) => new ItemsPresenter());

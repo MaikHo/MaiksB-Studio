@@ -211,6 +211,7 @@ public sealed class DesktopShellViewModel : ReactiveObject
     internal void ApplyResearchLanguage(UiLanguage language)
     {
         this.RaisePropertyChanged(nameof(ResearchLabel));
+        this.RaisePropertyChanged(nameof(NotesLabel));
         if (Research is not null) Research.Language = language;
         this.RaisePropertyChanged(nameof(LearningLabel));
         if (Learning is not null) Learning.Language = language;
@@ -236,6 +237,8 @@ public sealed class DesktopShellViewModel : ReactiveObject
     public bool HasLocalProviders => LocalProviders is not null;
     /// <summary>Whether the composed notes feature can be opened from the shell.</summary>
     public bool HasNotes => Notes is not null;
+    /// <summary>Localized shell entry, even while the notes panel itself is inactive.</summary>
+    public string NotesLabel => NotesCopy.For(Workspace.Language).Heading;
     /// <summary>Explicitly opens or closes the local-provider panel without starting a provider request.</summary>
     public ReactiveCommand<Unit, Unit> ToggleLocalProviderPanelCommand { get; }
     /// <summary>Explicitly opens or closes the workspace notes panel.</summary>

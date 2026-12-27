@@ -15,6 +15,7 @@ public enum UiLanguage
 /// <param name="LanguageButton">The label for switching to the other language.</param>
 /// <param name="EmptyTitle">The empty workspace heading.</param>
 /// <param name="EmptyDescription">The explanation shown while no workspace is open.</param>
+/// <param name="PreviewWithoutWorkspace">Explicitly reveals the non-persistent Markdown preview tools.</param>
 /// <param name="ImportFolder">The explicit source folder picker label.</param>
 /// <param name="SourceTrustNotice">The source trust reminder shown before opening the folder picker.</param>
 /// <param name="ScanComplete">Complete scan message with a document count placeholder.</param>
@@ -96,6 +97,7 @@ public sealed record WorkspaceCopy(
     string LanguageButton,
     string EmptyTitle,
     string EmptyDescription,
+    string PreviewWithoutWorkspace,
     string ImportFolder,
     string SourceTrustNotice,
     string ScanComplete,
@@ -190,6 +192,7 @@ public sealed record WorkspaceCopy(
             WorkspaceResources.GetString(nameof(LanguageButton), culture),
             WorkspaceResources.GetString(nameof(EmptyTitle), culture),
             WorkspaceResources.GetString(nameof(EmptyDescription), culture),
+            WorkspaceResources.GetString(nameof(PreviewWithoutWorkspace), culture),
             WorkspaceResources.GetString(nameof(ImportFolder), culture),
             WorkspaceResources.GetString(nameof(SourceTrustNotice), culture),
             WorkspaceResources.GetString(nameof(ScanComplete), culture),
