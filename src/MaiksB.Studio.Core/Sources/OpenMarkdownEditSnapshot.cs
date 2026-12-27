@@ -90,7 +90,8 @@ public sealed class OpenMarkdownEditSnapshot(IMarkdownSourceBrowser browser, IMa
         if (!explicitlyRequested || !Current() || session.WorkspaceId != workspaceId || identity.WorkspaceId != workspaceId ||
             identity.SourceId != selected.SourceId || !selected.PermitsExplicitWrite || !SingleExact(scope, selected))
             return new(MarkdownEditOpenDisposition.NotAuthorized);
-        if (!MarkdownEditPathPolicy.IsAllowed(identity.RelativePath)) return new(MarkdownEditOpenDisposition.Unsupported);
+        if (!MarkdownEditPathPolicy.IsAllowed(identity.RelativePath) || !MarkdownEditPathPolicy.IsAllowedRoot(selected.Root))
+            return new(MarkdownEditOpenDisposition.Unsupported);
 
         async Task<bool> CurrentGrant() => Current() && SingleExact(
             await session.ReadSourceGrantsAsync(workspaceId, cancellationToken).ConfigureAwait(false), selected) && Current();
@@ -170,13 +171,28 @@ public static class MarkdownEditPathPolicy
             path.Contains('%') || path.Contains(':')) return false;
         var segments = path.Split('/');
         if (segments.Any(s => s.EndsWith(' ') || s.EndsWith('.') || IsDevice(s))) return false;
-        if (directory)
-            return !segments.Any(segment => ExcludedDirectories.Contains(segment) || ExcludedFiles.Contains(segment) ||
-                segment.StartsWith(".env.", StringComparison.OrdinalIgnoreCase));
-        var name = segments[^1];
-        return !segments.SkipLast(1).Any(ExcludedDirectories.Contains) && !ExcludedFiles.Contains(name) &&
-            !name.StartsWith(".env.", StringComparison.OrdinalIgnoreCase) && MarkdownExtensions.Contains(Path.GetExtension(name));
+        if (segments.Any(IsProtectedName)) return false;
+        return directory || MarkdownExtensions.Contains(Path.GetExtension(segments[^1]));
     }
+
+    /// <summary>Applies protected-name exclusions to the selected absolute root itself, not only its descendants.</summary>
+    public static bool IsAllowedRoot(string root)
+    {
+        if (string.IsNullOrWhiteSpace(root) || !Path.IsPathFullyQualified(root)) return false;
+        try
+        {
+            var segments = Path.GetFullPath(root).Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar],
+                StringSplitOptions.RemoveEmptyEntries);
+            // Windows can alias trailing spaces and dots; do not treat such a root as a safe editor target.
+            return !segments.Any(segment => IsProtectedName(segment) ||
+                OperatingSystem.IsWindows() && (segment.EndsWith(' ') || segment.EndsWith('.')));
+        }
+        catch (Exception error) when (error is ArgumentException or IOException or NotSupportedException)
+        { return false; }
+    }
+
+    private static bool IsProtectedName(string segment) => ExcludedDirectories.Contains(segment) ||
+        ExcludedFiles.Contains(segment) || segment.StartsWith(".env.", StringComparison.OrdinalIgnoreCase);
 
     private static bool IsDevice(string segment)
     {

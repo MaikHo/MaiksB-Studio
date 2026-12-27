@@ -69,6 +69,12 @@ public sealed class MarkdownEditSnapshotTests
     [InlineData(".SSH/key.md", false)]
     [InlineData("nested/secrets.md", false)]
     [InlineData(".env.test.md", false)]
+    [InlineData("notes/.env/guide.md", false)]
+    [InlineData("notes/.ENV.local/deep/guide.md", false)]
+    [InlineData("notes/credentials/guide.md", false)]
+    [InlineData("notes/SECRET.TXT/guide.md", false)]
+    [InlineData("notes/id_rsa/guide.md", false)]
+    [InlineData("notes/credentials-guide/guide.md", true)]
     [InlineData("../note.md", false)]
     [InlineData("note.txt", false)]
     [InlineData("nested/CON.md", false)]
@@ -107,6 +113,80 @@ public sealed class MarkdownEditSnapshotTests
         Assert.Null(await scanner.ReadEditBytesAsync(root, new MarkdownDocumentCandidate("../safe.md", 6), default));
         Assert.Null(await scanner.ReadEditBytesAsync(Path.Combine(root, ".git"), new MarkdownDocumentCandidate("tracked.md", 9), default));
         Assert.Equal("# safe", await File.ReadAllTextAsync(Path.Combine(root, "safe.md")));
+    }
+
+    [Theory, Trait("Suite", "Integration")]
+    [InlineData("notes/credentials/guide.md")]
+    [InlineData("notes/.ENV.local/deep/guide.md")]
+    [InlineData("notes/secret.TXT/guide.md")]
+    public async Task ProtectedAncestorCannotBecomeAnEditorTargetThroughReadWriteGrant(string relative)
+    {
+        using var fixture = new TestDirectory();
+        var root = Directory.CreateDirectory(Path.Combine(fixture.Path, "source")).FullName;
+        var path = Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar));
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        const string text = "synthetic";
+        await File.WriteAllTextAsync(path, text);
+        await File.WriteAllTextAsync(Path.Combine(root, "safe.md"), "# safe");
+        var id = WorkspaceId.Create();
+        var session = await WorkspaceStore.OpenAsync(Path.Combine(fixture.Path, "workspace"), id);
+        await session.GrantSourceAsync(Guid.NewGuid().ToString("N"), root);
+        var ro = Assert.Single(await ((ISourceGrantStore)session).GetSourceGrantsAsync(id.Value, default));
+        var rw = Assert.IsType<SourceGrant>((await ((ISourceAccessModeStore)session)
+            .ChangeAccessModeAsync(id.Value, ro, SourceAccessMode.ReadWrite, default)).Grant);
+        var scanner = new MarkdownSourceScanner();
+        var browse = new BrowseSourceDocuments(scanner);
+        // Existing explicitly granted read-only browsing is unchanged; editor admission is stricter.
+        var listing = await browse.ListAsync(session, id.Value, rw, [rw]);
+        var candidate = Assert.Single(listing.Candidates, item => item.RelativePath == relative);
+        var opened = await browse.OpenAsync(session, id.Value, rw, [rw], candidate);
+        var identity = Assert.IsType<OpenedSourceDocumentIdentity>(opened.OpenedDocumentIdentity);
+        Assert.Equal(text, opened.Document!.Content);
+        var edit = new OpenMarkdownEditSnapshot(scanner, scanner);
+        var rejected = await edit.ExecuteAsync(session, id.Value, identity, rw, [rw], true, () => true);
+        Assert.Equal(MarkdownEditOpenDisposition.Unsupported, rejected.Disposition);
+        Assert.Null(rejected.Snapshot);
+        Assert.Null(await scanner.ReadEditBytesAsync(root, candidate, default));
+        Assert.Null(await scanner.ReadBoundEditAsync(root, candidate, default));
+
+        var safe = Assert.Single(listing.Candidates, item => item.RelativePath == "safe.md");
+        var allowed = await browse.OpenAsync(session, id.Value, rw, [rw], safe);
+        Assert.Equal(MarkdownEditOpenDisposition.Opened,
+            (await edit.ExecuteAsync(session, id.Value, allowed.OpenedDocumentIdentity!, rw, [rw], true, () => true)).Disposition);
+        Assert.Equal(text, await File.ReadAllTextAsync(path));
+        Assert.Equal("# safe", await File.ReadAllTextAsync(Path.Combine(root, "safe.md")));
+    }
+
+    [Theory, Trait("Suite", "Integration")]
+    [InlineData("credentials", false)]
+    [InlineData("nested/.ENV.local/source", false)]
+    [InlineData("secret.TXT", false)]
+    [InlineData("credentials-guide", true)]
+    public async Task EditorRootPolicyCannotBeBypassedByGrantingProtectedDirectory(string rootPath, bool allowed)
+    {
+        using var fixture = new TestDirectory();
+        var root = Directory.CreateDirectory(Path.Combine(fixture.Path, rootPath.Replace('/', Path.DirectorySeparatorChar))).FullName;
+        const string text = "# synthetic";
+        await File.WriteAllTextAsync(Path.Combine(root, "safe.md"), text);
+        var id = WorkspaceId.Create();
+        var session = await WorkspaceStore.OpenAsync(Path.Combine(fixture.Path, "workspace"), id);
+        await session.GrantSourceAsync(Guid.NewGuid().ToString("N"), root);
+        var ro = Assert.Single(await ((ISourceGrantStore)session).GetSourceGrantsAsync(id.Value, default));
+        var rw = Assert.IsType<SourceGrant>((await ((ISourceAccessModeStore)session)
+            .ChangeAccessModeAsync(id.Value, ro, SourceAccessMode.ReadWrite, default)).Grant);
+        var scanner = new MarkdownSourceScanner();
+        var browse = new BrowseSourceDocuments(scanner);
+        var candidate = Assert.Single((await browse.ListAsync(session, id.Value, rw, [rw])).Candidates);
+        var opened = await browse.OpenAsync(session, id.Value, rw, [rw], candidate);
+        Assert.Equal(text, opened.Document!.Content);
+        var identity = Assert.IsType<OpenedSourceDocumentIdentity>(opened.OpenedDocumentIdentity);
+        var result = await new OpenMarkdownEditSnapshot(scanner, scanner)
+            .ExecuteAsync(session, id.Value, identity, rw, [rw], true, () => true);
+        Assert.Equal(allowed ? MarkdownEditOpenDisposition.Opened : MarkdownEditOpenDisposition.Unsupported, result.Disposition);
+        Assert.Equal(allowed, result.Snapshot is not null);
+        Assert.Equal(allowed, await scanner.ReadEditBytesAsync(root, candidate, default) is not null);
+        Assert.Equal(allowed, await scanner.ReadBoundEditAsync(root, candidate, default) is not null);
+        Assert.Equal(text, await File.ReadAllTextAsync(Path.Combine(root, "safe.md")));
     }
 
     [Fact, Trait("Suite", "Integration")]

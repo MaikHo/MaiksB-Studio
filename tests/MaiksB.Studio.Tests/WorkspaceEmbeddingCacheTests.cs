@@ -1,6 +1,9 @@
 using System.Diagnostics;
 using Xunit.Abstractions;
 using MaiksB.Studio.Core.Models;
+using MaiksB.Studio.Core.Bookmarks;
+using MaiksB.Studio.Core.Notes;
+using MaiksB.Studio.Sources;
 using MaiksB.Studio.Core.Search;
 using MaiksB.Studio.Core.Sources;
 using MaiksB.Studio.Core.Workspaces;
@@ -98,6 +101,118 @@ public sealed class WorkspaceEmbeddingCacheTests(ITestOutputHelper output)
         Assert.Equal(EmbedSelectedSearchHitDisposition.Embedded, (await f.EmbedHit(changed)).Disposition);
         Assert.Equal(3, f.Provider.Calls);
         Assert.Equal(2, f.CountCache());
+    }
+
+    [Fact]
+    public async Task ExternalFolderMoveAndTargetDeletionReconcileExactPathsWithoutRebindingReferences()
+    {
+        await using var f = await Fixture.Create();
+        var originalDirectory = Directory.CreateDirectory(Path.Combine(f.Grant.Root, "notes"));
+        var movedDirectory = Path.Combine(f.Grant.Root, "archive");
+        // FTS/scan paths are native; opened identities, backlink paths and Graph edges are slash-canonical.
+        var oldNativePath = Path.Combine("notes", "target.md");
+        var movedNativePath = Path.Combine("archive", "target.md");
+        const string targetText = "synthetic targetmarker";
+        const string innerLink = "[internal](target.md)";
+        const string outsideLink = "[outside](notes/target.md)";
+        await File.WriteAllTextAsync(Path.Combine(originalDirectory.FullName, "target.md"), targetText);
+        await File.WriteAllTextAsync(Path.Combine(originalDirectory.FullName, "origin.md"), innerLink);
+        await File.WriteAllTextAsync(Path.Combine(f.Grant.Root, "outside.md"), outsideLink);
+
+        // Match the production scanner registration; a scanner without the resolver intentionally cannot persist backlinks.
+        var scanner = new MarkdownSourceScanner(resolver: new ExplicitLinkResolver());
+        var opener = new OpenSearchHit(scanner);
+        var bookmarkOpener = new OpenBookmark(new BrowseSourceDocuments(scanner));
+        var reconciliation = new ReconcileSource(scanner);
+        await using var reconciler = new MarkdownSourceReconciler(f.Store, f.Grant, reconciliation);
+        reconciler.Activate();
+        // Wait for a complete real reconciliation after each external filesystem change.
+        // An explicit catch-up hint makes this deterministic on all CI runners; it is not a native event-delivery assertion.
+        async Task CatchUpAsync(Func<MarkdownScanResult, bool> predicate)
+        {
+            var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            void Observed(BackgroundReconciliationNotice notice)
+            {
+                if (notice.Result is { Disposition: SourceReconciliationDisposition.Indexed, Scan: { } scan } &&
+                    predicate(scan)) completed.TrySetResult();
+            }
+            reconciler.BackgroundReconciled += Observed;
+            try
+            {
+                Assert.NotNull(reconciler.RequestCatchUp());
+                await completed.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            }
+            finally { reconciler.BackgroundReconciled -= Observed; }
+        }
+
+        Task<IReadOnlyList<SearchHit>> Search(string query) =>
+            f.Store.SearchAsync(f.Store.Id, query, 10, [f.Grant.SourceId], default);
+        Task<OpenSearchHitResult> Open(SearchHit hit) => opener.ExecuteAsync(f.Store, f.Store.Id, hit, [f.Grant]);
+        Task<IReadOnlyList<IndexedOrigin>?> ReadOrigins(OpenSearchHitResult opened) =>
+            ((IBacklinkIndex)f.Store).ReadOriginsAsync(f.Grant, opened.Scan!, opened.OpenedDocumentIdentity!, default);
+
+        await CatchUpAsync(scan => scan.Documents.Any(x => x.RelativePath == oldNativePath));
+        var before = Assert.Single(await Search("targetmarker"));
+        Assert.Equal(oldNativePath, before.RelativePath);
+        var opened = await Open(before);
+        Assert.Equal(OpenSearchHitDisposition.Opened, opened.Disposition);
+        Assert.Equal("notes/target.md", opened.OpenedDocumentIdentity!.RelativePath);
+        Assert.Equal(["notes/origin.md", "outside.md"], (await ReadOrigins(opened))!.Select(x => x.RelativePath));
+        var graph = MarkdownExplicitLinkGraphFinder.Find(opened.Scan!, f.Store.Id, f.Grant, opened.OpenedDocumentIdentity!);
+        Assert.True(graph.IsComplete);
+        Assert.Equal(2, graph.Edges.Count);
+
+        Assert.True(BookmarkReference.TryCapture(opened.OpenedDocumentIdentity, out var saved));
+        Assert.Equal(BookmarkSaveStatus.Saved, await new BookmarkOperations().AddAsync(saved!.WorkspaceId, f.Store, saved));
+        var notes = new NoteOperations();
+        var note = (await notes.CreateAsync(saved.WorkspaceId, f.Store.Notes, "synthetic linked note")).Note!;
+        var bound = await notes.SetSourceReferenceAsync(saved.WorkspaceId, f.Store.Notes, note, saved);
+        Assert.Equal(NoteOperationStatus.Completed, bound.Status);
+        Assert.Equal(EmbedSelectedSearchHitDisposition.Embedded, (await f.Embed()).Disposition);
+        Assert.Equal(EmbedSelectedSearchHitDisposition.Embedded, (await f.EmbedHit(before)).Disposition);
+        Assert.Equal(2, f.CountCache());
+        Assert.Equal(2, f.Provider.Calls);
+
+        Directory.Move(originalDirectory.FullName, movedDirectory);
+        await CatchUpAsync(scan => scan.Documents.Any(x => x.RelativePath == movedNativePath) &&
+            scan.Documents.All(x => x.RelativePath != oldNativePath));
+        var after = Assert.Single(await Search("targetmarker"));
+        Assert.Equal(movedNativePath, after.RelativePath);
+        Assert.Equal(before.Revision, after.Revision); // same bytes, different document identity
+        Assert.Equal(OpenSearchHitDisposition.Stale, (await Open(before)).Disposition);
+        Assert.Equal(OpenBookmarkStatus.Missing, (await bookmarkOpener.ExecuteAsync(f.Store, f.Store.Id, saved, [f.Grant])).Status);
+        Assert.Equal(saved, Assert.Single(await f.Store.ListBookmarksAsync(f.Store.Id)));
+        Assert.Equal(saved, Assert.Single(await f.Store.Notes.ListNotesAsync()).SourceReference);
+        Assert.Equal(1, f.CountCache());
+        Assert.Equal("alpha.md", Assert.Single((await f.Rank()).Hits).Identity.RelativePath);
+        Assert.Equal(2, f.Provider.Calls); // external changes never start a model request
+        var openedMoved = await Open(after);
+        Assert.Equal(OpenSearchHitDisposition.Opened, openedMoved.Disposition);
+        Assert.Equal("archive/target.md", openedMoved.OpenedDocumentIdentity!.RelativePath);
+        Assert.Equal("archive/origin.md", Assert.Single((await ReadOrigins(openedMoved))!).RelativePath);
+        Assert.Null(await ReadOrigins(opened));
+        var movedGraph = MarkdownExplicitLinkGraphFinder.Find(openedMoved.Scan!, f.Store.Id, f.Grant, openedMoved.OpenedDocumentIdentity!);
+        Assert.True(movedGraph.IsComplete);
+        Assert.Equal(new MarkdownGraphEdge("archive/origin.md", "archive/target.md", 1), Assert.Single(movedGraph.Edges));
+        var rootOrigin = await Open(Assert.Single(await Search("outside")));
+        var gap = MarkdownExplicitLinkGraphFinder.Find(rootOrigin.Scan!, f.Store.Id, f.Grant, rootOrigin.OpenedDocumentIdentity!);
+        Assert.Equal("notes/target.md", Assert.Single(gap.GapCandidates).TargetPath);
+        Assert.Empty(gap.Edges);
+
+        Assert.Equal(EmbedSelectedSearchHitDisposition.Embedded, (await f.EmbedHit(after)).Disposition);
+        Assert.Equal(3, f.Provider.Calls); // explicit new request is required for the new path
+        Assert.Equal(2, f.CountCache());
+        File.Delete(Path.Combine(movedDirectory, "target.md"));
+        await CatchUpAsync(scan => scan.Documents.All(x => x.RelativePath != movedNativePath));
+        Assert.Empty(await Search("targetmarker"));
+        Assert.Equal(OpenSearchHitDisposition.Stale, (await Open(after)).Disposition);
+        Assert.Null(await ReadOrigins(openedMoved));
+        Assert.Equal(1, f.CountCache());
+        Assert.Equal("alpha.md", Assert.Single((await f.Rank()).Hits).Identity.RelativePath);
+        Assert.Equal(3, f.Provider.Calls);
+        Assert.Equal(saved, Assert.Single(await f.Store.ListBookmarksAsync(f.Store.Id)));
+        Assert.Equal(saved, Assert.Single(await f.Store.Notes.ListNotesAsync()).SourceReference);
+        Assert.Equal("keep", await f.Store.GetAsync("user-note"));
     }
 
     [Fact]

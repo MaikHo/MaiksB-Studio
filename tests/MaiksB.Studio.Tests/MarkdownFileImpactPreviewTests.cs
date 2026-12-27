@@ -11,7 +11,7 @@ public sealed class MarkdownFileImpactPreviewTests
 {
     private static readonly string Root = Path.GetFullPath("synthetic-impact-root");
     private static readonly WorkspaceId Workspace = WorkspaceId.Create();
-    private static readonly SourceGrant Grant = new(Guid.NewGuid().ToString("N"), Root, true, Generation: 3)
+    private static readonly SourceGrant Grant = new(Guid.NewGuid().ToString("N"), Root, true, Formats: SourceFormats.MarkdownAndText, Generation: 3)
         { AccessMode = SourceAccessMode.ReadWrite };
     private const string Selected = "notes/target.md";
     private const string Content = "[relative](neighbor.md)";
@@ -166,9 +166,12 @@ public sealed class MarkdownFileImpactPreviewTests
     [InlineData("notes/sub/.ENV.local/deep/child.txt")]
     [InlineData("notes/Credentials/deep/child.txt")]
     [InlineData("notes/.git/child.txt")]
+    [InlineData("notes/credentials.txt")]
+    [InlineData("notes/secret.TXT")]
+    [InlineData("notes/.env.local.txt")]
+    [InlineData("notes/CON.txt")]
     public async Task FolderChecksProtectedParentsOfEveryKnownDescendant(string path)
     {
-        Assert.False(MarkdownEditPathPolicy.IsAllowedDirectory(path[..path.LastIndexOf('/')]));
         var opened = await Open([.. Documents, new(path, "[old](../../incoming.md)")]);
         Assert.True(BookmarkReference.TryCreate(Workspace, Grant.SourceId, Selected,
             DocumentRevision.Compute(Content), out var bookmark));
@@ -194,9 +197,69 @@ public sealed class MarkdownFileImpactPreviewTests
         var result = MarkdownFileImpactPreview.Analyze(opened, Workspace.Value, Grant, kind,
             target, [], false, directory: "notes");
         Assert.Equal(MarkdownFileImpactStatus.Observed, result.Status);
-        Assert.Equal(["notes/neighbor.md", Selected], result.Documents.Select(d => d.Before));
+        Assert.Equal(["notes/neighbor.md", "notes/sub/plain.txt", Selected], result.Documents.Select(d => d.Before));
         Assert.Contains(result.Links, link => link.OriginPath == "notes2/page.md" &&
             link.OriginAfter == link.OriginPath && link.ResolvedBefore == Selected && link.ResolvedAfter is null);
+    }
+
+    [Theory]
+    [InlineData(MarkdownFileImpactKind.Relocate, "archive/new")]
+    [InlineData(MarkdownFileImpactKind.Delete, null)]
+    public async Task MixedFolderIncludesAuthorizedTextFilesAndTheirStoredReferences(
+        MarkdownFileImpactKind kind, string? destination)
+    {
+        const string textPath = "notes/plain.TXT";
+        const string literal = "[literal](neighbor.md)";
+        var files = Documents.Concat([new(textPath, literal),
+            new("outside.md", "[actual](notes/plain.TXT)"),
+            new("notes2/plain.TXT", "outside")]).ToArray();
+        var opened = await Open(files);
+        BookmarkReference Reference(string path, string content, WorkspaceId? workspace = null, string? source = null)
+        {
+            Assert.True(BookmarkReference.TryCreate(workspace ?? Workspace, source ?? Grant.SourceId, path,
+                DocumentRevision.Compute(content), out var reference));
+            return reference!;
+        }
+
+        var current = Reference(textPath, literal);
+        var stale = Reference(textPath, "old revision");
+        var missing = Reference("notes/missing.txt", "missing");
+        BookmarkReference[] references = [current, stale, missing, Reference(textPath, literal, WorkspaceId.Create()),
+            Reference(textPath, literal, source: Guid.NewGuid().ToString("N")),
+            Reference("notes2/plain.TXT", "outside")];
+        var result = MarkdownFileImpactPreview.Analyze(opened, Workspace.Value, Grant, kind, destination,
+            references, true, directory: "notes", noteReferences: references);
+        Assert.Equal(MarkdownFileImpactStatus.Observed, result.Status);
+        Assert.True(result.DirtyDocumentAffected);
+        Assert.Contains(result.Documents, item => item.Before == textPath &&
+            item.After == (destination is null ? null : destination + "/plain.TXT"));
+        Assert.DoesNotContain(result.Documents, item => item.Before == "notes2/plain.TXT");
+        Assert.Equal(3, result.Bookmarks.Count);
+        Assert.Contains(current, result.Bookmarks);
+        Assert.Contains(stale, result.Bookmarks);
+        Assert.Contains(missing, result.Bookmarks);
+        Assert.Equal(current, Assert.Single(result.NoteReferences!));
+        Assert.Equal(2, result.UnverifiedNoteReferences);
+        Assert.Contains(result.Links, link => link.OriginPath == "outside.md" && link.ResolvedBefore == textPath && link.ResolvedAfter is null);
+        Assert.DoesNotContain(result.Links, link => link.OriginPath == textPath); // TXT is literal, never a Markdown origin.
+        Assert.Equal(files, opened.Scan!.Documents);
+
+        var file = MarkdownFileImpactPreview.Analyze(opened, Workspace.Value, Grant,
+            MarkdownFileImpactKind.Delete, null, references, true, noteReferences: references);
+        Assert.Equal(Selected, Assert.Single(file.Documents).Before);
+        Assert.Empty(file.Bookmarks);
+        Assert.Empty(file.NoteReferences!);
+    }
+
+    [Fact]
+    public async Task MarkdownOnlyGrantCannotClaimAnUnexpectedTextDescendant()
+    {
+        var markdownOnly = Grant with { Formats = SourceFormats.Markdown };
+        var opened = await Open([new(Selected, Content), new("notes/plain.txt", "unexpected")], markdownOnly);
+        var result = MarkdownFileImpactPreview.Analyze(opened, Workspace.Value, markdownOnly,
+            MarkdownFileImpactKind.Delete, null, [], false, directory: "notes");
+        Assert.Equal(MarkdownFileImpactStatus.IncompleteSnapshot, result.Status);
+        Assert.Empty(result.Documents);
     }
 
     [Fact]
@@ -248,11 +311,26 @@ public sealed class MarkdownFileImpactPreviewTests
             MarkdownFileImpactKind.Delete, null, [], false, cts.Token));
     }
 
-    private static async Task<OpenSearchHitResult> Open(MarkdownDocument[] documents)
+    [Theory]
+    [InlineData("credentials", false)]
+    [InlineData(".ENV.local", false)]
+    [InlineData("credentials-guide", true)]
+    public async Task SelectedRootMustNotBypassProtectedPathPolicy(string segment, bool allowed)
     {
-        var scan = new MarkdownScanResult(ScanStatus.Complete, documents, SourcePath: Root);
-        var result = await new OpenSearchHit(new FixedScanner(scan)).ExecuteAsync(new GrantReader(),
-            Workspace.Value, new SearchHit(Workspace.Value, Grant.SourceId, Selected, DocumentRevision.Compute(Content), ""), [Grant]);
+        var grant = Grant with { Root = Path.Combine(Root, segment, "source") };
+        var opened = await Open(Documents, grant);
+        var result = MarkdownFileImpactPreview.Analyze(opened, Workspace.Value, grant,
+            MarkdownFileImpactKind.Delete, null, [], false, directory: "notes");
+        Assert.Equal(allowed ? MarkdownFileImpactStatus.Observed : MarkdownFileImpactStatus.IncompleteSnapshot, result.Status);
+        Assert.Equal(allowed, result.Documents.Count > 0);
+    }
+
+    private static async Task<OpenSearchHitResult> Open(MarkdownDocument[] documents, SourceGrant? grant = null)
+    {
+        var selectedGrant = grant ?? Grant;
+        var scan = new MarkdownScanResult(ScanStatus.Complete, documents, SourcePath: selectedGrant.Root);
+        var result = await new OpenSearchHit(new FixedScanner(scan)).ExecuteAsync(new GrantReader(selectedGrant),
+            Workspace.Value, new SearchHit(Workspace.Value, selectedGrant.SourceId, Selected, DocumentRevision.Compute(Content), ""), [selectedGrant]);
         Assert.Equal(OpenSearchHitDisposition.Opened, result.Disposition);
         return result;
     }
@@ -264,10 +342,10 @@ public sealed class MarkdownFileImpactPreviewTests
             IProgress<string>? inspectedEntries = null) => Task.FromResult(scan);
     }
 
-    private sealed class GrantReader : IWorkspaceSourceGrantReader
+    private sealed class GrantReader(SourceGrant grant) : IWorkspaceSourceGrantReader
     {
         public string WorkspaceId => Workspace.Value;
         public Task<IReadOnlyList<SourceGrant>> ReadSourceGrantsAsync(string workspaceId, CancellationToken token) =>
-            Task.FromResult<IReadOnlyList<SourceGrant>>([Grant]);
+            Task.FromResult<IReadOnlyList<SourceGrant>>([grant]);
     }
 }
