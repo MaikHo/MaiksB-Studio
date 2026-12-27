@@ -52,7 +52,14 @@ internal sealed class MarkdownImpactDialog : Window
         void DraftChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
         {
             if (!draft.IsAuthorized || args.PropertyName == nameof(draft.Source)) Close();
-            else if (args.PropertyName == nameof(draft.ImpactEpoch)) InvalidatePreview();
+            else if (args.PropertyName == nameof(draft.ImpactEpoch))
+            {
+                var hadPreview = !string.IsNullOrEmpty(output.Text);
+                InvalidatePreview();
+                if (hadPreview) output.Text = de
+                    ? "Quellenstand geändert oder nicht bestätigt. Bitte Vorschau neu berechnen."
+                    : "Source snapshot changed or is unconfirmed. Recalculate the preview.";
+            }
         }
         draft.PropertyChanged += DraftChanged;
         Closed += (_, _) =>

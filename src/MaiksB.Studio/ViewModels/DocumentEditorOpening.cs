@@ -62,6 +62,7 @@ public sealed partial class DocumentViewModel
             return;
         }
         long minimumGeneration = long.MaxValue;
+        long lastSeenGeneration = -1;
         void Observe(BackgroundReconciliationNotice notice)
         {
             var requestedGeneration = notice.RequestedGeneration;
@@ -73,13 +74,19 @@ public sealed partial class DocumentViewModel
                 grant == capture.Grant && scan.WorkspaceId == capture.Session.Id &&
                 SourcePathRules.SamePath(root, capture.Grant.Root);
             var difference = confirmed ? SourceRevisionObservation.Observe(capture.Identity, scan!)?.Kind : null;
+            var inventory = confirmed ? CaptureProjectionInventory(scan!, CancellationToken.None) : null;
             _uiDispatcher.Post(() =>
             {
-                if (requestedGeneration < minimumGeneration ||
+                if (requestedGeneration < minimumGeneration || requestedGeneration < lastSeenGeneration ||
                     !ReferenceEquals(draft, _editorDraft) || _editorOwnerCurrent?.Invoke() != true ||
                     !ReferenceEquals(_presentation.ReconcilerForCurrentOwner(capture.Resources, capture.Grant), notifications))
                     return;
-                draft.ObserveReconciliation(difference, confirmed);
+                lastSeenGeneration = requestedGeneration;
+                if (_impactRequest is not null && confirmed) _impactPendingInventory = inventory;
+                var impactChanged = _impactPreviewInventory is { } previous &&
+                    (inventory is null || !previous.SequenceEqual(inventory));
+                if (impactChanged || difference is not null || !confirmed) _impactPreviewInventory = null;
+                draft.ObserveReconciliation(difference, confirmed, impactChanged);
             });
         }
         notifications.BackgroundReconciled += Observe;
@@ -97,6 +104,9 @@ public sealed partial class DocumentViewModel
     {
         _stopEditorReconciliation?.Invoke();
         _stopEditorReconciliation = null;
+        _impactPreviewInventory = null;
+        _impactPendingInventory = null;
+        _impactRequest = null;
     }
 
     internal bool CanExportEditorCopy(MarkdownDraftViewModel draft) => CanReadCurrentDraft(draft);

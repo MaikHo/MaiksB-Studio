@@ -58,10 +58,10 @@ public sealed class MarkdownDraftViewModel : ReactiveObject
     // Even identical consecutive warnings invalidate snapshots started between them.
     internal long ImpactEpoch { get; private set; }
 
-    internal void ObserveReconciliation(SourceRevisionDifferenceKind? difference, bool confirmed)
+    internal void ObserveReconciliation(SourceRevisionDifferenceKind? difference, bool confirmed, bool impactChanged = false)
     {
         if (!_isAuthorized || _isCurrent?.Invoke() == false) return;
-        if (difference is not null || !confirmed)
+        if (difference is not null || !confirmed || impactChanged)
         {
             ImpactEpoch++;
             this.RaisePropertyChanged(nameof(ImpactEpoch));
