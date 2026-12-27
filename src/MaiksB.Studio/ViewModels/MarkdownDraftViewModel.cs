@@ -79,6 +79,17 @@ public sealed class MarkdownDraftViewModel : ReactiveObject
         if (completesRetry) this.RaiseAndSetIfChanged(ref _reconciliationRetryPending, false, nameof(ReconciliationRetryPending));
     }
 
+    // A direct byte/identity check is distinct from a background text-index result.
+    // Preserve existing Missing/Ambiguous evidence and the index-confirmation status.
+    internal void ObserveOriginalCheckConflict()
+    {
+        if (!_isAuthorized || _isCurrent?.Invoke() == false) return;
+        ImpactEpoch++;
+        this.RaisePropertyChanged(nameof(ImpactEpoch));
+        if (_observedConflict is null)
+            this.RaiseAndSetIfChanged(ref _observedConflict, SourceRevisionDifferenceKind.Changed, nameof(ObservedConflict));
+    }
+
     /// <summary>Presentation admission only, not a save authorization.</summary>
     public bool CanEdit => _canEdit && _isAuthorized;
     /// <summary>Source visibility is independent of draft content.</summary>

@@ -14,7 +14,7 @@ internal sealed class MarkdownDraftDialog : Window
 {
     private readonly MarkdownDraftViewModel _draft;
     private readonly StackPanel _confirmation;
-    private bool _copyRunning;
+    private bool _fileActionRunning;
     internal bool ExplicitlyDiscarded { get; private set; }
 
     internal MarkdownDraftDialog(MarkdownDraftViewModel draft, DocumentViewModel? owner = null,
@@ -32,7 +32,7 @@ internal sealed class MarkdownDraftDialog : Window
         var close = new Button { Content = german ? "Schließen" : "Close" };
         close.Click += (_, _) => Close();
         var discard = new Button { Content = german ? "Entwurf ausdrücklich verwerfen" : "Discard draft explicitly" };
-        discard.Click += (_, _) => { if (_copyRunning) return; ExplicitlyDiscarded = true; Close(); };
+        discard.Click += (_, _) => { if (_fileActionRunning) return; ExplicitlyDiscarded = true; Close(); };
         var keep = new Button { Content = german ? "Weiter bearbeiten" : "Keep editing" };
         _confirmation = new StackPanel { Spacing = 6, IsVisible = false,
             Children = { new TextBlock { Text = german ? "Ungespeicherte Änderungen gehen beim Verwerfen verloren." : "Discarding loses unsaved changes.", TextWrapping = Avalonia.Media.TextWrapping.Wrap },
@@ -40,13 +40,15 @@ internal sealed class MarkdownDraftDialog : Window
         keep.Click += (_, _) => _confirmation.IsVisible = false;
         var copyStatus = CreateStatusTextBlock();
         Action refreshRetry = () => { };
+        Action refreshOriginal = () => { };
         var export = new Button { Content = german ? "Neue Kopie speichern…" : "Save new copy…", IsEnabled = false };
         if (owner is not null && pickerFactory is not null)
         {
             void RefreshCopy()
             {
-                export.IsEnabled = !_copyRunning && owner.CanExportEditorCopy(_draft);
+                export.IsEnabled = !_fileActionRunning && owner.CanExportEditorCopy(_draft);
                 refreshRetry();
+                refreshOriginal();
             }
             System.ComponentModel.PropertyChangedEventHandler changes = (_, _) => RefreshCopy();
             _draft.PropertyChanged += changes;
@@ -54,8 +56,8 @@ internal sealed class MarkdownDraftDialog : Window
             RefreshCopy();
             export.Click += async (_, _) =>
             {
-                if (_copyRunning || !owner.CanExportEditorCopy(_draft)) return;
-                _copyRunning = true;
+                if (_fileActionRunning || !owner.CanExportEditorCopy(_draft)) return;
+                _fileActionRunning = true;
                 RefreshCopy();
                 copyStatus.Text = string.Empty;
                 try
@@ -80,7 +82,7 @@ internal sealed class MarkdownDraftDialog : Window
                 {
                     copyStatus.Text = german ? "Kopie konnte nicht sicher erstellt werden. Der Entwurf bleibt erhalten." : "The copy could not be created safely. The draft is retained.";
                 }
-                finally { _copyRunning = false; RefreshCopy(); }
+                finally { _fileActionRunning = false; RefreshCopy(); }
             };
         }
         var retry = new Button { Content = german ? "Abgleich erneut anfordern" : "Request reconciliation again", IsVisible = false };
@@ -90,7 +92,7 @@ internal sealed class MarkdownDraftDialog : Window
             void RefreshRetry()
             {
                 retry.IsVisible = _draft.IsAuthorized && _draft.ReconciliationUnconfirmed;
-                retry.IsEnabled = retry.IsVisible && !_draft.ReconciliationRetryPending && !_copyRunning;
+                retry.IsEnabled = retry.IsVisible && !_draft.ReconciliationRetryPending && !_fileActionRunning;
                 if (!retry.IsVisible) retryStatus.Text = string.Empty;
                 else if (_draft.ReconciliationRetryPending)
                     retryStatus.Text = _draft.Language == UiLanguage.Deutsch ? "Abgleich angefordert…" : "Reconciliation requested…";
@@ -104,24 +106,78 @@ internal sealed class MarkdownDraftDialog : Window
             RefreshRetry();
             retry.Click += (_, _) =>
             {
-                if (_copyRunning || !retry.IsEnabled || !retry.IsVisible) return;
+                if (_fileActionRunning || !retry.IsEnabled || !retry.IsVisible) return;
                 if (!owner.RetryDraftReconciliation(_draft))
                     retryStatus.Text = _draft.Language == UiLanguage.Deutsch
                         ? "Abgleich konnte nicht angefordert werden. Entwurf bleibt erhalten."
                         : "Reconciliation could not be requested. The draft is retained.";
             };
         }
+        var originalStatus = CreateStatusTextBlock();
+        var originalCheck = new Button { Content = german ? "Originalzustand prüfen" : "Check original state",
+            IsVisible = owner is not null, IsEnabled = false };
+        if (owner is not null)
+        {
+            refreshOriginal = () =>
+            {
+                originalCheck.IsEnabled = !_fileActionRunning && owner.CanCheckEditorOriginal(_draft);
+                if (!_draft.IsAuthorized) originalStatus.Text = string.Empty;
+            };
+            System.ComponentModel.PropertyChangedEventHandler originalChanges = (_, args) =>
+            {
+                if (args.PropertyName == nameof(MarkdownDraftViewModel.ImpactEpoch)) originalStatus.Text = string.Empty;
+                refreshOriginal();
+            };
+            _draft.PropertyChanged += originalChanges;
+            Closed += (_, _) => _draft.PropertyChanged -= originalChanges;
+            refreshOriginal();
+            originalCheck.Click += async (_, _) =>
+            {
+                if (_fileActionRunning || !owner.CanCheckEditorOriginal(_draft)) return;
+                _fileActionRunning = true;
+                refreshOriginal();
+                export.IsEnabled = false;
+                refreshRetry();
+                originalStatus.Text = string.Empty;
+                try
+                {
+                    var result = await owner.CheckEditorOriginalAsync(_draft);
+                    if (!_draft.IsAuthorized) return;
+                    originalStatus.Text = result switch
+                    {
+                        MarkdownSavePreparationDisposition.Unchanged => german
+                            ? "Byte-Revision und verfügbare Dateiidentität stimmten bei der Prüfung überein. Keine Schreibfreigabe."
+                            : "Byte revision and available file identity matched when checked. Not permission to write.",
+                        MarkdownSavePreparationDisposition.Conflict => german
+                            ? "Originalzustand stimmt nicht mehr überein. Entwurf bleibt erhalten."
+                            : "Original state no longer matches. The draft is retained.",
+                        MarkdownSavePreparationDisposition.NotAuthorized => german
+                            ? "Die Quellfreigabe ist nicht mehr gültig." : "The source grant is no longer current.",
+                        MarkdownSavePreparationDisposition.Cancelled => german
+                            ? "Prüfung abgebrochen." : "Check cancelled.",
+                        _ => german ? "Originalzustand konnte nicht bestätigt werden." : "Original state could not be verified."
+                    };
+                }
+                finally
+                {
+                    _fileActionRunning = false;
+                    refreshOriginal();
+                    if (pickerFactory is not null) export.IsEnabled = owner.CanExportEditorCopy(_draft);
+                    refreshRetry();
+                }
+            };
+        }
         var impact = new Button { Content = german ? "Auswirkungen prüfen…" : "Preview impact…", IsVisible = owner is not null };
         impact.Click += async (_, _) =>
         {
-            if (!_copyRunning && owner is not null && draft.IsAuthorized)
+            if (!_fileActionRunning && owner is not null && draft.IsAuthorized)
                 await new MarkdownImpactDialog(owner, draft) { RequestedThemeVariant = RequestedThemeVariant }.ShowDialog(this);
         };
         var footer = new StackPanel { Spacing = 6, Children = {
             new WrapPanel { Orientation = Orientation.Horizontal, ItemSpacing = 8, Children = {
                 new Button { Content = german ? "Speichern (Original)" : "Save (original)", IsEnabled = false },
-                export, impact, retry, close } },
-            copyStatus, retryStatus, _confirmation } };
+                originalCheck, export, impact, retry, close } },
+            originalStatus, copyStatus, retryStatus, _confirmation } };
         var editor = new MarkdownDraftView { DataContext = draft };
         var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = 8, Margin = new Thickness(12) };
         Grid.SetRow(editor, 1); Grid.SetRow(footer, 2);
@@ -129,7 +185,7 @@ internal sealed class MarkdownDraftDialog : Window
         Content = layout;
         Closing += (_, args) =>
         {
-            if (_copyRunning) { args.Cancel = true; return; }
+            if (_fileActionRunning) { args.Cancel = true; return; }
             if (!_draft.IsDirty || ExplicitlyDiscarded) return;
             args.Cancel = true;
             RequestCloseDecision();
@@ -149,7 +205,7 @@ internal sealed class MarkdownDraftDialog : Window
 
     internal void RequestCloseDecision()
     {
-        if (!_copyRunning && _draft.IsDirty) _confirmation.IsVisible = true;
+        if (!_fileActionRunning && _draft.IsDirty) _confirmation.IsVisible = true;
         Activate();
     }
 }

@@ -124,6 +124,45 @@ public sealed partial class DocumentViewModel
         _uiDispatcher.CheckAccess() && CanReadCurrentDraft(draft) && draft.ReconciliationUnconfirmed &&
         !draft.ReconciliationRetryPending && _retryEditorReconciliation?.Invoke() == true;
 
+    internal bool CanCheckEditorOriginal(MarkdownDraftViewModel draft) =>
+        _editOpen is not null && CanReadCurrentDraft(draft);
+
+    // Check precisely the originally opened bytes and observed native identity, not the current
+    // draft or FTS revision alone. This is a read-only observation, never admission to write.
+    internal async Task<MarkdownSavePreparationDisposition> CheckEditorOriginalAsync(MarkdownDraftViewModel draft,
+        CancellationToken cancellationToken = default)
+    {
+        if (cancellationToken.IsCancellationRequested) return MarkdownSavePreparationDisposition.Cancelled;
+        if (!_uiDispatcher.CheckAccess() || !CanCheckEditorOriginal(draft) || _editOpen is null ||
+            draft.Snapshot is not { } original || CaptureEditorTarget() is not { } target ||
+            target.Grant != original.Grant || target.Identity != original.Identity)
+            return MarkdownSavePreparationDisposition.NotAuthorized;
+        var disposition = MarkdownSavePreparationDisposition.Cancelled;
+        await _operations.RunAsync(async (token, operation) =>
+        {
+            bool Current() => ReferenceEquals(draft, _editorDraft) && draft.IsAuthorized &&
+                _editorOwnerCurrent?.Invoke() == true && _operations.CanApply(operation, token);
+            // Passing the opened content, not the editable buffer, intentionally requests
+            // only the existing exact-original preflight; it cannot prepare different bytes.
+            var result = await new PrepareMarkdownSave(_editOpen).ExecuteAsync(target.Session,
+                target.Session.Id, original, target.Scope, original.Content, true, Current, token)
+                .ConfigureAwait(false);
+            await _uiDispatcher.InvokeAsync(() =>
+            {
+                if (!Current()) return;
+                disposition = result.Disposition;
+                if (disposition == MarkdownSavePreparationDisposition.Conflict)
+                {
+                    _impactPreviewInventory = null;
+                    draft.ObserveOriginalCheckConflict();
+                }
+            });
+        }, cancellationToken, (_, _, _) => disposition = MarkdownSavePreparationDisposition.Unavailable);
+        if (!ReferenceEquals(draft, _editorDraft) || !draft.IsAuthorized || _editorOwnerCurrent?.Invoke() != true)
+            return MarkdownSavePreparationDisposition.NotAuthorized;
+        return cancellationToken.IsCancellationRequested ? MarkdownSavePreparationDisposition.Cancelled : disposition;
+    }
+
     internal bool CanExportEditorCopy(MarkdownDraftViewModel draft) => CanReadCurrentDraft(draft);
 
     private bool CanReadCurrentDraft(MarkdownDraftViewModel draft) =>
