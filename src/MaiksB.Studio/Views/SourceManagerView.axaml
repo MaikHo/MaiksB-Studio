@@ -6,23 +6,23 @@
                          x:DataType="vm:SourceManagerViewModel">
   <Grid ClipToBounds="True">
     <ScrollViewer x:Name="SourceManagerScrollViewer" VerticalScrollBarVisibility="Auto">
-      <StackPanel Spacing="4">
+      <StackPanel Spacing="6">
         <TextBlock x:Name="SourceTrustNotice" Text="{Binding SourceTrustNotice}" TextWrapping="Wrap" />
-        <Button x:Name="ImportButton" Command="{Binding ImportSourceCommand}"><TextBlock Text="{Binding ImportLabel}" /></Button>
+        <Button x:Name="ImportButton" Command="{Binding ImportSourceCommand}"><TextBlock Text="{Binding ImportLabel}" TextWrapping="Wrap" /></Button>
         <Button x:Name="ImportTextButton" Command="{Binding ImportTextCommand}" IsVisible="{Binding CanImportText}">
           <TextBlock Text="{Binding ImportTextLabel}" TextWrapping="Wrap" />
         </Button>
         <TextBlock x:Name="SourcesHeading" Text="{Binding SourcesLabel}" FontWeight="SemiBold" />
-        <ListBox x:Name="SourceListBox" x:CompileBindings="False" Height="56"
+        <ListBox x:Name="SourceListBox" x:CompileBindings="False" Height="112"
                  ScrollViewer.VerticalScrollBarVisibility="Auto"
                  ItemsSource="{Binding Sources}" SelectedItem="{Binding SelectedSource, Mode=TwoWay}">
           <ListBox.ItemTemplate>
-            <DataTemplate><TextBlock Text="{Binding Root}" TextWrapping="Wrap" MaxHeight="48" /></DataTemplate>
+            <DataTemplate><TextBlock Text="{Binding Root}" TextWrapping="Wrap" ToolTip.Tip="{Binding Root}" AutomationProperties.Name="{Binding Root}" /></DataTemplate>
           </ListBox.ItemTemplate>
         </ListBox>
-        <Grid ColumnDefinitions="*,*" ColumnSpacing="4">
-          <Button x:Name="ReindexButton" Command="{Binding ReindexCommand}"><TextBlock Text="{Binding ReindexLabel}" /></Button>
-          <Button Grid.Column="1" x:Name="RevokeButton" Command="{Binding RevokeCommand}"><TextBlock Text="{Binding RevokeLabel}" /></Button>
+        <Grid RowDefinitions="Auto,Auto" RowSpacing="4">
+          <Button x:Name="ReindexButton" Command="{Binding ReindexCommand}"><TextBlock Text="{Binding ReindexLabel}" TextWrapping="Wrap" /></Button>
+          <Button Grid.Row="1" x:Name="RevokeButton" Command="{Binding RevokeCommand}"><TextBlock Text="{Binding RevokeLabel}" TextWrapping="Wrap" /></Button>
         </Grid>
         <StackPanel Spacing="4" IsVisible="{Binding HasSelectedSource}">
           <TextBlock x:Name="SelectedSourceAccessMode" Text="{Binding SelectedAccessModeLabel}" TextWrapping="Wrap" />
@@ -33,16 +33,16 @@
           <StackPanel Spacing="4" IsVisible="{Binding HasPendingAccessChange}">
             <TextBlock x:Name="AccessModeConfirmation" Text="{Binding AccessConfirmationText}" TextWrapping="Wrap" />
             <Button x:Name="ConfirmAccessModeButton" Command="{Binding ConfirmAccessModeCommand}">
-              <TextBlock Text="{Binding ConfirmAccessModeLabel}" />
+              <TextBlock Text="{Binding ConfirmAccessModeLabel}" TextWrapping="Wrap" />
             </Button>
             <Button x:Name="CancelAccessModeButton" Command="{Binding CancelAccessModeCommand}">
-              <TextBlock Text="{Binding CancelAccessModeLabel}" />
+              <TextBlock Text="{Binding CancelAccessModeLabel}" TextWrapping="Wrap" />
             </Button>
           </StackPanel>
         </StackPanel>
-        <Button x:Name="CancelImportButton" Command="{Binding Operations.CancelOperationCommand}"><TextBlock Text="{Binding CancelLabel}" /></Button>
+        <Button x:Name="CancelImportButton" Command="{Binding Operations.CancelOperationCommand}"><TextBlock Text="{Binding CancelLabel}" TextWrapping="Wrap" /></Button>
         <Button x:Name="RetryRevocationCleanupButton" Command="{Binding RetryRevocationCleanupCommand}"
-                IsVisible="{Binding HasPendingRevocationCleanup}"><TextBlock Text="{Binding RetryCleanupLabel}" /></Button>
+                IsVisible="{Binding HasPendingRevocationCleanup}"><TextBlock Text="{Binding RetryCleanupLabel}" TextWrapping="Wrap" /></Button>
         <TextBlock x:Name="SourceStatus" Text="{Binding Status}" TextWrapping="Wrap" />
         <TextBlock x:Name="OperationErrorMessage" Text="{Binding OperationErrorMessage}" TextWrapping="Wrap"
                    IsVisible="{Binding HasOperationError}" />

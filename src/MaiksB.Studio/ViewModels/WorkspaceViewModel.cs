@@ -58,7 +58,11 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
         _uiDispatcher = uiDispatcher ?? throw new ArgumentNullException(nameof(uiDispatcher));
         _applyWorkspaceAdoption = applyWorkspaceAdoption ?? throw new ArgumentNullException(nameof(applyWorkspaceAdoption));
         _recentWorkspaces = new ReadOnlyObservableCollection<RecentWorkspaceEntry>(_recentWorkspaceItems);
-        _recentWorkspaceItems.CollectionChanged += (_, _) => this.RaisePropertyChanged(nameof(HasRecentWorkspaces));
+        _recentWorkspaceItems.CollectionChanged += (_, _) =>
+        {
+            this.RaisePropertyChanged(nameof(HasRecentWorkspaces));
+            this.RaisePropertyChanged(nameof(HasAlternativeRecentWorkspaces));
+        };
         ToggleLanguage = ReactiveCommand.Create(() =>
         {
             _presentation.Language = _presentation.Language == UiLanguage.Deutsch ? UiLanguage.English : UiLanguage.Deutsch;
@@ -169,6 +173,9 @@ public sealed class WorkspaceViewModel : ReactiveObject, IActivatableViewModel
 
     /// <summary>Whether a workspace has been opened successfully during this application session.</summary>
     public bool HasRecentWorkspaces => _recentWorkspaceItems.Count > 0;
+
+    /// <summary>Whether the session offers a different recent workspace to switch to.</summary>
+    public bool HasAlternativeRecentWorkspaces => _recentWorkspaceItems.Count > 1;
 
     /// <summary>Currently highlighted recent item; highlighting alone never opens or activates it.</summary>
     public RecentWorkspaceEntry? SelectedRecentWorkspace

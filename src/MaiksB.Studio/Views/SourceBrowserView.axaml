@@ -6,8 +6,8 @@
                           x:Class="MaiksB.Studio.Views.SourceBrowserView"
                           x:DataType="vm:SourceBrowserViewModel">
   <StackPanel Spacing="6">
-    <TextBlock x:Name="BrowseSourceName" Text="{Binding SourceLabel}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-    <Button x:Name="BrowseSourceButton" Command="{Binding BrowseSourceCommand}"><TextBlock Text="{Binding BrowseLabel}" /></Button>
+    <TextBlock x:Name="BrowseSourceName" Text="{Binding SourceLabel}" FontWeight="SemiBold" TextWrapping="Wrap" ToolTip.Tip="{Binding SourceLabel}" />
+    <Button x:Name="BrowseSourceButton" Command="{Binding BrowseSourceCommand}"><TextBlock Text="{Binding BrowseLabel}" TextWrapping="Wrap" /></Button>
     <TextBlock x:Name="BrowseStatus" Text="{Binding ListingStatus}" TextWrapping="Wrap" />
     <TreeView x:Name="SourceDocumentList" x:CompileBindings="False" ItemsSource="{Binding TreeRoots}"
               SelectedItem="{Binding SelectedTreeNode, Mode=TwoWay}"
@@ -15,16 +15,16 @@
               ScrollViewer.VerticalScrollBarVisibility="Auto">
       <TreeView.ItemTemplate>
         <TreeDataTemplate ItemsSource="{Binding Children}">
-          <StackPanel Orientation="Horizontal" Spacing="8">
-            <TextBlock Text="{Binding Name}" />
-            <TextBlock Text="{Binding RelativePath}" Opacity="0.65" />
-            <TextBlock Text="{Binding LengthLabel}" Opacity="0.65" />
+          <StackPanel Spacing="2">
+            <TextBlock Text="{Binding Name}" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding RelativePath}" TextWrapping="Wrap" ToolTip.Tip="{Binding RelativePath}" FontSize="11" Opacity="0.8" />
+            <TextBlock Text="{Binding LengthLabel}" FontSize="11" Opacity="0.8" />
           </StackPanel>
         </TreeDataTemplate>
       </TreeView.ItemTemplate>
     </TreeView>
     <Button x:CompileBindings="False" x:Name="OpenDocumentButton" Command="{Binding OpenDocumentCommand}"
-            CommandParameter="{Binding SelectedCandidate}"><TextBlock Text="{Binding OpenLabel}" /></Button>
+            CommandParameter="{Binding SelectedCandidate}"><TextBlock Text="{Binding OpenLabel}" TextWrapping="Wrap" /></Button>
     <TextBlock x:Name="OpenDocumentStatus" Text="{Binding OpeningStatus}" TextWrapping="Wrap" />
     <Expander x:Name="DuplicateComparisonPanel" Header="{Binding ComparisonCopy.Heading}" IsVisible="{Binding HasSource}">
       <StackPanel Spacing="6">

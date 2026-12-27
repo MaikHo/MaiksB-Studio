@@ -4,28 +4,36 @@
                           xmlns:vm="using:MaiksB.Studio.ViewModels"
                           x:Class="MaiksB.Studio.Views.SearchView"
                           x:DataType="vm:SearchViewModel">
-  <Grid RowDefinitions="Auto,Auto,Auto" RowSpacing="3">
-    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+  <Grid RowDefinitions="Auto,Auto" RowSpacing="3">
+    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
       <TextBox x:Name="SearchBox" Watermark="{Binding SearchPlaceholder}" Text="{Binding SearchQuery, Mode=TwoWay}" />
       <Button Grid.Column="1" x:Name="SearchButton" Command="{Binding SearchCommand}">
         <TextBlock Text="{Binding SearchLabel}" />
       </Button>
+      <Button x:Name="SearchFilters" Grid.Column="2" Content="{Binding SearchSourceFilterHeading}"
+              AutomationProperties.Name="{Binding SearchSourceFilterHeading}">
+        <Button.Flyout>
+          <Flyout Placement="BottomEdgeAlignedRight">
+            <ScrollViewer MaxHeight="240" MaxWidth="400" VerticalScrollBarVisibility="Auto">
+              <StackPanel Spacing="6">
+                <CheckBox x:Name="AllGrantedSources" Content="{Binding SearchAllSourcesLabel}" IsChecked="{Binding IsAllSources, Mode=TwoWay}" />
+                <TextBlock Text="{Binding SearchSelectedSourcesLabel}" TextWrapping="Wrap" FontWeight="SemiBold" />
+                <ItemsControl x:Name="SourceFilterOptions" ItemsSource="{Binding SourceOptions}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:SearchSourceFilterOption">
+                      <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}" AutomationProperties.Name="{Binding Label}">
+                        <TextBlock Text="{Binding Label}" TextWrapping="Wrap" />
+                      </CheckBox>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </ScrollViewer>
+          </Flyout>
+        </Button.Flyout>
+      </Button>
     </Grid>
-    <StackPanel Grid.Row="1" Spacing="2">
-      <CheckBox x:Name="AllGrantedSources" Content="{Binding SearchAllSourcesLabel}" IsChecked="{Binding IsAllSources, Mode=TwoWay}" />
-      <TextBlock Text="{Binding SearchSourceFilterHeading}" FontWeight="SemiBold" />
-      <TextBlock Text="{Binding SearchSelectedSourcesLabel}" />
-      <ScrollViewer MaxHeight="72" VerticalScrollBarVisibility="Auto">
-        <ItemsControl x:Name="SourceFilterOptions" ItemsSource="{Binding SourceOptions}">
-          <ItemsControl.ItemTemplate>
-            <DataTemplate x:DataType="vm:SearchSourceFilterOption">
-              <CheckBox Content="{Binding Label}" IsChecked="{Binding IsSelected, Mode=TwoWay}" />
-            </DataTemplate>
-          </ItemsControl.ItemTemplate>
-        </ItemsControl>
-      </ScrollViewer>
-    </StackPanel>
-    <StackPanel Grid.Row="2" Spacing="0">
+    <StackPanel Grid.Row="1" Spacing="0">
       <TextBlock x:Name="SearchStatus" Text="{Binding Status}" TextWrapping="Wrap" />
       <TextBlock x:Name="SearchSnapshotNotice" Text="{Binding SearchSnapshotNotice}" IsVisible="{Binding HasSearchSnapshotNotice}" TextWrapping="Wrap" />
     </StackPanel>

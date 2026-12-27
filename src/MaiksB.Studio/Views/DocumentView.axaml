@@ -3,20 +3,29 @@
                          xmlns:rxui="using:Avalonia.ReactiveUI"
                          xmlns:vm="using:MaiksB.Studio.ViewModels"
                          xmlns:views="using:MaiksB.Studio.Views"
+                         xmlns:local="using:MaiksB.Studio"
                          x:Class="MaiksB.Studio.Views.DocumentView"
                          x:Name="DocumentRoot"
                          x:DataType="vm:DocumentViewModel">
-  <Grid ColumnDefinitions="230,*" RowDefinitions="Auto,*" ColumnSpacing="14" RowSpacing="10">
+  <Grid RowDefinitions="Auto,*" ColumnSpacing="10" RowSpacing="8">
+    <Grid.ColumnDefinitions>
+      <ColumnDefinition Width="*" MinWidth="110" MaxWidth="300" />
+      <ColumnDefinition Width="2*" />
+    </Grid.ColumnDefinitions>
     <TextBlock Grid.ColumnSpan="2" x:Name="ScanSummary" Text="{Binding ScanSummary}" TextWrapping="Wrap" />
     <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
       <StackPanel Spacing="8">
-        <TextBlock x:Name="EmptyStateTitle" FontSize="18" FontWeight="SemiBold" Text="{Binding Copy.EmptyTitle}" />
-        <TextBlock Text="{Binding Copy.EmptyDescription}" TextWrapping="Wrap" />
         <Button x:CompileBindings="False" x:Name="BackDocumentButton" Command="{Binding Browser.BackCommand}"
                 IsEnabled="{Binding Browser.CanGoBack}" IsVisible="{Binding Browser.CanGoBack}">
           <TextBlock Text="{Binding Browser.BackLabel}" />
         </Button>
         <TabControl x:Name="WorkspaceTabs">
+          <TabControl.Styles>
+            <Style Selector="TabItem">
+              <Setter Property="FontSize" Value="14" />
+              <Setter Property="Padding" Value="8,6" />
+            </Style>
+          </TabControl.Styles>
           <TabItem Header="{Binding Copy.MarkdownTab}">
             <StackPanel Spacing="6">
               <views:SourceBrowserView x:Name="SourceBrowserView" />
@@ -41,12 +50,22 @@
         </TabControl>
         <Button x:CompileBindings="False" x:Name="OpenResultButton" Command="{Binding OpenResultCommand}"
                 CommandParameter="{Binding Search.SelectedHit, ElementName=DocumentRoot}">
-          <TextBlock Text="{Binding Copy.OpenResult}" />
+          <TextBlock Text="{Binding Copy.OpenResult}" TextWrapping="Wrap" />
         </Button>
       </StackPanel>
     </ScrollViewer>
     <ScrollViewer Grid.Row="1" Grid.Column="1" VerticalScrollBarVisibility="Auto">
       <StackPanel Spacing="8">
+        <StackPanel IsVisible="{Binding SelectedDocument, Converter={x:Static ObjectConverters.IsNull}}" MaxWidth="580" Margin="12,28" Spacing="12">
+          <StackPanel x:CompileBindings="False" Spacing="12"
+                      IsVisible="{Binding !DataContext.Workspace.IsWorkspaceOpen, RelativeSource={RelativeSource AncestorType=local:MainWindow}}">
+            <TextBlock x:Name="EmptyStateTitle" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap" Text="{Binding Copy.EmptyTitle}" />
+            <TextBlock Text="{Binding Copy.EmptyDescription}" TextWrapping="Wrap" FontSize="15" />
+          </StackPanel>
+          <TextBlock x:CompileBindings="False" x:Name="WorkspaceDocumentHint" FontSize="16" TextWrapping="Wrap"
+                     IsVisible="{Binding DataContext.Workspace.IsWorkspaceOpen, RelativeSource={RelativeSource AncestorType=local:MainWindow}}"
+                     Text="{Binding Copy.BrowseUnselected}" />
+        </StackPanel>
         <TextBlock x:Name="DocumentStatus" Text="{Binding DocumentStatus}" TextWrapping="Wrap" />
         <TextBlock x:Name="DocumentFreshnessEvidence" Text="{Binding FreshnessEvidence}"
                    IsVisible="{Binding HasFreshnessEvidence}" TextWrapping="Wrap" />
@@ -119,7 +138,7 @@
           </ItemsControl>
         </StackPanel>
         <StackPanel Spacing="4">
-          <Button x:Name="OpenMarkdownDraftButton" Content="{Binding OpenEditorLabel}" IsEnabled="{Binding CanOpenEditorDraft}" />
+          <Button x:Name="OpenMarkdownDraftButton" AutomationProperties.Name="{Binding OpenEditorLabel}" IsVisible="{Binding CanOpenEditorDraft}" IsEnabled="{Binding CanOpenEditorDraft}"><TextBlock Text="{Binding OpenEditorLabel}" TextWrapping="Wrap" /></Button>
           <TextBlock x:Name="MarkdownDraftOpenStatus" TextWrapping="Wrap" />
         </StackPanel>
         <views:MarkdownDocumentPresenter x:Name="MarkdownPreview" Document="{Binding SelectedDocument}"

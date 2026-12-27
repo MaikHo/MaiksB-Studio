@@ -581,6 +581,12 @@ public sealed class WorkspaceWindowSmokeTests
             var revokeButton = FindSourceControl<Button>(window, "RevokeButton");
             window.Show();
             LayoutWindow(window);
+            var previewMode = window.FindControl<CheckBox>("PreviewMode")!;
+            Assert.True(previewMode.Focus(NavigationMethod.Tab));
+            window.KeyPress(Key.Space, RawInputModifiers.None, PhysicalKey.Space, " ");
+            window.KeyRelease(Key.Space, RawInputModifiers.None, PhysicalKey.Space, " ");
+            LayoutWindow(window);
+            Assert.True(previewMode.IsChecked);
             sourceManagerScrollViewer.ApplyTemplate();
             sourceList.ItemsSource = Enumerable.Range(1, 24)
                 .Select(index => new SyntheticSourceRow($"/synthetic/long-source-{index:00}"))
@@ -590,7 +596,7 @@ public sealed class WorkspaceWindowSmokeTests
             Assert.Equal(24, sourceList.ItemCount);
             Assert.True(sourceList.Bounds.Height > 0,
                 $"window={window.Bounds}, client={window.ClientSize}, source={sourceView.Bounds}, list={sourceList.Bounds}, visible={sourceList.IsVisible}.");
-            Assert.True(sourceList.Bounds.Height <= 56);
+            Assert.True(sourceList.Bounds.Height <= 112);
             Assert.Equal(ScrollBarVisibility.Auto, ScrollViewer.GetVerticalScrollBarVisibility(sourceList));
             Assert.True(notice.IsVisible);
             Assert.Equal(TextWrapping.Wrap, notice.TextWrapping);
@@ -632,10 +638,10 @@ public sealed class WorkspaceWindowSmokeTests
             LayoutWindow(window);
             Assert.True(notice.IsVisible);
             Assert.Equal("Only folders you control. Untrusted concurrent writes are not detected or prevented.", notice.Text);
-            AssertControlWithinClient(notice, window);
-            AssertControlWithinClient(importButton, window);
             BringIntoViewport(notice, window, sourceManagerScrollViewer);
+            AssertControlWithinClient(notice, window);
             BringIntoViewport(importButton, window, sourceManagerScrollViewer);
+            AssertControlWithinClient(importButton, window);
             BringIntoViewport(sourceList, window, sourceManagerScrollViewer);
             BringIntoViewport(reindexButton, window, sourceManagerScrollViewer);
             BringIntoViewport(revokeButton, window, sourceManagerScrollViewer);
@@ -644,10 +650,10 @@ public sealed class WorkspaceWindowSmokeTests
             LayoutWindow(window);
             Assert.True(notice.IsVisible);
             Assert.Equal("Nur selbst kontrollierte Ordner. Parallele Schreibzugriffe Unvertrauenswürdiger werden weder erkannt noch verhindert.", notice.Text);
-            AssertControlWithinClient(notice, window);
-            AssertControlWithinClient(importButton, window);
             BringIntoViewport(notice, window, sourceManagerScrollViewer);
+            AssertControlWithinClient(notice, window);
             BringIntoViewport(importButton, window, sourceManagerScrollViewer);
+            AssertControlWithinClient(importButton, window);
             BringIntoViewport(sourceList, window, sourceManagerScrollViewer);
             BringIntoViewport(reindexButton, window, sourceManagerScrollViewer);
             BringIntoViewport(revokeButton, window, sourceManagerScrollViewer);
@@ -1014,7 +1020,7 @@ public sealed class WorkspaceWindowSmokeTests
             Assert.DoesNotContain(workspaceB.Path, string.Join("\n", recentLabels), StringComparison.Ordinal);
             Assert.DoesNotContain(workspaceC.Path, string.Join("\n", recentLabels), StringComparison.Ordinal);
             var workspaceView = window.FindControl<WorkspaceView>("WorkspaceSelectionView")!;
-            Assert.True(workspaceView.Bounds.Width <= 230);
+            Assert.True(workspaceView.Bounds.Width <= 320);
             foreach (var control in new Control[] { openWorkspaceButton, recentSelector, openRecentButton, languageButton, themeSelector })
                 AssertControlWithinClient(control, window);
 
