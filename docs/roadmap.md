@@ -17,9 +17,9 @@ Vor der Auswahl einer neuen Aufgabe und nach jeder Unterbrechung den Stand neu f
 
 Diese Wiederanlaufregel ändert keine bestehenden Issue-Kriterien, Architekturentscheidungen oder Abnahmen. Insbesondere bleiben die Restore-Proben aus #7, die Entscheidungsvorbereitung zu #64 und das Release-Gate #11 ausschließlich durch ihre jeweiligen Issues und zugehörigen versionierten Entscheidungen/Nachweise begrenzt.
 
-## Aktueller Vorrang · 27.12.2026: benutzbare Desktop-Oberfläche
+## Abgeschlossener P0-Auftrag · 27.12.2026: benutzbare Desktop-Oberfläche
 
-[Auftrag #290](https://github.com/MaikHo/MaiksB-Studio/issues/290) hat P0-Vorrang vor weiteren fachlichen Erweiterungen. Ziel ist eine zusammenhängende Arbeitsfläche mit verständlichem Start, Navigation, Dokumenten, Suche, konsistenter Modulgestaltung und tatsächlicher Sicht-/Interaktionsprüfung. [Bild- und Prüfnachweise](issue-290-desktop-layout.md) beschreiben den belegten jeweiligen Teilschnitt und die offenen Grenzen. Die fachlichen Sicherheits-, Native- und Release-Gates bleiben unverändert; die isolierte Avalonia-12-Prüfung bleibt pausiert.
+[Auftrag #290](https://github.com/MaikHo/MaiksB-Studio/issues/290) ist nach vier integrierten UI-PRs technisch geschlossen; Main `8924688d`, [separate Main-CI 5/5](https://github.com/MaikHo/MaiksB-Studio/actions/runs/52145817955). [Bild- und Prüfnachweise](issue-290-desktop-layout.md) belegen den jeweiligen Teilschnitt und verbleibende native Grenzen; [native Bedienprüfung](issue-264-active-knowledge-acceptance.md#zusatz-zur-nativen-bedienprüfung-nach-dem-layout-umbau) durch den Eigentümer bleibt separat. Weiter mit den bestehenden priorisierten Issues, insbesondere #258–#264, ohne die fachlichen Sicherheits-, Native- und Release-Gates zu verändern; die isolierte Avalonia-12-Prüfung bleibt pausiert.
 
 ## Aktueller Schwerpunkt · 09.12.2026
 
