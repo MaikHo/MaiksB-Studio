@@ -449,7 +449,7 @@ public sealed class DocumentEditorOpeningHeadlessTests
             Assert.False(File.Exists(file));
             Assert.Equal(original, await File.ReadAllTextAsync(Path.Combine(newFolder, "note.md")));
             var moved = Assert.Single(await session.SearchAsync(session.Id, "Originalmovemarker", 10, [grant.SourceId], default));
-            Assert.Equal("archive/note.md", moved.RelativePath);
+            Assert.Equal(Path.Combine("archive", "note.md"), moved.RelativePath);
             Assert.Equal(originalIdentity.Revision, moved.Revision);
             Assert.Empty(await session.SearchAsync(session.Id, "Unsavedmovemarker", 10, [grant.SourceId], default));
             Assert.Null(await modules.Document.InspectImpactAsync(draft, MarkdownFileImpactKind.Delete, null, default));

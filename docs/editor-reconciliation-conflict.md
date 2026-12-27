@@ -50,7 +50,9 @@ Die tatsächliche externe Ordnerumbenennung `notes/ → archive/` darf auch dann
 keine automatische Neuzuordnung auslösen, wenn die Datei im neuen Pfad dieselbe
 Textrevision besitzt. Die neue synthetische Integrationsprobe prüft über den
 vorhandenen Reconciler und echte SQLite-Rollen: FTS enthält nach bestätigtem
-Abgleich den neuen Pfad; der alte Treffer und das alte Lesezeichen lassen sich
+Abgleich den neuen plattformnativen Pfad (unter Windows mit `\` als Trenner);
+die geöffnete Dokumentidentität, Backlinks und Graphpfade bleiben dagegen
+Slash-kanonisch. Der alte Treffer und das alte Lesezeichen lassen sich
 nicht öffnen. Lesezeichen und Notizreferenz behalten ihre gespeicherte Identität.
 Der rekonstruierbare Backlinkindex und die Graphprojektion zeigen nur die neuen
 internen relativen Kanten; ein unveränderter äußerer Link auf den alten Pfad

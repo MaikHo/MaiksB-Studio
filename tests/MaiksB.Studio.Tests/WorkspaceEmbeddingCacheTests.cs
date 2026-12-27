@@ -109,6 +109,9 @@ public sealed class WorkspaceEmbeddingCacheTests(ITestOutputHelper output)
         await using var f = await Fixture.Create();
         var originalDirectory = Directory.CreateDirectory(Path.Combine(f.Grant.Root, "notes"));
         var movedDirectory = Path.Combine(f.Grant.Root, "archive");
+        // FTS/scan paths are native; opened identities, backlink paths and Graph edges are slash-canonical.
+        var oldNativePath = Path.Combine("notes", "target.md");
+        var movedNativePath = Path.Combine("archive", "target.md");
         const string targetText = "synthetic targetmarker";
         const string innerLink = "[internal](target.md)";
         const string outsideLink = "[outside](notes/target.md)";
@@ -148,11 +151,12 @@ public sealed class WorkspaceEmbeddingCacheTests(ITestOutputHelper output)
         Task<IReadOnlyList<IndexedOrigin>?> ReadOrigins(OpenSearchHitResult opened) =>
             ((IBacklinkIndex)f.Store).ReadOriginsAsync(f.Grant, opened.Scan!, opened.OpenedDocumentIdentity!, default);
 
-        await CatchUpAsync(scan => scan.Documents.Any(x => x.RelativePath.Replace('\\', '/') == "notes/target.md"));
+        await CatchUpAsync(scan => scan.Documents.Any(x => x.RelativePath == oldNativePath));
         var before = Assert.Single(await Search("targetmarker"));
-        Assert.Equal("notes/target.md", before.RelativePath);
+        Assert.Equal(oldNativePath, before.RelativePath);
         var opened = await Open(before);
         Assert.Equal(OpenSearchHitDisposition.Opened, opened.Disposition);
+        Assert.Equal("notes/target.md", opened.OpenedDocumentIdentity!.RelativePath);
         Assert.Equal(["notes/origin.md", "outside.md"], (await ReadOrigins(opened))!.Select(x => x.RelativePath));
         var graph = MarkdownExplicitLinkGraphFinder.Find(opened.Scan!, f.Store.Id, f.Grant, opened.OpenedDocumentIdentity!);
         Assert.True(graph.IsComplete);
@@ -170,10 +174,10 @@ public sealed class WorkspaceEmbeddingCacheTests(ITestOutputHelper output)
         Assert.Equal(2, f.Provider.Calls);
 
         Directory.Move(originalDirectory.FullName, movedDirectory);
-        await CatchUpAsync(scan => scan.Documents.Any(x => x.RelativePath.Replace('\\', '/') == "archive/target.md") &&
-            scan.Documents.All(x => x.RelativePath.Replace('\\', '/') != "notes/target.md"));
+        await CatchUpAsync(scan => scan.Documents.Any(x => x.RelativePath == movedNativePath) &&
+            scan.Documents.All(x => x.RelativePath != oldNativePath));
         var after = Assert.Single(await Search("targetmarker"));
-        Assert.Equal("archive/target.md", after.RelativePath);
+        Assert.Equal(movedNativePath, after.RelativePath);
         Assert.Equal(before.Revision, after.Revision); // same bytes, different document identity
         Assert.Equal(OpenSearchHitDisposition.Stale, (await Open(before)).Disposition);
         Assert.Equal(OpenBookmarkStatus.Missing, (await bookmarkOpener.ExecuteAsync(f.Store, f.Store.Id, saved, [f.Grant])).Status);
@@ -184,6 +188,7 @@ public sealed class WorkspaceEmbeddingCacheTests(ITestOutputHelper output)
         Assert.Equal(2, f.Provider.Calls); // external changes never start a model request
         var openedMoved = await Open(after);
         Assert.Equal(OpenSearchHitDisposition.Opened, openedMoved.Disposition);
+        Assert.Equal("archive/target.md", openedMoved.OpenedDocumentIdentity!.RelativePath);
         Assert.Equal("archive/origin.md", Assert.Single((await ReadOrigins(openedMoved))!).RelativePath);
         Assert.Null(await ReadOrigins(opened));
         var movedGraph = MarkdownExplicitLinkGraphFinder.Find(openedMoved.Scan!, f.Store.Id, f.Grant, openedMoved.OpenedDocumentIdentity!);
@@ -198,7 +203,7 @@ public sealed class WorkspaceEmbeddingCacheTests(ITestOutputHelper output)
         Assert.Equal(3, f.Provider.Calls); // explicit new request is required for the new path
         Assert.Equal(2, f.CountCache());
         File.Delete(Path.Combine(movedDirectory, "target.md"));
-        await CatchUpAsync(scan => scan.Documents.All(x => x.RelativePath.Replace('\\', '/') != "archive/target.md"));
+        await CatchUpAsync(scan => scan.Documents.All(x => x.RelativePath != movedNativePath));
         Assert.Empty(await Search("targetmarker"));
         Assert.Equal(OpenSearchHitDisposition.Stale, (await Open(after)).Disposition);
         Assert.Null(await ReadOrigins(openedMoved));
