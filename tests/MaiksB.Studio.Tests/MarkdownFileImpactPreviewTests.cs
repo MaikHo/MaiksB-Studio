@@ -77,6 +77,59 @@ public sealed class MarkdownFileImpactPreviewTests
     }
 
     [Fact]
+    public async Task FolderProjectsNestedLinksAndOldBookmarksWithoutTouchingSiblingOrDraft()
+    {
+        const string nested = "notes/sub/page.md";
+        MarkdownDocument[] files = [.. Documents, new(nested, "[outside](../../incoming.md)"),
+            new("notes2/page.md", "[new](../archive/new/sub/page.md)"), new("archive/incoming.md", "")];
+        var opened = await Open(files);
+        var old = DocumentRevision.Compute("older");
+        Assert.True(BookmarkReference.TryCreate(Workspace, Grant.SourceId, nested, old, out var bookmark));
+        Assert.True(BookmarkReference.TryCreate(WorkspaceId.Create(), Grant.SourceId, nested, old, out var foreign));
+        Assert.True(BookmarkReference.TryCreate(Workspace, Grant.SourceId, "notes2/page.md", old, out var sibling));
+        var result = MarkdownFileImpactPreview.Analyze(opened, Workspace.Value, Grant,
+            MarkdownFileImpactKind.Relocate, "archive/new", [bookmark!, foreign!, sibling!], true, directory: "notes");
+        Assert.Equal(MarkdownFileImpactStatus.Observed, result.Status);
+        Assert.True(result.DirtyDocumentAffected);
+        Assert.Equal(bookmark, Assert.Single(result.Bookmarks));
+        Assert.Equal(["notes/neighbor.md", nested, Selected], result.Documents.Select(d => d.Before));
+        Assert.Contains(result.Links, link => link.OriginPath == nested && link.ResolvedBefore == "incoming.md" &&
+            link.ResolvedAfter == "archive/incoming.md");
+        Assert.Contains(result.Links, link => link.OriginPath == Selected && link.ResolvedAfter == "archive/new/neighbor.md");
+        Assert.Contains(result.Links, link => link.OriginPath == "incoming.md" && link.ResolvedBefore == Selected &&
+            link.ResolvedAfter is null);
+        Assert.Contains(result.Links, link => link.OriginAfter == "notes2/page.md" && link.ResolvedBefore is null &&
+            link.ResolvedAfter == "archive/new/sub/page.md");
+
+        var deleted = MarkdownFileImpactPreview.Analyze(opened, Workspace.Value, Grant,
+            MarkdownFileImpactKind.Delete, null, [], false, directory: "notes");
+        Assert.Equal(3, deleted.Documents.Count);
+        Assert.All(deleted.Documents, item => Assert.Null(item.After));
+        Assert.Contains(deleted.Links, link => link.OriginPath == nested && link.OriginAfter is null);
+        Assert.Equal(files, opened.Scan!.Documents);
+    }
+
+    [Theory]
+    [InlineData("", "archive")]
+    [InlineData("other", "archive")]
+    [InlineData("notes", "Notes")]
+    [InlineData("notes", "NOTES/sub")]
+    [InlineData("notes", ".git/config")]
+    [InlineData("notes", "a/.ssh")]
+    [InlineData("notes", "../archive")]
+    [InlineData("notes", "archive/credentials")]
+    [InlineData("notes", "OTHER", MarkdownFileImpactStatus.KnownCollision)]
+    [InlineData("notes", "literal.TXT/sub", MarkdownFileImpactStatus.KnownCollision)]
+    public async Task FolderRejectsInvalidBoundariesAndMerges(string directory, string target,
+        MarkdownFileImpactStatus expected = MarkdownFileImpactStatus.InvalidProposal)
+    {
+        var result = MarkdownFileImpactPreview.Analyze(await Open(Documents), Workspace.Value, Grant,
+            MarkdownFileImpactKind.Relocate, target, [], false, directory: directory);
+        Assert.Equal(expected, result.Status);
+        Assert.Empty(result.Documents);
+    }
+
+    [Fact]
     public async Task StaleOrForeignAuthorityAndAmbiguousInventorySuppressAllEvidence()
     {
         var opened = await Open(Documents);
@@ -84,6 +137,8 @@ public sealed class MarkdownFileImpactPreviewTests
         {
             opened with { Scan = opened.Scan! with { WorkspaceId = WorkspaceId.Create().Value } },
             opened with { Scan = opened.Scan! with { Grant = Grant with { Generation = 2 } } },
+            opened with { Scan = opened.Scan! with { Documents = [.. Documents, new("NOTES/alias.md", "")] } },
+            opened with { Scan = opened.Scan! with { Documents = [.. Documents, new("notes", "")] } },
             opened with { Scan = opened.Scan! with { Status = ScanStatus.Incomplete } },
             opened with { Scan = opened.Scan! with { Documents = [.. Documents, new("NOTES/NEIGHBOR.md", "duplicate")] } },
             opened with { Scan = opened.Scan! with { Documents = Documents.Select(d => d.RelativePath == Selected
@@ -95,6 +150,8 @@ public sealed class MarkdownFileImpactPreviewTests
                 MarkdownFileImpactKind.Delete, null, [], true);
             Assert.Equal(MarkdownFileImpactStatus.IncompleteSnapshot, result.Status);
             Assert.Empty(result.Links);
+            Assert.Equal(MarkdownFileImpactStatus.IncompleteSnapshot, MarkdownFileImpactPreview.Analyze(candidate,
+                Workspace.Value, Grant, MarkdownFileImpactKind.Delete, null, [], true, directory: "notes").Status);
         }
         Assert.Equal(MarkdownFileImpactStatus.IncompleteSnapshot, MarkdownFileImpactPreview.Analyze(opened,
             Workspace.Value, Grant with { IsEnabled = false }, MarkdownFileImpactKind.Delete, null, [], true).Status);

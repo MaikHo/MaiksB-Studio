@@ -159,12 +159,20 @@ public static class MarkdownEditPathPolicy
         { ".md", ".markdown", ".mdown" };
 
     /// <summary>Rejects unsafe, protected or unsupported relative Markdown identities before any edit-byte read.</summary>
-    public static bool IsAllowed(string path)
+    public static bool IsAllowed(string path) => IsAllowed(path, directory: false);
+
+    /// <summary>Checks a non-root folder proposal without inspecting the filesystem.</summary>
+    public static bool IsAllowedDirectory(string path) => IsAllowed(path, directory: true);
+
+    private static bool IsAllowed(string path, bool directory)
     {
         if (!SourceDocumentPathRules.IsCanonicalIdentityPath(path) || path.Contains('\\') ||
             path.Contains('%') || path.Contains(':')) return false;
         var segments = path.Split('/');
         if (segments.Any(s => s.EndsWith(' ') || s.EndsWith('.') || IsDevice(s))) return false;
+        if (directory)
+            return !segments.Any(segment => ExcludedDirectories.Contains(segment) || ExcludedFiles.Contains(segment) ||
+                segment.StartsWith(".env.", StringComparison.OrdinalIgnoreCase));
         var name = segments[^1];
         return !segments.SkipLast(1).Any(ExcludedDirectories.Contains) && !ExcludedFiles.Contains(name) &&
             !name.StartsWith(".env.", StringComparison.OrdinalIgnoreCase) && MarkdownExtensions.Contains(Path.GetExtension(name));
