@@ -398,6 +398,99 @@ public sealed class DocumentEditorOpeningHeadlessTests
     }
 
     [AvaloniaFact, Trait("Suite", "Headless")]
+    public async Task ExternalFolderMoveWithEqualBytesRemainsMissingUntilExplicitlyReopened()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var root = EditorTestPaths.CreateDirectory("maiksb-editor-folder-move-");
+        var source = root.CreateSubdirectory("source").FullName;
+        var oldFolder = Directory.CreateDirectory(Path.Combine(source, "notes")).FullName;
+        var newFolder = Path.Combine(source, "archive");
+        var file = Path.Combine(oldFolder, "note.md");
+        const string original = "# Originalmovemarker";
+        const string authored = "# Unsavedmovemarker";
+        await File.WriteAllTextAsync(file, original);
+        var modules = WorkspaceViewModelFixture.Create();
+        var window = new MainWindow(modules.Workspace, modules.Search, modules.Document, modules.SourceManager);
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        try
+        {
+            await modules.Workspace.OpenWorkspaceAsync(root.CreateSubdirectory("workspace").FullName);
+            await modules.SourceManager.ImportFolderAsync(source);
+            modules.SourceManager.SelectedSource = Assert.Single(modules.SourceManager.Sources);
+            await WorkspaceWindowSmokeTests.WaitForDocumentIdleAsync(modules.Document);
+            await modules.SourceManager.PrepareAccessModeCommand.Execute().ToTask();
+            await modules.SourceManager.ConfirmAccessModeCommand.Execute().ToTask();
+            await OpenDocument(modules.Browser, modules.Document, "notes/note.md");
+            var view = window.FindControl<DocumentView>("DocumentView")!;
+            var button = view.FindControl<Button>("OpenMarkdownDraftButton")!;
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitUntil(() => window.OwnedWindows.OfType<MarkdownDraftDialog>().Any(item => item.IsVisible));
+            var dialog = Assert.Single(window.OwnedWindows.OfType<MarkdownDraftDialog>());
+            var draftView = Assert.Single(dialog.GetVisualDescendants().OfType<MarkdownDraftView>());
+            var draft = Assert.IsType<MarkdownDraftViewModel>(draftView.DataContext);
+            var originalIdentity = draft.Snapshot!.Identity;
+            Assert.True(draft.TryUpdateSource(authored));
+            var owner = modules.Workspace.Presentation.CaptureOwner();
+            var session = owner.Session!;
+            var grant = Assert.Single(modules.SourceManager.Sources);
+            var watcher = Assert.IsType<MarkdownSourceReconciler>(owner.Resources!.GetReconciler(grant.SourceId));
+
+            Directory.Move(oldFolder, newFolder); // external synthetic change, not a B-Studio mutation
+            watcher.SignalForReconciliation(); // deterministic bounded catch-up; no native event delivery assertion
+            await WaitUntil(() => draft.ObservedConflict == SourceRevisionDifferenceKind.Missing &&
+                !draft.ReconciliationUnconfirmed);
+            Assert.Contains("fehlt", draftView.FindControl<TextBlock>("OriginalConflictStatus")!.Text);
+            Assert.Equal(originalIdentity, draft.Snapshot!.Identity);
+            Assert.Equal(authored, draft.Source);
+            Assert.True(draft.IsDirty);
+            Assert.False(Assert.Single(dialog.GetVisualDescendants().OfType<Button>(), b =>
+                Equals(b.Content, "Speichern (Original)")).IsEnabled);
+            Assert.False(File.Exists(file));
+            Assert.Equal(original, await File.ReadAllTextAsync(Path.Combine(newFolder, "note.md")));
+            var moved = Assert.Single(await session.SearchAsync(session.Id, "Originalmovemarker", 10, [grant.SourceId], default));
+            Assert.Equal("archive/note.md", moved.RelativePath);
+            Assert.Equal(originalIdentity.Revision, moved.Revision);
+            Assert.Empty(await session.SearchAsync(session.Id, "Unsavedmovemarker", 10, [grant.SourceId], default));
+            Assert.Null(await modules.Document.InspectImpactAsync(draft, MarkdownFileImpactKind.Delete, null, default));
+
+            // Only conscious discard and a new explicit explorer open can replace the old draft.
+            dialog.Close();
+            Assert.Single(dialog.GetVisualDescendants().OfType<Button>(), b =>
+                Equals(b.Content, "Entwurf ausdrücklich verwerfen")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitUntil(() => !dialog.IsVisible && !modules.Document.HasEditorDraft);
+            await modules.Browser.BrowseSourceCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(10));
+            await OpenDocument(modules.Browser, modules.Document, "archive/note.md");
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitUntil(() => window.OwnedWindows.OfType<MarkdownDraftDialog>().Any(item => item.IsVisible));
+            var reopened = Assert.Single(window.OwnedWindows.OfType<MarkdownDraftDialog>(), item => item.IsVisible);
+            var fresh = Assert.IsType<MarkdownDraftViewModel>(Assert.Single(reopened.GetVisualDescendants()
+                .OfType<MarkdownDraftView>()).DataContext);
+            Assert.NotSame(draft, fresh);
+            Assert.Equal("archive/note.md", fresh.Snapshot!.Identity.RelativePath);
+            Assert.Equal(original, fresh.Source);
+            Assert.False(fresh.IsDirty);
+            Assert.Null(fresh.ObservedConflict);
+            reopened.Close();
+            await WaitUntil(() => !reopened.IsVisible && !modules.Document.HasEditorDraft);
+            Assert.Equal(original, await File.ReadAllTextAsync(Path.Combine(newFolder, "note.md")));
+        }
+        finally
+        {
+            foreach (var dialog in window.OwnedWindows.OfType<MarkdownDraftDialog>().ToArray())
+            {
+                dialog.Close();
+                if (dialog.IsVisible) dialog.GetVisualDescendants().OfType<Button>()
+                    .Single(b => Equals(b.Content, "Entwurf ausdrücklich verwerfen")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            }
+            window.Close();
+            Dispatcher.UIThread.RunJobs();
+            await modules.SourceManager.DisposeWatchersAsync();
+            root.Delete(true);
+        }
+    }
+
+    [AvaloniaFact, Trait("Suite", "Headless")]
     public async Task WatcherReconciliationShowsConflictAndFailureWithoutReplacingDirtyDraft()
     {
         WorkspaceWindowSmokeTests.SetupHeadless();

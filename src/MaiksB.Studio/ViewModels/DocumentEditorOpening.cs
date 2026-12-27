@@ -189,7 +189,8 @@ public sealed partial class DocumentViewModel
         if (capture.Session is null || capture.Resources is null || capture.Session.Id != identity.WorkspaceId ||
             !ReferenceEquals(capture.Resources.Session, capture.Session) || EditorDisposed(capture.Resources)) return null;
         var scope = _presentation.CaptureOpenScope([identity.SourceId]);
-        if (scope is not [var grant] || !grant.PermitsExplicitWrite) return null;
+        if (scope is not [var grant] || !grant.PermitsExplicitWrite ||
+            !MarkdownEditPathPolicy.IsAllowedRoot(grant.Root)) return null;
         var epoch = _presentation.SourceEpoch(identity.SourceId);
         if (!_presentation.IsSourceProjectionCurrent(capture.Resources, capture.Session, identity.SourceId, epoch, true)) return null;
         return new(capture.Session, capture.Resources, capture.WorkspaceEpoch, epoch, identity, grant, scope);

@@ -43,3 +43,36 @@ beobachtete Nichtübereinstimmung und keine garantierte zeitliche Live-Änderung
 Neue Treffer und die Rangfolge werden erst bei erneuter ausdrücklicher Suche
 berechnet, nicht aufgrund der Beobachtung. Unveränderte Treffer belegen keine
 Vollständigkeit.
+
+## Extern verschobener Ordner und gleiche Dateirevision
+
+Die tatsächliche externe Ordnerumbenennung `notes/ → archive/` darf auch dann
+keine automatische Neuzuordnung auslösen, wenn die Datei im neuen Pfad dieselbe
+Textrevision besitzt. Die neue synthetische Integrationsprobe prüft über den
+vorhandenen Reconciler und echte SQLite-Rollen: FTS enthält nach bestätigtem
+Abgleich den neuen Pfad; der alte Treffer und das alte Lesezeichen lassen sich
+nicht öffnen. Lesezeichen und Notizreferenz behalten ihre gespeicherte Identität.
+Der rekonstruierbare Backlinkindex und die Graphprojektion zeigen nur die neuen
+internen relativen Kanten; ein unveränderter äußerer Link auf den alten Pfad
+bleibt als fehlendes Ziel sichtbar. Der alte pfadgebundene Embedding-Eintrag
+wird entfernt, ein anderer unveränderter Eintrag bleibt erhalten. Erst ein
+ausdrücklich angeforderter neuer Embedding-Aufruf darf die neue Identität
+cachen. Nach anschließender externer Löschung verschwinden deren FTS-, Backlink-
+und Cache-Evidenz wieder, ohne die autoritativen Referenzen zu ändern.
+
+Die ergänzende echte Headless-Bedienprobe verschiebt den Ordner bei offenem
+Dirty-Entwurf. Bestätigtes Fehlen des alten Pfads bleibt ein Konflikt;
+Entwurftext und Identität bleiben erhalten, Original-Save bleibt deaktiviert,
+FTS enthält keine Entwurfsbytes. Erst bewusstes Verwerfen und anschließendes
+explizites Öffnen des neuen Pfads lässt einen neuen sauberen Entwurf entstehen.
+
+```bash
+dotnet test tests/MaiksB.Studio.Tests -c Release --filter 'FullyQualifiedName~ExternalFolderMoveAndTargetDeletionReconcile|FullyQualifiedName~ExternalFolderMoveWithEqualBytes'
+```
+
+Die Proben verwenden synthetische lokale Dateien, tatsächliche externe
+`Directory.Move`-/Löschoperationen und die vorhandene bounded Catch-up-Kette
+mit einem expliziten Signal. Sie behaupten keine native OS-Ereignisgarantie,
+Modellmessung (Embedding-Provider-Stub), produktive B-Studio-Quellmutation,
+vollständige Index-/End-to-End-Abnahme, Native- oder Release-Freigabe. Die
+Original-Save-/Source-Mutationsgrenze bleibt unverändert offen.

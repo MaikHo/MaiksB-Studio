@@ -311,10 +311,24 @@ public sealed class MarkdownFileImpactPreviewTests
             MarkdownFileImpactKind.Delete, null, [], false, cts.Token));
     }
 
+    [Theory]
+    [InlineData("credentials", false)]
+    [InlineData(".ENV.local", false)]
+    [InlineData("credentials-guide", true)]
+    public async Task SelectedRootMustNotBypassProtectedPathPolicy(string segment, bool allowed)
+    {
+        var grant = Grant with { Root = Path.Combine(Root, segment, "source") };
+        var opened = await Open(Documents, grant);
+        var result = MarkdownFileImpactPreview.Analyze(opened, Workspace.Value, grant,
+            MarkdownFileImpactKind.Delete, null, [], false, directory: "notes");
+        Assert.Equal(allowed ? MarkdownFileImpactStatus.Observed : MarkdownFileImpactStatus.IncompleteSnapshot, result.Status);
+        Assert.Equal(allowed, result.Documents.Count > 0);
+    }
+
     private static async Task<OpenSearchHitResult> Open(MarkdownDocument[] documents, SourceGrant? grant = null)
     {
         var selectedGrant = grant ?? Grant;
-        var scan = new MarkdownScanResult(ScanStatus.Complete, documents, SourcePath: Root);
+        var scan = new MarkdownScanResult(ScanStatus.Complete, documents, SourcePath: selectedGrant.Root);
         var result = await new OpenSearchHit(new FixedScanner(scan)).ExecuteAsync(new GrantReader(selectedGrant),
             Workspace.Value, new SearchHit(Workspace.Value, selectedGrant.SourceId, Selected, DocumentRevision.Compute(Content), ""), [selectedGrant]);
         Assert.Equal(OpenSearchHitDisposition.Opened, result.Disposition);

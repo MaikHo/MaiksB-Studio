@@ -69,7 +69,7 @@ public static class MarkdownFileImpactPreview
         token.ThrowIfCancellationRequested();
         if (opened.Disposition != OpenSearchHitDisposition.Opened ||
             opened.OpenedWorkspaceId != workspaceId || opened.Grant != currentGrant ||
-            !currentGrant.PermitsExplicitWrite ||
+            !currentGrant.PermitsExplicitWrite || !MarkdownEditPathPolicy.IsAllowedRoot(currentGrant.Root) ||
             opened.OpenedDocumentIdentity is not { } identity || identity.WorkspaceId != workspaceId ||
             identity.SourceId != currentGrant.SourceId || opened.Scan is not { Status: ScanStatus.Complete } scan ||
             scan.SourcePath is null || !SameRoot(scan.SourcePath, currentGrant.Root) ||

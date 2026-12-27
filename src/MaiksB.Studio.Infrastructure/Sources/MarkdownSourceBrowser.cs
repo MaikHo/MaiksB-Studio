@@ -88,7 +88,7 @@ public sealed partial class MarkdownSourceScanner
         ArgumentNullException.ThrowIfNull(candidate);
         cancellationToken.ThrowIfCancellationRequested();
         var fullRoot = Path.GetFullPath(root);
-        if (!MarkdownEditPathPolicy.IsAllowed(candidate.RelativePath) || HasExcludedDirectoryComponent(fullRoot) ||
+        if (!MarkdownEditPathPolicy.IsAllowed(candidate.RelativePath) || !MarkdownEditPathPolicy.IsAllowedRoot(fullRoot) ||
             candidate.Length < 0 || candidate.Length > Math.Min(_limits.MaxFileBytes, _limits.MaxTotalBytes)) return null;
         if (!UnixMarkdownTarget.IsSupported)
         {
@@ -132,7 +132,8 @@ public sealed partial class MarkdownSourceScanner
         var segments = candidate.RelativePath.Split('/');
         if (segments.SkipLast(1).Any(IsExcludedDirectory) || ExcludedFiles.Contains(segments[^1]) ||
             segments[^1].StartsWith(".env.", StringComparison.OrdinalIgnoreCase)) return null;
-        if (markdownOnly && !MarkdownEditPathPolicy.IsAllowed(candidate.RelativePath)) return null;
+        if (markdownOnly && (!MarkdownEditPathPolicy.IsAllowed(candidate.RelativePath) ||
+            !MarkdownEditPathPolicy.IsAllowedRoot(fullRoot))) return null;
         var nativeRelativePath = candidate.RelativePath.Replace('/', Path.DirectorySeparatorChar);
         var path = Path.GetFullPath(Path.Combine(fullRoot, nativeRelativePath));
         if (!IsWithinRoot(fullRoot, path)) return null;

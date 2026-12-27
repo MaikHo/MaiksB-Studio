@@ -37,13 +37,7 @@ internal sealed class UnixMarkdownTarget : IDisposable
             !MarkdownEditPathPolicy.IsAllowed(relativePath))
             throw new NotSupportedException("Unsupported native Markdown identity.");
         var rootParts = Path.GetFullPath(absoluteRoot).Split('/', StringSplitOptions.RemoveEmptyEntries);
-        // Path policy also applies to the selected root, not just the candidate.
-        if (rootParts.Any(part => part is "." or ".." || part.Contains('\0') ||
-            part.Equals(".git", StringComparison.OrdinalIgnoreCase) || part.Equals(".ssh", StringComparison.OrdinalIgnoreCase) ||
-            part.Equals(".aws", StringComparison.OrdinalIgnoreCase) || part.Equals(".azure", StringComparison.OrdinalIgnoreCase) ||
-            part.Equals(".gnupg", StringComparison.OrdinalIgnoreCase) || part.Equals(".config", StringComparison.OrdinalIgnoreCase) ||
-            part.Equals(".secrets", StringComparison.OrdinalIgnoreCase)))
-            throw new IOException("Protected root.");
+        if (!MarkdownEditPathPolicy.IsAllowedRoot(absoluteRoot)) throw new IOException("Protected root.");
         var fileParts = relativePath.Split('/');
         SafeFileHandle? parent = null;
         SafeFileHandle? file = null;
