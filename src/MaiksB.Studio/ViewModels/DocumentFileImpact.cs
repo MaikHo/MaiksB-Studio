@@ -13,7 +13,8 @@ public sealed partial class DocumentViewModel
         original.Grant == target.Grant && original.Identity == target.Identity;
 
     internal async Task<MarkdownFileImpactResult?> InspectImpactAsync(MarkdownDraftViewModel draft,
-        MarkdownFileImpactKind kind, string? destination, CancellationToken cancellationToken)
+        MarkdownFileImpactKind kind, string? destination, CancellationToken cancellationToken,
+        string? directory = null)
     {
         if (cancellationToken.IsCancellationRequested || _editOpen is null || !CanReadCurrentDraft(draft) ||
             draft.Snapshot is not { } original || CaptureEditorTarget() is not { } target ||
@@ -49,7 +50,7 @@ public sealed partial class DocumentViewModel
             var bookmarks = await new BookmarkOperations().ListAsync(workspace, target.Session, token).ConfigureAwait(false);
             if (!Active() || bookmarks.Status != BookmarkListStatus.Listed) return;
             var preview = await Task.Run(() => MarkdownFileImpactPreview.Analyze(opened, id.WorkspaceId,
-                target.Grant, kind, destination, bookmarks.Bookmarks, dirty, token), token).ConfigureAwait(false);
+                target.Grant, kind, destination, bookmarks.Bookmarks, dirty, token, directory), token).ConfigureAwait(false);
             if (!await UnchangedAsync().ConfigureAwait(false)) return;
             await _uiDispatcher.InvokeAsync(() => { if (Active()) result = preview; });
         }, cancellationToken, (_, _, _) => result = null);

@@ -27,7 +27,7 @@ public sealed class DocumentEditorOpeningHeadlessTests
         var root = EditorTestPaths.CreateDirectory("maiksb-editor-shell-");
         var workspace = root.CreateSubdirectory("workspace").FullName;
         var source = root.CreateSubdirectory("source").FullName;
-        var path = Path.Combine(source, "note.md");
+        var path = Path.Combine(Directory.CreateDirectory(Path.Combine(source, "notes")).FullName, "note.md");
         const string text = "## unverändert\r\n**Text**\n[Link](a.md)";
         await File.WriteAllTextAsync(path, text);
         var modules = WorkspaceViewModelFixture.Create();
@@ -40,7 +40,7 @@ public sealed class DocumentEditorOpeningHeadlessTests
             await modules.Workspace.OpenWorkspaceAsync(workspace);
             await modules.SourceManager.ImportFolderAsync(source);
             modules.SourceManager.SelectedSource = Assert.Single(modules.SourceManager.Sources);
-            await OpenDocument(modules.Browser, modules.Document);
+            await OpenDocument(modules.Browser, modules.Document, "notes/note.md");
             var view = window.FindControl<DocumentView>("DocumentView")!;
             var button = view.FindControl<Button>("OpenMarkdownDraftButton")!;
             var copyPath = Path.Combine(root.FullName, "copy.md");
@@ -48,7 +48,7 @@ public sealed class DocumentEditorOpeningHeadlessTests
             Assert.False(button.IsEnabled);
             await modules.SourceManager.PrepareAccessModeCommand.Execute().ToTask();
             await modules.SourceManager.ConfirmAccessModeCommand.Execute().ToTask();
-            await OpenDocument(modules.Browser, modules.Document);
+            await OpenDocument(modules.Browser, modules.Document, "notes/note.md");
             Dispatcher.UIThread.RunJobs();
             Assert.True(button.IsEnabled);
             Assert.Equal("Markdown-Entwurf öffnen", button.Content);
@@ -75,6 +75,22 @@ public sealed class DocumentEditorOpeningHeadlessTests
             await WaitUntil(() => calculate.IsEnabled);
             Assert.Contains(preview.GetVisualDescendants().OfType<TextBlock>(), block =>
                 block.Text?.Contains("ungespeicherten Änderungen", StringComparison.Ordinal) == true);
+            var folder = Assert.Single(preview.GetVisualDescendants().OfType<CheckBox>());
+            Assert.Equal("Gesamten Ordner prüfen: notes", folder.Content);
+            folder.IsChecked = true;
+            calculate.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitUntil(() => calculate.IsEnabled);
+            Assert.Contains(preview.GetVisualDescendants().OfType<TextBlock>(), block =>
+                block.Text?.Contains("notes/note.md → –", StringComparison.Ordinal) == true);
+            Assert.Single(preview.GetVisualDescendants().OfType<ComboBox>()).SelectedIndex = 0;
+            Assert.Single(preview.GetVisualDescendants().OfType<TextBox>(), box =>
+                box.Watermark == "Relativer Zielordner, z. B. Archiv/Notizen").Text = "archive";
+            calculate.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitUntil(() => calculate.IsEnabled);
+            Assert.Contains(preview.GetVisualDescendants().OfType<TextBlock>(), block =>
+                block.Text?.Contains("notes/note.md → archive/note.md", StringComparison.Ordinal) == true);
+            Assert.False(Directory.Exists(Path.Combine(source, "archive")));
+            Assert.Equal("!" + text, editor.Text);
             calculate.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             preview.Close();
             await WorkspaceWindowSmokeTests.WaitForDocumentIdleAsync(modules.Document);
@@ -531,11 +547,11 @@ public sealed class DocumentEditorOpeningHeadlessTests
             new(Task.FromResult<string?>(path));
     }
 
-    private static async Task OpenDocument(SourceBrowserViewModel browser, DocumentViewModel document)
+    private static async Task OpenDocument(SourceBrowserViewModel browser, DocumentViewModel document, string relative = "note.md")
     {
-        await WaitUntil(() => browser.Candidates.Any(c => c.RelativePath == "note.md"));
+        await WaitUntil(() => browser.Candidates.Any(c => c.RelativePath == relative));
         await WorkspaceWindowSmokeTests.WaitForDocumentIdleAsync(document);
-        var candidate = Assert.Single(browser.Candidates, c => c.RelativePath == "note.md");
+        var candidate = Assert.Single(browser.Candidates, c => c.RelativePath == relative);
         browser.SelectedCandidate = candidate;
         await browser.OpenDocumentCommand.Execute(candidate).ToTask().WaitAsync(TimeSpan.FromSeconds(10));
         await WorkspaceWindowSmokeTests.WaitForDocumentIdleAsync(document);

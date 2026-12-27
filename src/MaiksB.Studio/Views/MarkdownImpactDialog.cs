@@ -16,6 +16,14 @@ internal sealed class MarkdownImpactDialog : Window
         Width = 640;
         Height = 480;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        var file = draft.Snapshot?.Identity.RelativePath ?? string.Empty;
+        var separator = file.LastIndexOf('/');
+        var parent = separator > 0 ? file[..separator] : null;
+        var folder = new CheckBox
+        {
+            IsVisible = parent is not null,
+            Content = de ? $"Gesamten Ordner prüfen: {parent}" : $"Preview entire folder: {parent}"
+        };
         var mode = new ComboBox
         {
             ItemsSource = de ? new[] { "Umbenennung oder Verschiebung", "Löschung" }
@@ -29,9 +37,9 @@ internal sealed class MarkdownImpactDialog : Window
         var panel = new StackPanel { Spacing = 8, Children = {
             new TextBlock { Text = draft.Snapshot?.Identity.RelativePath, TextWrapping = TextWrapping.Wrap },
             new TextBlock { TextWrapping = TextWrapping.Wrap, Text = de
-                ? "Nur gespeicherte Markdown-Verweise dieser Quelle und Lesezeichen. Keine Änderungen oder Umleitungen. Andere Dateien und exklusiver Zugriff sind ungeprüft."
-                : "Saved Markdown links in this source and bookmarks only. No changes or redirects. Other files and exclusive access are unverified." },
-            mode, path, new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8, Children = { inspect, close } },
+                ? "Nur gespeicherte Markdown-Verweise dieser Quelle und Lesezeichen. Keine Änderungen oder Umleitungen. Nicht-Markdown-Einträge, Symlinks und weitere Inhalte außerhalb des Scans sind unbekannt."
+                : "Saved Markdown links in this source and bookmarks only. No changes or redirects. Non-Markdown entries, symlinks and other contents outside the scan are unknown." },
+            folder, mode, path, new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8, Children = { inspect, close } },
             output } };
         Content = new ScrollViewer { Margin = new Thickness(16), Content = panel };
         var lifetime = new CancellationTokenSource();
@@ -54,12 +62,24 @@ internal sealed class MarkdownImpactDialog : Window
             lifetime.Dispose();
         };
         close.Click += (_, _) => Close();
+        var fileHint = path.Watermark;
+        folder.IsCheckedChanged += (_, _) =>
+        {
+            path.Text = string.Empty;
+            path.Watermark = folder.IsChecked == true
+                ? (de ? "Relativer Zielordner, z. B. Archiv/Notizen" : "Relative destination folder, e.g. Archive/Notes")
+                : fileHint;
+            InvalidatePreview();
+        };
         mode.SelectionChanged += (_, _) =>
         {
             path.IsVisible = mode.SelectedIndex == 0;
             InvalidatePreview();
         };
-        path.TextChanged += (_, _) => InvalidatePreview();
+        path.PropertyChanged += (_, change) =>
+        {
+            if (change.Property == TextBox.TextProperty) InvalidatePreview();
+        };
         inspect.Click += async (_, _) =>
         {
             if (!inspect.IsEnabled || !IsVisible) return;
@@ -67,13 +87,14 @@ internal sealed class MarkdownImpactDialog : Window
             var request = ++generation;
             var epoch = draft.ImpactEpoch;
             var delete = mode.SelectedIndex == 1;
-            inspect.IsEnabled = mode.IsEnabled = path.IsEnabled = false;
+            inspect.IsEnabled = folder.IsEnabled = mode.IsEnabled = path.IsEnabled = false;
             output.Text = de ? "Prüfung läuft…" : "Checking…";
             MarkdownFileImpactResult? result = null;
             try
             {
                 result = await owner.InspectImpactAsync(draft,
-                    delete ? MarkdownFileImpactKind.Delete : MarkdownFileImpactKind.Relocate, delete ? null : path.Text, token);
+                    delete ? MarkdownFileImpactKind.Delete : MarkdownFileImpactKind.Relocate, delete ? null : path.Text, token,
+                    folder.IsChecked == true ? parent : null);
             }
             catch (Exception error) when (error is OperationCanceledException or InvalidOperationException
                 or IOException or UnauthorizedAccessException or ArgumentException)
@@ -81,7 +102,7 @@ internal sealed class MarkdownImpactDialog : Window
                 // Display only the generic unavailable message for a still-current request.
             }
             if (token.IsCancellationRequested) return;
-            inspect.IsEnabled = mode.IsEnabled = path.IsEnabled = true;
+            inspect.IsEnabled = folder.IsEnabled = mode.IsEnabled = path.IsEnabled = true;
             // Re-enabling controls can synchronously dispatch a newer request or a reconciliation notice.
             if (token.IsCancellationRequested || request != generation || !IsVisible) return;
             output.Text = owner.CanPublishImpact(draft, epoch) ? Describe(result, de) : string.Empty;
@@ -93,7 +114,7 @@ internal sealed class MarkdownImpactDialog : Window
         if (result?.Status == MarkdownFileImpactStatus.KnownCollision)
             return de ? "Ziel kollidiert mit einem bekannten Pfad." : "Destination conflicts with a known path.";
         if (result?.Status == MarkdownFileImpactStatus.InvalidProposal)
-            return de ? "Bitte einen anderen gültigen Markdown-Zielpfad wählen." : "Choose a different valid Markdown path.";
+            return de ? "Bitte einen anderen gültigen Zielpfad wählen." : "Choose a different valid destination path.";
         if (result is not { Status: MarkdownFileImpactStatus.Observed })
             return de ? "Stand nicht überprüfbar. Dokument erneut öffnen." : "Cannot verify this snapshot. Reopen the document.";
         var lines = new List<string>();
@@ -102,9 +123,14 @@ internal sealed class MarkdownImpactDialog : Window
                 : "Open draft has unsaved changes. These are excluded.");
         if (result.Limited)
             lines.Add(de ? "Gekürzt auf 128 Einträge pro Kategorie." : "Limited to 128 entries per category.");
+        lines.Add(de ? $"Betroffene Markdown-Dateien: {result.Documents.Count}" : $"Affected Markdown files: {result.Documents.Count}");
+        foreach (var document in result.Documents)
+            lines.Add($"{document.Before} → {document.After ?? "–"}");
         lines.Add(de ? $"Betroffene Lesezeichen: {result.Bookmarks.Count}" : $"Affected bookmarks: {result.Bookmarks.Count}");
-        lines.Add(de ? $"Geänderte Links: {result.Links.Count} (Ziel vorher → nachher, – ohne Treffer)"
-            : $"Changed links: {result.Links.Count} (target before → after, – unresolved)");
+        foreach (var bookmark in result.Bookmarks)
+            lines.Add($"{bookmark.RelativePath} · {bookmark.Revision}");
+        lines.Add(de ? $"Geänderte Links und Rückverweise: {result.Links.Count} (Ziel vorher → nachher, – ohne Treffer)"
+            : $"Changed links and backlinks: {result.Links.Count} (target before → after, – unresolved)");
         foreach (var link in result.Links)
         {
             var origin = link.OriginPath == link.OriginAfter ? link.OriginPath : $"{link.OriginPath} → {link.OriginAfter ?? "–"}";
