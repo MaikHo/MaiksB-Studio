@@ -172,7 +172,14 @@ public sealed class ResearchExperimentsPanelHeadlessTests
             Assert.Equal(ResearchExperimentKind.Simulation, vm.KindFilter);
             Assert.Equal("Simulation row", vm.SelectedItem!.Question);
 
+            vm.NewKind = ResearchExperimentKind.Measurement;
+            vm.ExportFormat = ResearchExperimentExportFormat.JsonWithRawObservations;
             vm.Language = UiLanguage.Deutsch;
+            Assert.Equal(ResearchExperimentKind.Simulation, vm.KindFilter);
+            Assert.Equal(2, filter.SelectedIndex);
+            Assert.Equal(ResearchExperimentKind.Measurement, vm.NewKind);
+            Assert.Equal(ResearchExperimentExportFormat.JsonWithRawObservations, vm.ExportFormat);
+            Assert.Equal("Simulation", vm.SelectedKindFilter!.Text);
             Assert.Equal("Experimente filtern", filter.GetValue(Avalonia.Automation.AutomationProperties.NameProperty));
             Assert.Equal("Alle", vm.AvailableKindFilters[0].Text);
             vm.Language = UiLanguage.English;

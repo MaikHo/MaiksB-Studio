@@ -144,3 +144,99 @@ Die Research-, Learning- und Editor-Bilder zeigen zugleich konkrete weitere Layo
 ![Offener Restpunkt: Lernstudio bei 1280 × 720 DIP](assets/issue-290/23-learning-rest.png)
 
 Native Plattform-Bedienabnahme, vollständige Accessibility-/Fokusreihenfolge, System-Theme, alle Fehlersituationen und die erneute HiDPI-Prüfung der übrigen Module bleiben offen. Die ursprüngliche native Eigentümer-Rückmeldung wird weder ins Repository übernommen noch nachgestellt; alle Bilder hier sind synthetische eigene Aufnahmen.
+
+## Teil 4: Lesbarer Markdown-Quelltexteditor
+
+Der in Teil 3 gezeigte Restbefund ist am gleichen tatsächlichen 540 × 400-DIP-Editorfenster reproduziert worden: Such-/Ersetzfelder und leere Statuszeilen beanspruchten permanent Platz. Die eigentliche Split-Ansicht bot im Ausgangsstand nur wenige lesbare Zeilen.
+
+- Die aktive Ansicht (Quelltext, Vorschau, Split) wird sichtbar hervorgehoben. Der neue per Tastatur verstellbare Trenner bewahrt die Breitenverteilung beim Wechsel zwischen Modi. Quelltext und Vorschau bleiben zwei Ansichten desselben Entwurfs.
+- Suchen/Ersetzen ist über eine eigene sichtbare Aktion jederzeit aufrufbar; Ctrl/Cmd+F bzw. Ctrl/Cmd+H öffnen die vorhandenen Felder und fokussieren sie. Bei geschlossenem Suchbereich bleiben Undo/Redo erreichbar. Es gibt keine Änderung am Suchalgorithmus oder Dokument-Undo-Stack.
+- Der explizite Hinweis zur gesperrten Originalspeicherung bleibt sichtbar. Leere Kopier-/Abgleichstatuszeilen verbrauchen keinen Platz; tatsächliche Meldungen werden weiterhin eingeblendet. Original-Speichern bleibt deaktiviert. Der Entwurf und seine explizite Kopierfunktion behalten die bisherigen Sicherheitsregeln.
+- Lange Konflikt-/Abgleichhinweise bleiben sichtbar und sind als begrenzter, benannter Scrollbereich per Maus und Tastatur erreichbar. Home/End, PageUp/PageDown und Pfeiltasten bewegen nur diesen Hinweis, wenn er den Fokus besitzt. Die vollständige Meldung bleibt erhalten.
+- Der Dialog nutzt die gleichen hellen/dunklen Studio-Ressourcen wie die Shell. Die Quelltextfläche ist optisch von der abgeleiteten Vorschau getrennt, ohne eine neue UI-Bibliothek.
+
+![Nachher, 540 × 400 DIP: mehr lesbare Quelltext- und Vorschauzeilen, sichtbare aktive Ansicht](assets/issue-290/24-editor-min-after.png)
+
+![Such- und Ersetzwerkzeuge bewusst geöffnet; echter Tastaturfokus](assets/issue-290/25-editor-find-min.png)
+
+![Editor-Split EN/dunkel bei 900 × 620 DIP, echte Syntaxfarben und getrennte Arbeitsflächen](assets/issue-290/26-editor-en-dark.png)
+
+![Konflikt-/Abgleichhinweis bei Mindestgröße; synthetisch zugewiesener Projektionszustand](assets/issue-290/27-editor-conflict-min.png)
+
+![Ungespeicherte Änderung: explizite Verwerfen-/Weiterbearbeiten-Entscheidung ohne automatische Originalspeicherung](assets/issue-290/28-editor-dirty-close.png)
+
+![Tatsächlich per Pfeiltaste veränderte Split-Breite](assets/issue-290/29-editor-resized.png)
+
+Der separat ausgeführte `ModuleVisualProbe` erfasst nun 36 echte PNGs, einschließlich Quelltext, Vorschau, Split, realer GridSplitter-Tastaturinteraktion, Rückkehr zur vorherigen Split-Breite, Suchfeldöffnung und Literal-Suche am Mindestfenster. Eine vorhandene Warnprojektion wird für die Sichtprobe synthetisch übergeben (kein vorgetäuschter Watcher-Lauf); der lange Hinweis reagiert auf die End-Taste. Ein tatsächlicher ungespeicherter Testtext führt zur vorgeschriebenen Verwerfen-Abfrage, die bewusst bestätigt wird. Danach wird derselbe unveränderte synthetische Quelltext nochmals in einem englischen dunklen Dialog geöffnet. Die separate Headless-Editor-/Öffnungssuite belegt weiterhin den realen Watcher-, Undo-, Kopier- und Sperrvertrag. Keine neue Originalspeicherung, keine Änderung an Datei-/Grant-/Index- oder Netzwerkgrenzen.
+
+Research/Lernstudio, übergreifende Dialog-/Fehlerzustände, vollständige Tastatur-/Accessibility- und native Plattformabnahmen bleiben bis zum jeweiligen Nachweis offen.
+
+### Hypothetische Auswirkungen
+
+Die zum Entwurf gehörende Auswirkungsprüfung übernimmt nun den Theme-Modus des Editors. Ihr Inhalt (inklusive eines langen Ordnerpfads, Abgrenzung und Ergebnissen) ist scrollbar; die Aktionen **Vorschau berechnen** und **Schließen** bleiben im Fußbereich erreichbar. Die reale Render-Probe öffnet den Dialog aus dem englischen dunklen Editor, setzt ihn auf 460 × 340 DIP, trägt einen rein synthetischen relativen Zielpfad ein und berechnet die bestehende read-only Vorschau. Die dokumentierte Ergebnisliste zeigt eine betroffene Datei und null Lesezeichen/Notizreferenzen/Links für diese Fixture. Es wurde keine Datei umbenannt oder verschoben. Damit erweitert sich die getrennte ModuleVisualProbe auf 38 echte PNGs.
+
+![Auswirkungsprüfung in dunkler Mindestansicht](assets/issue-290/38-impact-min-dark.png)
+
+![Tatsächlich berechnete hypothetische Auswirkungsprüfung mit dauerhaft sichtbaren Aktionen](assets/issue-290/39-impact-result-min-dark.png)
+
+## Teil 5: Research Lab und Lernstudio
+
+Die bereits im dritten Teilschnitt sichtbaren Restbefunde wurden gezielt bearbeitet. Bei Research Lab ließ die feste 280-DIP-Spalte im Mindestfenster fast die Hälfte der Breite ungenutzt. Das Lernstudio präsentierte eine lange Abfolge verschachtelter Rahmen ohne direkte Abschnittsnavigation.
+
+Research Lab verwendet bei breitem Fenster getrennt scrollbare Übersicht/Details, bei weniger als 820 DIP verfügbarer Modulbreite eine einzelne volle, vertikal scrollbare Arbeitsfläche. Übersicht, Experiment anlegen und Details sind als ständig erreichbare Sprungaktionen vorhanden. Eine bewusst gewählte Aktion scrollt zum Abschnittsanfang; es wird kein Experiment automatisch angelegt, ausgewählt oder gespeichert.
+
+![Mindestfenster, Research-Übersicht auf voller Breite](assets/issue-290/30-research-min-overview.png)
+
+![Expliziter Sprung zum Anlegen, der Abschnitt beginnt oben im sichtbaren Bereich](assets/issue-290/31-research-min-create.png)
+
+![Expliziter Sprung zu den Details des synthetischen Experiments](assets/issue-290/32-research-min-details.png)
+
+![Breites Fenster, separater Übersichts- und Detailbereich, DE/hell](assets/issue-290/33-research-wide.png)
+
+Bei der tatsächlichen Sprachumschaltung fiel zudem ein leerer Filter auf. Die lokalisierten Kind-, Filter- und Formatwahlobjekte bleiben jetzt identisch und aktualisieren nur ihre Beschriftung. Die bisherige Auswahl bzw. der nicht gespeicherte Entwurf bleibt dadurch beim Sprachwechsel erhalten; die Filter- und Exportsemantik wird nicht ausgeweitet.
+
+Das Lernstudio hat nun eine eigene scrollbare Fläche mit Kopf-Sprungaktionen zu Pfaden, Lektionen, Übungen, Karteikarten und Quellen. Kurze Beschriftungen im Kleinfenster behalten die vollen Accessibility-Namen, statt eine weitere Zeile mit einem doppelten Titel zu belegen. Die Namenseingabe steht vor der Anlegen-Aktion; Listen sind begrenzt und lange Namen umbrechen. Thematische Trennlinien ersetzen die verschachtelten grauen Rahmen.
+
+![Lernstudio bei Mindestgröße, fünf ständig sichtbare Abschnittsaktionen](assets/issue-290/34-learning-min-paths.png)
+
+![Direkter Sprung zur Lektion](assets/issue-290/35-learning-min-lessons.png)
+
+![Realer Anlegeweg über die normale Lektionserstellung](assets/issue-290/36-learning-min-lesson-create.png)
+
+![Breites Lernstudio mit Lesebereich und einheitlichen Theme-Flächen](assets/issue-290/37-learning-wide-lesson.png)
+
+Der separat mit Skia ausgeführte `ResearchLearningVisualProbe` lädt die echte Desktopkomposition in einem synthetischen temporären Workspace. Er bedient die Abschnittsaktionen über Enter, legt ein manuell erfasstes synthetisches Experiment sowie einen Lernpfad und eine Lektion über die bestehenden Buttons an und wechselt zurück. Die Testprobe erfasst 15 tatsächliche PNGs bei 560 × 400 und 1280 × 720 DIP, EN/dunkel und DE/hell, und prüft Breiten/Scrollposition, sichtbare Details sowie unveränderte gespeicherte Lernpfad-/Lektionsauswahl. Keine Modellanfrage, kein Produktivsystem, keine neuen Berechtigungen oder Änderungen an der Persistenz. Vollständige Accessibility-/Native-/Release-Abnahme bleibt separat offen.
+
+## Teil 6: Suche, Lesezeichen, Setup und Backup-Flyout
+
+Die erweiterte visuelle Probe verwendet die tatsächliche System-Theme-Einstellung; der isolierte Renderer wählt dabei sein Standard-Theme (keine native OS-Theme-Abnahme). Die geführte Einrichtung ist bei 560 × 400 DIP vollständig sichtbar und per Tastatur zu öffnen und zu schließen.
+
+![System-Theme, leerer Start in Mindestgröße](assets/issue-290/40-system-empty-min.png)
+
+![Einrichtungsdialog in Mindestgröße](assets/issue-290/41-setup-system-min.png)
+
+Die Aktion „Treffer öffnen“ erscheint im Suchtab nur bei einer tatsächlich ausgewählten Fundstelle. Das vermeidet einen unnötigen deaktivierten Button bei null Treffern, ohne die bestehende Auswahl- und Öffnungslogik zu ändern. Suchtreffer-Pfade und Quellbezeichnungen umbrechen, lange Pfade behalten exakt ihren Tooltip und zugänglichen Namen.
+
+![Echte Suche ohne Treffer, keine deaktivierte Öffnen-Aktion](assets/issue-290/42-search-nohits-min.png)
+
+![Echter ausgewählter Suchtreffer, voller langer synthetischer Dateiname, Navigationsfläche gescrollt](assets/issue-290/43-search-long-hit-min.png)
+
+![Echte Öffnen-Aktion nach gezieltem Scrollen, ohne abgeschnittene Beschriftung](assets/issue-290/44-search-open-hit-min.png)
+
+Das bestehende Backup-/Restore-Flyout wurde wirklich geöffnet und wieder geschlossen. Es bleibt ein bewusst geöffnetes, scrollbares Flyout unter der Kopfaktion; die sichtbaren Backup- und Restore-Hinweise und Eingabefelder bleiben erhalten. Es wurde in dieser Visual-Probe kein echter Backup-/Restore-Picker ausgeführt.
+
+![Backup-/Restore-Flyout vollständig lesbar, englisch/dunkel, 560 × 400 DIP](assets/issue-290/45-backup-popup-min.png)
+
+Die Lesezeichen-Aktionen passen sich der verfügbaren Breite an; der Listenbereich ist begrenzt, und lange Namen/Quellkennungen bleiben über den vollständigen Text bzw. den Tooltip nachvollziehbar. Die Probe erfasst den ausgewählten synthetischen Treffer als echtes Workspace-Lesezeichen, navigiert zu den Öffnen-/Entfernen-Aktionen und überprüft das gespeicherte Lesezeichen bei 1920 × 1080 DIP. Das ursprüngliche Markdown bleibt unverändert.
+
+![Mindestfenster, Lesezeichen-Aktionen nach tatsächlichem Scrollen](assets/issue-290/46-bookmark-open-min.png)
+
+![1920 × 1080 DIP, deutsch/hell, gespeichertes Lesezeichen und Dokument](assets/issue-290/47-bookmark-wide.png)
+
+`ShellDialogVisualProbe` wird wie die anderen Skia-Proben in einem separaten Testprozess gestartet; zehn PNGs aus realer Desktopkomposition. Die bisherige Headless-/Core-/Integrationstestkonfiguration, alle native Picker-, Release-, Sicherheits- und Datenfreigaberegeln bleiben bestehen.
+
+## Gemeinsame Schlussprüfung des Layout-Kandidaten
+
+Die Teilschnitte Editor/Auswirkungsprüfung, Research/Lernen und Suche/Lesezeichen/Setup/Backup wurden auf derselben geprüften Grundlage zusammengeführt, damit keine konkurrierenden Pull Requests entstehen. Reproduzierbar geprüft: Locked Restore 7/7, Release-Build (bekannte AVLN3001-Warnung), 319/319 Core, 500/500 Unit/Integration, 380/380 Headless (getrennte Filtersuites; Überschneidungen sind keine einzigartigen Testfälle), 49/49 SBOM-Tests. Vier getrennte echte Skia-Renderprozesse erfolgreich: `VisualLayoutProbe` 25 PNGs, `ModuleVisualProbe` 38 PNGs, `ResearchLearningVisualProbe` 15 PNGs, `ShellDialogVisualProbe` 10 PNGs, insgesamt **88 Aufnahmen**, einschließlich höherer Rasterdichten des Workspace. Die ausgewählten Bilder der neuen Teilschnitte stammen aus dem integrierten lokalen Kandidaten.
+
+Quelltext-/Vorschaubereich, Suche, Notiztext und Lesezeichenliste tragen explizite barrierefreie Namen; die neuen Headless-/Skia-Proben prüfen beispielhaft DE/EN-Namenswerte und tatsächliche Tastatur-, Fokus-, Scroll- und Modusinteraktionen. Keine behauptete vollständige Screenreader- oder native DPI-Messung, keine native Picker-/Plattform-Bedienabnahme und keine Binärfreigabe. Die technische Integration setzt die vollständige exakte Plattform-CI voraus. Die drei ursprünglichen Teilprüfungen wurden nicht als voneinander unabhängige Fremdreviews ausgegeben.

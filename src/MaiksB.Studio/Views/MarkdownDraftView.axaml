@@ -3,25 +3,35 @@
              xmlns:ae="using:AvaloniaEdit"
              xmlns:views="using:MaiksB.Studio.Views"
              x:Class="MaiksB.Studio.Views.MarkdownDraftView">
-  <Grid RowDefinitions="Auto,Auto,Auto,*" RowSpacing="6">
-    <WrapPanel Orientation="Horizontal" ItemSpacing="6">
+  <Grid RowDefinitions="Auto,Auto,Auto,Auto,*" RowSpacing="6">
+    <WrapPanel Orientation="Horizontal" ItemSpacing="6" LineSpacing="4">
       <Button x:Name="SourceMode" />
       <Button x:Name="PreviewMode" />
       <Button x:Name="SplitMode" />
       <TextBlock x:Name="DraftStatus" VerticalAlignment="Center" />
     </WrapPanel>
-    <TextBlock Grid.Row="1" x:Name="OriginalConflictStatus" TextWrapping="Wrap" IsVisible="False" />
-    <WrapPanel Grid.Row="2" x:Name="EditingTools" Orientation="Horizontal" ItemSpacing="6">
+    <ScrollViewer Grid.Row="1" x:Name="ConflictNoticeScroll" MaxHeight="96"
+                  IsVisible="{Binding IsVisible, ElementName=OriginalConflictStatus}"
+                  VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="True">
+      <TextBlock x:Name="OriginalConflictStatus" TextWrapping="Wrap" IsVisible="False" />
+    </ScrollViewer>
+    <WrapPanel Grid.Row="2" x:Name="EditingTools" Orientation="Horizontal" ItemSpacing="6" LineSpacing="4">
       <Button x:Name="UndoEdit" />
       <Button x:Name="RedoEdit" />
-      <TextBox x:Name="FindText" Width="160" />
+      <Button x:Name="ToggleFindTools" />
+    </WrapPanel>
+    <WrapPanel Grid.Row="3" x:Name="FindTools" IsVisible="False" ItemSpacing="6" LineSpacing="4">
+      <TextBox x:Name="FindText" Width="138" />
       <Button x:Name="FindNext" />
-      <TextBox x:Name="ReplaceText" Width="160" />
+      <TextBox x:Name="ReplaceText" Width="138" />
       <Button x:Name="ReplaceSelection" />
     </WrapPanel>
-    <Grid Grid.Row="3" x:Name="EditorLayout" ColumnDefinitions="*,*" ColumnSpacing="8">
-      <ae:TextEditor x:Name="RawEditor" ShowLineNumbers="True" WordWrap="False" />
-      <ScrollViewer Grid.Column="1" x:Name="DraftPreviewScroll" VerticalScrollBarVisibility="Auto">
+    <Grid Grid.Row="4" x:Name="EditorLayout" ColumnDefinitions="*,6,*">
+      <ae:TextEditor x:Name="RawEditor" Background="{DynamicResource StudioElevatedBrush}" ShowLineNumbers="True" WordWrap="False" />
+      <GridSplitter Grid.Column="1" x:Name="DraftSplitDivider" HorizontalAlignment="Stretch" Width="6"
+                    ResizeBehavior="PreviousAndNext" ResizeDirection="Columns"
+                    Background="{DynamicResource StudioDividerBrush}" IsVisible="False" />
+      <ScrollViewer Grid.Column="2" x:Name="DraftPreviewScroll" VerticalScrollBarVisibility="Auto">
         <views:MarkdownDocumentPresenter x:Name="DraftPreview" />
       </ScrollViewer>
     </Grid>

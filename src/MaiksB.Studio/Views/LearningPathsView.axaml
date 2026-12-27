@@ -5,32 +5,42 @@
              x:Class="MaiksB.Studio.Views.LearningPathsView"
              x:Name="LearningPathsRoot"
              x:DataType="vm:LearningPathsViewModel">
-  <StackPanel Spacing="8" Margin="12">
-    <TextBlock Text="{Binding Copy.Heading}" FontSize="20" FontWeight="SemiBold" />
-    <StackPanel Orientation="Horizontal" Spacing="8">
+  <Grid RowDefinitions="Auto,*" RowSpacing="8" Margin="12">
+    <WrapPanel ItemSpacing="8" LineSpacing="6">
+      <TextBlock x:Name="LearningFullHeading" Text="{Binding Copy.Heading}" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center" />
+      <Button x:Name="LearningPathJump" Content="{Binding Copy.PathsNavigation}" AutomationProperties.Name="{Binding Copy.Heading}" />
+      <Button x:Name="LearningLessonJump" Content="{Binding Copy.LessonsHeading}" />
+      <Button x:Name="LearningExerciseJump" Content="{Binding Copy.ExercisesHeading}" />
+      <Button x:Name="LearningFlashcardJump" Content="{Binding Copy.FlashcardsHeading}" />
+      <Button x:Name="LearningReferenceJump" Content="{Binding Copy.ReferencesNavigation}" AutomationProperties.Name="{Binding ReferenceCopy.Heading}" />
+    </WrapPanel>
+    <ScrollViewer Grid.Row="1" x:Name="LearningContentScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel x:Name="LearningContent" Spacing="8" MaxWidth="1100">
+    <TextBlock Text="{Binding Copy.NamePlaceholder}" FontWeight="SemiBold" />
+    <TextBox x:Name="LearningPathsName" Text="{Binding Name, Mode=TwoWay}"
+             Watermark="{Binding Copy.NamePlaceholder}" MaxLength="120" AutomationProperties.Name="{Binding Copy.NamePlaceholder}" />
+    <WrapPanel ItemSpacing="6" LineSpacing="6">
       <Button x:Name="LearningPathsRefreshButton" Content="{Binding Copy.Refresh}" Command="{Binding RefreshCommand}"
               IsEnabled="{Binding CanRefresh}" />
       <Button x:Name="LearningPathsCreateButton" Content="{Binding Copy.NewPath}" Command="{Binding CreateCommand}"
               IsEnabled="{Binding CanCreate}" />
       <Button x:Name="LearningPathsRenameButton" Content="{Binding Copy.Rename}" Command="{Binding RenameCommand}"
               IsEnabled="{Binding CanRename}" />
-    </StackPanel>
+    </WrapPanel>
     <ListBox x:CompileBindings="False" x:Name="LearningPathsList" ItemsSource="{Binding Paths}"
-             SelectedItem="{Binding SelectedPath, Mode=TwoWay}" MinHeight="100">
+             SelectedItem="{Binding SelectedPath, Mode=TwoWay}" MinHeight="72" MaxHeight="180">
       <ListBox.ItemTemplate>
         <DataTemplate x:DataType="paths:WorkspaceLearningPath">
-          <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+          <TextBlock Text="{Binding Name}" TextWrapping="Wrap" />
         </DataTemplate>
       </ListBox.ItemTemplate>
     </ListBox>
-    <TextBox x:Name="LearningPathsName" Text="{Binding Name, Mode=TwoWay}"
-             Watermark="{Binding Copy.NamePlaceholder}" MaxLength="120" />
     <TextBlock x:Name="LearningPathsStatus" Text="{Binding Status}" TextWrapping="Wrap" />
     <Button x:Name="LearningPathExportButton" Content="{Binding ExportCopy.Export}"
             Command="{Binding ExportLearningPathCommand}" IsEnabled="{Binding CanExportLearningPath}" />
     <TextBlock Text="{Binding ExportCopy.SavedOnly}" TextWrapping="Wrap" />
     <TextBlock x:Name="LearningPathFileExportStatus" Text="{Binding LearningPathFileExportStatusText}" TextWrapping="Wrap" />
-    <Border x:Name="LearningLessonsPanel" BorderThickness="1" BorderBrush="#808080" Padding="10" Margin="0,8,0,0">
+    <Border x:Name="LearningLessonsPanel" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource StudioDividerBrush}" Padding="0,12,0,0" Margin="0,8,0,0">
       <StackPanel Spacing="6">
         <TextBlock Text="{Binding Copy.LessonsHeading}" FontSize="18" FontWeight="SemiBold" />
         <TextBlock x:Name="LearningLessonProgress" Text="{Binding LessonProgress}"
@@ -43,7 +53,7 @@
                  SelectedItem="{Binding SelectedLesson, Mode=TwoWay}" MinHeight="72" MaxHeight="160">
           <ListBox.ItemTemplate>
             <DataTemplate x:DataType="paths:WorkspaceLearningLesson">
-              <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+              <TextBlock Text="{Binding Title}" TextWrapping="Wrap" />
             </DataTemplate>
           </ListBox.ItemTemplate>
         </ListBox>
@@ -74,7 +84,7 @@
                  MaxLength="4000" MinHeight="72" IsEnabled="{Binding CanRefreshLessons}" />
         <Button x:Name="LearningLessonCreateButton" Content="{Binding Copy.CreateLesson}"
                 Command="{Binding CreateLessonCommand}" IsEnabled="{Binding CanCreateLesson}" />
-        <Border x:Name="LearningExercisesPanel" BorderThickness="1" BorderBrush="#808080" Padding="8" Margin="0,6,0,0">
+        <Border x:Name="LearningExercisesPanel" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource StudioDividerBrush}" Padding="0,12,0,0" Margin="0,6,0,0">
           <StackPanel Spacing="6">
             <TextBlock Text="{Binding Copy.ExercisesHeading}" FontSize="16" FontWeight="SemiBold" />
             <Button x:Name="LearningExercisesRefreshButton" Content="{Binding Copy.RefreshExercises}"
@@ -83,7 +93,7 @@
                      SelectedItem="{Binding SelectedExercise, Mode=TwoWay}" MinHeight="64" MaxHeight="180">
               <ListBox.ItemTemplate>
                 <DataTemplate x:DataType="paths:WorkspaceLearningExercise">
-                  <Border BorderThickness="0,0,0,1" BorderBrush="#808080" Padding="4">
+                  <Border BorderThickness="0,0,0,1" BorderBrush="{DynamicResource StudioDividerBrush}" Padding="4">
                     <StackPanel Spacing="3">
                       <TextBlock Text="{Binding Prompt}" TextWrapping="Wrap" />
                       <TextBlock Text="{Binding SolutionHint}" TextWrapping="Wrap" />
@@ -110,7 +120,7 @@
             <TextBlock Text="{Binding AttemptCopy.NextReview}" TextWrapping="Wrap" />
             <TextBox x:Name="LearningNextReviewInput" Text="{Binding NextReviewUtcText, Mode=TwoWay}"
                      MaxLength="16" IsEnabled="{Binding CanRefreshAttempts}" />
-            <WrapPanel Orientation="Horizontal">
+            <WrapPanel Orientation="Horizontal" ItemSpacing="6" LineSpacing="6">
               <Button x:Name="LearningAttemptCorrectButton" Content="{Binding AttemptCopy.Correct}"
                       Command="{Binding RecordCorrectCommand}" IsEnabled="{Binding CanRecordAttempt}" />
               <Button x:Name="LearningAttemptIncorrectButton" Content="{Binding AttemptCopy.Incorrect}"
@@ -133,7 +143,7 @@
                     Command="{Binding CreateExerciseCommand}" IsEnabled="{Binding CanCreateExercise}" />
           </StackPanel>
         </Border>
-        <Border x:Name="LearningFlashcardsPanel" BorderThickness="1" BorderBrush="#808080" Padding="8" Margin="0,6,0,0">
+        <Border x:Name="LearningFlashcardsPanel" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource StudioDividerBrush}" Padding="0,12,0,0" Margin="0,6,0,0">
           <StackPanel Spacing="6">
             <TextBlock Text="{Binding Copy.FlashcardsHeading}" FontSize="16" FontWeight="SemiBold" />
             <Button x:Name="LearningFlashcardsRefreshButton" Content="{Binding Copy.RefreshFlashcards}"
@@ -142,7 +152,7 @@
                      SelectedItem="{Binding SelectedFlashcard, Mode=TwoWay}" MinHeight="64" MaxHeight="180">
               <ListBox.ItemTemplate>
                 <DataTemplate x:DataType="paths:WorkspaceLearningFlashcard">
-                  <Border BorderThickness="0,0,0,1" BorderBrush="#808080" Padding="4">
+                  <Border BorderThickness="0,0,0,1" BorderBrush="{DynamicResource StudioDividerBrush}" Padding="4">
                     <StackPanel Spacing="3">
                       <TextBlock Text="{Binding Front}" TextWrapping="Wrap" />
                       <TextBlock Text="{Binding Back}" TextWrapping="Wrap" />
@@ -177,10 +187,10 @@
         </Border>
       </StackPanel>
     </Border>
-    <Border BorderThickness="1" BorderBrush="#808080" Padding="8">
+    <Border x:Name="LearningReferencePanel" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource StudioDividerBrush}" Padding="0,12,0,0">
       <StackPanel Spacing="6">
         <TextBlock Text="{Binding ReferenceCopy.Heading}" FontSize="16" FontWeight="SemiBold" />
-        <WrapPanel Orientation="Horizontal">
+        <WrapPanel Orientation="Horizontal" ItemSpacing="6" LineSpacing="6">
           <Button x:Name="LearningLoadPathReferences" Content="{Binding ReferenceCopy.LoadPath}" Command="{Binding LoadPathReferencesCommand}" IsEnabled="{Binding CanLoadPathReferences}" />
           <Button x:Name="LearningLoadLessonReferences" Content="{Binding ReferenceCopy.LoadLesson}" Command="{Binding LoadLessonReferencesCommand}" IsEnabled="{Binding CanLoadLessonReferences}" />
           <Button x:Name="LearningLoadExerciseReferences" Content="{Binding ReferenceCopy.LoadExercise}" Command="{Binding LoadExerciseReferencesCommand}" IsEnabled="{Binding CanLoadExerciseReferences}" />
@@ -194,5 +204,7 @@
         <TextBlock Text="{Binding ReferenceStatus}" TextWrapping="Wrap" />
       </StackPanel>
     </Border>
-  </StackPanel>
+      </StackPanel>
+    </ScrollViewer>
+  </Grid>
 </UserControl>

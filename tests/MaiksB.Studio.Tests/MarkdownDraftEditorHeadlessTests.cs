@@ -122,11 +122,14 @@ public sealed class MarkdownDraftEditorHeadlessTests
             window.Show();
             Dispatcher.UIThread.RunJobs();
             var editor = view.FindControl<TextEditor>("RawEditor")!;
+            Assert.False(view.FindControl<WrapPanel>("FindTools")!.IsVisible);
+            Assert.Contains("accent", view.FindControl<Button>("SplitMode")!.Classes);
             Assert.True(editor.TextArea.Focus());
             var modifier = OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control;
             window.KeyPress(Key.F, modifier, PhysicalKey.F, "f");
             window.KeyRelease(Key.F, modifier, PhysicalKey.F, "f");
             Assert.True(view.FindControl<TextBox>("FindText")!.IsFocused);
+            Assert.True(view.FindControl<WrapPanel>("FindTools")!.IsVisible);
             // The replacement shortcut must also be routed to the actual editor shell.
             var previewMode = view.FindControl<Button>("PreviewMode")!;
             Assert.True(previewMode.Focus());
@@ -136,6 +139,7 @@ public sealed class MarkdownDraftEditorHeadlessTests
             window.KeyRelease(Key.H, modifier, PhysicalKey.H, "h");
             Assert.Equal(MarkdownDraftMode.Split, vm.Mode);
             Assert.True(view.FindControl<TextBox>("ReplaceText")!.IsFocused);
+            Assert.Contains("accent", view.FindControl<Button>("SplitMode")!.Classes);
             Assert.Equal(Raw, vm.Source);
             view.FindControl<TextBox>("FindText")!.Text = "**Fett**";
             view.FindControl<Button>("FindNext")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -193,6 +197,7 @@ public sealed class MarkdownDraftEditorHeadlessTests
             Assert.Equal(vm.Source, view.FindControl<MarkdownDocumentPresenter>("DraftPreview")!.Document!.Content);
             Assert.True(editor.Undo());
             Assert.Equal(Raw, vm.Source);
+            view.FindControl<Button>("ToggleFindTools")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.True(view.FindControl<TextBox>("FindText")!.Focus());
             window.KeyPress(Key.Z, redo, PhysicalKey.Z, "Z");
             window.KeyRelease(Key.Z, redo, PhysicalKey.Z, "Z");

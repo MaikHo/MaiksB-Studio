@@ -1,4 +1,5 @@
 using Avalonia.Markup.Xaml;
+using Avalonia;
 using Avalonia.Controls;
 using MaiksB.Studio.Sources;
 using Avalonia.ReactiveUI;
@@ -16,6 +17,23 @@ public sealed partial class LearningPathsView : ReactiveUserControl<LearningPath
     public LearningPathsView()
     {
         AvaloniaXamlLoader.Load(this);
+        SizeChanged += (_, args) => this.FindControl<TextBlock>("LearningFullHeading")!.IsVisible = args.NewSize.Width >= 820;
+        foreach (var (button, section) in new[]
+        {
+            ("LearningPathJump", "LearningContent"), ("LearningLessonJump", "LearningLessonsPanel"),
+            ("LearningExerciseJump", "LearningExercisesPanel"), ("LearningFlashcardJump", "LearningFlashcardsPanel"),
+            ("LearningReferenceJump", "LearningReferencePanel")
+        })
+        {
+            this.FindControl<Button>(button)!.Click += (_, _) =>
+            {
+                var scroll = this.FindControl<ScrollViewer>("LearningContentScroll")!;
+                var target = this.FindControl<Control>(section)!;
+                var content = this.FindControl<StackPanel>("LearningContent")!;
+                if (target.TranslatePoint(new Point(), content) is { } point)
+                    scroll.Offset = new Vector(scroll.Offset.X, Math.Clamp(point.Y, 0, Math.Max(0, scroll.Extent.Height - scroll.Viewport.Height)));
+            };
+        }
         this.WhenAnyValue(view => view.ViewModel)
             .Where(viewModel => viewModel is not null)
             .Subscribe(viewModel => viewModel!.AttachDispatcher(new AvaloniaUiDispatcher()));

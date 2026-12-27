@@ -1,6 +1,9 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Templates;
 using Avalonia.Media;
+using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using MaiksB.Studio.Localization;
 using MaiksB.Studio.Sources;
 using MaiksB.Studio.ViewModels;
@@ -15,6 +18,9 @@ internal sealed class MarkdownImpactDialog : Window
         Title = de ? "Hypothetische Auswirkungen" : "Hypothetical impact";
         Width = 640;
         Height = 480;
+        MinWidth = 460;
+        MinHeight = 340;
+        this.Bind(BackgroundProperty, new DynamicResourceExtension("StudioCanvasBrush"));
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         var file = draft.Snapshot?.Identity.RelativePath ?? string.Empty;
         var separator = file.LastIndexOf('/');
@@ -22,13 +28,16 @@ internal sealed class MarkdownImpactDialog : Window
         var folder = new CheckBox
         {
             IsVisible = parent is not null,
-            Content = de ? $"Gesamten Ordner prüfen: {parent}" : $"Preview entire folder: {parent}"
+            Content = de ? $"Gesamten Ordner prüfen: {parent}" : $"Preview entire folder: {parent}",
+            ContentTemplate = new FuncDataTemplate<string>((label, _) => new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap })
         };
+        Avalonia.Automation.AutomationProperties.SetName(folder, (string)folder.Content);
         var mode = new ComboBox
         {
             ItemsSource = de ? new[] { "Umbenennung oder Verschiebung", "Löschung" }
                 : new[] { "Rename or move", "Deletion" },
-            SelectedIndex = 0
+            SelectedIndex = 0,
+            HorizontalAlignment = HorizontalAlignment.Stretch
         };
         var path = new TextBox { Watermark = de ? "Relativer Zielpfad, z. B. Archiv/Notiz.md" : "Relative destination, e.g. Archive/Note.md" };
         var inspect = new Button { Content = de ? "Vorschau berechnen" : "Calculate preview" };
@@ -39,9 +48,15 @@ internal sealed class MarkdownImpactDialog : Window
             new TextBlock { TextWrapping = TextWrapping.Wrap, Text = de
                 ? "Markdown-Verweise dieser Quelle, Lesezeichen und Notizreferenzen. Lernpfade, Experimente und Gespräche sind nicht geprüft. Keine Änderungen oder Umleitungen. Nicht-Markdown-Einträge, Symlinks und weitere Inhalte außerhalb des Scans sind unbekannt."
                 : "Markdown links in this source, bookmarks and note references. Learning paths, experiments and conversations are excluded. No changes or redirects. Non-Markdown entries, symlinks and other contents outside the scan are unknown." },
-            folder, mode, path, new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8, Children = { inspect, close } },
-            output } };
-        Content = new ScrollViewer { Margin = new Thickness(16), Content = panel };
+            folder, mode, path, output } };
+        var body = new ScrollViewer { Content = panel, VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
+        var actions = new WrapPanel { ItemSpacing = 8, LineSpacing = 6, Children = { inspect, close } };
+        var layout = new Grid { RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 8, Margin = new Thickness(12) };
+        Grid.SetRow(actions, 1);
+        layout.Children.Add(body);
+        layout.Children.Add(actions);
+        Content = layout;
         var lifetime = new CancellationTokenSource();
         long generation = 0;
         void InvalidatePreview()

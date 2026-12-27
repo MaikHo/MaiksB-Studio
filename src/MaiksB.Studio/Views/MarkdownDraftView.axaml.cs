@@ -21,6 +21,9 @@ public sealed partial class MarkdownDraftView : UserControl
     private MarkdownDraftViewModel? _draft;
     private bool _updating;
     private bool _handlingEditorChange;
+    private bool _findToolsOpen;
+    private MarkdownDraftMode? _layoutMode;
+    private double _sourceSplitWeight = 0.5;
 
     /// <summary>Initializes the source editor without enabling links, automatic tab conversion or disk actions.</summary>
     public MarkdownDraftView()
@@ -37,8 +40,28 @@ public sealed partial class MarkdownDraftView : UserControl
         this.FindControl<Button>("SplitMode")!.Click += (_, _) => SetMode(MarkdownDraftMode.Split);
         this.FindControl<Button>("UndoEdit")!.Click += (_, _) => { if (_draft?.CanEdit == true) _editor.Undo(); };
         this.FindControl<Button>("RedoEdit")!.Click += (_, _) => { if (_draft?.CanEdit == true) _editor.Redo(); };
+        this.FindControl<Button>("ToggleFindTools")!.Click += (_, _) => SetFindTools(!_findToolsOpen, focus: true);
         this.FindControl<Button>("FindNext")!.Click += (_, _) => FindNextMatch();
         this.FindControl<Button>("ReplaceSelection")!.Click += (_, _) => ReplaceCurrentMatch();
+        var conflictScroll = this.FindControl<ScrollViewer>("ConflictNoticeScroll")!;
+        conflictScroll.KeyDown += (_, args) =>
+        {
+            if (!conflictScroll.IsFocused || args.KeyModifiers != KeyModifiers.None) return;
+            var max = Math.Max(0, conflictScroll.Extent.Height - conflictScroll.Viewport.Height);
+            var position = args.Key switch
+            {
+                Key.Home => 0,
+                Key.End => max,
+                Key.PageUp => conflictScroll.Offset.Y - conflictScroll.Viewport.Height,
+                Key.PageDown => conflictScroll.Offset.Y + conflictScroll.Viewport.Height,
+                Key.Up => conflictScroll.Offset.Y - 16,
+                Key.Down => conflictScroll.Offset.Y + 16,
+                _ => double.NaN
+            };
+            if (double.IsNaN(position)) return;
+            conflictScroll.Offset = new Avalonia.Vector(conflictScroll.Offset.X, Math.Clamp(position, 0, max));
+            args.Handled = true;
+        };
         AddHandler(KeyDownEvent, OnKeyDown, RoutingStrategies.Tunnel);
         DataContextChanged += (_, _) => AttachDraft(DataContext as MarkdownDraftViewModel);
         DetachedFromVisualTree += (_, _) => AttachDraft(null);
@@ -53,6 +76,7 @@ public sealed partial class MarkdownDraftView : UserControl
         if (ReferenceEquals(_draft, draft)) return;
         if (_draft is not null) _draft.PropertyChanged -= OnDraftChanged;
         _draft = draft;
+        _findToolsOpen = false;
         if (draft is not null) draft.PropertyChanged += OnDraftChanged;
         SetEditorText(draft?.Source ?? string.Empty);
         RefreshPresentation();
@@ -102,13 +126,42 @@ public sealed partial class MarkdownDraftView : UserControl
         var mode = _draft?.IsAuthorized == false ? MarkdownDraftMode.Preview : _draft?.Mode ?? MarkdownDraftMode.Preview;
         var editable = _draft?.CanEdit == true;
         _editor.IsReadOnly = !editable;
+        Avalonia.Automation.AutomationProperties.SetName(_editor, german ? "Markdown-Quelltext" : "Markdown source");
+        Avalonia.Automation.AutomationProperties.SetName(_editor.TextArea, german ? "Markdown-Quelltext" : "Markdown source");
+        Avalonia.Automation.AutomationProperties.SetName(this.FindControl<ScrollViewer>("DraftPreviewScroll")!,
+            german ? "Markdown-Vorschau" : "Markdown preview");
         _editor.IsVisible = mode != MarkdownDraftMode.Preview;
         var preview = this.FindControl<ScrollViewer>("DraftPreviewScroll")!;
         preview.IsVisible = mode != MarkdownDraftMode.Source;
+        preview.Margin = mode == MarkdownDraftMode.Split ? new Avalonia.Thickness(8, 0, 0, 0) : new Avalonia.Thickness(0);
         var layout = this.FindControl<Grid>("EditorLayout")!;
-        layout.ColumnDefinitions[0].Width = mode == MarkdownDraftMode.Preview ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
-        layout.ColumnDefinitions[1].Width = mode == MarkdownDraftMode.Source ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
+        if (_layoutMode != mode)
+        {
+            // Remember the user's split width, and do not reset it on each source change.
+            if (_layoutMode == MarkdownDraftMode.Split)
+            {
+                var total = layout.ColumnDefinitions[0].ActualWidth + layout.ColumnDefinitions[2].ActualWidth;
+                if (total > 0) _sourceSplitWeight = Math.Clamp(layout.ColumnDefinitions[0].ActualWidth / total, 0.2, 0.8);
+            }
+            layout.ColumnDefinitions[0].MinWidth = 0;
+            layout.ColumnDefinitions[2].MinWidth = 0;
+            layout.ColumnDefinitions[0].Width = mode == MarkdownDraftMode.Preview ? new GridLength(0) :
+                new GridLength(mode == MarkdownDraftMode.Split ? _sourceSplitWeight : 1, GridUnitType.Star);
+            layout.ColumnDefinitions[1].Width = new GridLength(mode == MarkdownDraftMode.Split ? 6 : 0);
+            layout.ColumnDefinitions[2].Width = mode == MarkdownDraftMode.Source ? new GridLength(0) :
+                new GridLength(mode == MarkdownDraftMode.Split ? 1 - _sourceSplitWeight : 1, GridUnitType.Star);
+            if (mode == MarkdownDraftMode.Split)
+            {
+                layout.ColumnDefinitions[0].MinWidth = 110;
+                layout.ColumnDefinitions[2].MinWidth = 110;
+            }
+            _layoutMode = mode;
+        }
+        var divider = this.FindControl<GridSplitter>("DraftSplitDivider")!;
+        divider.IsVisible = mode == MarkdownDraftMode.Split;
+        Avalonia.Automation.AutomationProperties.SetName(divider, german ? "Quelltext- und Vorschaubreite ändern" : "Resize source and preview");
         this.FindControl<WrapPanel>("EditingTools")!.IsVisible = _editor.IsVisible;
+        this.FindControl<WrapPanel>("FindTools")!.IsVisible = _editor.IsVisible && _findToolsOpen;
         void Label(string name, string de, string en, bool enabled = true)
         {
             var button = this.FindControl<Button>(name)!;
@@ -118,13 +171,21 @@ public sealed partial class MarkdownDraftView : UserControl
         Label("SourceMode", "Quelltext", "Source");
         Label("PreviewMode", "Vorschau", "Preview");
         Label("SplitMode", "Geteilte Ansicht", "Split view");
+        this.FindControl<Button>("SourceMode")!.Classes.Set("accent", mode == MarkdownDraftMode.Source);
+        this.FindControl<Button>("PreviewMode")!.Classes.Set("accent", mode == MarkdownDraftMode.Preview);
+        this.FindControl<Button>("SplitMode")!.Classes.Set("accent", mode == MarkdownDraftMode.Split);
         Label("UndoEdit", "Rückgängig", "Undo", editable);
         Label("RedoEdit", "Wiederholen", "Redo", editable);
+        Label("ToggleFindTools", _findToolsOpen ? "Suche schließen" : "Suchen / Ersetzen",
+            _findToolsOpen ? "Close find" : "Find / replace");
         Label("FindNext", "Weitersuchen", "Find next");
         Label("ReplaceSelection", "Ersetzen", "Replace", editable);
-        this.FindControl<TextBox>("FindText")!.Watermark = german ? "Suchen" : "Find";
+        var findBox = this.FindControl<TextBox>("FindText")!;
+        findBox.Watermark = german ? "Suchen" : "Find";
+        Avalonia.Automation.AutomationProperties.SetName(findBox, german ? "Suchen" : "Find");
         var replacement = this.FindControl<TextBox>("ReplaceText")!;
         replacement.Watermark = german ? "Ersetzen durch" : "Replace with";
+        Avalonia.Automation.AutomationProperties.SetName(replacement, german ? "Ersetzen durch" : "Replace with");
         replacement.IsEnabled = editable;
         this.FindControl<TextBlock>("DraftStatus")!.Text = _draft?.IsAuthorized == false
             ? (german ? "Freigabe nicht mehr gültig; Entwurf verborgen" : "Authorization ended; draft hidden")
@@ -154,6 +215,8 @@ public sealed partial class MarkdownDraftView : UserControl
                 ? "Hintergrundabgleich nicht bestätigt; erneut abgleichen."
                 : "Background reconciliation unconfirmed; retry reconciliation.")).Trim();
         warning.IsVisible = warning.Text.Length != 0;
+        var conflictScroll = this.FindControl<ScrollViewer>("ConflictNoticeScroll")!;
+        Avalonia.Automation.AutomationProperties.SetName(conflictScroll, german ? "Konflikt- und Abgleichhinweis" : "Conflict and reconciliation notice");
         var renderer = this.FindControl<MarkdownDocumentPresenter>("DraftPreview")!;
         var copy = WorkspaceCopy.For(_draft?.Language ?? UiLanguage.Deutsch);
         renderer.UnsupportedContent = copy.MarkdownUnsupported;
@@ -161,6 +224,18 @@ public sealed partial class MarkdownDraftView : UserControl
         renderer.ImageNotLoaded = copy.MarkdownImageNotLoaded;
         renderer.LinkUnavailable = copy.MarkdownLinkUnavailable;
         renderer.Document = _draft?.Preview;
+    }
+
+    private void SetFindTools(bool open, bool focus)
+    {
+        if (!_editor.IsVisible) return;
+        _findToolsOpen = open;
+        RefreshPresentation();
+        if (focus)
+        {
+            if (open) this.FindControl<TextBox>("FindText")!.Focus();
+            else _editor.TextArea.Focus();
+        }
     }
 
     private bool FindNextMatch()
@@ -201,6 +276,8 @@ public sealed partial class MarkdownDraftView : UserControl
         }
         if ((args.KeyModifiers & primary) != primary || args.Key is not (Key.F or Key.H)) return;
         if (_draft?.Mode == MarkdownDraftMode.Preview) SetMode(MarkdownDraftMode.Split);
+        if (!_editor.IsVisible) return;
+        SetFindTools(true, focus: false);
         this.FindControl<TextBox>(args.Key == Key.H && _draft?.CanEdit == true ? "ReplaceText" : "FindText")!.Focus();
         args.Handled = true;
     }

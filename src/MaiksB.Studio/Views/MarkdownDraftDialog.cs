@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using MaiksB.Studio.Localization;
 using MaiksB.Studio.ViewModels;
 using MaiksB.Studio.Sources;
@@ -24,9 +25,10 @@ internal sealed class MarkdownDraftDialog : Window
         Title = german ? "Markdown-Entwurf" : "Markdown draft";
         Width = 1000; Height = 700; MinWidth = 540; MinHeight = 400;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        this.Bind(BackgroundProperty, new DynamicResourceExtension("StudioCanvasBrush"));
         var header = new TextBlock { Text = german
-            ? "Direktes Speichern ist ohne nachgewiesenen exklusiven Dateizugriff gesperrt. Eine neue Kopie kann separat gespeichert werden; das Original bleibt unverändert."
-            : "Direct saving is blocked without verified exclusive file access. Save a separate new copy; the original stays unchanged.", TextWrapping = Avalonia.Media.TextWrapping.Wrap };
+            ? "Original bleibt unverändert: Exklusiver Dateizugriff nicht nachgewiesen. Nur neue Kopie speichern."
+            : "Original remains unchanged: exclusive file access is not verified. Save a new copy only.", TextWrapping = Avalonia.Media.TextWrapping.Wrap };
         var close = new Button { Content = german ? "Schließen" : "Close" };
         close.Click += (_, _) => Close();
         var discard = new Button { Content = german ? "Entwurf ausdrücklich verwerfen" : "Discard draft explicitly" };
@@ -36,7 +38,7 @@ internal sealed class MarkdownDraftDialog : Window
             Children = { new TextBlock { Text = german ? "Ungespeicherte Änderungen gehen beim Verwerfen verloren." : "Discarding loses unsaved changes.", TextWrapping = Avalonia.Media.TextWrapping.Wrap },
                 new WrapPanel { Orientation = Orientation.Horizontal, ItemSpacing = 8, Children = { discard, keep } } } };
         keep.Click += (_, _) => _confirmation.IsVisible = false;
-        var copyStatus = new TextBlock { TextWrapping = Avalonia.Media.TextWrapping.Wrap };
+        var copyStatus = CreateStatusTextBlock();
         Action refreshRetry = () => { };
         var export = new Button { Content = german ? "Neue Kopie speichern…" : "Save new copy…", IsEnabled = false };
         if (owner is not null && pickerFactory is not null)
@@ -82,7 +84,7 @@ internal sealed class MarkdownDraftDialog : Window
             };
         }
         var retry = new Button { Content = german ? "Abgleich erneut anfordern" : "Request reconciliation again", IsVisible = false };
-        var retryStatus = new TextBlock { TextWrapping = Avalonia.Media.TextWrapping.Wrap };
+        var retryStatus = CreateStatusTextBlock();
         if (owner is not null)
         {
             void RefreshRetry()
@@ -113,7 +115,7 @@ internal sealed class MarkdownDraftDialog : Window
         impact.Click += async (_, _) =>
         {
             if (!_copyRunning && owner is not null && draft.IsAuthorized)
-                await new MarkdownImpactDialog(owner, draft).ShowDialog(this);
+                await new MarkdownImpactDialog(owner, draft) { RequestedThemeVariant = RequestedThemeVariant }.ShowDialog(this);
         };
         var footer = new StackPanel { Spacing = 6, Children = {
             new WrapPanel { Orientation = Orientation.Horizontal, ItemSpacing = 8, Children = {
@@ -132,6 +134,17 @@ internal sealed class MarkdownDraftDialog : Window
             args.Cancel = true;
             RequestCloseDecision();
         };
+    }
+
+    private static TextBlock CreateStatusTextBlock()
+    {
+        var status = new TextBlock { TextWrapping = Avalonia.Media.TextWrapping.Wrap, IsVisible = false };
+        status.PropertyChanged += (_, args) =>
+        {
+            if (args.Property == TextBlock.TextProperty)
+                status.IsVisible = !string.IsNullOrEmpty(status.Text);
+        };
+        return status;
     }
 
     internal void RequestCloseDecision()

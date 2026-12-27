@@ -27,7 +27,7 @@ public sealed record LearningPathsCopy(string Heading, string Refresh, string Ne
     string FlashcardLessonMissing, string FlashcardFailure, string FlashcardCancelled,
     string SelectedFlashcardFront, string SelectedFlashcardBack, string SaveFlashcardEdit,
     string FlashcardEditSaved, string FlashcardEditConflict, string FlashcardEditMissing,
-    string LessonProgressFormat)
+    string LessonProgressFormat, string PathsNavigation, string ReferencesNavigation)
 {
     /// <summary>Returns display text for the selected interface language.</summary>
     public static LearningPathsCopy For(UiLanguage language) => language switch
@@ -66,7 +66,7 @@ public sealed record LearningPathsCopy(string Heading, string Refresh, string Ne
             "Vorderseite der ausgewählten Karteikarte", "Rückseite der ausgewählten Karteikarte", "Karteikarte speichern",
             "Karteikarte gespeichert.", "Die Karteikarte wurde zwischenzeitlich geändert. Aktualisiere die Karteikarten und wähle sie erneut aus.",
             "Die ausgewählte Karteikarte ist nicht mehr vorhanden.",
-            "Geladene Lektionen: {0} von {1} abgeschlossen."),
+            "Geladene Lektionen: {0} von {1} abgeschlossen.", "Pfade", "Quellen"),
         UiLanguage.English => new("Learning paths", "Refresh", "Create path", "Rename",
             "Learning path name", "Loading learning paths.",
             "There are no learning paths yet.", "Learning paths are ready.", "Learning path created.",
@@ -102,7 +102,7 @@ public sealed record LearningPathsCopy(string Heading, string Refresh, string Ne
             "Front of the selected flashcard", "Back of the selected flashcard", "Save flashcard",
             "Flashcard saved.", "The flashcard changed since it was selected. Refresh flashcards and select it again.",
             "The selected flashcard no longer exists.",
-            "Loaded lessons: {0} of {1} completed."),
+            "Loaded lessons: {0} of {1} completed.", "Paths", "Sources"),
         _ => throw new ArgumentOutOfRangeException(nameof(language), language, "Unknown interface language.")
     };
 }
