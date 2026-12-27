@@ -26,6 +26,7 @@ public sealed class MarkdownDraftViewModel : ReactiveObject
     private bool _isAuthorized = true;
     private SourceRevisionDifferenceKind? _observedConflict;
     private bool _reconciliationUnconfirmed;
+    private bool _reconciliationRetryPending;
     private readonly Func<bool>? _isCurrent;
     internal MarkdownEditSnapshot? Snapshot { get; }
 
@@ -55,10 +56,16 @@ public sealed class MarkdownDraftViewModel : ReactiveObject
     /// <summary>A background scan/index attempt did not confirm its outcome; no live freshness is implied.</summary>
     public bool ReconciliationUnconfirmed => _isAuthorized && _reconciliationUnconfirmed;
 
+    /// <summary>An explicit catch-up was requested, not yet confirmed by its watcher generation.</summary>
+    public bool ReconciliationRetryPending => _isAuthorized && _reconciliationRetryPending;
+
+    internal void MarkReconciliationRequested() =>
+        this.RaiseAndSetIfChanged(ref _reconciliationRetryPending, true, nameof(ReconciliationRetryPending));
+
     // Even identical consecutive warnings invalidate snapshots started between them.
     internal long ImpactEpoch { get; private set; }
 
-    internal void ObserveReconciliation(SourceRevisionDifferenceKind? difference, bool confirmed, bool impactChanged = false)
+    internal void ObserveReconciliation(SourceRevisionDifferenceKind? difference, bool confirmed, bool impactChanged = false, bool completesRetry = false)
     {
         if (!_isAuthorized || _isCurrent?.Invoke() == false) return;
         if (difference is not null || !confirmed || impactChanged)
@@ -69,6 +76,7 @@ public sealed class MarkdownDraftViewModel : ReactiveObject
         if (difference is { } conflict)
             this.RaiseAndSetIfChanged(ref _observedConflict, conflict, nameof(ObservedConflict));
         this.RaiseAndSetIfChanged(ref _reconciliationUnconfirmed, !confirmed, nameof(ReconciliationUnconfirmed));
+        if (completesRetry) this.RaiseAndSetIfChanged(ref _reconciliationRetryPending, false, nameof(ReconciliationRetryPending));
     }
 
     /// <summary>Presentation admission only, not a save authorization.</summary>
@@ -100,6 +108,7 @@ public sealed class MarkdownDraftViewModel : ReactiveObject
         this.RaisePropertyChanged(nameof(Preview));
         this.RaisePropertyChanged(nameof(ObservedConflict));
         this.RaisePropertyChanged(nameof(ReconciliationUnconfirmed));
+        this.RaisePropertyChanged(nameof(ReconciliationRetryPending));
     }
 
     // Freezes an already-open draft. Disposal, visibility and dirty-navigation decisions belong to the future owner.

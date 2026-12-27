@@ -445,11 +445,37 @@ public sealed class DocumentEditorOpeningHeadlessTests
             Assert.Null(draft.ObservedConflict);
             Assert.Single(await session.SearchAsync(session.Id, "Originalmarker", 10, [grant.SourceId], default));
 
+            // The modal draft must offer a retry without requiring the dirty text to be discarded.
+            var retry = Assert.Single(dialog.GetVisualDescendants().OfType<Button>(), b => Equals(b.Content, "Abgleich erneut anfordern"));
+            Assert.True(retry.IsVisible);
+            Assert.True(retry.IsEnabled);
+            var owner = modules.Workspace.Presentation.CaptureOwner();
+            var watcher = Assert.IsType<MarkdownSourceReconciler>(owner.Resources!.GetReconciler(grant.SourceId));
+            var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            void Observed(BackgroundReconciliationNotice notice)
+            {
+                if (notice.Result.Disposition != SourceReconciliationDisposition.Indexed) completed.TrySetResult();
+            }
+            watcher.BackgroundReconciled += Observed;
+            try
+            {
+                retry.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.False(retry.IsEnabled);
+                await completed.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                await WaitUntil(() => retry.IsEnabled);
+                Assert.True(draft.ReconciliationUnconfirmed);
+                Assert.Equal(authored, draft.Source);
+                Assert.True(draft.IsDirty);
+                Assert.Equal(original, await File.ReadAllTextAsync(path));
+            }
+            finally { watcher.BackgroundReconciled -= Observed; }
+
             await File.WriteAllTextAsync(path, external);
             File.Delete(oversized);
             await WaitUntil(() => draft.ObservedConflict == SourceRevisionDifferenceKind.Changed && !draft.ReconciliationUnconfirmed);
             Assert.Null(await modules.Document.InspectImpactAsync(draft, MarkdownFileImpactKind.Delete, null, default));
             Assert.Contains("Konflikt", warning.Text);
+            Assert.False(retry.IsVisible);
             Assert.Contains("im Explorer erneut öffnen", warning.Text);
             draft.Language = UiLanguage.English;
             Assert.Contains("reopen the file in the explorer", warning.Text);
@@ -635,11 +661,107 @@ public sealed class DocumentEditorOpeningHeadlessTests
         }
     }
 
-    private sealed class TestReconciliationNotifications : ISourceReconciler, ISourceReconciliationNotifications
+    [AvaloniaFact, Trait("Suite", "Headless")]
+    public async Task DraftRetryRejectsOlderNotificationsAndDoesNotSurviveGrantDowngrade()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var root = EditorTestPaths.CreateDirectory("maiksb-draft-retry-");
+        var source = root.CreateSubdirectory("source").FullName;
+        var path = Path.Combine(source, "note.md");
+        await File.WriteAllTextAsync(path, "# old");
+        var scanner = new MarkdownSourceScanner();
+        var notifiers = new Dictionary<string, TestReconciliationNotifications>();
+        var factory = new WorkspaceResourcesFactory(scanner, (_, grant, _) =>
+        {
+            var notifier = new TestReconciliationNotifications(incrementGeneration: true);
+            notifiers[grant.SourceId] = notifier;
+            return notifier;
+        });
+        var modules = WorkspaceViewModelFixture.Create(scanner: scanner, resourcesFactory: factory);
+        var window = new MainWindow(modules.Workspace, modules.Search, modules.Document, modules.SourceManager);
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        MarkdownDraftDialog? dialog = null;
+        try
+        {
+            await modules.Workspace.OpenWorkspaceAsync(root.CreateSubdirectory("workspace").FullName);
+            await modules.SourceManager.ImportFolderAsync(source);
+            modules.SourceManager.SelectedSource = Assert.Single(modules.SourceManager.Sources);
+            await WorkspaceWindowSmokeTests.WaitForDocumentIdleAsync(modules.Document);
+            await modules.SourceManager.PrepareAccessModeCommand.Execute().ToTask();
+            await modules.SourceManager.ConfirmAccessModeCommand.Execute().ToTask();
+            await OpenDocument(modules.Browser, modules.Document);
+            var draft = Assert.IsType<MarkdownDraftViewModel>(await modules.Document.OpenEditorDraftAsync());
+            Assert.True(draft.TryUpdateSource("# dirty"));
+            dialog = new MarkdownDraftDialog(draft, modules.Document);
+            dialog.Show(window);
+            Dispatcher.UIThread.RunJobs();
+            var retry = Assert.Single(dialog.GetVisualDescendants().OfType<Button>(), b => Equals(b.Content, "Abgleich erneut anfordern"));
+            var grant = Assert.Single(modules.SourceManager.Sources);
+            var notifier = notifiers[grant.SourceId];
+            var observe = notifier.CaptureObservers()!;
+            var before = notifier.RequestCount;
+            var failed = new SourceReconciliationResult(SourceReconciliationDisposition.IndexFailed);
+            observe(new(before, failed));
+            await WaitUntil(() => retry.IsVisible && retry.IsEnabled);
+            draft.Language = UiLanguage.English;
+            Assert.Equal("Request reconciliation again", retry.Content);
+            Assert.False(await Task.Run(() => modules.Document.RetryDraftReconciliation(draft)));
+            retry.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(before + 1, notifier.RequestCount);
+            Assert.True(draft.ReconciliationRetryPending);
+            Assert.False(retry.IsEnabled);
+            retry.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(before + 1, notifier.RequestCount);
+            observe(new(before, failed));
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(draft.ReconciliationRetryPending);
+            Assert.False(retry.IsEnabled);
+            observe(new(before + 1, failed));
+            await WaitUntil(() => retry.IsEnabled);
+            Assert.False(draft.ReconciliationRetryPending);
+            Assert.True(draft.ReconciliationUnconfirmed);
+            retry.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.True(draft.ReconciliationRetryPending);
+            await modules.SourceManager.PrepareAccessModeCommand.Execute().ToTask();
+            await modules.SourceManager.ConfirmAccessModeCommand.Execute().ToTask();
+            Assert.False(draft.IsAuthorized);
+            Assert.False(retry.IsVisible);
+            Assert.False(draft.ReconciliationRetryPending);
+            observe(new(before + 2, failed));
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(modules.Document.RetryDraftReconciliation(draft));
+            Assert.False(retry.IsVisible);
+            Assert.True(draft.IsDirty);
+            Assert.Equal("# old", await File.ReadAllTextAsync(path));
+        }
+        finally
+        {
+            if (dialog is not null)
+            {
+                dialog.Close();
+                if (dialog.IsVisible) dialog.GetVisualDescendants().OfType<Button>()
+                    .Single(b => Equals(b.Content, "Entwurf ausdrücklich verwerfen")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            }
+            if (modules.Document.HasEditorDraft && await modules.Document.OpenEditorDraftAsync() is { } draft)
+                modules.Document.ReleaseEditorDraft(draft, explicitlyDiscarded: true);
+            window.Close();
+            Dispatcher.UIThread.RunJobs();
+            await modules.SourceManager.DisposeWatchersAsync();
+            root.Delete(true);
+        }
+    }
+
+    private sealed class TestReconciliationNotifications(bool incrementGeneration = false) : ISourceReconciler, ISourceReconciliationNotifications
     {
         public event Action<BackgroundReconciliationNotice>? BackgroundReconciled;
         public Action<BackgroundReconciliationNotice>? CaptureObservers() => BackgroundReconciled;
-        public long? RequestCatchUp() => 1;
+        public int RequestCount { get; private set; }
+        public long? RequestCatchUp()
+        {
+            RequestCount++;
+            return incrementGeneration ? RequestCount : 1;
+        }
         public void Activate() { }
         public Task<SourceReconciliationResult> ReconcileAsync(SourceGrant expectedGrant, CancellationToken cancellationToken = default) =>
             Task.FromResult(new SourceReconciliationResult(SourceReconciliationDisposition.IndexFailed));
