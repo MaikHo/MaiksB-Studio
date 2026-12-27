@@ -19,11 +19,19 @@ public sealed class DerivedBacklinkTests
             var import = services.GetRequiredService<ImportMarkdownSource>();
             var reconcile = services.GetRequiredService<ReconcileSource>();
             var open = services.GetRequiredService<OpenSearchHit>();
-            var data = Path.Combine(temp.FullName, "stores");
+            // macOS may expose its temporary directory through /var. Give the real scanner
+            // a physical fixture path without relaxing its production symlink checks.
+            var physical = temp.Root;
+            foreach (var part in Path.GetRelativePath(physical.FullName, temp.FullName).Split(Path.DirectorySeparatorChar))
+            {
+                var next = new DirectoryInfo(Path.Combine(physical.FullName, part));
+                physical = next.ResolveLinkTarget(returnFinalTarget: true) as DirectoryInfo ?? next;
+            }
+            var data = Path.Combine(physical.FullName, "stores");
             var id = WorkspaceId.Create();
             var a = await WorkspaceStore.OpenAsync(data, id);
             var b = await WorkspaceStore.OpenAsync(data, WorkspaceId.Create());
-            var root = temp.CreateSubdirectory("source").FullName;
+            var root = physical.CreateSubdirectory("source").FullName;
             var origin = Path.Combine(root, "origin.md");
             File.WriteAllText(origin, "[link](target.md) [again](target.md)");
             File.WriteAllText(Path.Combine(root, "target.md"), "target");
