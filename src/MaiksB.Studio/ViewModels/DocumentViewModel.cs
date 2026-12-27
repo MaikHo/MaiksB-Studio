@@ -481,7 +481,10 @@ public sealed partial class DocumentViewModel : ReactiveObject, IActivatableView
             ProjectionRevision[] inventory;
             try
             {
-                backlinks = await MarkdownBacklinkFinder.FindAsync(scan, capture.Session.Id, grant, openedIdentity, token)
+                var cached = capture.Session is IBacklinkIndex index
+                    ? await index.ReadOriginsAsync(grant, scan, openedIdentity, token).ConfigureAwait(false) : null;
+                backlinks = cached?.Select(origin => new MarkdownBacklink(origin.RelativePath, origin.Revision)).ToArray()
+                    ?? await MarkdownBacklinkFinder.FindAsync(scan, capture.Session.Id, grant, openedIdentity, token)
                     .ConfigureAwait(false);
                 graph = await Task.Run(() => MarkdownExplicitLinkGraphFinder.Find(scan,
                     capture.Session.Id, grant, openedIdentity, token), token).ConfigureAwait(false);

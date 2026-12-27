@@ -110,7 +110,8 @@ public sealed class OpenSearchHit
                     canonicalDocumentPath, hit.Revision, out var openedDocumentIdentity))
                 return new(OpenSearchHitDisposition.Stale, currentGrant);
 
-            var boundScan = scan with { Documents = documents, SourcePath = currentGrant.Root };
+            var boundScan = scan with { Documents = documents, SourcePath = currentGrant.Root,
+                WorkspaceId = workspaceId, Grant = currentGrant };
             return new(OpenSearchHitDisposition.Opened, currentGrant, boundScan, document,
                 ScanStatus: ScanStatus.Complete, OpenedWorkspaceId: workspaceId,
                 OpenedDocumentIdentity: openedDocumentIdentity);

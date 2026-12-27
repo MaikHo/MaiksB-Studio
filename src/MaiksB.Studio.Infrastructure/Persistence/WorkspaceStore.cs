@@ -12,7 +12,7 @@ using MaiksB.Studio.Core.Models;
 namespace MaiksB.Studio.Persistence;
 
 /// <summary>Small local store with separate authoritative workspace and rebuildable index files.</summary>
-internal sealed class WorkspaceStore : IWorkspaceSession, IVersionedSourceGrantStore, ISourceAccessModeStore, IWorkspaceNoteStore, IWorkspaceConversationStore, IWorkspaceConversationListStore, IWorkspaceConversationFileExportStore, IWorkspaceNoteMarkdownExportStore, IWorkspaceMarkdownDraftCopyStore, IWorkspaceSnapshotStore, IWorkspaceLearningPathStore, IWorkspaceLearningLessonStore, IWorkspaceLearningExerciseStore, IWorkspaceLearningFlashcardStore, IWorkspaceLearningExerciseAttemptStore, IWorkspaceLearningSourceReferenceStore, IWorkspaceLearningPathFileExportStore, IWorkspaceResearchExperimentStore, IWorkspaceIndexWriteRetirement, IWorkspaceEmbeddingCacheStore
+internal sealed class WorkspaceStore : IWorkspaceSession, IVersionedSourceGrantStore, ISourceAccessModeStore, IWorkspaceNoteStore, IWorkspaceConversationStore, IWorkspaceConversationListStore, IWorkspaceConversationFileExportStore, IWorkspaceNoteMarkdownExportStore, IWorkspaceMarkdownDraftCopyStore, IWorkspaceSnapshotStore, IWorkspaceLearningPathStore, IWorkspaceLearningLessonStore, IWorkspaceLearningExerciseStore, IWorkspaceLearningFlashcardStore, IWorkspaceLearningExerciseAttemptStore, IWorkspaceLearningSourceReferenceStore, IWorkspaceLearningPathFileExportStore, IWorkspaceResearchExperimentStore, IWorkspaceIndexWriteRetirement, IWorkspaceEmbeddingCacheStore, IBacklinkIndex
 {
     private const int MaxSourcesPerWorkspace = 512;
     private readonly WorkspaceDatabaseFiles _databases;
@@ -653,12 +653,41 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IVersionedSourceGrantS
         return written;
     }, token);
 
+    private static bool IsReserved(string? key) => key != null &&
+        (key.StartsWith(DerivedEmbeddingCacheStore.Prefix, StringComparison.Ordinal) ||
+         key.StartsWith(DerivedBacklinks.Prefix, StringComparison.Ordinal));
+
+    Task<IReadOnlyList<IndexedOrigin>?> IBacklinkIndex.ReadOriginsAsync(SourceGrant grant, MarkdownScanResult scan,
+        OpenedSourceDocumentIdentity target, CancellationToken token) => Task.Run(() =>
+    {
+        IReadOnlyList<IndexedOrigin>? result = null;
+        if (target.WorkspaceId != Id || grant.SourceId != target.SourceId || !grant.IsEnabled) return null;
+        try
+        {
+            result = DerivedBacklinks.Read(() =>
+            {
+                string? payload = null;
+                _values.PublishWhileAuthorized(grant, () =>
+                {
+                    _indexWriteAdmission.AdmitTransaction();
+                    payload = DerivedBacklinks.ReadPayload(_databases.Index, grant);
+                });
+                return payload;
+            }, grant, scan, target, token);
+        }
+        catch (WorkspaceOwnerRetiredException) { return null; }
+        catch (Exception error) when (error is InvalidOperationException or WorkspaceDatabaseException or
+            SqliteException or System.Text.Json.JsonException) { return null; }
+        token.ThrowIfCancellationRequested();
+        return result;
+    }, token);
+
     /// <summary>Adds or replaces one derived index entry, never workspace content.</summary>
-    public Task SetIndexEntryAsync(string key, string value, CancellationToken cancellationToken = default) => key?.StartsWith(DerivedEmbeddingCacheStore.Prefix, StringComparison.Ordinal) == true
+    public Task SetIndexEntryAsync(string key, string value, CancellationToken cancellationToken = default) => IsReserved(key)
         ? throw new ArgumentException("Reserved derived cache key.", nameof(key)) : _derivedIndex.SetEntryAsync(key!, value, cancellationToken);
 
     /// <summary>Reads one derived index entry.</summary>
-    public Task<string?> GetIndexEntryAsync(string key, CancellationToken cancellationToken = default) => key?.StartsWith(DerivedEmbeddingCacheStore.Prefix, StringComparison.Ordinal) == true
+    public Task<string?> GetIndexEntryAsync(string key, CancellationToken cancellationToken = default) => IsReserved(key)
         ? throw new ArgumentException("Reserved derived cache key.", nameof(key)) : _derivedIndex.GetEntryAsync(key!, cancellationToken);
 
     /// <summary>Clears only derived entries atomically; workspace data remains untouched.</summary>
@@ -739,8 +768,10 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IVersionedSourceGrantS
         var snapshot = scan with { Documents = Array.AsReadOnly(scan.Documents.ToArray()) };
         if (snapshot.Documents.Any(document => !MaiksB.Studio.Infrastructure.Sources.MarkdownSourceScanner.AllowsPath(document.RelativePath, grant.Formats)))
             throw new InvalidOperationException("Ungültiger Dokumentpfad.");
+        var resolver = Infrastructure.Sources.MarkdownSourceScanner.ClaimResolver(scan, grant);
+        var backlinks = DerivedBacklinks.Build(Id, grant, snapshot, resolver, cancellationToken);
         _values.PublishWhileAuthorized(grant, () =>
-            _derivedIndex.IndexCompleteSource(sourceId, snapshot, cancellationToken, _indexWriteAdmission.AdmitTransaction));
+            _derivedIndex.IndexCompleteSource(sourceId, snapshot, backlinks, cancellationToken, _indexWriteAdmission.AdmitTransaction));
     }, cancellationToken);
 
     Task<IReadOnlyList<SourceGrant>> ISourceGrantStore.GetSourceGrantsAsync(string workspaceId,

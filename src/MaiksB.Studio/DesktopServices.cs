@@ -29,6 +29,7 @@ public static class DesktopServices
         IMarkdownSourceScanner? testOpenScanner = null)
     {
         var services = new ServiceCollection();
+        services.AddSingleton<IExplicitLinkResolver, ExplicitLinkResolver>();
         services.AddSingleton<MarkdownSourceScanner>();
         services.AddSingleton<IMarkdownSourceScanner>(provider => provider.GetRequiredService<MarkdownSourceScanner>());
         services.AddSingleton<IMarkdownSourceBrowser>(provider => provider.GetRequiredService<MarkdownSourceScanner>());

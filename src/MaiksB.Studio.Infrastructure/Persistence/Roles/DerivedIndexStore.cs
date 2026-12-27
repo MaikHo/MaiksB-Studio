@@ -27,6 +27,7 @@ internal sealed class DerivedIndexStore(IIndexDatabaseOpener database)
         using var connection = database.Open();
         using var transaction = connection.BeginTransaction(deferred: false);
         WorkspaceDatabaseFiles.Execute(connection, transaction, "DELETE FROM search_fts WHERE source_id=$id;", ("$id", sourceId));
+        DerivedBacklinks.Replace(connection, transaction, sourceId, null);
         DerivedEmbeddingCacheStore.DeleteForSource(connection, transaction, sourceId);
         transaction.Commit();
     }
@@ -42,7 +43,7 @@ internal sealed class DerivedIndexStore(IIndexDatabaseOpener database)
     }
 
     internal void IndexCompleteSource(string sourceId, MaiksB.Studio.Core.Sources.MarkdownScanResult scan,
-        CancellationToken cancellationToken, Action admitTransaction)
+        string? backlinks, CancellationToken cancellationToken, Action admitTransaction)
     {
         cancellationToken.ThrowIfCancellationRequested();
         using var connection = database.Open();
@@ -58,6 +59,7 @@ internal sealed class DerivedIndexStore(IIndexDatabaseOpener database)
                 "INSERT INTO search_fts(source_id,relative_path,revision,content) VALUES($id,$path,$rev,$content);",
                 ("$id", sourceId), ("$path", document.RelativePath), ("$rev", revision), ("$content", document.Content));
         }
+        DerivedBacklinks.Replace(connection, transaction, sourceId, backlinks);
         // A complete, authorized index publication invalidates affected vector entries only.
         // On an unavailable binding, fail closed by clearing the whole source cache.
         if (scan.Grant is { } grant && scan.WorkspaceId is { } workspaceId)

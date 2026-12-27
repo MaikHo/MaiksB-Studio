@@ -16,19 +16,31 @@ public sealed partial class MarkdownSourceScanner : IMarkdownSourceScanner, IMar
     private readonly SourceFormats _formatSupport;
 
     /// <summary>Creates a scanner with conservative defaults or caller supplied test limits.</summary>
-    public MarkdownSourceScanner(MarkdownScanLimits? limits = null)
-        : this(limits, SourceFormats.Markdown) { }
+    public MarkdownSourceScanner(MarkdownScanLimits? limits = null, IExplicitLinkResolver? resolver = null)
+        : this(limits, SourceFormats.Markdown, resolver) { }
+
+    private readonly IExplicitLinkResolver? _resolver;
+
+    // A scan is evidence only once, and only as the exact object emitted by this scanner.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<MarkdownScanResult, MarkdownSourceScanner>
+        Completed = new();
+
+    internal static IExplicitLinkResolver? ClaimResolver(MarkdownScanResult publication, SourceGrant grant) =>
+        publication.TakeOriginalForIndex() is { } original && Completed.Remove(original, out var scanner) &&
+        scanner._formatSupport == grant.Formats && original.Documents.SequenceEqual(publication.Documents)
+            ? scanner._resolver : null;
 
     IMarkdownSourceScanner IMarkdownSourceScanner.ForFormats(SourceFormats formats) => ForFormats(formats);
     IMarkdownSourceBrowser IMarkdownSourceBrowser.ForFormats(SourceFormats formats) => ForFormats(formats);
     private MarkdownSourceScanner ForFormats(SourceFormats formats) =>
-        formats == _formatSupport ? this : new MarkdownSourceScanner(_limits, formats);
+        formats == _formatSupport ? this : new MarkdownSourceScanner(_limits, formats, _resolver);
 
-    internal MarkdownSourceScanner(MarkdownScanLimits? limits, SourceFormats formatSupport)
+    internal MarkdownSourceScanner(MarkdownScanLimits? limits, SourceFormats formatSupport, IExplicitLinkResolver? resolver = null)
     {
         if (!Enum.IsDefined(formatSupport)) throw new ArgumentOutOfRangeException(nameof(formatSupport));
         _limits = limits ?? new MarkdownScanLimits();
         _formatSupport = formatSupport;
+        _resolver = resolver;
         if (_limits.MaxDepth < 0 || _limits.MaxDirectories < 1 || _limits.MaxFiles < 1 ||
             _limits.MaxFileBytes < 1 || _limits.MaxTotalBytes < 1 || _limits.MaxInspectedEntries < 1)
             throw new ArgumentOutOfRangeException(nameof(limits), "Scan limits must be positive (depth may be zero).");
@@ -62,7 +74,9 @@ public sealed partial class MarkdownSourceScanner : IMarkdownSourceScanner, IMar
                 return Result(ScanStatus.Excluded, "excluded-root");
             await Visit(fullRoot, fullRoot, 0);
             cancellationToken.ThrowIfCancellationRequested();
-            return Result(ScanStatus.Complete, documents: documents);
+            var complete = Result(ScanStatus.Complete, documents: documents.AsReadOnly());
+            if (_resolver != null) Completed.Add(complete, this);
+            return complete;
         }
         catch (OperationCanceledException) { return Result(ScanStatus.Cancelled, "cancelled"); }
         catch (LimitException ex) { return Result(ScanStatus.Incomplete, ex.Code); }

@@ -37,6 +37,34 @@ public sealed record MarkdownDocumentListResult(ScanStatus Status,
 public sealed record MarkdownScanResult(ScanStatus Status, IReadOnlyList<MarkdownDocument> Documents,
     string? ErrorCode = null, string? SourcePath = null)
 {
+    private sealed class Publication(MarkdownScanResult original)
+    {
+        internal MarkdownScanResult? Owner;
+        internal MarkdownScanResult? Original = original;
+    }
+
+    private Publication? Evidence { get; init; }
+
+    internal MarkdownScanResult BindForIndex(string workspace, SourceGrant grant)
+    {
+        var evidence = new Publication(this);
+        var bound = this with { Documents = Array.AsReadOnly(Documents.ToArray()),
+            WorkspaceId = workspace, Grant = grant, Evidence = evidence };
+        evidence.Owner = bound;
+        return bound;
+    }
+
+    /// <summary>Consumes the original scanner result once. Copies cannot replay or rebind a publication.</summary>
+    public MarkdownScanResult? TakeOriginalForIndex()
+    {
+        if (Evidence is null) return null;
+        if (!ReferenceEquals(Evidence.Owner, this) ||
+            Interlocked.Exchange(ref Evidence.Original, null) is not { } original ||
+            original.ErrorCode != null || original.WorkspaceId != null || original.Grant != null)
+            throw new InvalidOperationException("Ungültiger oder bereits verwendeter Scan.");
+        return original;
+    }
+
     /// <summary>Authority captured before scanning, required at index publication.</summary>
     public SourceGrant? Grant { get; init; }
     /// <summary>Workspace that authorized this scan.</summary>
