@@ -33,10 +33,14 @@ public sealed record MarkdownLinkImpact(string OriginPath, string OriginRevision
 /// <summary>Read-only projection of potential reference changes; a missing collision is not proof of a free native path.</summary>
 public sealed record MarkdownFileImpactResult(MarkdownFileImpactStatus Status,
     IReadOnlyList<MarkdownLinkImpact> Links, IReadOnlyList<BookmarkReference> Bookmarks,
-    bool DirtyDocumentAffected, bool Limited);
+    bool DirtyDocumentAffected, bool Limited)
+{
+    /// <summary>Observed Markdown paths and hypothetical successors, bounded independently of links.</summary>
+    public IReadOnlyList<(string Before, string? After)> Documents { get; init; } = [];
+}
 
 /// <summary>
-/// Projects a hypothetical single Markdown file relocation or deletion from a previously opened,
+/// Projects a hypothetical Markdown file or folder relocation or deletion from a previously opened,
 /// complete source snapshot. It never reads or mutates a file, grants access, or repairs references.
 /// </summary>
 public static class MarkdownFileImpactPreview
@@ -50,7 +54,8 @@ public static class MarkdownFileImpactPreview
     /// </summary>
     public static MarkdownFileImpactResult Analyze(OpenSearchHitResult opened, string workspaceId,
         SourceGrant currentGrant, MarkdownFileImpactKind kind, string? destination,
-        IReadOnlyList<BookmarkReference> bookmarks, bool draftIsDirty, CancellationToken token = default)
+        IReadOnlyList<BookmarkReference> bookmarks, bool draftIsDirty, CancellationToken token = default,
+        string? directory = null)
     {
         ArgumentNullException.ThrowIfNull(opened);
         ArgumentNullException.ThrowIfNull(currentGrant);
@@ -65,20 +70,39 @@ public static class MarkdownFileImpactPreview
             scan.WorkspaceId is not null && scan.WorkspaceId != workspaceId ||
             scan.Grant is not null && scan.Grant != currentGrant)
             return Empty(MarkdownFileImpactStatus.IncompleteSnapshot);
-        if (!MarkdownEditPathPolicy.IsAllowed(identity.RelativePath) || !Enum.IsDefined(kind) ||
+        var source = directory ?? identity.RelativePath;
+        bool Affected(string path) => directory is null ? path == source : path.StartsWith(source + "/", StringComparison.Ordinal);
+        bool InvalidDestination(string path) => directory is null
+            ? !MarkdownEditPathPolicy.IsAllowed(path)
+            : !MarkdownEditPathPolicy.IsAllowedDirectory(path) || path.StartsWith(source + "/", StringComparison.OrdinalIgnoreCase);
+        if (directory is not null && (!MarkdownEditPathPolicy.IsAllowedDirectory(directory) || !Affected(identity.RelativePath)) ||
+            !MarkdownEditPathPolicy.IsAllowed(identity.RelativePath) || !Enum.IsDefined(kind) ||
             (kind == MarkdownFileImpactKind.Delete && destination is not null) ||
             (kind == MarkdownFileImpactKind.Relocate && (destination is null ||
-                !MarkdownEditPathPolicy.IsAllowed(destination) ||
-                string.Equals(destination, identity.RelativePath, StringComparison.OrdinalIgnoreCase))))
+                InvalidDestination(destination) ||
+                string.Equals(destination, source, StringComparison.OrdinalIgnoreCase))))
             return Empty(MarkdownFileImpactStatus.InvalidProposal);
 
+        string? Project(string path) => !Affected(path) ? path :
+            destination is null ? null : destination + path[source.Length..];
+
         var docs = new SortedDictionary<string, MarkdownDocument>(StringComparer.Ordinal);
+        var folders = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var folded = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var document in scan.Documents)
         {
             token.ThrowIfCancellationRequested();
             if (!SourceDocumentPathRules.TryCanonicalizeNativeScanPath(document.RelativePath, out var path) ||
-                !docs.TryAdd(path, document) || !folded.Add(path))
+                !docs.TryAdd(path, document) || !folded.Add(path) || folders.ContainsKey(path))
+                return Empty(MarkdownFileImpactStatus.IncompleteSnapshot);
+            foreach (var parent in Parents(path))
+            {
+                if (folded.Contains(parent) || folders.TryGetValue(parent, out var known) && known != parent)
+                    return Empty(MarkdownFileImpactStatus.IncompleteSnapshot);
+                folders[parent] = parent;
+            }
+            if (directory is not null && Affected(path) &&
+                (!AllowedDescendant(path) || Project(path) is { } projected && !AllowedDescendant(projected)))
                 return Empty(MarkdownFileImpactStatus.IncompleteSnapshot);
         }
         if (!docs.TryGetValue(identity.RelativePath, out var selected) ||
@@ -87,18 +111,19 @@ public static class MarkdownFileImpactPreview
 
         // A case-folded collision or a known document above/below the proposed path is enough to deny
         // this preview. A missing match does not establish that a directory, symlink or non-document is absent.
-        if (destination is not null && docs.Keys.Any(path => NativeCollision(path, destination)))
+        if (destination is not null && (docs.Keys.Any(path => NativeCollision(path, destination)) ||
+            Parents(destination).Any(parent => folders.TryGetValue(parent, out var known) && known != parent)))
             return Empty(MarkdownFileImpactStatus.KnownCollision);
 
-        var after = docs.Keys.ToHashSet(StringComparer.Ordinal);
-        after.Remove(identity.RelativePath);
-        if (destination is not null) after.Add(destination);
+        var after = docs.Keys.Select(Project).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        var changes = docs.Keys.Where(path => Affected(path) && MarkdownEditPathPolicy.IsAllowed(path))
+            .Take(MaxEntries + 1).Select(path => (path, Project(path))).ToArray();
         var links = new List<MarkdownLinkImpact>();
         var limited = false;
         foreach (var (origin, document) in docs)
         {
             token.ThrowIfCancellationRequested();
-            var originAfter = origin == identity.RelativePath ? destination : origin;
+            var originAfter = Project(origin);
             string? originRevision = null;
             foreach (var url in MarkdownBacklinkFinder.EnumerateExplicitUrls(document.Content, origin, token))
             {
@@ -119,12 +144,24 @@ public static class MarkdownFileImpactPreview
         // Do not expose a foreign bookmark, even if its path and revision happen to be identical.
         var matching = bookmarks.Where(b => b.WorkspaceId.Value == workspaceId &&
             b.SourceId == currentGrant.SourceId &&
-            string.Equals(b.RelativePath, identity.RelativePath, StringComparison.Ordinal))
-            .OrderBy(b => b.Revision, StringComparer.Ordinal).Take(MaxEntries + 1).ToArray();
+            Affected(b.RelativePath) && MarkdownEditPathPolicy.IsAllowed(b.RelativePath))
+            .OrderBy(b => b.RelativePath, StringComparer.Ordinal).ThenBy(b => b.Revision, StringComparer.Ordinal).Take(MaxEntries + 1).ToArray();
         token.ThrowIfCancellationRequested();
         return new(MarkdownFileImpactStatus.Observed, links.AsReadOnly(),
             Array.AsReadOnly(matching.Take(MaxEntries).ToArray()), draftIsDirty,
-            limited || matching.Length > MaxEntries);
+            limited || matching.Length > MaxEntries || changes.Length > MaxEntries)
+            { Documents = Array.AsReadOnly(changes.Take(MaxEntries).ToArray()) };
+    }
+
+    // The directory policy checks every segment of the full parent path, including for literal text.
+    private static bool AllowedDescendant(string path) =>
+        MarkdownEditPathPolicy.IsAllowedDirectory(path[..path.LastIndexOf('/')]) &&
+        (path.EndsWith(".txt", StringComparison.OrdinalIgnoreCase) || MarkdownEditPathPolicy.IsAllowed(path));
+
+    private static IEnumerable<string> Parents(string path)
+    {
+        for (var slash = path.IndexOf('/'); slash >= 0; slash = path.IndexOf('/', slash + 1))
+            yield return path[..slash];
     }
 
     private static bool NativeCollision(string left, string right) =>

@@ -1,4 +1,4 @@
-# Auswirkungen einer einzelnen Markdown-Datei prüfen
+# Auswirkungen einer Markdown-Datei oder eines Ordners prüfen
 
 In einer ausdrücklich schreibberechtigten Quelle die Datei öffnen und **Markdown-Entwurf öffnen → Auswirkungen prüfen…** wählen. Für eine Umbenennung oder Verschiebung den neuen relativen Markdown-Pfad innerhalb derselben Quelle eingeben. Für eine hypothetische Löschung die zweite Option auswählen. Erst **Vorschau berechnen** startet die Analyse. Schließen bricht eine laufende Prüfung ab. Es gibt keine Ausführung der vorgeschlagenen Änderung.
 
@@ -9,3 +9,13 @@ Die Vorschau verwendet den gespeicherten Stand. Ein Hinweis kennzeichnet ungespe
 Die Vorschau erfasst explizite unterstützte Markdown-Links im vollständigen Scan dieser Quelle. Sie ist keine Live-Überwachung. Andere Quellen, sonstige Quellenreferenzen und ungespeicherte Linkänderungen sind nicht enthalten. Bekannte Pfadkollisionen stoppen die Auswertung. Auch bei null Treffern können etwa andere Dateitypen oder Verzeichnisse im Weg sein. Native Exklusivität ist nicht nachgewiesen. Originalspeicherung bleibt gesperrt. Keine Referenz wird repariert oder umgeleitet.
 
 Der Dialog nutzt den bestehenden Entwurfsbesitzer. Vor und nach der Auswertung prüft OpenMarkdownEditSnapshot die aktuelle Berechtigung und Dateirevision, einschließlich nativer Identität, soweit verfügbar. OpenSearchHit bindet den Scan an die geöffnete Textrevision. BookmarkOperations liefert die Workspace-Liste. Die Projektion arbeitet im Speicher ohne zweiten Index. Bei fehlender Bestätigung das Dokument neu öffnen. Es gelten [ADR 0030](adr/0030-aktive-wissenspflege.md) und das [Bedrohungsmodell](bedrohungsmodell.md). Die Abnahme von [#262](https://github.com/MaikHo/MaiksB-Studio/issues/262) bleibt offen.
+
+## Ordner als Hypothese auswählen
+
+**Gesamten Ordner prüfen** wählt ausdrücklich den angezeigten Elternordner der geöffneten Datei einschließlich Unterordnern. Direkt im Quellstamm fehlt diese Option. Für `notes/a.md` den vollständigen neuen Ordnerpfad wie `archiv/neu` angeben. Die Vorschau zeigt `notes/a.md → archiv/neu/a.md`. `notes2` bleibt an seinem Ort. Bei Löschung entfällt der Zielpfad. Die Liste zeigt auch Markdown-Dateien ohne Links und für Lesezeichen jeweils den ursprünglichen Pfad und die gespeicherte Revision. Eingehende Links sind die Rückverweise der betroffenen Ziele.
+
+Der Vergleich berücksichtigt Groß- und Kleinschreibung ordinal. Mehrdeutige Schreibweisen von Verzeichnissen, bekannte Kollisionen auch ohne Beachtung der Großschreibung, geschützte Pfade und Ziele im eigenen Teilbaum verhindern die Vorschau. Nicht-Markdown-Einträge, leere Verzeichnisse, Symlinks und Reparse Points sind nicht vollständig erfasst. Die Analyse kann weder die tatsächliche Ordnerzugehörigkeit noch den Umfang einer realen Löschung bestätigen.
+
+## English quick guide
+
+Open **Preview impact…** in the Markdown draft and explicitly select **Preview entire folder** to include the displayed parent and its descendants. The source root is unavailable. For a rename or move, enter the full new source-relative folder path. For deletion, choose **Deletion**. **Calculate preview** shows hypothetical path changes, incoming and outgoing links, and original bookmark revisions. No files or references change. Unsaved edits, other sources and other stored reference types are excluded. Results are limited to 128 items per category. Non-Markdown entries, empty folders, symlinks and reparse points may be missing. This snapshot cannot prove native containment or exclusive access.
