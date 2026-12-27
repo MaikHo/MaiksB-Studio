@@ -43,8 +43,13 @@
           <TextBlock Text="{Binding Browser.BackLabel}" />
         </Button>
         <Button x:CompileBindings="False" x:Name="OpenResultButton" Command="{Binding OpenResultCommand}"
-                CommandParameter="{Binding Search.SelectedHit, ElementName=DocumentRoot}"
-                IsVisible="{Binding IsSelected, ElementName=SearchResultsTab}">
+                CommandParameter="{Binding Search.SelectedHit, ElementName=DocumentRoot}">
+          <Button.IsVisible>
+            <MultiBinding Converter="{x:Static converters:BoolConverters.And}">
+              <Binding Path="IsSelected" ElementName="SearchResultsTab" />
+              <Binding Path="Search.SelectedHit" ElementName="DocumentRoot" Converter="{x:Static ObjectConverters.IsNotNull}" />
+            </MultiBinding>
+          </Button.IsVisible>
           <TextBlock Text="{Binding Copy.OpenResult}" TextWrapping="Wrap" />
         </Button>
         <TabControl x:Name="WorkspaceTabs">

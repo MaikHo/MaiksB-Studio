@@ -34,9 +34,23 @@ public sealed class ResearchExperimentListItem(ResearchExperiment experiment, st
 }
 
 /// <summary>Localized choice for an explicitly selected experiment kind.</summary>
-public sealed record ResearchExperimentKindOption(ResearchExperimentKind Kind, string Text);
+public sealed class ResearchExperimentKindOption(ResearchExperimentKind kind, string text) : ReactiveObject
+{
+    private string _text = text;
+    /// <summary>Stable experiment kind.</summary>
+    public ResearchExperimentKind Kind { get; } = kind;
+    /// <summary>Current localized label, updated without replacing the selected option.</summary>
+    public string Text { get => _text; internal set => this.RaiseAndSetIfChanged(ref _text, value); }
+}
 /// <summary>One explicitly selected presentation filter for the existing experiment list.</summary>
-public sealed record ResearchExperimentKindFilterOption(ResearchExperimentKind? Kind, string Text);
+public sealed class ResearchExperimentKindFilterOption(ResearchExperimentKind? kind, string text) : ReactiveObject
+{
+    private string _text = text;
+    /// <summary>Stable filter kind, or all kinds when null.</summary>
+    public ResearchExperimentKind? Kind { get; } = kind;
+    /// <summary>Current localized label, updated without replacing the selected option.</summary>
+    public string Text { get => _text; internal set => this.RaiseAndSetIfChanged(ref _text, value); }
+}
 /// <summary>A one-based visible choice uniquely identified by an existing measure's position.</summary>
 public sealed class ResearchExperimentMeasureChoice(int index, string label) : ReactiveObject
 {
@@ -59,7 +73,14 @@ public enum ResearchExperimentExportFormat
     JsonWithRawObservations
 }
 /// <summary>Localized selectable export format.</summary>
-public sealed record ResearchExperimentExportOption(ResearchExperimentExportFormat Format, string Text);
+public sealed class ResearchExperimentExportOption(ResearchExperimentExportFormat format, string text) : ReactiveObject
+{
+    private string _text = text;
+    /// <summary>Stable export format.</summary>
+    public ResearchExperimentExportFormat Format { get; } = format;
+    /// <summary>Current localized label, updated without replacing the selected option.</summary>
+    public string Text { get => _text; internal set => this.RaiseAndSetIfChanged(ref _text, value); }
+}
 
 /// <summary>Manually creates, edits and reads experiments through the captured workspace capability.</summary>
 public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableViewModel
@@ -142,6 +163,9 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
         _language = language;
         AvailableKinds = BuildKindOptions();
         AvailableKindFilters = BuildKindFilterOptions();
+        AvailableExportFormats = [new(ResearchExperimentExportFormat.Markdown, Copy.Markdown),
+            new(ResearchExperimentExportFormat.Json, Copy.Json), new(ResearchExperimentExportFormat.Csv, Copy.Csv),
+            new(ResearchExperimentExportFormat.JsonWithRawObservations, Copy.JsonWithRawObservations)];
         _operations = operations ?? new ResearchExperimentOperations();
         RefreshCommand = ReactiveCommand.CreateFromTask(RunRefreshAsync, this.WhenAnyValue(owner => owner.CanRefresh));
         SaveQuestionCommand = ReactiveCommand.CreateFromTask(RunSaveQuestionAsync, this.WhenAnyValue(owner => owner.CanSaveQuestion));
@@ -380,10 +404,7 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
     /// <summary>Clipboard boundary handled by the Avalonia view.</summary>
     public Interaction<string, bool> WriteClipboard { get; } = new();
     /// <summary>Localized export formats.</summary>
-    public IReadOnlyList<ResearchExperimentExportOption> AvailableExportFormats =>
-        [new(ResearchExperimentExportFormat.Markdown, Copy.Markdown), new(ResearchExperimentExportFormat.Json, Copy.Json),
-         new(ResearchExperimentExportFormat.Csv, Copy.Csv),
-         new(ResearchExperimentExportFormat.JsonWithRawObservations, Copy.JsonWithRawObservations)];
+    public IReadOnlyList<ResearchExperimentExportOption> AvailableExportFormats { get; }
     /// <summary>Localized selected format option.</summary>
     public ResearchExperimentExportOption? SelectedExportFormat
     {
@@ -748,15 +769,20 @@ public sealed class ResearchExperimentsViewModel : ReactiveObject, IActivatableV
             if (_language == value) return;
             this.RaiseAndSetIfChanged(ref _language, value);
             this.RaisePropertyChanged(nameof(Copy));
-            this.RaisePropertyChanged(nameof(AvailableExportFormats));
-            this.RaisePropertyChanged(nameof(SelectedExportFormat));
+            // Localize existing selector objects. Replacing ItemsSource would transiently clear
+            // selection in the real ComboBox and could reset the user's filter or unsubmitted kind.
+            foreach (var option in AvailableExportFormats)
+                option.Text = option.Format switch
+                {
+                    ResearchExperimentExportFormat.Markdown => Copy.Markdown,
+                    ResearchExperimentExportFormat.Json => Copy.Json,
+                    ResearchExperimentExportFormat.Csv => Copy.Csv,
+                    ResearchExperimentExportFormat.JsonWithRawObservations => Copy.JsonWithRawObservations,
+                    _ => throw new ArgumentOutOfRangeException(nameof(option.Format))
+                };
             RefreshMeasureChoices();
-            AvailableKinds = BuildKindOptions();
-            this.RaisePropertyChanged(nameof(AvailableKinds));
-            AvailableKindFilters = BuildKindFilterOptions();
-            this.RaisePropertyChanged(nameof(AvailableKindFilters));
-            this.RaisePropertyChanged(nameof(SelectedKindFilter));
-            this.RaisePropertyChanged(nameof(SelectedKindOption));
+            foreach (var option in AvailableKinds) option.Text = KindLabel(option.Kind);
+            foreach (var option in AvailableKindFilters) option.Text = option.Kind is { } kind ? KindLabel(kind) : Copy.FilterAll;
             this.RaisePropertyChanged(nameof(Status));
             this.RaisePropertyChanged(nameof(ReproductionStepsEditNotice));
             this.RaisePropertyChanged(nameof(SourceReferencesEditNotice));

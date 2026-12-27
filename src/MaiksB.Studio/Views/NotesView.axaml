@@ -25,7 +25,7 @@
         </DataTemplate>
       </ListBox.ItemTemplate>
     </ListBox>
-    <TextBox x:Name="NotesEditor" Text="{Binding EditorText, Mode=TwoWay}" Watermark="{Binding Copy.EditorPlaceholder}"
+    <TextBox x:Name="NotesEditor" AutomationProperties.Name="{Binding Copy.EditorPlaceholder}" Text="{Binding EditorText, Mode=TwoWay}" Watermark="{Binding Copy.EditorPlaceholder}"
              AcceptsReturn="True" TextWrapping="Wrap" MinHeight="180" IsEnabled="{Binding CanEdit}" />
     <WrapPanel ItemSpacing="6" LineSpacing="6">
       <Button x:Name="NotesSaveButton" Content="{Binding Copy.Save}" Command="{Binding SaveCommand}" />

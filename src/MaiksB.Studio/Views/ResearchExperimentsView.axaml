@@ -6,20 +6,30 @@
              x:Class="MaiksB.Studio.Views.ResearchExperimentsView"
              x:Name="ResearchExperimentsRoot"
              x:DataType="vm:ResearchExperimentsViewModel">
-  <Grid ColumnDefinitions="280,*" RowDefinitions="Auto,*" ColumnSpacing="12" RowSpacing="8" Margin="12">
-    <TextBlock Grid.ColumnSpan="2" Text="{Binding Copy.Heading}" FontSize="20" FontWeight="SemiBold" />
-    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
-    <StackPanel Spacing="8">
+  <Grid RowDefinitions="Auto,*" RowSpacing="8" Margin="12">
+    <WrapPanel ItemSpacing="8" LineSpacing="6">
+      <TextBlock x:Name="ResearchFullHeading" Text="{Binding Copy.Heading}" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center" />
+      <TextBlock x:Name="ResearchCompactHeading" Text="{Binding Copy.CompactHeading}" IsVisible="False"
+                 FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" AutomationProperties.Name="{Binding Copy.Heading}" />
+      <Button x:Name="ResearchListJump" Content="{Binding Copy.OverviewNavigation}" />
+      <Button x:Name="ResearchCreateJump" Content="{Binding Copy.CreateHeading}" />
+      <Button x:Name="ResearchDetailsJump" Content="{Binding Copy.DetailsNavigation}" />
+    </WrapPanel>
+    <ScrollViewer Grid.Row="1" x:Name="ResearchOuterScroll" VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled">
+      <Grid x:Name="ResearchLayout" ColumnDefinitions="2*,3*" RowDefinitions="*,0" ColumnSpacing="12" RowSpacing="8">
+    <ScrollViewer x:Name="ResearchOverviewScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                  Background="{DynamicResource StudioPaneBrush}">
+    <StackPanel x:Name="ResearchOverview" Spacing="8" Margin="10">
       <Button x:Name="ResearchExperimentsRefreshButton" Content="{Binding Copy.Refresh}"
               Command="{Binding RefreshCommand}" IsEnabled="{Binding CanRefresh}" HorizontalAlignment="Left" />
       <TextBlock Text="{Binding Copy.FilterKind}" />
-      <ComboBox x:Name="ResearchExperimentKindFilterInput" ItemsSource="{Binding AvailableKindFilters}"
+      <ComboBox HorizontalAlignment="Stretch" x:Name="ResearchExperimentKindFilterInput" ItemsSource="{Binding AvailableKindFilters}"
                 SelectedItem="{Binding SelectedKindFilter, Mode=TwoWay}"
                 AutomationProperties.Name="{Binding Copy.FilterKind}">
         <ComboBox.ItemTemplate><DataTemplate x:DataType="vm:ResearchExperimentKindFilterOption"><TextBlock Text="{Binding Text}" /></DataTemplate></ComboBox.ItemTemplate>
       </ComboBox>
       <ListBox x:CompileBindings="False" x:Name="ResearchExperimentsList" ItemsSource="{Binding VisibleExperiments}"
-               SelectedItem="{Binding SelectedItem, Mode=TwoWay}" MinHeight="100">
+               SelectedItem="{Binding SelectedItem, Mode=TwoWay}" MinHeight="80" MaxHeight="220">
         <ListBox.ItemTemplate>
           <DataTemplate x:DataType="vm:ResearchExperimentListItem">
             <StackPanel Spacing="2" Margin="4">
@@ -31,7 +41,7 @@
       </ListBox>
       <TextBlock x:Name="ResearchExperimentsStatus" Text="{Binding Status}" TextWrapping="Wrap" />
       <TextBlock Text="{Binding Copy.ExportFormat}" FontWeight="SemiBold" Margin="0,12,0,0" />
-      <ComboBox x:Name="ResearchExperimentExportFormatInput" ItemsSource="{Binding AvailableExportFormats}"
+      <ComboBox HorizontalAlignment="Stretch" x:Name="ResearchExperimentExportFormatInput" ItemsSource="{Binding AvailableExportFormats}"
                 SelectedItem="{Binding SelectedExportFormat, Mode=TwoWay}"
                 AutomationProperties.Name="{Binding Copy.ExportFormat}">
         <ComboBox.ItemTemplate><DataTemplate x:DataType="vm:ResearchExperimentExportOption"><TextBlock Text="{Binding Text}" /></DataTemplate></ComboBox.ItemTemplate>
@@ -45,19 +55,19 @@
               Command="{Binding CopyExportCommand}" IsEnabled="{Binding CanCopyExport}"
               AutomationProperties.Name="{Binding Copy.CopyExport}" />
       <TextBlock x:Name="ResearchExperimentExportStatus" Text="{Binding ExportStatus}" TextWrapping="Wrap" />
-      <TextBlock Text="{Binding Copy.CreateHeading}" FontWeight="SemiBold" Margin="0,12,0,0" />
+      <TextBlock x:Name="ResearchCreateHeading" Text="{Binding Copy.CreateHeading}" FontWeight="SemiBold" Margin="0,12,0,0" />
       <TextBlock Text="{Binding Copy.Kind}" />
-      <ComboBox x:Name="ResearchExperimentKindInput" ItemsSource="{Binding AvailableKinds}"
+      <ComboBox HorizontalAlignment="Stretch" x:Name="ResearchExperimentKindInput" ItemsSource="{Binding AvailableKinds}"
                 SelectedItem="{Binding SelectedKindOption, Mode=TwoWay}"
                 PlaceholderText="{Binding Copy.SelectKind}" AutomationProperties.Name="{Binding Copy.Kind}">
         <ComboBox.ItemTemplate><DataTemplate x:DataType="vm:ResearchExperimentKindOption"><TextBlock Text="{Binding Text}" /></DataTemplate></ComboBox.ItemTemplate>
       </ComboBox>
       <TextBlock Text="{Binding Copy.Question}" />
       <TextBox x:Name="ResearchExperimentQuestionInput" Watermark="{Binding Copy.Question}"
-               Text="{Binding NewQuestion, Mode=TwoWay}" AcceptsReturn="True" AutomationProperties.Name="{Binding Copy.Question}" />
+               Text="{Binding NewQuestion, Mode=TwoWay}" AcceptsReturn="True" TextWrapping="Wrap" AutomationProperties.Name="{Binding Copy.Question}" />
       <TextBlock Text="{Binding Copy.Setup}" />
       <TextBox x:Name="ResearchExperimentSetupInput" Watermark="{Binding Copy.Setup}"
-               Text="{Binding NewSetup, Mode=TwoWay}" AcceptsReturn="True" AutomationProperties.Name="{Binding Copy.Setup}" />
+               Text="{Binding NewSetup, Mode=TwoWay}" AcceptsReturn="True" TextWrapping="Wrap" AutomationProperties.Name="{Binding Copy.Setup}" />
       <TextBlock Text="{Binding Copy.SoftwareVersion}" />
       <TextBox x:Name="ResearchExperimentSoftwareInput" Watermark="{Binding Copy.SoftwareVersion}"
                Text="{Binding NewSoftwareVersion, Mode=TwoWay}" AutomationProperties.Name="{Binding Copy.SoftwareVersion}" />
@@ -91,8 +101,12 @@
               AutomationProperties.Name="{Binding Copy.UseCurrentDraft}" />
     </StackPanel>
     </ScrollViewer>
-    <ScrollViewer Grid.Column="1" Grid.Row="1" VerticalScrollBarVisibility="Auto">
-      <StackPanel Spacing="8" IsVisible="{Binding SelectedExperiment, Converter={x:Static converters:ObjectConverters.IsNotNull}}">
+    <ScrollViewer x:Name="ResearchDetailsScroll" Grid.Column="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+      <Grid Margin="10">
+      <TextBlock x:Name="ResearchDetailsEmpty" Text="{Binding Copy.SelectPrompt}" TextWrapping="Wrap"
+                 IsVisible="{Binding SelectedExperiment, Converter={x:Static converters:ObjectConverters.IsNull}}" />
+      <StackPanel x:Name="ResearchDetails" Spacing="8" IsVisible="{Binding SelectedExperiment, Converter={x:Static converters:ObjectConverters.IsNotNull}}">
+        <TextBlock Text="{Binding Copy.DetailsNavigation}" FontSize="18" FontWeight="SemiBold" />
         <TextBlock Text="{Binding Copy.Kind}" FontWeight="Bold" />
         <TextBlock x:Name="ResearchExperimentKind" Text="{Binding SelectedKindText}" TextWrapping="Wrap" />
         <TextBlock Text="{Binding Copy.Question}" FontWeight="Bold" />
@@ -159,7 +173,7 @@
           </ItemsControl.ItemTemplate>
         </ItemsControl>
         <TextBlock Text="{Binding Copy.EditMeasure}" FontWeight="Bold" />
-        <ComboBox x:Name="ResearchExperimentMeasureSelector" ItemsSource="{Binding MeasureChoices}"
+        <ComboBox HorizontalAlignment="Stretch" x:Name="ResearchExperimentMeasureSelector" ItemsSource="{Binding MeasureChoices}"
                   SelectedIndex="{Binding SelectedMeasureIndex, Mode=TwoWay}"
                   AutomationProperties.Name="{Binding Copy.EditMeasure}">
           <ComboBox.ItemTemplate>
@@ -211,6 +225,9 @@
           <ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding .}" TextWrapping="Wrap" /></DataTemplate></ItemsControl.ItemTemplate>
         </ItemsControl>
       </StackPanel>
+      </Grid>
+    </ScrollViewer>
+      </Grid>
     </ScrollViewer>
   </Grid>
 </UserControl>

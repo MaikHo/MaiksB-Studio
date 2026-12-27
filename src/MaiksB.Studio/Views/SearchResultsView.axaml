@@ -4,12 +4,12 @@
              x:Class="MaiksB.Studio.Views.SearchResultsView"
              x:DataType="vm:SearchViewModel">
   <Grid RowDefinitions="*,Auto">
-    <ListBox x:Name="SearchResultList" x:CompileBindings="False" ItemsSource="{Binding PresentedResults}" SelectedItem="{Binding SelectedResult, Mode=TwoWay}">
+    <ListBox x:Name="SearchResultList" AutomationProperties.Name="{Binding ResultsLabel}" x:CompileBindings="False" ItemsSource="{Binding PresentedResults}" SelectedItem="{Binding SelectedResult, Mode=TwoWay}">
       <ListBox.ItemTemplate>
         <DataTemplate>
           <StackPanel Spacing="3">
-            <TextBlock Text="{Binding RelativePath}" FontWeight="SemiBold" />
-            <TextBlock Text="{Binding SourceLabel}" Opacity="0.8" />
+            <TextBlock Text="{Binding RelativePath}" FontWeight="SemiBold" TextWrapping="Wrap" ToolTip.Tip="{Binding RelativePath}" AutomationProperties.Name="{Binding RelativePath}" />
+            <TextBlock Text="{Binding SourceLabel}" Opacity="0.8" TextWrapping="Wrap" />
             <TextBlock Text="{Binding Snippet}" TextWrapping="Wrap" />
           </StackPanel>
         </DataTemplate>

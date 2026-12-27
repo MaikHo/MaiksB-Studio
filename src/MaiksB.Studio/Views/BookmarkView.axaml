@@ -10,21 +10,21 @@
       <Button x:Name="SaveBookmarkButton" Command="{Binding SaveCommand}" Content="{Binding Copy.Save}" />
       <Button x:Name="RefreshBookmarksButton" Command="{Binding RefreshCommand}" Content="{Binding Copy.Refresh}" />
     </WrapPanel>
-    <ListBox x:Name="BookmarkList" Focusable="True" ItemsSource="{Binding Items}"
+    <ListBox x:Name="BookmarkList" AutomationProperties.Name="{Binding Copy.Heading}" Focusable="True" ItemsSource="{Binding Items}" MinHeight="64" MaxHeight="220"
              SelectedItem="{Binding SelectedBookmark, Mode=TwoWay}">
       <ListBox.ItemTemplate>
         <DataTemplate x:DataType="bookmark:BookmarkReference">
           <StackPanel>
-            <TextBlock Text="{Binding RelativePath}" TextWrapping="Wrap" />
-            <TextBlock FontSize="11" Text="{Binding SourceId}" />
+            <TextBlock Text="{Binding RelativePath}" TextWrapping="Wrap" ToolTip.Tip="{Binding RelativePath}" AutomationProperties.Name="{Binding RelativePath}" />
+            <TextBlock FontSize="11" Text="{Binding SourceId}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding SourceId}" />
           </StackPanel>
         </DataTemplate>
       </ListBox.ItemTemplate>
     </ListBox>
-    <StackPanel Orientation="Horizontal" Spacing="6">
+    <WrapPanel Orientation="Horizontal" ItemSpacing="6" LineSpacing="6">
       <Button x:Name="OpenBookmarkButton" Command="{Binding OpenCommand}" Content="{Binding Copy.Open}" />
       <Button x:Name="RemoveBookmarkButton" Command="{Binding RemoveCommand}" Content="{Binding Copy.Remove}" />
-    </StackPanel>
+    </WrapPanel>
     <TextBlock x:Name="BookmarkStatus" Text="{Binding Status}" TextWrapping="Wrap" />
   </StackPanel>
 </UserControl>

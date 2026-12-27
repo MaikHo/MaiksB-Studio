@@ -88,10 +88,9 @@
     </Grid>
     <ContentControl x:Name="ResearchHost" IsVisible="{Binding IsResearchOpen}" HorizontalContentAlignment="Stretch"
                     VerticalContentAlignment="Stretch" IsEnabled="{Binding Setup.IsClosed}" />
-    <ScrollViewer x:Name="LearningScroll" IsVisible="{Binding IsLearningOpen}"
-                  IsEnabled="{Binding Setup.IsClosed}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-      <ContentControl x:Name="LearningHost" HorizontalContentAlignment="Stretch" />
-    </ScrollViewer>
+    <Grid x:Name="LearningScroll" IsVisible="{Binding IsLearningOpen}" IsEnabled="{Binding Setup.IsClosed}">
+      <ContentControl x:Name="LearningHost" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+    </Grid>
       </Grid>
       <GridSplitter x:Name="PanelDivider" Grid.Column="1" Width="6" HorizontalAlignment="Stretch"
                     ResizeDirection="Columns" ResizeBehavior="PreviousAndNext"

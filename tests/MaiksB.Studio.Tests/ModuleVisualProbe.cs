@@ -174,10 +174,106 @@ public sealed class ModuleVisualProbe
             Capture(dialog, "editor-preview");
             Press(dialog, editor.FindControl<Button>("SplitMode")!);
             Capture(dialog, "editor-split");
+            var editorLayout = editor.FindControl<Grid>("EditorLayout")!;
+            var raw = editor.FindControl<AvaloniaEdit.TextEditor>("RawEditor")!;
+            var preview = editor.FindControl<ScrollViewer>("DraftPreviewScroll")!;
+            var split = editor.FindControl<GridSplitter>("DraftSplitDivider")!;
+            var findTools = editor.FindControl<WrapPanel>("FindTools")!;
+            Assert.True(raw.IsEffectivelyVisible && preview.IsEffectivelyVisible && split.IsEffectivelyVisible);
+            Assert.Equal("Markdown-Quelltext", Avalonia.Automation.AutomationProperties.GetName(raw.TextArea));
+            Assert.Equal("Markdown-Vorschau", Avalonia.Automation.AutomationProperties.GetName(preview));
+            Assert.False(findTools.IsEffectivelyVisible);
+            var priorWidth = raw.Bounds.Width;
+            Assert.True(split.Focus(NavigationMethod.Tab));
+            dialog.KeyPress(Key.Right, RawInputModifiers.None, PhysicalKey.ArrowRight, "");
+            dialog.KeyRelease(Key.Right, RawInputModifiers.None, PhysicalKey.ArrowRight, "");
+            Capture(dialog, "editor-split-resized");
+            var modifiedWidth = raw.Bounds.Width;
+            Assert.True(Math.Abs(modifiedWidth - priorWidth) > 0.5);
+            Press(dialog, editor.FindControl<Button>("SourceMode")!);
+            Capture(dialog,"editor-source-full");
+            Assert.True(raw.IsEffectivelyVisible && !preview.IsEffectivelyVisible);
+            Press(dialog, editor.FindControl<Button>("SplitMode")!);
+            Capture(dialog,"editor-split-restored");
+            Assert.InRange(raw.Bounds.Width, modifiedWidth - 1, modifiedWidth + 1);
             dialog.Width = dialog.MinWidth; dialog.Height = dialog.MinHeight;
             Capture(dialog,"editor-split-minimum");
+            Assert.True(editorLayout.Bounds.Height > 150);
+            Assert.InRange(raw.Bounds.Width, 110, 410);
+            Assert.InRange(preview.Bounds.Width, 102, 410);
+            Press(dialog, editor.FindControl<Button>("ToggleFindTools")!);
+            Capture(dialog,"editor-find-minimum");
+            Assert.True(findTools.IsEffectivelyVisible);
+            Assert.True(editor.FindControl<TextBox>("FindText")!.IsFocused);
+            editor.FindControl<TextBox>("FindText")!.Text = "synthetic";
+            Press(dialog, editor.FindControl<Button>("FindNext")!);
+            Assert.Equal("synthetic", raw.SelectedText);
+            Press(dialog, editor.FindControl<Button>("ToggleFindTools")!);
+            Capture(dialog,"editor-find-closed-minimum");
+            Assert.False(findTools.IsEffectivelyVisible);
+            Assert.Equal(markdown, raw.Text);
+            // Presentation-only counterprobe: supply the existing reconciliation state directly.
+            // Source/watcher behaviour is covered by the separate editor-opening suite.
+            var draft = Assert.IsType<MaiksB.Studio.ViewModels.MarkdownDraftViewModel>(editor.DataContext);
+            draft.ObserveReconciliation(MaiksB.Studio.Core.Sources.SourceRevisionDifferenceKind.Changed, confirmed: false);
+            Capture(dialog, "editor-conflict-minimum");
+            var conflict = editor.FindControl<ScrollViewer>("ConflictNoticeScroll")!;
+            Assert.True(conflict.IsEffectivelyVisible && conflict.Extent.Height > conflict.Viewport.Height);
+            Assert.True(conflict.Focus(NavigationMethod.Tab));
+            dialog.KeyPress(Key.End, RawInputModifiers.None, PhysicalKey.End, "");
+            dialog.KeyRelease(Key.End, RawInputModifiers.None, PhysicalKey.End, "");
+            Capture(dialog, "editor-conflict-scroll-minimum");
+            Assert.True(conflict.Offset.Y > 0);
+            raw.Document.Insert(0, "# Unsaved test\n");
+            Assert.True(draft.IsDirty);
             dialog.Close();
+            Capture(dialog, "editor-dirty-close-minimum");
+            Assert.True(dialog.IsVisible);
+            var discard = Assert.Single(dialog.GetVisualDescendants().OfType<Button>(), b =>
+                Equals(b.Content, "Entwurf ausdrücklich verwerfen"));
+            Assert.True(discard.IsEffectivelyVisible && discard.IsEffectivelyEnabled);
+            Assert.True(discard.Focus(NavigationMethod.Tab));
+            dialog.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "\r");
+            // Enter closes the headless TopLevel on key-down; no key-up can be delivered to a closed window.
             await WaitFor(() => !dialog.IsVisible);
+            Assert.Equal(markdown, await File.ReadAllTextAsync(file));
+            shell.Workspace.Language = UiLanguage.English;
+            shell.SelectedThemeIndex = 2;
+            await WaitFor(() => openDraft.IsEffectivelyEnabled);
+            Press(window, openDraft);
+            await WaitFor(() => window.OwnedWindows.OfType<MarkdownDraftDialog>().Any(item => item.IsVisible));
+            var darkDialog = Assert.Single(window.OwnedWindows.OfType<MarkdownDraftDialog>());
+            var darkEditor = Assert.Single(darkDialog.GetVisualDescendants().OfType<MarkdownDraftView>());
+            Press(darkDialog, darkEditor.FindControl<Button>("SplitMode")!);
+            darkDialog.Width = 900; darkDialog.Height = 620;
+            Capture(darkDialog, "editor-split-en-dark");
+            Assert.Equal(Avalonia.Styling.ThemeVariant.Dark, darkDialog.ActualThemeVariant);
+            Assert.Equal("Find / replace", darkEditor.FindControl<Button>("ToggleFindTools")!.Content);
+            Assert.Equal("Markdown source", Avalonia.Automation.AutomationProperties.GetName(darkEditor.FindControl<AvaloniaEdit.TextEditor>("RawEditor")!.TextArea));
+            Assert.Equal(markdown, darkEditor.FindControl<AvaloniaEdit.TextEditor>("RawEditor")!.Text);
+            var impactButton = Assert.Single(darkDialog.GetVisualDescendants().OfType<Button>(), b =>
+                Equals(b.Content, "Preview impact…"));
+            Press(darkDialog, impactButton);
+            await WaitFor(() => darkDialog.OwnedWindows.OfType<MarkdownImpactDialog>().Any(item => item.IsVisible));
+            var impact = Assert.Single(darkDialog.OwnedWindows.OfType<MarkdownImpactDialog>());
+            impact.Width = impact.MinWidth; impact.Height = impact.MinHeight;
+            Capture(impact, "impact-min-en-dark");
+            Assert.Equal(Avalonia.Styling.ThemeVariant.Dark, impact.ActualThemeVariant);
+            var pathInput = Assert.Single(impact.GetVisualDescendants().OfType<TextBox>(), box => box.Watermark?.StartsWith("Relative destination", StringComparison.Ordinal) == true);
+            pathInput.Text = "Archive/Guide.md";
+            var calculate = Assert.Single(impact.GetVisualDescendants().OfType<Button>(), b =>
+                Equals(b.Content, "Calculate preview"));
+            Press(impact, calculate);
+            await WaitFor(() => impact.GetVisualDescendants().OfType<TextBlock>().Any(x =>
+                x.Text?.Contains("Affected Markdown files:", StringComparison.Ordinal) == true));
+            Capture(impact, "impact-result-min-en-dark");
+            var closeImpact = Assert.Single(impact.GetVisualDescendants().OfType<Button>(), b => Equals(b.Content, "Close"));
+            Assert.True(closeImpact.IsEffectivelyVisible && closeImpact.IsEffectivelyEnabled);
+            Assert.True(closeImpact.Focus(NavigationMethod.Tab));
+            impact.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "\r");
+            await WaitFor(() => !impact.IsVisible);
+            darkDialog.Close();
+            await WaitFor(() => !darkDialog.IsVisible);
             Assert.Equal(markdown, await File.ReadAllTextAsync(file));
         }
         finally
