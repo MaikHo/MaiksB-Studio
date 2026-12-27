@@ -13,7 +13,7 @@
           <TextBlock Text="{Binding ImportTextLabel}" TextWrapping="Wrap" />
         </Button>
         <TextBlock x:Name="SourcesHeading" Text="{Binding SourcesLabel}" FontWeight="SemiBold" />
-        <ListBox x:Name="SourceListBox" x:CompileBindings="False" Height="112"
+        <ListBox x:Name="SourceListBox" x:CompileBindings="False" MaxHeight="112" MinHeight="44"
                  ScrollViewer.VerticalScrollBarVisibility="Auto"
                  ItemsSource="{Binding Sources}" SelectedItem="{Binding SelectedSource, Mode=TwoWay}">
           <ListBox.ItemTemplate>

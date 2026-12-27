@@ -18,8 +18,8 @@
       <Button.Flyout>
         <Flyout Placement="Bottom">
           <Border MaxWidth="320" MaxHeight="260" Padding="10"
-                  BorderThickness="1" BorderBrush="{DynamicResource ThemeBorderLowBrush}"
-                  Background="{DynamicResource SystemControlBackgroundChromeMediumLowBrush}">
+                  BorderThickness="1" BorderBrush="{DynamicResource StudioDividerBrush}"
+                  Background="{DynamicResource StudioElevatedBrush}">
             <ScrollViewer MaxHeight="240" VerticalScrollBarVisibility="Auto">
               <StackPanel Spacing="4">
                 <Button x:Name="SaveWorkspaceSnapshotButton" Command="{Binding SaveWorkspaceSnapshotCommand}"

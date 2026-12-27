@@ -10,6 +10,11 @@
   <data name="EmptyTitle" xml:space="preserve"><value>Noch kein Arbeitsbereich geöffnet</value></data>
   <data name="EmptyDescription" xml:space="preserve"><value>Öffne einen lokalen Arbeitsbereich und wähle anschließend explizit einen Markdown-Ordner aus.</value></data>
   <data name="PreviewWithoutWorkspace" xml:space="preserve"><value>Markdown-Vorschau ohne Arbeitsbereich</value></data>
+  <data name="NavigationTitle" xml:space="preserve"><value>Navigation</value></data>
+  <data name="SourceNavigationTitle" xml:space="preserve"><value>Quellen</value></data>
+  <data name="DocumentNavigationTitle" xml:space="preserve"><value>Dokumente</value></data>
+  <data name="ResearchNavigationTitle" xml:space="preserve"><value>Forschung</value></data>
+  <data name="LearningNavigationTitle" xml:space="preserve"><value>Lernen</value></data>
   <data name="ImportFolder" xml:space="preserve"><value>Markdown-Ordner auswählen</value></data>
   <data name="SourceTrustNotice" xml:space="preserve"><value>Nur selbst kontrollierte Ordner. Parallele Schreibzugriffe Unvertrauenswürdiger werden weder erkannt noch verhindert.</value></data>
   <data name="ScanComplete" xml:space="preserve"><value>Scan vollständig: {0} Markdown-Dateien.</value></data>

@@ -60,6 +60,8 @@ public sealed partial class MainWindow : ReactiveWindow<DesktopShellViewModel>
         if (requireBookmarks && localProviders is null)
             throw new InvalidOperationException("The production desktop composition must provide the local-provider module.");
         AvaloniaXamlLoader.Load(this);
+        SizeChanged += (_, args) => ApplyCompactChrome(args.NewSize.Width);
+        ApplyCompactChrome(Width);
         ViewModel = new DesktopShellViewModel(workspace, search, sourceManager, document, document.Bookmarks, localProviders, notes, chat);
         DataContext = ViewModel;
         var workspaceView = this.FindControl<WorkspaceView>("WorkspaceSelectionView")!;
@@ -144,6 +146,9 @@ public sealed partial class MainWindow : ReactiveWindow<DesktopShellViewModel>
                     else this.FindControl<Button>("SetupEntryButton")?.Focus(NavigationMethod.Tab, KeyModifiers.None);
                 }))
                 .DisposeWith(disposables);
+            // The navigation layout keeps source state owned by the window even when
+            // the content presenter has not yet been realized (e.g. the welcome view).
+            sourceManager.Activator.Activate().DisposeWith(disposables);
             ViewModel!.Operations.Deactivate();
             ViewModel.Operations.Activate();
             ViewModel.Presentation.CaptureOwner().Resources?.Activate();
@@ -166,6 +171,17 @@ public sealed partial class MainWindow : ReactiveWindow<DesktopShellViewModel>
             }).DisposeWith(disposables);
         });
         Closing += OnClosing;
+    }
+
+    // The title is already in the native window frame. Hide only the duplicate
+    // chrome label at narrow widths, not a feature action or accessible control.
+    private void ApplyCompactChrome(double width)
+    {
+        var compact = width < 760;
+        this.FindControl<TextBlock>("AppTitle")!.IsVisible = !compact;
+        this.FindControl<WorkspaceView>("WorkspaceSelectionView")!.MaxWidth = compact ? 245 : 320;
+        this.FindControl<TextBlock>("ThemeLabelText")!.IsVisible = !compact;
+        this.FindControl<ComboBox>("ThemeModeSelector")!.Width = compact ? 112 : 150;
     }
 
     private async Task<string?> AwaitWorkspacePickerAndRestoreFocusAsync(

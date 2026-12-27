@@ -17,6 +17,10 @@ Vor der Auswahl einer neuen Aufgabe und nach jeder Unterbrechung den Stand neu f
 
 Diese Wiederanlaufregel ändert keine bestehenden Issue-Kriterien, Architekturentscheidungen oder Abnahmen. Insbesondere bleiben die Restore-Proben aus #7, die Entscheidungsvorbereitung zu #64 und das Release-Gate #11 ausschließlich durch ihre jeweiligen Issues und zugehörigen versionierten Entscheidungen/Nachweise begrenzt.
 
+## Aktueller Vorrang · 27.12.2026: benutzbare Desktop-Oberfläche
+
+[Auftrag #290](https://github.com/MaikHo/MaiksB-Studio/issues/290) hat P0-Vorrang vor weiteren fachlichen Erweiterungen. Ziel ist eine zusammenhängende Arbeitsfläche mit verständlichem Start, Navigation, Dokumenten, Suche, konsistenter Modulgestaltung und tatsächlicher Sicht-/Interaktionsprüfung. [Bild- und Prüfnachweise](issue-290-desktop-layout.md) beschreiben den belegten jeweiligen Teilschnitt und die offenen Grenzen. Die fachlichen Sicherheits-, Native- und Release-Gates bleiben unverändert; die isolierte Avalonia-12-Prüfung bleibt pausiert.
+
 ## Aktueller Schwerpunkt · 09.12.2026
 
 **Jetzt:** Die vollständige lokale Wissenswerkbank bleibt das Produktziel. P1 priorisiert nutzbare Funktionen [#110](https://github.com/MaikHo/MaiksB-Studio/issues/110) bis [#116](https://github.com/MaikHo/MaiksB-Studio/issues/116) sowie die fachlichen Voraussetzungen in [#7](https://github.com/MaikHo/MaiksB-Studio/issues/7) und [#64](https://github.com/MaikHo/MaiksB-Studio/issues/64). Unabhängige, lesende Produktschnitte wie der [Quellen-Explorer #111](https://github.com/MaikHo/MaiksB-Studio/issues/111) können vorangehen; Restore bleibt auf der bestehenden Freigabegrenze und ein nötiger Entscheid zu #64 wird nicht durch Folgearbeit umgangen.

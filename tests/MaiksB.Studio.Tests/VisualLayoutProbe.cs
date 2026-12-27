@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.ReactiveUI;
 using Avalonia.Skia;
@@ -54,11 +55,35 @@ public sealed class VisualLayoutProbe
     private static async Task CaptureShellAsync()
     {
         using var services = DesktopServices.CreateProvider();
-        using var workspace = new TemporaryDirectory();
-        using var source = new TemporaryDirectory();
-        using var second = new TemporaryDirectory();
-        await File.WriteAllTextAsync(Path.Combine(source.Path,"Guide.md"), "# Getting started\n\n## Overview\n\nThis is synthetic documentation.\n\n- First item\n- Second item\n\n**A local knowledge workbench**");
-        await File.WriteAllTextAsync(Path.Combine(second.Path,"Second.md"), "# Second repository\n\nSynthetic guide");
+        using var sandbox = new TemporaryDirectory();
+        var workspace = Directory.CreateDirectory(Path.Combine(sandbox.Path, "Example-Knowledge-Workbench"));
+        var source = Directory.CreateDirectory(Path.Combine(sandbox.Path, "Avalonia-Examples"));
+        var second = Directory.CreateDirectory(Path.Combine(sandbox.Path, "Synthetic-Documentation-with-a-Deliberately-Long-Source-Name"));
+        await File.WriteAllTextAsync(Path.Combine(source.FullName,"Guide.md"),
+            """
+            # Avalonia: Getting started
+
+            A small synthetic project guide for an offline knowledge workbench.
+
+            ## Project structure
+
+            - **Views** contain presentation and bindings.
+            - **ViewModels** own presentation state.
+            - **Application services** coordinate use cases.
+
+            ## A minimal ViewModel
+
+            ```csharp
+            public sealed record Example(string Title);
+            ```
+
+            > This is a synthetic Markdown fixture, not a real project or user document.
+
+            ## Next steps
+
+            Open the explorer, select a document, and use the search filter to narrow the results.
+            """);
+        await File.WriteAllTextAsync(Path.Combine(second.FullName,"Second.md"), "# Second repository\n\nSynthetic guide");
         var window = services.GetRequiredService<MainWindow>();
         var shell = window.ViewModel!;
         using var temporaryOutput = new TemporaryDirectory();
@@ -69,6 +94,7 @@ public sealed class VisualLayoutProbe
         {
             window.Show();
             Capture("empty-de-light");
+            Assert.Equal(Color.Parse("#FAFBFD"), Assert.IsAssignableFrom<ISolidColorBrush>(window.Background).Color);
             var welcome = window.FindControl<ScrollViewer>("WelcomePane")!;
             var tools = window.FindControl<Border>("WorkspaceTools")!;
             var previewToggle = window.FindControl<CheckBox>("PreviewMode")!;
@@ -94,12 +120,13 @@ public sealed class VisualLayoutProbe
             shell.Workspace.Language = UiLanguage.English;
             shell.SelectedThemeIndex = 2;
             Capture("empty-en-dark");
+            Assert.Equal(Color.Parse("#191C22"), Assert.IsAssignableFrom<ISolidColorBrush>(window.Background).Color);
             Assert.Equal("Notes", Assert.IsType<TextBlock>(window.FindControl<Button>("NotesToggle")!.Content).Text);
             shell.Workspace.Language = UiLanguage.Deutsch;
             shell.SelectedThemeIndex = 1;
-            await shell.Workspace.OpenWorkspaceAsync(workspace.Path);
-            await shell.Sources.ImportFolderAsync(source.Path);
-            await shell.Sources.ImportFolderAsync(second.Path);
+            await shell.Workspace.OpenWorkspaceAsync(workspace.FullName);
+            await shell.Sources.ImportFolderAsync(source.FullName);
+            await shell.Sources.ImportFolderAsync(second.FullName);
             shell.Sources.SelectedSource = shell.Sources.Sources.First();
             if (shell.Document.Browser is { } browser)
             {
@@ -120,16 +147,107 @@ public sealed class VisualLayoutProbe
             shell.Search.SearchQuery = "synthetic";
             await shell.Search.SearchCommand.Execute().ToTask();
             var doc = window.FindControl<MaiksB.Studio.Views.DocumentView>("DocumentView")!;
-            doc.FindControl<TabControl>("WorkspaceTabs")!.SelectedIndex = 1;
+            var nav = doc.FindControl<Border>("NavigationPane")!;
+            var documentPane = doc.FindControl<ScrollViewer>("DocumentPane")!;
+            var navToggle = doc.FindControl<ToggleButton>("NavigationToggle")!;
+            var sourceMode = doc.FindControl<ToggleButton>("SourceSectionToggle")!;
+            var documentMode = doc.FindControl<ToggleButton>("DocumentSectionToggle")!;
+            var sourceSection = doc.FindControl<ContentControl>("SourceSection")!;
+            var documentSection = doc.FindControl<ScrollViewer>("DocumentNavigationScroll")!;
+            var resultsButton = doc.FindControl<Button>("SearchResultsNavigationButton")!;
+            var initialDocument = shell.Document.SelectedDocument;
+            Assert.Equal(0, doc.FindControl<TabControl>("WorkspaceTabs")!.SelectedIndex);
+            Assert.True(documentSection.IsEffectivelyVisible);
+            Press(resultsButton);
             Capture("search-de-light");
+            Assert.Equal(1, doc.FindControl<TabControl>("WorkspaceTabs")!.SelectedIndex);
+            Assert.True(documentSection.IsEffectivelyVisible);
+            Assert.False(sourceSection.IsEffectivelyVisible);
+            Press(sourceMode);
+            Capture("sources-de-light");
+            Assert.True(sourceSection.IsEffectivelyVisible);
+            Assert.False(documentSection.IsEffectivelyVisible);
+            Assert.Same(initialDocument, shell.Document.SelectedDocument);
+            Press(documentMode);
             doc.FindControl<TabControl>("WorkspaceTabs")!.SelectedIndex = 0;
+            Capture("workspace-de-documents");
+            var splitter = doc.FindControl<GridSplitter>("NavigationSplitter")!;
+            var oldWidth = nav.Bounds.Width;
+            Assert.True(splitter.Focus(NavigationMethod.Tab));
+            window.KeyPress(Key.Right, RawInputModifiers.None, PhysicalKey.ArrowRight, "");
+            window.KeyRelease(Key.Right, RawInputModifiers.None, PhysicalKey.ArrowRight, "");
+            Capture("workspace-de-resized");
+            var adjustedWidth = nav.Bounds.Width;
+            Assert.True(Math.Abs(adjustedWidth - oldWidth) > 0.5);
+            Press(navToggle);
+            Capture("workspace-de-collapsed");
+            Assert.True(documentPane.IsEffectivelyVisible);
+            Assert.False(nav.IsEffectivelyVisible);
+            Assert.Same(initialDocument, shell.Document.SelectedDocument);
+            Press(navToggle);
+            Capture("workspace-de-reopened");
+            Assert.InRange(nav.Bounds.Width, adjustedWidth - 1, adjustedWidth + 1);
             shell.Workspace.Language = UiLanguage.English;
-            shell.SelectedThemeIndex = 2;
+            shell.SelectedThemeIndex=2;
             foreach (var size in new[] { new Size(900,620), new Size(1920,1080), new Size(560,400) })
             {
                 window.Width=size.Width;window.Height=size.Height;
                 Capture("workspace-en-dark-"+size.Width);
+                Assert.True(documentPane.IsEffectivelyVisible);
             }
+            Assert.False(nav.IsEffectivelyVisible);
+            Press(navToggle);
+            Capture("minimum-en-navigation-documents");
+            Assert.True(nav.IsEffectivelyVisible);
+            Assert.False(documentPane.IsEffectivelyVisible);
+            Press(sourceMode);
+            Capture("minimum-en-navigation-sources");
+            Assert.True(sourceSection.IsEffectivelyVisible);
+            Assert.False(documentSection.IsEffectivelyVisible);
+            var sourceManager = window.FindControl<MaiksB.Studio.Views.SourceManagerView>("SourceManagerView")!;
+            var sourceList = sourceManager.FindControl<ListBox>("SourceListBox")!;
+            var sourceScroller = sourceManager.FindControl<ScrollViewer>("SourceManagerScrollViewer")!;
+            sourceList.BringIntoView();
+            Capture("minimum-en-sources-list");
+            Assert.True(sourceScroller.Offset.Y > 0);
+            Assert.Equal(2, sourceList.ItemCount);
+            Press(navToggle);
+            Capture("minimum-en-document");
+
+            Assert.True(documentPane.IsEffectivelyVisible);
+            Assert.Same(initialDocument, shell.Document.SelectedDocument);
+            var wheelPoint = documentPane.TranslatePoint(
+                new Point(documentPane.Bounds.Width / 2, documentPane.Bounds.Height / 2), window);
+            Assert.NotNull(wheelPoint);
+            for (var index = 0; index < 4; index++)
+            {
+                window.MouseWheel(wheelPoint!.Value, new Vector(0, -8), RawInputModifiers.None);
+                Dispatcher.UIThread.RunJobs();
+            }
+            Capture("minimum-en-document-bottom");
+            Assert.True(documentPane.Offset.Y > 0);
+            documentPane.Offset = default;
+            window.Width = 900;
+            window.Height = 620;
+            window.FocusManager?.ClearFocus();
+            Capture("dpi-base-900");
+            foreach (var scale in new[] { 1.25, 1.5, 2.0 })
+            {
+                var physical = new PixelSize((int)Math.Ceiling(window.Width * scale), (int)Math.Ceiling(window.Height * scale));
+                using var raster = new RenderTargetBitmap(physical, new Vector(96 * scale, 96 * scale));
+                raster.Render(window);
+                Assert.Equal(physical, raster.PixelSize);
+                raster.Save(Path.Combine(output, $"raster-{scale * 100:0}.png"));
+            }
+            window.Width = 560; window.Height = 400;
+            Capture("minimum-en-document-return");
+            Press(navToggle);
+            Assert.True(nav.IsEffectivelyVisible);
+            var before = shell.Document.SelectedDocument!;
+            shell.Document.SelectedDocument = before with { Content = before.Content + "\nSynthetic projection update." };
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(nav.IsEffectivelyVisible);
+            Assert.False(documentPane.IsEffectivelyVisible);
         }
         finally
         {
@@ -137,6 +255,16 @@ public sealed class VisualLayoutProbe
             Dispatcher.UIThread.RunJobs(DispatcherPriority.Background);
             await shell.Sources.DisposeWatchersAsync();
         }
+        void Press(Button button)
+        {
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(button.IsEffectivelyVisible);
+            Assert.True(button.Focus(NavigationMethod.Tab));
+            window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "\r");
+            window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "\r");
+            Dispatcher.UIThread.RunJobs();
+        }
+
         void Capture(string name)
         {
             Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);

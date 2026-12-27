@@ -45,7 +45,8 @@ public sealed class ResearchExperimentsPanelHeadlessTests
             Assert.False(toggle.IsVisible);
             await shell.Workspace.OpenWorkspaceAsync(a);
             Dispatcher.UIThread.RunJobs();
-            Assert.Equal("Forschungsexperimente", toggle.Content);
+            Assert.Equal("Forschung", toggle.Content);
+            Assert.Equal("Forschungsexperimente", Avalonia.Automation.AutomationProperties.GetName(toggle));
             Assert.True(toggle.Focus(NavigationMethod.Tab));
             Assert.True(toggle.TranslatePoint(new Point(toggle.Bounds.Width, 0), window)!.Value.X <= window.MinWidth);
             window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "\r");
@@ -55,7 +56,8 @@ public sealed class ResearchExperimentsPanelHeadlessTests
             var editor = Assert.IsType<ResearchExperimentsViewModel>(view.DataContext);
             Click(window, window.FindControl<Button>("LanguageButton")!);
             Assert.Equal("Research experiments", Avalonia.Automation.AutomationProperties.GetName(toggle));
-            Assert.Equal(toggle.Content, editor.Copy.Heading);
+            Assert.Equal("Research", toggle.Content);
+            Assert.Equal(Avalonia.Automation.AutomationProperties.GetName(toggle), editor.Copy.Heading);
 
             EnterValidDraft(editor);
             view.FindControl<TextBox>("ResearchExperimentQuestionInput")!.Text = "Only A";

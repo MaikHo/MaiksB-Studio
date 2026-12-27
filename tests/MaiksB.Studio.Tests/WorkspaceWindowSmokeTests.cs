@@ -1683,7 +1683,8 @@ public sealed class WorkspaceWindowSmokeTests
             Assert.True(shell.HasLocalProviders);
             Assert.True(shell.HasNotes);
             Assert.True(header.IsVisible);
-            Assert.True(title.IsVisible);
+            Assert.False(title.IsVisible);
+            Assert.Equal(shell.Workspace.Copy.AppTitle, window.Title);
             Assert.True(workspace.IsVisible);
             Assert.True(openWorkspace.IsVisible);
             Assert.True(backupRestore.IsVisible);
@@ -1704,15 +1705,12 @@ public sealed class WorkspaceWindowSmokeTests
             Assert.True(language.IsTabStop);
             Assert.Equal(shell.Workspace.Copy.AppTitle, title.Text);
             Assert.Equal(TextWrapping.Wrap, title.TextWrapping);
-            Assert.True(title.Bounds.Width > 0);
             AssertControlWithinClient(header, window);
-            AssertControlWithinContainerBounds(title, header);
             AssertControlWithinContainerBounds(workspace, header);
             AssertControlWithinContainerBounds(openWorkspace, header);
             AssertControlWithinContainerBounds(provider, header);
             AssertControlWithinContainerBounds(notes, header);
             AssertControlWithinContainerBounds(language, header);
-            AssertControlWithinClient(title, window);
             AssertControlWithinClient(workspace, window);
             AssertControlWithinClient(openWorkspace, window);
             AssertControlWithinClient(backupRestore, window);
@@ -1735,6 +1733,9 @@ public sealed class WorkspaceWindowSmokeTests
         try
         {
             window.Show();
+            LayoutWindow(window);
+            Assert.True(window.FindControl<ScrollViewer>("WelcomePane")!.IsEffectivelyVisible);
+            window.FindControl<CheckBox>("PreviewMode")!.IsChecked = true;
             LayoutWindow(window);
             AssertProductionShellLayout();
 

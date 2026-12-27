@@ -16,6 +16,11 @@ public enum UiLanguage
 /// <param name="EmptyTitle">The empty workspace heading.</param>
 /// <param name="EmptyDescription">The explanation shown while no workspace is open.</param>
 /// <param name="PreviewWithoutWorkspace">Explicitly reveals the non-persistent Markdown preview tools.</param>
+/// <param name="NavigationTitle">The collapsible desktop navigation pane.</param>
+/// <param name="SourceNavigationTitle">The sources section of navigation.</param>
+/// <param name="DocumentNavigationTitle">The document section of navigation.</param>
+/// <param name="ResearchNavigationTitle">Compact research navigation label.</param>
+/// <param name="LearningNavigationTitle">Compact learning navigation label.</param>
 /// <param name="ImportFolder">The explicit source folder picker label.</param>
 /// <param name="SourceTrustNotice">The source trust reminder shown before opening the folder picker.</param>
 /// <param name="ScanComplete">Complete scan message with a document count placeholder.</param>
@@ -98,6 +103,11 @@ public sealed record WorkspaceCopy(
     string EmptyTitle,
     string EmptyDescription,
     string PreviewWithoutWorkspace,
+    string NavigationTitle,
+    string SourceNavigationTitle,
+    string DocumentNavigationTitle,
+    string ResearchNavigationTitle,
+    string LearningNavigationTitle,
     string ImportFolder,
     string SourceTrustNotice,
     string ScanComplete,
@@ -193,6 +203,11 @@ public sealed record WorkspaceCopy(
             WorkspaceResources.GetString(nameof(EmptyTitle), culture),
             WorkspaceResources.GetString(nameof(EmptyDescription), culture),
             WorkspaceResources.GetString(nameof(PreviewWithoutWorkspace), culture),
+            WorkspaceResources.GetString(nameof(NavigationTitle), culture),
+            WorkspaceResources.GetString(nameof(SourceNavigationTitle), culture),
+            WorkspaceResources.GetString(nameof(DocumentNavigationTitle), culture),
+            WorkspaceResources.GetString(nameof(ResearchNavigationTitle), culture),
+            WorkspaceResources.GetString(nameof(LearningNavigationTitle), culture),
             WorkspaceResources.GetString(nameof(ImportFolder), culture),
             WorkspaceResources.GetString(nameof(SourceTrustNotice), culture),
             WorkspaceResources.GetString(nameof(ScanComplete), culture),
