@@ -105,7 +105,8 @@ public sealed class LearningDesktopEntryHeadlessTests
             Assert.False(toggle.IsVisible);
             await shell.Workspace.OpenWorkspaceAsync(a);
             await WaitForAsync(() => toggle.IsVisible && toggle.IsEffectivelyEnabled);
-            Assert.Equal("Lernpfade", toggle.Content);
+            Assert.Equal("Lernen", toggle.Content);
+            Assert.Equal("Lernpfade", Avalonia.Automation.AutomationProperties.GetName(toggle));
             Assert.True(toggle.Focus(NavigationMethod.Tab));
             Assert.True(toggle.TranslatePoint(new Point(toggle.Bounds.Width, 0), window)!.Value.X <= window.MinWidth);
             window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "\r");
@@ -117,7 +118,8 @@ public sealed class LearningDesktopEntryHeadlessTests
             Assert.False(shell.IsDocumentOpen);
             Assert.True(first.CanUseLessons && first.CanUseExercises && first.CanUseFlashcards);
             await shell.Workspace.ToggleLanguage.Execute().ToTask();
-            Assert.Equal(first.Copy.Heading, toggle.Content);
+            Assert.Equal("Learning", toggle.Content);
+            Assert.Equal(first.Copy.Heading, Avalonia.Automation.AutomationProperties.GetName(toggle));
             Assert.Equal(first.Copy.Heading, Avalonia.Automation.AutomationProperties.GetName(toggle));
 
             view.FindControl<TextBox>("LearningPathsName")!.Text = "Only in A";

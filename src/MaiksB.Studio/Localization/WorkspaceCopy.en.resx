@@ -10,6 +10,11 @@
   <data name="EmptyTitle" xml:space="preserve"><value>No workspace is open yet</value></data>
   <data name="EmptyDescription" xml:space="preserve"><value>Open a local workspace, then explicitly select a Markdown folder.</value></data>
   <data name="PreviewWithoutWorkspace" xml:space="preserve"><value>Markdown preview without a workspace</value></data>
+  <data name="NavigationTitle" xml:space="preserve"><value>Navigation</value></data>
+  <data name="SourceNavigationTitle" xml:space="preserve"><value>Sources</value></data>
+  <data name="DocumentNavigationTitle" xml:space="preserve"><value>Documents</value></data>
+  <data name="ResearchNavigationTitle" xml:space="preserve"><value>Research</value></data>
+  <data name="LearningNavigationTitle" xml:space="preserve"><value>Learning</value></data>
   <data name="ImportFolder" xml:space="preserve"><value>Select Markdown folder</value></data>
   <data name="SourceTrustNotice" xml:space="preserve"><value>Only folders you control. Untrusted concurrent writes are not detected or prevented.</value></data>
   <data name="ScanComplete" xml:space="preserve"><value>Scan complete: {0} Markdown files.</value></data>

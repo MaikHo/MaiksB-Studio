@@ -60,3 +60,43 @@ B_STUDIO_VISUAL_CAPTURE_DIR=/tmp/b-studio-visual-proof \
 **Offen:** Die reale Aufnahme bei der bisherigen Mindestgröße von 560 × 400 DIP zeigt weiterhin zu wenig Arbeitsfläche, wie das folgende Bild belegt. Bei 900 × 620 DIP bleiben Navigation und Quellenverwaltung noch zu dicht. In der nächsten Etappe müssen Explorer und Quellen zusammengerückt und ein kompakter/einklappbarer Modus insbesondere für kleine Fenster umgesetzt werden. Weitere Module, Dialoge, Editor/Split View, lange Namen, Suchfilter-Popup, Fehler, HiDPI 125/150/200 %, Fokusreihenfolge, Screenreader und Kontrast sind gesondert sichtbar zu prüfen. Native Windows-, macOS- und Linux-Bedienabnahmen führt der Eigentümer selbst durch; Plattform-CI ersetzt sie nicht.
 
 ![Offener Restpunkt: Arbeitsfläche bei 560 × 400 DIP, englisch/dunkel](assets/issue-290/06-minimum-restpunkt.png)
+
+## Teil 2: gemeinsame Navigation, kompaktes Fenster und konsistente Flächen
+
+Ausgehend von integriertem Main `e9003bae690afaf7010ccafde0a19bc018720803` wurde der zuvor sichtbare Engpass bearbeitet:
+
+- Eine verstellbare, vollständig einklappbare Navigation statt zweier konkurrierender Seitenleisten. **Quellen** und **Dokumente** öffnen dieselbe linke Fläche. Explorer, Suchtreffer und Lesezeichen nutzen innerhalb der Dokumentnavigation die vorhandenen Tabs. Es gibt keine zweite Quellenverwaltung.
+- Unter 680 DIP verfügbarer Arbeitsflächenbreite zeigt die Navigation alternativ zur Dokumentfläche die ganze Breite. Bei explizit geöffnetem Dokument wird in diesem Modus die Dokumentansicht gezeigt. Ein Hintergrund-Update allein darf die Quellen-/Dokumentnavigation nicht umschalten.
+- Die Suchtreffer bleiben auf Wunsch über den expliziten **Suchtreffer**-Einstieg erreichbar; ein Suchlauf selbst ändert nicht automatisch den aktuell gewählten Tab. Der Status und der Snapshot-Hinweis bleiben erhalten.
+- Der Fensterrahmen enthält den Anwendungsnamen bereits; in der kompakten Shell (unter 760 DIP) entfällt deshalb die doppelte große Titelbeschriftung. Die vollständige Workspace-Bezeichnung ist weiterhin im Tooltip und im Accessibility-Namen verfügbar. Forschung und Lernen haben kompakte, lokalisierte Beschriftungen mit vollständigen zugänglichen Namen.
+- Gemeinsame helle/dunkle Canvas-, Pane-, Divider- und Dialogfarben, getrennt von den vorhandenen Fluent-Steuerelementen. Die Standard-Theme-Auswahl und alle vorhandenen Befehle bleiben bestehen.
+
+![Eine gemeinsame Navigation mit Dokumentfläche, deutsch/hell](assets/issue-290/07-nav-documents.png)
+
+![Quellenverwaltung belegt dieselbe Seitenleiste; langer synthetischer Quellenname](assets/issue-290/08-nav-sources.png)
+
+![900 × 620 DIP, englisch/dunkel, mit Navigation](assets/issue-290/09-compact-900-dark.png)
+
+![Eingeklappte Navigation, Dokumenttext belegt die ganze Arbeitsfläche](assets/issue-290/10-nav-collapsed.png)
+
+### Mindestgröße: tatsächlich getestete Bedienwege
+
+Bei 560 × 400 DIP wird die Dokumentfläche nicht mehr zwischen zwei schmalen Seitenleisten gequetscht. Die bestehende Mindestgröße bleibt unverändert. Im kompakten Modus sind Navigation und Dokumentfläche alternative Ansichten. Der Platz ist nach wie vor knapp; Inhalte und lange Einträge sind deshalb scrollbar. Ein langer Workspace-Name kann in der Kopfzeile mit Auslassungspunkten dargestellt werden, sein vollständiger Name bleibt erreichbar.
+
+![Kleinstes Fenster: Dokumentbreite vollständig genutzt](assets/issue-290/11-minimum-document.png)
+
+![Kleinstes Fenster: reale Mausrad-Interaktion scrollt bis zum unteren Dokumentinhalt](assets/issue-290/12-minimum-scroll.png)
+
+![Kleinstes Fenster: reale Quellenliste nach BringIntoView; vollständige lange synthetische Pfade](assets/issue-290/13-minimum-sources.png)
+
+Die reproduzierbare Visual-Probe nutzt den echten Anwendungsbaum und dieselbe synthetische Workspace-/Quelleninstanz. Sie öffnet die beiden Navigationsmodi per Enter, öffnet Suchtreffer ohne erneute Suche, verschiebt den GridSplitter per Pfeiltaste und prüft beim Wiederöffnen die gemerkte Breite. Sie prüft ausgewähltes Dokument unverändert, kompakte Navigation/Dokument wechselseitig sichtbar, Scroll-Offset nach Mausrad und Quellenliste nach BringIntoView. Eine zusätzlich synthetisch zugewiesene Dokumentprojektion ohne explizites Öffnen darf die offene Navigation nicht schließen; das ist ein UI-Gegenversuch, kein neuer Watcher-Nachweis.
+
+### Skalierung: Rasterprobe, keine native DPI-Abnahme
+
+Bei 900 × 620 DIP wurden mit echtem Skia-Renderer Rasterbilder in 125 %, 150 % und 200 % Dichte erzeugt und die tatsächlichen Pixelgrößen geprüft (1125 × 775, 1350 × 930 und 1800 × 1240). Das prüft gerenderte Text-/Bildlesbarkeit bei höherer Rasterdichte, **nicht** das Verhalten eines physischen nativen Displays, dessen Skalierungsereignisse, native Schriftwahl, Fensterdekoration oder Screenreader. Die Probe erfordert vor der Rasteraufnahme keinen Tastaturfokus; Fokus ist in separaten Frame-Aufnahmen und Interaktionstests sichtbar.
+
+![150-%-Rasterprobe, englisch/dunkel, 1350 × 930 Pixel](assets/issue-290/14-raster-150.png)
+
+Aus den definierten opaken Grundflächen und kontrastierenden Schwarz-/Weiß-Textfarben ergibt sich rechnerisch ein Kontrastverhältnis von 18,54:1 bis 20,28:1 (helle Pane-/Canvasfläche), 12,16:1 bis 17,07:1 (dunkle Dialog-/Pane-/Canvasfläche). Das ist ausdrücklich keine Kontrastmessung aller Fluent-Controls, Zustände, Syntaxfarben oder Fokusindikatoren.
+
+Weitere Modul- und Dialogsichtprüfungen (Notizen, Chat, Modelle, Lernstudio, Research Lab, Backup/Restore, Markdown-Editor und Split View), konkrete Fehlersituationen, Fokusreihenfolge und native HiDPI-/Accessibility-Bedienabnahme sind offen. Keine vollständige Produkt- oder Release-Freigabe. Die bestehenden Core-, Infrastructure-, Grant-, Datei-/Index- und Modellgrenzen wurden nicht geändert.

@@ -11,7 +11,7 @@
     <TextBlock x:Name="BrowseStatus" Text="{Binding ListingStatus}" TextWrapping="Wrap" />
     <TreeView x:Name="SourceDocumentList" x:CompileBindings="False" ItemsSource="{Binding TreeRoots}"
               SelectedItem="{Binding SelectedTreeNode, Mode=TwoWay}"
-              IsVisible="{Binding HasSource}" Focusable="True" Height="180"
+              IsVisible="{Binding HasSource}" Focusable="True" MinHeight="64" MaxHeight="280"
               ScrollViewer.VerticalScrollBarVisibility="Auto">
       <TreeView.ItemTemplate>
         <TreeDataTemplate ItemsSource="{Binding Children}">

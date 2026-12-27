@@ -4,26 +4,54 @@
                          xmlns:vm="using:MaiksB.Studio.ViewModels"
                          xmlns:views="using:MaiksB.Studio.Views"
                          xmlns:local="using:MaiksB.Studio"
+                         xmlns:converters="using:Avalonia.Data.Converters"
                          x:Class="MaiksB.Studio.Views.DocumentView"
                          x:Name="DocumentRoot"
                          x:DataType="vm:DocumentViewModel">
-  <Grid RowDefinitions="Auto,*" ColumnSpacing="10" RowSpacing="8">
-    <Grid.ColumnDefinitions>
-      <ColumnDefinition Width="*" MinWidth="110" MaxWidth="300" />
-      <ColumnDefinition Width="2*" />
-    </Grid.ColumnDefinitions>
-    <TextBlock Grid.ColumnSpan="2" x:Name="ScanSummary" Text="{Binding ScanSummary}" TextWrapping="Wrap" />
-    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+  <Grid RowDefinitions="Auto,*" RowSpacing="8">
+    <Grid ColumnDefinitions="Auto,Auto,*" ColumnSpacing="8">
+      <ToggleButton x:Name="NavigationToggle" IsChecked="True" AutomationProperties.Name="{Binding Copy.NavigationTitle}">
+        <TextBlock Text="{Binding Copy.NavigationTitle}" />
+      </ToggleButton>
+      <Button x:Name="SearchResultsNavigationButton" Grid.Column="1" x:CompileBindings="False"
+              Content="{Binding Search.ResultsLabel, ElementName=DocumentRoot}"
+              AutomationProperties.Name="{Binding Search.ResultsLabel, ElementName=DocumentRoot}"
+              IsVisible="{Binding Search.Status, ElementName=DocumentRoot, Converter={x:Static converters:StringConverters.IsNotNullOrEmpty}}" />
+      <TextBlock Grid.Column="2" x:Name="ScanSummary" Text="{Binding ScanSummary}" TextWrapping="Wrap" VerticalAlignment="Center"
+                 IsVisible="{Binding ScanSummary, Converter={x:Static converters:StringConverters.IsNotNullOrEmpty}}" />
+    </Grid>
+    <Grid Grid.Row="1" x:Name="WorkArea" ColumnDefinitions="300,6,*">
+      <Border x:Name="NavigationPane" Background="{DynamicResource StudioPaneBrush}" Padding="8">
+        <Grid x:Name="SidebarLayout" RowDefinitions="Auto,*" RowSpacing="6">
+          <Grid ColumnDefinitions="*,*" ColumnSpacing="4">
+            <ToggleButton x:Name="SourceSectionToggle" IsChecked="True" HorizontalAlignment="Stretch"
+                          AutomationProperties.Name="{Binding Copy.SourceNavigationTitle}"
+                          IsVisible="{Binding SourceManagerContent, ElementName=DocumentRoot, Converter={x:Static ObjectConverters.IsNotNull}}">
+              <TextBlock Text="{Binding Copy.SourceNavigationTitle}" TextWrapping="Wrap" />
+            </ToggleButton>
+            <ToggleButton x:Name="DocumentSectionToggle" Grid.Column="1" HorizontalAlignment="Stretch"
+                          AutomationProperties.Name="{Binding Copy.DocumentNavigationTitle}">
+              <TextBlock Text="{Binding Copy.DocumentNavigationTitle}" TextWrapping="Wrap" />
+            </ToggleButton>
+          </Grid>
+          <ContentControl x:Name="SourceSection" Grid.Row="1" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"
+                          Content="{Binding SourceManagerContent, ElementName=DocumentRoot}" />
+          <ScrollViewer x:Name="DocumentNavigationScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
       <StackPanel Spacing="8">
         <Button x:CompileBindings="False" x:Name="BackDocumentButton" Command="{Binding Browser.BackCommand}"
                 IsEnabled="{Binding Browser.CanGoBack}" IsVisible="{Binding Browser.CanGoBack}">
           <TextBlock Text="{Binding Browser.BackLabel}" />
         </Button>
+        <Button x:CompileBindings="False" x:Name="OpenResultButton" Command="{Binding OpenResultCommand}"
+                CommandParameter="{Binding Search.SelectedHit, ElementName=DocumentRoot}"
+                IsVisible="{Binding IsSelected, ElementName=SearchResultsTab}">
+          <TextBlock Text="{Binding Copy.OpenResult}" TextWrapping="Wrap" />
+        </Button>
         <TabControl x:Name="WorkspaceTabs">
           <TabControl.Styles>
             <Style Selector="TabItem">
               <Setter Property="FontSize" Value="14" />
-              <Setter Property="Padding" Value="8,6" />
+              <Setter Property="Padding" Value="5,5" />
             </Style>
           </TabControl.Styles>
           <TabItem Header="{Binding Copy.MarkdownTab}">
@@ -48,13 +76,16 @@
             <views:BookmarkView x:Name="BookmarkView" />
           </TabItem>
         </TabControl>
-        <Button x:CompileBindings="False" x:Name="OpenResultButton" Command="{Binding OpenResultCommand}"
-                CommandParameter="{Binding Search.SelectedHit, ElementName=DocumentRoot}">
-          <TextBlock Text="{Binding Copy.OpenResult}" TextWrapping="Wrap" />
-        </Button>
       </StackPanel>
-    </ScrollViewer>
-    <ScrollViewer Grid.Row="1" Grid.Column="1" VerticalScrollBarVisibility="Auto">
+          </ScrollViewer>
+        </Grid>
+      </Border>
+      <GridSplitter x:Name="NavigationSplitter" Grid.Column="1" ResizeDirection="Columns"
+                    ResizeBehavior="PreviousAndNext" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                    Background="{DynamicResource StudioDividerBrush}"
+                    AutomationProperties.Name="{Binding Copy.NavigationTitle}" />
+      <ScrollViewer x:Name="DocumentPane" Grid.Column="2" Margin="12,0,0,0"
+                    VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
       <StackPanel Spacing="8">
         <StackPanel IsVisible="{Binding SelectedDocument, Converter={x:Static ObjectConverters.IsNull}}" MaxWidth="580" Margin="12,28" Spacing="12">
           <StackPanel x:CompileBindings="False" Spacing="12"
@@ -66,7 +97,8 @@
                      IsVisible="{Binding DataContext.Workspace.IsWorkspaceOpen, RelativeSource={RelativeSource AncestorType=local:MainWindow}}"
                      Text="{Binding Copy.BrowseUnselected}" />
         </StackPanel>
-        <TextBlock x:Name="DocumentStatus" Text="{Binding DocumentStatus}" TextWrapping="Wrap" />
+        <TextBlock x:Name="DocumentStatus" Text="{Binding DocumentStatus}" TextWrapping="Wrap"
+                   IsVisible="{Binding DocumentStatus, Converter={x:Static converters:StringConverters.IsNotNullOrEmpty}}" />
         <TextBlock x:Name="DocumentFreshnessEvidence" Text="{Binding FreshnessEvidence}"
                    IsVisible="{Binding HasFreshnessEvidence}" TextWrapping="Wrap" />
         <TextBlock x:Name="LinkProjectionNotice" Text="{Binding LinkProjectionNotice}"
@@ -139,7 +171,8 @@
         </StackPanel>
         <StackPanel Spacing="4">
           <Button x:Name="OpenMarkdownDraftButton" AutomationProperties.Name="{Binding OpenEditorLabel}" IsVisible="{Binding CanOpenEditorDraft}" IsEnabled="{Binding CanOpenEditorDraft}"><TextBlock Text="{Binding OpenEditorLabel}" TextWrapping="Wrap" /></Button>
-          <TextBlock x:Name="MarkdownDraftOpenStatus" TextWrapping="Wrap" />
+          <TextBlock x:Name="MarkdownDraftOpenStatus" TextWrapping="Wrap" x:CompileBindings="False"
+                     IsVisible="{Binding Text, RelativeSource={RelativeSource Self}, Converter={x:Static converters:StringConverters.IsNotNullOrEmpty}}" />
         </StackPanel>
         <views:MarkdownDocumentPresenter x:Name="MarkdownPreview" Document="{Binding SelectedDocument}"
                                          UnsupportedContent="{Binding Copy.MarkdownUnsupported}"
@@ -149,6 +182,7 @@
                                          LinkCommand="{Binding Browser.OpenLinkedDocumentCommand}"
                                          LinkContext="{Binding Browser.ActiveLinkContext}" />
       </StackPanel>
-    </ScrollViewer>
+      </ScrollViewer>
+    </Grid>
   </Grid>
 </rxui:ReactiveUserControl>

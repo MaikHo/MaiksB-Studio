@@ -1,6 +1,24 @@
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="MaiksB.Studio.App">
+  <Application.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="StudioCanvasBrush" Color="#FAFBFD" />
+          <SolidColorBrush x:Key="StudioPaneBrush" Color="#EEF1F5" />
+          <SolidColorBrush x:Key="StudioElevatedBrush" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="StudioDividerBrush" Color="#CBD3DF" />
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="StudioCanvasBrush" Color="#191C22" />
+          <SolidColorBrush x:Key="StudioPaneBrush" Color="#252A32" />
+          <SolidColorBrush x:Key="StudioElevatedBrush" Color="#303640" />
+          <SolidColorBrush x:Key="StudioDividerBrush" Color="#4B5565" />
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+    </ResourceDictionary>
+  </Application.Resources>
   <Application.Styles>
     <FluentTheme />
     <StyleInclude Source="avares://AvaloniaEdit/Themes/Fluent/AvaloniaEdit.xaml" />
