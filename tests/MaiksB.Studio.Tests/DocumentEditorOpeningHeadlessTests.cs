@@ -153,6 +153,97 @@ public sealed class DocumentEditorOpeningHeadlessTests
         }
     }
 
+    [AvaloniaTheory, Trait("Suite", "Headless")]
+    [InlineData(false, "\n", "\n")]
+    [InlineData(true, "\n", "\n")]
+    [InlineData(false, "\r\n", "\r\n")]
+    [InlineData(true, "\r\n", "\r\n")]
+    [InlineData(false, "\r\n", "\n")]
+    [InlineData(true, "\r\n", "\n")]
+    public async Task SeparateCopyPreservesRawEditorBytesAndOriginal(bool bom, string firstEol, string secondEol)
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var root = EditorTestPaths.CreateDirectory("maiksb-editor-bytes-");
+        var source = root.CreateSubdirectory("source").FullName;
+        var path = Path.Combine(source, "note.md");
+        var copyPath = Path.Combine(root.FullName, "copy.md");
+        var raw = $"## Größe{firstEol}:::unknown{secondEol}[Link](a.md) 😀 e\u0301\t";
+        byte[] Bytes(string value) => (bom ? new byte[] { 0xEF, 0xBB, 0xBF } : Array.Empty<byte>())
+            .Concat(System.Text.Encoding.UTF8.GetBytes(value)).ToArray();
+        var originalBytes = Bytes(raw);
+        await File.WriteAllBytesAsync(path, originalBytes);
+        var modules = WorkspaceViewModelFixture.Create();
+        var window = new MainWindow(modules.Workspace, modules.Search, modules.Document, modules.SourceManager);
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        try
+        {
+            await modules.Workspace.OpenWorkspaceAsync(root.CreateSubdirectory("workspace").FullName);
+            await modules.SourceManager.ImportFolderAsync(source);
+            modules.SourceManager.SelectedSource = Assert.Single(modules.SourceManager.Sources);
+            await OpenDocument(modules.Browser, modules.Document);
+            await modules.SourceManager.PrepareAccessModeCommand.Execute().ToTask();
+            await modules.SourceManager.ConfirmAccessModeCommand.Execute().ToTask();
+            await OpenDocument(modules.Browser, modules.Document);
+            var view = window.FindControl<DocumentView>("DocumentView")!;
+            view.DraftCopyPickerFactory = _ => new DraftPicker(copyPath);
+            view.FindControl<Button>("OpenMarkdownDraftButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitUntil(() => window.OwnedWindows.OfType<MarkdownDraftDialog>().Any(item => item.IsVisible));
+            var dialog = Assert.Single(window.OwnedWindows.OfType<MarkdownDraftDialog>());
+            var draftView = Assert.Single(dialog.GetVisualDescendants().OfType<MarkdownDraftView>());
+            var draft = Assert.IsType<MarkdownDraftViewModel>(draftView.DataContext);
+            var editor = Assert.Single(draftView.GetVisualDescendants().OfType<TextEditor>());
+            Assert.Equal(raw, editor.Text);
+            Assert.Equal(bom, draft.Snapshot!.HasUtf8Bom);
+            Assert.False(draft.IsDirty);
+            Assert.True(editor.TextArea.Focus());
+            editor.CaretOffset = 0;
+            const string edit = "新📝 ";
+            dialog.KeyTextInput(edit);
+            var authored = edit + raw;
+            Assert.Equal(authored, editor.Text);
+            Assert.Equal(authored, draft.Source);
+            Assert.True(draft.IsDirty);
+            draftView.FindControl<Button>("PreviewMode")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            draftView.FindControl<Button>("SplitMode")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(authored, editor.Text);
+            Assert.Equal(authored, draft.Source);
+            Assert.False(Assert.Single(dialog.GetVisualDescendants().OfType<Button>(), b => Equals(b.Content, "Speichern (Original)")).IsEnabled);
+            var copy = Assert.Single(dialog.GetVisualDescendants().OfType<Button>(), b => Equals(b.Content, "Neue Kopie speichern…"));
+            Assert.True(copy.IsEnabled);
+            copy.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitUntil(() => copy.IsEnabled);
+            if (OperatingSystem.IsWindows())
+            {
+                Assert.False(File.Exists(copyPath));
+                Assert.Contains(dialog.GetVisualDescendants().OfType<TextBlock>(), b =>
+                    b.Text?.Contains("unterstützt diese sichere Kopie nicht", StringComparison.Ordinal) == true);
+            }
+            else
+            {
+                Assert.Contains(dialog.GetVisualDescendants().OfType<TextBlock>(), b =>
+                    b.Text?.StartsWith("Kopie gespeichert.", StringComparison.Ordinal) == true);
+                Assert.Equal(Bytes(authored), await File.ReadAllBytesAsync(copyPath));
+            }
+            Assert.Equal(originalBytes, await File.ReadAllBytesAsync(path));
+            Assert.True(draft.IsDirty);
+            Assert.Equal(authored, editor.Text);
+        }
+        finally
+        {
+            foreach (var dialog in window.OwnedWindows.OfType<MarkdownDraftDialog>().ToArray())
+            {
+                dialog.Close();
+                if (dialog.IsVisible) dialog.GetVisualDescendants().OfType<Button>()
+                    .Single(b => Equals(b.Content, "Entwurf ausdrücklich verwerfen")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            }
+            window.Close();
+            Dispatcher.UIThread.RunJobs();
+            await modules.SourceManager.DisposeWatchersAsync();
+            root.Delete(true);
+        }
+    }
+
     [AvaloniaFact, Trait("Suite", "Headless")]
     public async Task GrantDowngradeHidesDirtyDraftWithoutSilentlyDiscardingIt()
     {
