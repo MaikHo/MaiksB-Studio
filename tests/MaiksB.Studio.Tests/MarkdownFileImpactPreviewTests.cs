@@ -129,6 +129,45 @@ public sealed class MarkdownFileImpactPreviewTests
         Assert.Empty(result.Documents);
     }
 
+    [Theory]
+    [InlineData("notes/.env/child.md")]
+    [InlineData("notes/credentials/child.md")]
+    [InlineData("notes/sub/.ENV.local/deep/child.txt")]
+    [InlineData("notes/Credentials/deep/child.txt")]
+    [InlineData("notes/.git/child.txt")]
+    public async Task FolderChecksProtectedParentsOfEveryKnownDescendant(string path)
+    {
+        Assert.False(MarkdownEditPathPolicy.IsAllowedDirectory(path[..path.LastIndexOf('/')]));
+        var opened = await Open([.. Documents, new(path, "[old](../../incoming.md)")]);
+        Assert.True(BookmarkReference.TryCreate(Workspace, Grant.SourceId, Selected,
+            DocumentRevision.Compute(Content), out var bookmark));
+        foreach (var kind in new[] { MarkdownFileImpactKind.Relocate, MarkdownFileImpactKind.Delete })
+        {
+            var result = MarkdownFileImpactPreview.Analyze(opened, Workspace.Value, Grant, kind,
+                kind == MarkdownFileImpactKind.Relocate ? "archive/new" : null, [bookmark!], true, directory: "notes");
+            Assert.Equal(MarkdownFileImpactStatus.IncompleteSnapshot, result.Status);
+            Assert.Empty(result.Documents);
+            Assert.Empty(result.Links);
+            Assert.Empty(result.Bookmarks);
+            Assert.False(result.DirtyDocumentAffected);
+        }
+    }
+
+    [Theory]
+    [InlineData(MarkdownFileImpactKind.Relocate, "archive/new")]
+    [InlineData(MarkdownFileImpactKind.Delete, null)]
+    public async Task FolderChecksOnlySelectedTree(MarkdownFileImpactKind kind, string? target)
+    {
+        var opened = await Open([.. Documents, new("notes2/.env/child.txt", ""),
+            new("notes2/page.md", "[link](../notes/target.md)"), new("notes/sub/plain.txt", "")]);
+        var result = MarkdownFileImpactPreview.Analyze(opened, Workspace.Value, Grant, kind,
+            target, [], false, directory: "notes");
+        Assert.Equal(MarkdownFileImpactStatus.Observed, result.Status);
+        Assert.Equal(["notes/neighbor.md", Selected], result.Documents.Select(d => d.Before));
+        Assert.Contains(result.Links, link => link.OriginPath == "notes2/page.md" &&
+            link.OriginAfter == link.OriginPath && link.ResolvedBefore == Selected && link.ResolvedAfter is null);
+    }
+
     [Fact]
     public async Task StaleOrForeignAuthorityAndAmbiguousInventorySuppressAllEvidence()
     {

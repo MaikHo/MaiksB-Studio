@@ -83,6 +83,9 @@ public static class MarkdownFileImpactPreview
                 string.Equals(destination, source, StringComparison.OrdinalIgnoreCase))))
             return Empty(MarkdownFileImpactStatus.InvalidProposal);
 
+        string? Project(string path) => !Affected(path) ? path :
+            destination is null ? null : destination + path[source.Length..];
+
         var docs = new SortedDictionary<string, MarkdownDocument>(StringComparer.Ordinal);
         var folders = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var folded = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -98,8 +101,8 @@ public static class MarkdownFileImpactPreview
                     return Empty(MarkdownFileImpactStatus.IncompleteSnapshot);
                 folders[parent] = parent;
             }
-            if (directory is not null && Affected(path) && !path.EndsWith(".txt", StringComparison.OrdinalIgnoreCase) &&
-                !MarkdownEditPathPolicy.IsAllowed(path))
+            if (directory is not null && Affected(path) &&
+                (!AllowedDescendant(path) || Project(path) is { } projected && !AllowedDescendant(projected)))
                 return Empty(MarkdownFileImpactStatus.IncompleteSnapshot);
         }
         if (!docs.TryGetValue(identity.RelativePath, out var selected) ||
@@ -111,9 +114,6 @@ public static class MarkdownFileImpactPreview
         if (destination is not null && (docs.Keys.Any(path => NativeCollision(path, destination)) ||
             Parents(destination).Any(parent => folders.TryGetValue(parent, out var known) && known != parent)))
             return Empty(MarkdownFileImpactStatus.KnownCollision);
-
-        string? Project(string path) => !Affected(path) ? path :
-            destination is null ? null : destination + path[source.Length..];
 
         var after = docs.Keys.Select(Project).OfType<string>().ToHashSet(StringComparer.Ordinal);
         var changes = docs.Keys.Where(path => Affected(path) && MarkdownEditPathPolicy.IsAllowed(path))
@@ -152,6 +152,11 @@ public static class MarkdownFileImpactPreview
             limited || matching.Length > MaxEntries || changes.Length > MaxEntries)
             { Documents = Array.AsReadOnly(changes.Take(MaxEntries).ToArray()) };
     }
+
+    // The directory policy checks every segment of the full parent path, including for literal text.
+    private static bool AllowedDescendant(string path) =>
+        MarkdownEditPathPolicy.IsAllowedDirectory(path[..path.LastIndexOf('/')]) &&
+        (path.EndsWith(".txt", StringComparison.OrdinalIgnoreCase) || MarkdownEditPathPolicy.IsAllowed(path));
 
     private static IEnumerable<string> Parents(string path)
     {
