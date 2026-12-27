@@ -37,8 +37,8 @@ internal sealed class MarkdownImpactDialog : Window
         var panel = new StackPanel { Spacing = 8, Children = {
             new TextBlock { Text = draft.Snapshot?.Identity.RelativePath, TextWrapping = TextWrapping.Wrap },
             new TextBlock { TextWrapping = TextWrapping.Wrap, Text = de
-                ? "Nur gespeicherte Markdown-Verweise dieser Quelle und Lesezeichen. Keine Änderungen oder Umleitungen. Nicht-Markdown-Einträge, Symlinks und weitere Inhalte außerhalb des Scans sind unbekannt."
-                : "Saved Markdown links in this source and bookmarks only. No changes or redirects. Non-Markdown entries, symlinks and other contents outside the scan are unknown." },
+                ? "Markdown-Verweise dieser Quelle, Lesezeichen und Notizreferenzen. Lernpfade, Experimente und Gespräche sind nicht geprüft. Keine Änderungen oder Umleitungen. Nicht-Markdown-Einträge, Symlinks und weitere Inhalte außerhalb des Scans sind unbekannt."
+                : "Markdown links in this source, bookmarks and note references. Learning paths, experiments and conversations are excluded. No changes or redirects. Non-Markdown entries, symlinks and other contents outside the scan are unknown." },
             folder, mode, path, new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8, Children = { inspect, close } },
             output } };
         Content = new ScrollViewer { Margin = new Thickness(16), Content = panel };
@@ -129,6 +129,18 @@ internal sealed class MarkdownImpactDialog : Window
         lines.Add(de ? $"Betroffene Lesezeichen: {result.Bookmarks.Count}" : $"Affected bookmarks: {result.Bookmarks.Count}");
         foreach (var bookmark in result.Bookmarks)
             lines.Add($"{bookmark.RelativePath} · {bookmark.Revision}");
+        if (result.NoteReferences is { } references)
+        {
+            lines.Add(de ? $"Aktuelle Notizreferenzen: {references.Count}" : $"Current note references: {references.Count}");
+            foreach (var reference in references)
+                lines.Add($"{reference.RelativePath} · {reference.Revision}");
+            if (result.UnverifiedNoteReferences > 0)
+                lines.Add(de ? $"Nicht bestätigte Notizreferenzen (Pfad oder Revision): {result.UnverifiedNoteReferences}"
+                    : $"Unverified note references (path or revision): {result.UnverifiedNoteReferences}");
+        }
+        else
+            lines.Add(de ? "Notizreferenzen unbekannt (Lesefehler oder mehr als 128 Notizen)."
+                : "Note references unknown (read unavailable or more than 128 notes).");
         lines.Add(de ? $"Geänderte Links und Rückverweise: {result.Links.Count} (Ziel vorher → nachher, – ohne Treffer)"
             : $"Changed links and backlinks: {result.Links.Count} (target before → after, – unresolved)");
         foreach (var link in result.Links)

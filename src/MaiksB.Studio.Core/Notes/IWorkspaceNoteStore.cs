@@ -1,3 +1,5 @@
+using MaiksB.Studio.Core.Bookmarks;
+
 namespace MaiksB.Studio.Core.Notes;
 
 /// <summary>Workspace-bound capability for authoritative notes, independent from source and index roles.</summary>
@@ -14,6 +16,14 @@ public interface IWorkspaceNoteStore
 
     /// <summary>Lists all notes for this workspace.</summary>
     Task<IReadOnlyList<WorkspaceNote>> ListNotesAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Maximum notes inspected in one source-reference snapshot.</summary>
+    const int ReferenceScanLimit = 128;
+
+    /// <summary>Reads only stored source bindings, one per linked note. Null means unavailable or
+    /// more than ReferenceScanLimit notes. Cancellation aborts the read.</summary>
+    Task<IReadOnlyList<BookmarkReference>?> ReadNoteReferencesAsync(CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<BookmarkReference>?>(null);
 
     /// <summary>Updates a note only when its persisted revision matches the snapshot's predecessor revision.</summary>
     /// <param name="note">Replacement snapshot with the next revision.</param>

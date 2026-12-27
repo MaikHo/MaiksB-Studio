@@ -49,8 +49,20 @@ public sealed partial class DocumentViewModel
             if (!Active() || opened.OpenedDocumentIdentity != id || opened.Grant != target.Grant) return;
             var bookmarks = await new BookmarkOperations().ListAsync(workspace, target.Session, token).ConfigureAwait(false);
             if (!Active() || bookmarks.Status != BookmarkListStatus.Listed) return;
+            IReadOnlyList<BookmarkReference>? references = null;
+            try
+            {
+                var notes = target.Session.Notes;
+                if (notes.WorkspaceId == id.WorkspaceId)
+                    references = await notes.ReadNoteReferencesAsync(token).ConfigureAwait(false);
+            }
+            catch (Exception error) when (error is WorkspacePersistenceException or NotSupportedException)
+            {
+                // Keep other categories available and report unknown note coverage.
+            }
+            if (!Active()) return;
             var preview = await Task.Run(() => MarkdownFileImpactPreview.Analyze(opened, id.WorkspaceId,
-                target.Grant, kind, destination, bookmarks.Bookmarks, dirty, token, directory), token).ConfigureAwait(false);
+                target.Grant, kind, destination, bookmarks.Bookmarks, dirty, token, directory, references), token).ConfigureAwait(false);
             if (!await UnchangedAsync().ConfigureAwait(false)) return;
             await _uiDispatcher.InvokeAsync(() => { if (Active()) result = preview; });
         }, cancellationToken, (_, _, _) => result = null);

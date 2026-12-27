@@ -7,6 +7,8 @@ using Avalonia.Threading;
 using Avalonia.Styling;
 using Avalonia.VisualTree;
 using AvaloniaEdit;
+using MaiksB.Studio.Core.Bookmarks;
+using MaiksB.Studio.Core.Notes;
 using MaiksB.Studio.Core.Sources;
 using MaiksB.Studio.Core.Workspaces;
 using MaiksB.Studio.Infrastructure.Sources;
@@ -65,6 +67,13 @@ public sealed class DocumentEditorOpeningHeadlessTests
             dialog.KeyTextInput("!");
             Assert.Equal("!" + text, editor.Text);
             Assert.Equal(text, await File.ReadAllTextAsync(path));
+            var draft = Assert.IsType<MarkdownDraftViewModel>(Assert.Single(dialog.GetVisualDescendants()
+                .OfType<MarkdownDraftView>()).DataContext);
+            var notes = modules.Workspace.Presentation.CaptureOwner().Session!.Notes;
+            var note = WorkspaceNote.Create("private-note-body");
+            await notes.CreateNoteAsync(note);
+            Assert.True(BookmarkReference.TryCapture(draft.Snapshot!.Identity, out var reference));
+            Assert.True(await notes.UpdateNoteAsync(note.WithSourceReference(reference), note));
             var impact = Assert.Single(dialog.GetVisualDescendants().OfType<Button>(), b => Equals(b.Content, "Auswirkungen prüfen…"));
             impact.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await WaitUntil(() => dialog.OwnedWindows.OfType<MarkdownImpactDialog>().Any());
@@ -75,6 +84,10 @@ public sealed class DocumentEditorOpeningHeadlessTests
             await WaitUntil(() => calculate.IsEnabled);
             Assert.Contains(preview.GetVisualDescendants().OfType<TextBlock>(), block =>
                 block.Text?.Contains("ungespeicherten Änderungen", StringComparison.Ordinal) == true);
+            Assert.Contains(preview.GetVisualDescendants().OfType<TextBlock>(), block =>
+                block.Text?.Contains("Aktuelle Notizreferenzen: 1", StringComparison.Ordinal) == true &&
+                block.Text.Contains($"notes/note.md · {reference!.Revision}", StringComparison.Ordinal) &&
+                !block.Text.Contains(note.Content, StringComparison.Ordinal));
             var folder = Assert.Single(preview.GetVisualDescendants().OfType<CheckBox>());
             Assert.Equal("Gesamten Ordner prüfen: notes", folder.Content);
             folder.IsChecked = true;
@@ -88,7 +101,9 @@ public sealed class DocumentEditorOpeningHeadlessTests
             calculate.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await WaitUntil(() => calculate.IsEnabled);
             Assert.Contains(preview.GetVisualDescendants().OfType<TextBlock>(), block =>
-                block.Text?.Contains("notes/note.md → archive/note.md", StringComparison.Ordinal) == true);
+                block.Text?.Contains("notes/note.md → archive/note.md", StringComparison.Ordinal) == true &&
+                block.Text.Contains("Aktuelle Notizreferenzen: 1", StringComparison.Ordinal));
+            Assert.Equal(reference, (await notes.GetNoteAsync(note.Id))!.SourceReference);
             Assert.False(Directory.Exists(Path.Combine(source, "archive")));
             Assert.Equal("!" + text, editor.Text);
             calculate.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
