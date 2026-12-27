@@ -7,12 +7,12 @@
                           x:DataType="vm:LocalModelProviderViewModel">
   <StackPanel Spacing="8">
     <TextBlock FontSize="18" FontWeight="SemiBold" Text="{Binding Copy.ChooseProvider}" />
-    <ComboBox x:Name="ProviderSelector" ItemsSource="{Binding Providers}"
+    <ComboBox HorizontalAlignment="Stretch" x:Name="ProviderSelector" PlaceholderText="{Binding Copy.ChooseProvider}" ItemsSource="{Binding Providers}"
               SelectedItem="{Binding SelectedProvider, Mode=TwoWay}"
               AutomationProperties.Name="{Binding Copy.ChooseProvider}">
       <ComboBox.ItemTemplate>
         <DataTemplate x:DataType="vm:LocalTextModelProviderChoice">
-          <TextBlock Text="{Binding DisplayName}" />
+          <TextBlock Text="{Binding DisplayName}" TextWrapping="Wrap" />
         </DataTemplate>
       </ComboBox.ItemTemplate>
     </ComboBox>
@@ -35,12 +35,12 @@
         <TextBlock Text="{Binding Copy.Cancel}" />
       </Button>
     </WrapPanel>
-    <ComboBox x:Name="ModelSelector" ItemsSource="{Binding Models}"
+    <ComboBox HorizontalAlignment="Stretch" x:Name="ModelSelector" PlaceholderText="{Binding Copy.ChooseModel}" ItemsSource="{Binding Models}"
               SelectedItem="{Binding SelectedModel, Mode=TwoWay}"
-              AutomationProperties.Name="{Binding Copy.LoadModels}">
+              AutomationProperties.Name="{Binding Copy.ChooseModel}">
       <ComboBox.ItemTemplate>
         <DataTemplate x:DataType="models:TextModel">
-          <TextBlock Text="{Binding DisplayName}" />
+          <TextBlock Text="{Binding DisplayName}" TextWrapping="Wrap" />
         </DataTemplate>
       </ComboBox.ItemTemplate>
     </ComboBox>

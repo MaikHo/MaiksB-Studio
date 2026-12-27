@@ -108,4 +108,6 @@
   <data name="Cancelled" xml:space="preserve"><value>Opening was cancelled.</value></data>
   <data name="WorkspaceMismatch" xml:space="preserve"><value>This bookmark belongs to another workspace.</value></data>
   <data name="SaveRejected" xml:space="preserve"><value>Bookmark was not saved because access could not be confirmed.</value></data>
+  <data name="PanelClose" xml:space="preserve"><value>Close</value></data>
+  <data name="PanelResize" xml:space="preserve"><value>Resize module panel</value></data>
 </root>

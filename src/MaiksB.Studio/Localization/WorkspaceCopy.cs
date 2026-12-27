@@ -95,6 +95,8 @@ public enum UiLanguage
 /// <param name="SetupFinish">Action to finish optional setup.</param>
 /// <param name="SetupCancel">Action to close the setup overlay.</param>
 /// <param name="SetupCancelOperation">Action to cancel the active shared operation.</param>
+/// <param name="PanelClose">Close the active module.</param>
+/// <param name="PanelResize">Resize the module panel.</param>
 /// <param name="BacklinksHeading">Heading for explicit incoming links.</param>
 public sealed record WorkspaceCopy(
     string AppTitle,
@@ -182,6 +184,8 @@ public sealed record WorkspaceCopy(
     string SetupFinish,
     string SetupCancel,
     string SetupCancelOperation,
+    string PanelClose,
+    string PanelResize,
     string BacklinksHeading)
 {
     /// <summary>Returns the shell text from the localized resources for the requested language.</summary>
@@ -282,6 +286,8 @@ public sealed record WorkspaceCopy(
             WorkspaceResources.GetString(nameof(SetupFinish), culture),
             WorkspaceResources.GetString(nameof(SetupCancel), culture),
             WorkspaceResources.GetString(nameof(SetupCancelOperation), culture),
+            WorkspaceResources.GetString(nameof(PanelClose), culture),
+            WorkspaceResources.GetString(nameof(PanelResize), culture),
             WorkspaceResources.GetString(nameof(BacklinksHeading), culture));
     }
 }

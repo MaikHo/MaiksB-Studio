@@ -1,6 +1,6 @@
 # Desktop-Oberfläche: ein zusammenhängender Arbeitsbereich (#290)
 
-Teil 1 von [#290](https://github.com/MaikHo/MaiksB-Studio/issues/290). Die visuelle Bedienabnahme ist **noch nicht abgeschlossen**. Ziel ist eine konsistente Wissenswerkbank, kein Sammelsurium von Bedienelementen. Die bestehenden Commands, Zugriffsgrenzen, Editor- und Persistenzregeln bleiben maßgeblich.
+Nachweise zu [#290](https://github.com/MaikHo/MaiksB-Studio/issues/290). Die visuelle Bedienabnahme ist **noch nicht abgeschlossen**. Ziel ist eine konsistente Wissenswerkbank, kein Sammelsurium von Bedienelementen. Die bestehenden Commands, Zugriffsgrenzen, Editor- und Persistenzregeln bleiben maßgeblich.
 
 ## Istzustand und Zielbild
 
@@ -52,7 +52,7 @@ Die Screenshots sind echte Avalonia-/Skia-Framebuffer-Aufnahmen aus einer isolie
 ```bash
 # Separater Testprozess, nicht mit den Mock-Headless-Tests mischen:
 B_STUDIO_VISUAL_CAPTURE_DIR=/tmp/b-studio-visual-proof \
-  dotnet test tests/MaiksB.Studio.Tests -c Release --filter Suite=Visual
+  dotnet test tests/MaiksB.Studio.Tests -c Release --filter FullyQualifiedName~VisualLayoutProbe
 ```
 
 `VisualLayoutProbe` lädt die Produktionskomposition, öffnet den Einrichtungsdialog über Tastatur, prüft sichtbaren Start und Vorschauwechsel, importiert zwei synthetische Quellen, wählt eine aus, öffnet ein echtes Dokument, führt die Suche aus und rendert die Fenster. Der Test erzeugt PNGs und prüft tatsächliche Bildgrößen. Für die Ausgabe ist ein eigener, leerer Ordner zu verwenden. Die gewohnte Headless-Testkonfiguration bleibt unverändert. Ohne echte Schrift/Skia-Aufnahme oder visuelle Inspektion darf aus einem Test-Pass keine Lesbarkeitszusage abgeleitet werden.
@@ -100,3 +100,47 @@ Bei 900 × 620 DIP wurden mit echtem Skia-Renderer Rasterbilder in 125 %, 150 % 
 Aus den definierten opaken Grundflächen und kontrastierenden Schwarz-/Weiß-Textfarben ergibt sich rechnerisch ein Kontrastverhältnis von 18,54:1 bis 20,28:1 (helle Pane-/Canvasfläche), 12,16:1 bis 17,07:1 (dunkle Dialog-/Pane-/Canvasfläche). Das ist ausdrücklich keine Kontrastmessung aller Fluent-Controls, Zustände, Syntaxfarben oder Fokusindikatoren.
 
 Weitere Modul- und Dialogsichtprüfungen (Notizen, Chat, Modelle, Lernstudio, Research Lab, Backup/Restore, Markdown-Editor und Split View), konkrete Fehlersituationen, Fokusreihenfolge und native HiDPI-/Accessibility-Bedienabnahme sind offen. Keine vollständige Produkt- oder Release-Freigabe. Die bestehenden Core-, Infrastructure-, Grant-, Datei-/Index- und Modellgrenzen wurden nicht geändert.
+
+
+## Teil 3: Notizen, lokale Modelle und Chat in der Arbeitsfläche
+
+Am Ausgangsstand von #292 (Main `b2dbc63f7cf166ccd96e04079e75afd2bc8e1dce`, gleicher Tree wie der getestete PR-Head) wurden die Module erstmals getrennt mit echter Avalonia-/Skia-Ausgabe aufgenommen. Der Ist-Befund: Notizen lagen als schwebender Kasten über der Suche und dem Dokument; zwei Quellenverweis-Aktionen passten nicht in die starre horizontale Leiste. Der Chat belegte die ganze Fensterhöhe als Überlagerung.
+
+![Vorher, Notizen verdecken Suche und Dokument und schneiden Aktionen ab](assets/issue-290/15-notes-overlay-before.png)
+
+Die bisher getrennten schwebenden Module nutzen nun eine gemeinsame rechte Arbeitsfläche: ab 1120 DIP Fensterbreite neben dem vorhandenen Dokumentbereich, mit per Tastatur verstellbarer Trennlinie (360–560 DIP, abhängig von der Fensterbreite); darunter als vollständige Modulansicht im mittleren Bereich. Suche und Kopf-/Fußnavigation bleiben sichtbar. Die lokalisierte Schließen-Aktion besitzt einen eigenen, ständig sichtbaren Bereich außerhalb des scrollbaren Modulinhalts. Der vorhandene Modulwechsel läuft weiterhin über die bisherigen Commands und Guards; kein neues Datenmodell, kein zusätzlicher Verbindungsversuch und keine Änderung an Zugriffsrechten. Beim Schließen oder Wechsel der Breite erhält die Arbeitsfläche wieder die volle Breite, das bereits ausgewählte Dokument bleibt erhalten.
+
+![Nachher, Notizen rechts in der zusammenhängenden Arbeitsfläche, Aktionen in zwei Zeilen](assets/issue-290/16-notes-docked.png)
+
+Notizen: Aktionen umbrechen, Liste ist vertikal begrenzt, Eingabe- und Speicheraktionen sind bei kleinen Fenstern über Scrollen erreichbar. Beim Panelwechsel bleibt ein ungespeicherter Entwurf erhalten; bestehende Workspace-Wechsel-/Speichergrenzen wurden nicht geändert. Die Probe legt bei 560 × 400 DIP tatsächlich eine synthetische Notiz an, trägt Text ein, schließt und öffnet das Panel wieder, prüft den unveränderten Entwurf und speichert bewusst über die normale Notizenaktion. Das synthetische Quelldokument bleibt bytegetreu unverändert.
+
+![Mindestgröße, Notizen bis zu den Speicheraktionen gescrollt](assets/issue-290/17-notes-min-save.png)
+
+![Vorher, Chat überlagert die Suche und den Kopfbereich](assets/issue-290/18-chat-overlay-before.png)
+
+![Nachher, angedockter Chat; Provider-Auswahl und Sicherheitsinformationen bleiben sichtbar](assets/issue-290/19-chat-docked.png)
+
+Die Provider- und Modellfelder enthalten nun sprachabhängige Auswahlhinweise statt leerer Kästen. Der Chat verwendet dieselbe Dockfläche, dessen LAN-, Sende-, Kontext-, Speicher- und Sicherheitsaktionen bleiben unverändert. Die Probe löst keine Netzwerkanfrage und kein Modell aus; der bereits bestehende Chat-Bereich ist weiterhin scrollbar.
+
+![Englisch/dunkel, 900 × 620 DIP, Modulauswahl nutzt die ganze Breite](assets/issue-290/20-models-compact.png)
+
+### Prüfnachweis und bewusst noch offene Restpunkte
+
+Separater echter Renderprozess (nicht zusammen mit dem Mock-Headless-Suite starten):
+
+```bash
+B_STUDIO_VISUAL_CAPTURE_DIR=/tmp/b-studio-module-proof \
+  dotnet test tests/MaiksB.Studio.Tests -c Release --filter FullyQualifiedName~ModuleVisualProbe
+```
+
+Der Probe-Test öffnet über tatsächliche Tastatureingaben Notizen, Modelle, Chat, Research Lab und Lernstudio bei 1280 × 720, 900 × 620 und 560 × 400 DIP; er erfasst DE/hell und EN/dunkel. Er prüft Dock-/Primär-Geometrie, die per Pfeiltaste veränderte und nach Wiederöffnen gemerkte Breite, sichtbare Schließen-Aktionen, Scroll-Offset, Notizentwurf und Speicherung, unveränderte Dokumentauswahl und Quelldatei. Insgesamt 27 PNG-Aufnahmen (einschließlich Editor-Quelltext, Vorschau, Split und Mindestgröße sowie vier zusätzliche Notiz-Interaktionsbilder); ausgewählte Bildbelege sind hier enthalten. Die zusätzliche reguläre Headless-Regression prüft den Breitenwechsel und den unverändert erhaltenen Entwurf unabhängig von Skia.
+
+Die Research-, Learning- und Editor-Bilder zeigen zugleich konkrete weitere Layoutprobleme: Research nutzt bei 560 × 400 DIP die verfügbare Breite nicht optimal; Lernstudio zeigt lange, gleichartige Listen und Formulare; im Editor-Split bleibt auf Mindestgröße nach den Werkzeugleisten zu wenig Lesebereich. Diese Module wurden in diesem Teilschnitt **nicht** funktional oder visuell abgenommen; sie bilden den nächsten Arbeitsschritt, nicht einen neuen Rechercheauftrag.
+
+![Offener Restpunkt: Editor-Split bei Mindestgröße](assets/issue-290/21-editor-min-rest.png)
+
+![Offener Restpunkt: Research bei Mindestgröße](assets/issue-290/22-research-min-rest.png)
+
+![Offener Restpunkt: Lernstudio bei 1280 × 720 DIP](assets/issue-290/23-learning-rest.png)
+
+Native Plattform-Bedienabnahme, vollständige Accessibility-/Fokusreihenfolge, System-Theme, alle Fehlersituationen und die erneute HiDPI-Prüfung der übrigen Module bleiben offen. Die ursprüngliche native Eigentümer-Rückmeldung wird weder ins Repository übernommen noch nachgestellt; alle Bilder hier sind synthetische eigene Aufnahmen.

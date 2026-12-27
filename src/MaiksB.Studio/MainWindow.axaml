@@ -51,7 +51,9 @@
       <views:SearchView x:Name="SearchInputView" />
       <ProgressBar Grid.Row="1" Height="3" IsIndeterminate="True" IsVisible="{Binding Operations.IsBusy}" />
     </Grid>
-    <Grid Grid.Row="2" IsVisible="{Binding IsDocumentOpen}" IsEnabled="{Binding Setup.IsClosed}">
+    <Grid Grid.Row="2" x:Name="ShellContent" ColumnDefinitions="*,0,0" IsEnabled="{Binding Setup.IsClosed}">
+      <Grid x:Name="PrimaryContent">
+    <Grid IsVisible="{Binding IsDocumentOpen}" IsEnabled="{Binding Setup.IsClosed}">
     <Border x:Name="WorkspaceTools" Padding="0" CornerRadius="0"
             BorderThickness="0"
             IsEnabled="{Binding Setup.IsClosed}">
@@ -84,12 +86,45 @@
       </Border>
     </ScrollViewer>
     </Grid>
-    <ContentControl Grid.Row="2" x:Name="ResearchHost" IsVisible="{Binding IsResearchOpen}" HorizontalContentAlignment="Stretch"
+    <ContentControl x:Name="ResearchHost" IsVisible="{Binding IsResearchOpen}" HorizontalContentAlignment="Stretch"
                     VerticalContentAlignment="Stretch" IsEnabled="{Binding Setup.IsClosed}" />
-    <ScrollViewer Grid.Row="2" x:Name="LearningScroll" IsVisible="{Binding IsLearningOpen}"
+    <ScrollViewer x:Name="LearningScroll" IsVisible="{Binding IsLearningOpen}"
                   IsEnabled="{Binding Setup.IsClosed}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
       <ContentControl x:Name="LearningHost" HorizontalContentAlignment="Stretch" />
     </ScrollViewer>
+      </Grid>
+      <GridSplitter x:Name="PanelDivider" Grid.Column="1" Width="6" HorizontalAlignment="Stretch"
+                    ResizeDirection="Columns" ResizeBehavior="PreviousAndNext"
+                    Background="{DynamicResource StudioDividerBrush}" IsVisible="False"
+                    AutomationProperties.Name="{Binding Workspace.Copy.PanelResize}" />
+      <Grid x:Name="DockedPanel" Grid.Column="2" IsVisible="False" Background="{DynamicResource StudioPaneBrush}">
+        <Border x:Name="LocalProviderPanel" Padding="12" IsVisible="{Binding IsLocalProviderPanelOpen}">
+          <Grid RowDefinitions="Auto,*" RowSpacing="8">
+            <Button x:Name="CloseLocalProviderPanel" HorizontalAlignment="Right"
+                    Content="{Binding Workspace.Copy.PanelClose}" Command="{Binding ToggleLocalProviderPanelCommand}" />
+            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+              <views:LocalModelProviderView x:Name="LocalProviderView" />
+            </ScrollViewer>
+          </Grid>
+        </Border>
+        <Border x:Name="ChatPanel" Padding="12" IsVisible="{Binding Chat.IsEnabled, FallbackValue=False}">
+          <Grid RowDefinitions="Auto,*" RowSpacing="8">
+            <Button x:Name="CloseChatPanel" HorizontalAlignment="Right"
+                    Content="{Binding Workspace.Copy.PanelClose}" Command="{Binding ToggleChatCommand}" />
+            <views:LocalChatPanelView Grid.Row="1" x:Name="ChatView" />
+          </Grid>
+        </Border>
+        <Border x:Name="NotesPanel" Padding="12" IsVisible="{Binding IsNotesPanelOpen}">
+          <Grid RowDefinitions="Auto,*" RowSpacing="8">
+            <Button x:Name="CloseNotesPanel" HorizontalAlignment="Right"
+                    Content="{Binding Workspace.Copy.PanelClose}" Command="{Binding ToggleNotesPanelCommand}" />
+            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+              <views:NotesView x:Name="NotesView" />
+            </ScrollViewer>
+          </Grid>
+        </Border>
+      </Grid>
+    </Grid>
     <Border Grid.Row="3" BorderBrush="{DynamicResource StudioDividerBrush}" BorderThickness="0,1,0,0" Padding="0,6,0,0">
     <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12" IsEnabled="{Binding Setup.IsClosed}">
       <WrapPanel VerticalAlignment="Center">
@@ -182,30 +217,6 @@
           </Grid>
         </Border>
       </Border>
-      <Border x:Name="LocalProviderPanel" Grid.Row="0" Grid.RowSpan="3"
-            HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,44,0,0"
-            MaxWidth="430" MaxHeight="440" Padding="12" CornerRadius="10"
-            Background="{DynamicResource StudioElevatedBrush}"
-            BorderThickness="1" BorderBrush="{DynamicResource StudioDividerBrush}"
-            IsVisible="{Binding IsLocalProviderPanelOpen}">
-      <ScrollViewer MaxHeight="410" VerticalScrollBarVisibility="Auto">
-        <views:LocalModelProviderView x:Name="LocalProviderView" />
-      </ScrollViewer>
-    </Border>
-    <Border x:Name="ChatPanel" Grid.Row="1" Grid.RowSpan="2" HorizontalAlignment="Right" MaxWidth="430" Padding="12"
-            Background="{DynamicResource StudioElevatedBrush}" IsVisible="{Binding Chat.IsEnabled, FallbackValue=False}">
-      <views:LocalChatPanelView x:Name="ChatView" />
-    </Border>
-    <Border x:Name="NotesPanel" Grid.Row="0" Grid.RowSpan="3"
-            HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,44,0,0"
-            MaxWidth="430" MaxHeight="500" Padding="12" CornerRadius="10"
-            Background="{DynamicResource StudioElevatedBrush}"
-            BorderThickness="1" BorderBrush="{DynamicResource StudioDividerBrush}"
-            IsVisible="{Binding IsNotesPanelOpen}">
-      <ScrollViewer MaxHeight="470" VerticalScrollBarVisibility="Auto">
-        <views:NotesView x:Name="NotesView" />
-      </ScrollViewer>
-    </Border>
     </Grid>
   </Grid>
 </rxui:ReactiveWindow>
