@@ -76,10 +76,16 @@ internal sealed class MarkdownDraftDialog : Window
                 finally { _copyRunning = false; RefreshCopy(); }
             };
         }
+        var impact = new Button { Content = german ? "Auswirkungen prüfen…" : "Preview impact…", IsVisible = owner is not null };
+        impact.Click += async (_, _) =>
+        {
+            if (!_copyRunning && owner is not null && draft.IsAuthorized)
+                await new MarkdownImpactDialog(owner, draft).ShowDialog(this);
+        };
         var footer = new StackPanel { Spacing = 6, Children = {
             new WrapPanel { Orientation = Orientation.Horizontal, ItemSpacing = 8, Children = {
                 new Button { Content = german ? "Speichern (Original)" : "Save (original)", IsEnabled = false },
-                export, close } },
+                export, impact, close } },
             copyStatus, _confirmation } };
         var editor = new MarkdownDraftView { DataContext = draft };
         var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = 8, Margin = new Thickness(12) };

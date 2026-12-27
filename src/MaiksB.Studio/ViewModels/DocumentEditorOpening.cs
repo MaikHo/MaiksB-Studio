@@ -99,7 +99,9 @@ public sealed partial class DocumentViewModel
         _stopEditorReconciliation = null;
     }
 
-    internal bool CanExportEditorCopy(MarkdownDraftViewModel draft) =>
+    internal bool CanExportEditorCopy(MarkdownDraftViewModel draft) => CanReadCurrentDraft(draft);
+
+    private bool CanReadCurrentDraft(MarkdownDraftViewModel draft) =>
         ReferenceEquals(draft, _editorDraft) && draft.IsAuthorized && draft.Snapshot is not null &&
         _editorOwnerCurrent?.Invoke() == true && _operations.IsActive && !_operations.IsBusy;
 

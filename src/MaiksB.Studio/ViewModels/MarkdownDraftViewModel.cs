@@ -55,9 +55,17 @@ public sealed class MarkdownDraftViewModel : ReactiveObject
     /// <summary>A background scan/index attempt did not confirm its outcome; no live freshness is implied.</summary>
     public bool ReconciliationUnconfirmed => _isAuthorized && _reconciliationUnconfirmed;
 
+    // Even identical consecutive warnings invalidate snapshots started between them.
+    internal long ImpactEpoch { get; private set; }
+
     internal void ObserveReconciliation(SourceRevisionDifferenceKind? difference, bool confirmed)
     {
         if (!_isAuthorized || _isCurrent?.Invoke() == false) return;
+        if (difference is not null || !confirmed)
+        {
+            ImpactEpoch++;
+            this.RaisePropertyChanged(nameof(ImpactEpoch));
+        }
         if (difference is { } conflict)
             this.RaiseAndSetIfChanged(ref _observedConflict, conflict, nameof(ObservedConflict));
         this.RaiseAndSetIfChanged(ref _reconciliationUnconfirmed, !confirmed, nameof(ReconciliationUnconfirmed));

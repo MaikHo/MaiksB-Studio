@@ -1,0 +1,146 @@
+using MaiksB.Studio.Core.Bookmarks;
+using MaiksB.Studio.Core.Search;
+using MaiksB.Studio.Core.Sources;
+using MaiksB.Studio.Core.Workspaces;
+using MaiksB.Studio.Sources;
+
+namespace MaiksB.Studio.Tests;
+
+[Trait("Suite", "Unit")]
+public sealed class MarkdownFileImpactPreviewTests
+{
+    private static readonly string Root = Path.GetFullPath("synthetic-impact-root");
+    private static readonly WorkspaceId Workspace = WorkspaceId.Create();
+    private static readonly SourceGrant Grant = new(Guid.NewGuid().ToString("N"), Root, true, Generation: 3)
+        { AccessMode = SourceAccessMode.ReadWrite };
+    private const string Selected = "notes/target.md";
+    private const string Content = "[relative](neighbor.md)";
+    private static readonly MarkdownDocument[] Documents =
+    [
+        new(Selected, Content), new("notes/neighbor.md", "old"), new("other/neighbor.md", "new"),
+        new("incoming.md", "[before](notes/target.md) [after](other/target.md)"),
+        new("literal.txt", "[not Markdown](notes/target.md)"),
+        new("unrelated.md", "[unchanged](notes/neighbor.md)")
+    ];
+
+    [Fact]
+    public async Task RelocationReportsIncomingBreakNewResolutionAndOutgoingRetarget()
+    {
+        var opened = await Open(Documents);
+        var revision = DocumentRevision.Compute(Content);
+        Assert.True(BookmarkReference.TryCreate(Workspace, Grant.SourceId, Selected, revision, out var bookmark));
+        Assert.True(BookmarkReference.TryCreate(WorkspaceId.Create(), Grant.SourceId, Selected, revision, out var foreign));
+        Assert.True(BookmarkReference.TryCreate(Workspace, Guid.NewGuid().ToString("N"), Selected, revision, out var otherSource));
+        var result = MarkdownFileImpactPreview.Analyze(opened, Workspace.Value, Grant,
+            MarkdownFileImpactKind.Relocate, "other/target.md", [bookmark!, foreign!, otherSource!], true);
+        Assert.Equal(MarkdownFileImpactStatus.Observed, result.Status);
+        Assert.True(result.DirtyDocumentAffected);
+        Assert.False(result.Limited);
+        Assert.Equal(bookmark, Assert.Single(result.Bookmarks));
+        Assert.Collection(result.Links,
+            x => { Assert.Equal("incoming.md", x.OriginPath); Assert.Equal(Selected, x.ResolvedBefore); Assert.Null(x.ResolvedAfter); },
+            x => { Assert.Equal("incoming.md", x.OriginPath); Assert.Null(x.ResolvedBefore); Assert.Equal("other/target.md", x.ResolvedAfter); },
+            x => { Assert.Equal(Selected, x.OriginPath); Assert.Equal("other/target.md", x.OriginAfter);
+                Assert.Equal(revision, x.OriginRevision); Assert.Equal("notes/neighbor.md", x.ResolvedBefore);
+                Assert.Equal("other/neighbor.md", x.ResolvedAfter); });
+        Assert.Equal(Documents, opened.Scan!.Documents);
+    }
+
+    [Fact]
+    public async Task DeleteReportsLostLinksWithoutRewritingAnyReference()
+    {
+        var opened = await Open(Documents);
+        var result = MarkdownFileImpactPreview.Analyze(opened, Workspace.Value, Grant,
+            MarkdownFileImpactKind.Delete, null, [], false);
+        Assert.Equal(MarkdownFileImpactStatus.Observed, result.Status);
+        Assert.Collection(result.Links,
+            x => { Assert.Equal("incoming.md", x.OriginPath); Assert.Equal(Selected, x.ResolvedBefore); Assert.Null(x.ResolvedAfter); },
+            x => { Assert.Equal(Selected, x.OriginPath); Assert.Null(x.OriginAfter); Assert.Equal("notes/neighbor.md", x.ResolvedBefore); });
+        Assert.Equal(Documents, opened.Scan!.Documents);
+    }
+
+    [Theory]
+    [InlineData("OTHER/NEIGHBOR.MD", MarkdownFileImpactStatus.KnownCollision)]
+    [InlineData("notes/neighbor.md/child.md", MarkdownFileImpactStatus.KnownCollision)]
+    [InlineData("NOTES/TARGET.MD", MarkdownFileImpactStatus.InvalidProposal)]
+    [InlineData(".git/config.md", MarkdownFileImpactStatus.InvalidProposal)]
+    [InlineData("../outside.md", MarkdownFileImpactStatus.InvalidProposal)]
+    [InlineData("other/secrets.md", MarkdownFileImpactStatus.InvalidProposal)]
+    public async Task KnownOrUnsafeTargetsNeverReturnAnAdmissiblePlan(string destination, MarkdownFileImpactStatus expected)
+    {
+        var result = MarkdownFileImpactPreview.Analyze(await Open(Documents), Workspace.Value, Grant,
+            MarkdownFileImpactKind.Relocate, destination, [], true);
+        Assert.Equal(expected, result.Status);
+        Assert.Empty(result.Links);
+        Assert.Empty(result.Bookmarks);
+        Assert.True(result.Limited);
+    }
+
+    [Fact]
+    public async Task StaleOrForeignAuthorityAndAmbiguousInventorySuppressAllEvidence()
+    {
+        var opened = await Open(Documents);
+        foreach (var candidate in new[]
+        {
+            opened with { Scan = opened.Scan! with { WorkspaceId = WorkspaceId.Create().Value } },
+            opened with { Scan = opened.Scan! with { Grant = Grant with { Generation = 2 } } },
+            opened with { Scan = opened.Scan! with { Status = ScanStatus.Incomplete } },
+            opened with { Scan = opened.Scan! with { Documents = [.. Documents, new("NOTES/NEIGHBOR.md", "duplicate")] } },
+            opened with { Scan = opened.Scan! with { Documents = Documents.Select(d => d.RelativePath == Selected
+                ? d with { Content = "newer" } : d).ToArray() } },
+            opened with { OpenedWorkspaceId = WorkspaceId.Create().Value }
+        })
+        {
+            var result = MarkdownFileImpactPreview.Analyze(candidate, Workspace.Value, Grant,
+                MarkdownFileImpactKind.Delete, null, [], true);
+            Assert.Equal(MarkdownFileImpactStatus.IncompleteSnapshot, result.Status);
+            Assert.Empty(result.Links);
+        }
+        Assert.Equal(MarkdownFileImpactStatus.IncompleteSnapshot, MarkdownFileImpactPreview.Analyze(opened,
+            Workspace.Value, Grant with { IsEnabled = false }, MarkdownFileImpactKind.Delete, null, [], true).Status);
+        Assert.Equal(MarkdownFileImpactStatus.IncompleteSnapshot, MarkdownFileImpactPreview.Analyze(opened,
+            Workspace.Value, Grant with { AccessMode = SourceAccessMode.ReadOnly }, MarkdownFileImpactKind.Delete, null, [], true).Status);
+    }
+
+    [Fact]
+    public async Task BoundedProjectionIsDeterministicAndCancellationIsObserved()
+    {
+        var files = Documents.Concat(Enumerable.Range(0, 200).Reverse()
+            .Select(i => new MarkdownDocument($"crowd/{i:D3}.md", "[old](../notes/target.md)"))).ToArray();
+        var opened = await Open(files);
+        var r = MarkdownFileImpactPreview.Analyze(opened, Workspace.Value, Grant, MarkdownFileImpactKind.Delete, null, [], false);
+        Assert.Equal(MarkdownFileImpactPreview.MaxEntries, r.Links.Count);
+        Assert.True(r.Limited);
+        Assert.Equal("crowd/000.md", r.Links[0].OriginPath);
+        Assert.Equal("crowd/127.md", r.Links[^1].OriginPath);
+        Assert.Equal(r.Links, MarkdownFileImpactPreview.Analyze(opened, Workspace.Value, Grant,
+            MarkdownFileImpactKind.Delete, null, [], false).Links);
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        Assert.Throws<OperationCanceledException>(() => MarkdownFileImpactPreview.Analyze(opened, Workspace.Value, Grant,
+            MarkdownFileImpactKind.Delete, null, [], false, cts.Token));
+    }
+
+    private static async Task<OpenSearchHitResult> Open(MarkdownDocument[] documents)
+    {
+        var scan = new MarkdownScanResult(ScanStatus.Complete, documents, SourcePath: Root);
+        var result = await new OpenSearchHit(new FixedScanner(scan)).ExecuteAsync(new GrantReader(),
+            Workspace.Value, new SearchHit(Workspace.Value, Grant.SourceId, Selected, DocumentRevision.Compute(Content), ""), [Grant]);
+        Assert.Equal(OpenSearchHitDisposition.Opened, result.Disposition);
+        return result;
+    }
+
+    private sealed class FixedScanner(MarkdownScanResult scan) : IMarkdownSourceScanner
+    {
+        public IMarkdownSourceScanner ForFormats(SourceFormats formats) => this;
+        public Task<MarkdownScanResult> ScanAsync(string root, CancellationToken cancellationToken = default,
+            IProgress<string>? inspectedEntries = null) => Task.FromResult(scan);
+    }
+
+    private sealed class GrantReader : IWorkspaceSourceGrantReader
+    {
+        public string WorkspaceId => Workspace.Value;
+        public Task<IReadOnlyList<SourceGrant>> ReadSourceGrantsAsync(string workspaceId, CancellationToken token) =>
+            Task.FromResult<IReadOnlyList<SourceGrant>>([Grant]);
+    }
+}
