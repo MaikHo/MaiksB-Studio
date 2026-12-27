@@ -37,10 +37,15 @@ internal sealed class MarkdownDraftDialog : Window
                 new WrapPanel { Orientation = Orientation.Horizontal, ItemSpacing = 8, Children = { discard, keep } } } };
         keep.Click += (_, _) => _confirmation.IsVisible = false;
         var copyStatus = new TextBlock { TextWrapping = Avalonia.Media.TextWrapping.Wrap };
+        Action refreshRetry = () => { };
         var export = new Button { Content = german ? "Neue Kopie speichern…" : "Save new copy…", IsEnabled = false };
         if (owner is not null && pickerFactory is not null)
         {
-            void RefreshCopy() => export.IsEnabled = !_copyRunning && owner.CanExportEditorCopy(_draft);
+            void RefreshCopy()
+            {
+                export.IsEnabled = !_copyRunning && owner.CanExportEditorCopy(_draft);
+                refreshRetry();
+            }
             System.ComponentModel.PropertyChangedEventHandler changes = (_, _) => RefreshCopy();
             _draft.PropertyChanged += changes;
             Closed += (_, _) => _draft.PropertyChanged -= changes;
@@ -76,6 +81,34 @@ internal sealed class MarkdownDraftDialog : Window
                 finally { _copyRunning = false; RefreshCopy(); }
             };
         }
+        var retry = new Button { Content = german ? "Abgleich erneut anfordern" : "Request reconciliation again", IsVisible = false };
+        var retryStatus = new TextBlock { TextWrapping = Avalonia.Media.TextWrapping.Wrap };
+        if (owner is not null)
+        {
+            void RefreshRetry()
+            {
+                retry.IsVisible = _draft.IsAuthorized && _draft.ReconciliationUnconfirmed;
+                retry.IsEnabled = retry.IsVisible && !_draft.ReconciliationRetryPending && !_copyRunning;
+                if (!retry.IsVisible) retryStatus.Text = string.Empty;
+                else if (_draft.ReconciliationRetryPending)
+                    retryStatus.Text = _draft.Language == UiLanguage.Deutsch ? "Abgleich angefordert…" : "Reconciliation requested…";
+                else retryStatus.Text = string.Empty;
+                retry.Content = _draft.Language == UiLanguage.Deutsch ? "Abgleich erneut anfordern" : "Request reconciliation again";
+            }
+            refreshRetry = RefreshRetry;
+            System.ComponentModel.PropertyChangedEventHandler retryChanges = (_, _) => RefreshRetry();
+            _draft.PropertyChanged += retryChanges;
+            Closed += (_, _) => _draft.PropertyChanged -= retryChanges;
+            RefreshRetry();
+            retry.Click += (_, _) =>
+            {
+                if (_copyRunning || !retry.IsEnabled || !retry.IsVisible) return;
+                if (!owner.RetryDraftReconciliation(_draft))
+                    retryStatus.Text = _draft.Language == UiLanguage.Deutsch
+                        ? "Abgleich konnte nicht angefordert werden. Entwurf bleibt erhalten."
+                        : "Reconciliation could not be requested. The draft is retained.";
+            };
+        }
         var impact = new Button { Content = german ? "Auswirkungen prüfen…" : "Preview impact…", IsVisible = owner is not null };
         impact.Click += async (_, _) =>
         {
@@ -85,8 +118,8 @@ internal sealed class MarkdownDraftDialog : Window
         var footer = new StackPanel { Spacing = 6, Children = {
             new WrapPanel { Orientation = Orientation.Horizontal, ItemSpacing = 8, Children = {
                 new Button { Content = german ? "Speichern (Original)" : "Save (original)", IsEnabled = false },
-                export, impact, close } },
-            copyStatus, _confirmation } };
+                export, impact, retry, close } },
+            copyStatus, retryStatus, _confirmation } };
         var editor = new MarkdownDraftView { DataContext = draft };
         var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = 8, Margin = new Thickness(12) };
         Grid.SetRow(editor, 1); Grid.SetRow(footer, 2);

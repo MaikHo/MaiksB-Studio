@@ -11,6 +11,7 @@ public sealed partial class DocumentViewModel
     private MarkdownDraftViewModel? _editorDraft;
     private Func<bool>? _editorOwnerCurrent;
     private Action? _stopEditorReconciliation;
+    private Func<bool>? _retryEditorReconciliation;
 
     /// <summary>Locally scoped editing is opt-in and only offered for a currently opened writable Markdown source.</summary>
     public bool CanOpenEditorDraft => _editorDraft is not null || (_editOpen is not null && !_operations.IsBusy &&
@@ -86,11 +87,20 @@ public sealed partial class DocumentViewModel
                 var impactChanged = _impactPreviewInventory is { } previous &&
                     (inventory is null || !previous.SequenceEqual(inventory));
                 if (impactChanged || difference is not null || !confirmed) _impactPreviewInventory = null;
-                draft.ObserveReconciliation(difference, confirmed, impactChanged);
+                draft.ObserveReconciliation(difference, confirmed, impactChanged, completesRetry: true);
             });
         }
         notifications.BackgroundReconciled += Observe;
         _stopEditorReconciliation = () => notifications.BackgroundReconciled -= Observe;
+        _retryEditorReconciliation = () =>
+        {
+            if (!ReferenceEquals(_presentation.ReconcilerForCurrentOwner(capture.Resources, capture.Grant), notifications) ||
+                notifications.RequestCatchUp() is not { } requested) return false;
+            // Old already queued observations cannot acknowledge the new explicit request.
+            minimumGeneration = Math.Max(minimumGeneration, requested);
+            draft.MarkReconciliationRequested();
+            return true;
+        };
         if (notifications.RequestCatchUp() is { } generation)
             minimumGeneration = generation;
         else
@@ -104,10 +114,15 @@ public sealed partial class DocumentViewModel
     {
         _stopEditorReconciliation?.Invoke();
         _stopEditorReconciliation = null;
+        _retryEditorReconciliation = null;
         _impactPreviewInventory = null;
         _impactPendingInventory = null;
         _impactRequest = null;
     }
+
+    internal bool RetryDraftReconciliation(MarkdownDraftViewModel draft) =>
+        _uiDispatcher.CheckAccess() && CanReadCurrentDraft(draft) && draft.ReconciliationUnconfirmed &&
+        !draft.ReconciliationRetryPending && _retryEditorReconciliation?.Invoke() == true;
 
     internal bool CanExportEditorCopy(MarkdownDraftViewModel draft) => CanReadCurrentDraft(draft);
 
