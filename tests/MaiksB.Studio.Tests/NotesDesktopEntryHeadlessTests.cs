@@ -25,6 +25,70 @@ public sealed class NotesDesktopEntryHeadlessTests
 {
     [AvaloniaFact]
     [Trait("Suite", "Headless")]
+    public async Task DockKeepsPrimaryContextWideAndPreservesNotesDraftOnCompactClose()
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        using var root = new TemporaryDirectory();
+        using var services = DesktopServices.CreateProvider();
+        var window = services.GetRequiredService<MainWindow>();
+        var shell = window.ViewModel!;
+        var primary = window.FindControl<Grid>("PrimaryContent")!;
+        var dock = window.FindControl<Grid>("DockedPanel")!;
+        var divider = window.FindControl<GridSplitter>("PanelDivider")!;
+        var notesToggle = window.FindControl<Button>("NotesToggle")!;
+        var close = window.FindControl<Button>("CloseNotesPanel")!;
+        var view = window.FindControl<NotesView>("NotesView")!;
+        try
+        {
+            window.Width = 1280;
+            window.Height = 720;
+            window.Show();
+            await shell.Workspace.OpenWorkspaceAsync(root.Path);
+            Layout(window);
+            Assert.True(primary.IsEffectivelyVisible && !dock.IsEffectivelyVisible);
+            PressEnter(window, notesToggle);
+            Layout(window);
+            Assert.True(primary.IsEffectivelyVisible && dock.IsEffectivelyVisible && divider.IsEffectivelyVisible);
+            Assert.True(primary.Bounds.Right <= dock.Bounds.Left);
+            Assert.InRange(dock.Bounds.Width, 360, 560);
+            PressEnter(window, view.FindControl<Button>("NotesNewButton")!);
+            var editor = view.FindControl<TextBox>("NotesEditor")!;
+            editor.Text = "preserved synthetic draft";
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(shell.Notes!.HasUnsavedChanges);
+
+            window.Width = 560;
+            window.Height = 400;
+            Layout(window);
+            Assert.False(primary.IsEffectivelyVisible);
+            Assert.True(dock.IsEffectivelyVisible);
+            Assert.False(divider.IsEffectivelyVisible);
+            Assert.InRange(dock.Bounds.Width, 526, 530);
+            Assert.Equal("preserved synthetic draft", editor.Text);
+            Assert.True(close.IsEffectivelyVisible);
+            PressEnter(window, close);
+            Layout(window);
+            Assert.True(primary.IsEffectivelyVisible && !dock.IsEffectivelyVisible);
+            Assert.True(shell.Notes.HasUnsavedChanges);
+            PressEnter(window, notesToggle);
+            Layout(window);
+            Assert.Equal("preserved synthetic draft", editor.Text);
+            await ExecuteButtonAsync(view.FindControl<Button>("NotesDiscardButton")!);
+            Assert.False(shell.Notes.HasUnsavedChanges);
+            PressEnter(window, close);
+            Layout(window);
+            Assert.True(primary.IsEffectivelyVisible && !dock.IsEffectivelyVisible);
+        }
+        finally
+        {
+            window.ApproveClose();
+            window.Close();
+            if (shell.Presentation.CaptureOwner().Resources is { } resources) await resources.DisposeAsync();
+        }
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
     public async Task ProductionWindowBlocksWorkspaceSwitchUntilDirtyNotesAreSavedOrExplicitlyDiscarded()
     {
         WorkspaceWindowSmokeTests.SetupHeadless();

@@ -20,6 +20,9 @@ public sealed partial class MainWindow : ReactiveWindow<DesktopShellViewModel>
     private readonly IMarkdownFolderPicker _folderPicker;
     private IDisposable? _localProviderLanguageBinding;
     private bool _closeApproved;
+    private double _expandedPanelWidth = 430;
+    private string? _activePanelToggle;
+    private bool _wideDock;
 
     internal event Action? CloseRequested;
 
@@ -60,7 +63,11 @@ public sealed partial class MainWindow : ReactiveWindow<DesktopShellViewModel>
         if (requireBookmarks && localProviders is null)
             throw new InvalidOperationException("The production desktop composition must provide the local-provider module.");
         AvaloniaXamlLoader.Load(this);
-        SizeChanged += (_, args) => ApplyCompactChrome(args.NewSize.Width);
+        SizeChanged += (_, args) =>
+        {
+            ApplyCompactChrome(args.NewSize.Width);
+            ApplyDockLayout(args.NewSize.Width);
+        };
         ApplyCompactChrome(Width);
         ViewModel = new DesktopShellViewModel(workspace, search, sourceManager, document, document.Bookmarks, localProviders, notes, chat);
         DataContext = ViewModel;
@@ -110,6 +117,18 @@ public sealed partial class MainWindow : ReactiveWindow<DesktopShellViewModel>
         var notesView = this.FindControl<NotesView>("NotesView")!;
         notesView.ViewModel = notes;
         notesView.DataContext = notes;
+        foreach (var (close, toggle) in new[]
+        {
+            ("CloseNotesPanel", "NotesToggle"), ("CloseLocalProviderPanel", "LocalProviderToggle"),
+            ("CloseChatPanel", "ChatToggle")
+        })
+        {
+            this.FindControl<Button>(close)!.Click += (_, _) =>
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (_activePanelToggle is null) this.FindControl<Button>(toggle)?.Focus(NavigationMethod.Tab);
+                }, DispatcherPriority.Input);
+        }
         _folderPicker = folderPickerFactory(this);
         this.WhenActivated(disposables =>
         {
@@ -145,6 +164,12 @@ public sealed partial class MainWindow : ReactiveWindow<DesktopShellViewModel>
                     }
                     else this.FindControl<Button>("SetupEntryButton")?.Focus(NavigationMethod.Tab, KeyModifiers.None);
                 }))
+                .DisposeWith(disposables);
+            var chatOpen = chat is null ? Observable.Return(false) : chat.WhenAnyValue(panel => panel.IsEnabled);
+            ViewModel.WhenAnyValue(shell => shell.IsNotesPanelOpen, shell => shell.IsLocalProviderPanelOpen)
+                .CombineLatest(chatOpen, (modules, activeChat) => (modules.Item1, modules.Item2, activeChat))
+                .DistinctUntilChanged()
+                .Subscribe(_ => ApplyDockLayout(Bounds.Width > 0 ? Bounds.Width : Width))
                 .DisposeWith(disposables);
             // The navigation layout keeps source state owned by the window even when
             // the content presenter has not yet been realized (e.g. the welcome view).
@@ -182,6 +207,50 @@ public sealed partial class MainWindow : ReactiveWindow<DesktopShellViewModel>
         this.FindControl<WorkspaceView>("WorkspaceSelectionView")!.MaxWidth = compact ? 245 : 320;
         this.FindControl<TextBlock>("ThemeLabelText")!.IsVisible = !compact;
         this.FindControl<ComboBox>("ThemeModeSelector")!.Width = compact ? 112 : 150;
+    }
+
+    // View-only layout. Existing commands own panel switching and dirty/storage guards.
+    private void ApplyDockLayout(double width)
+    {
+        var shell = ViewModel;
+        if (shell is null) return;
+        var grid = this.FindControl<Grid>("ShellContent")!;
+        var primary = this.FindControl<Grid>("PrimaryContent")!;
+        var dock = this.FindControl<Grid>("DockedPanel")!;
+        var divider = this.FindControl<GridSplitter>("PanelDivider")!;
+        var active = shell.IsNotesPanelOpen ? "NotesToggle" :
+            shell.IsLocalProviderPanelOpen ? "LocalProviderToggle" :
+            shell.Chat?.IsEnabled == true ? "ChatToggle" : null;
+        var wide = active is not null && width >= 1120;
+        var column = grid.ColumnDefinitions[2];
+        if (_wideDock && column.ActualWidth >= 360 && column.ActualWidth <= 560)
+            _expandedPanelWidth = column.ActualWidth;
+        var previousToggle = _activePanelToggle;
+        _activePanelToggle = active;
+        _wideDock = wide;
+        if (active is null && previousToggle is not null &&
+            (dock.IsKeyboardFocusWithin || divider.IsKeyboardFocusWithin))
+            this.FindControl<Button>(previousToggle)?.Focus(NavigationMethod.Tab);
+        if (active is not null && !wide && primary.IsKeyboardFocusWithin)
+            this.FindControl<Button>(active)?.Focus(NavigationMethod.Tab);
+        if (!wide && divider.IsKeyboardFocusWithin && active is not null)
+            this.FindControl<Button>(active)?.Focus(NavigationMethod.Tab);
+
+        column.MinWidth = 0;
+        column.MaxWidth = double.PositiveInfinity;
+        grid.ColumnDefinitions[0].Width = new GridLength(active is null || wide ? 1 : 0, GridUnitType.Star);
+        grid.ColumnDefinitions[1].Width = new GridLength(wide ? 6 : 0);
+        column.Width = active is null ? new GridLength(0) : wide
+            ? new GridLength(Math.Clamp(_expandedPanelWidth, 360, Math.Min(560, width - 748)))
+            : new GridLength(1, GridUnitType.Star);
+        if (wide)
+        {
+            column.MinWidth = 360;
+            column.MaxWidth = Math.Min(560, width - 748);
+        }
+        primary.IsVisible = active is null || wide;
+        dock.IsVisible = active is not null;
+        divider.IsVisible = wide;
     }
 
     private async Task<string?> AwaitWorkspacePickerAndRestoreFocusAsync(

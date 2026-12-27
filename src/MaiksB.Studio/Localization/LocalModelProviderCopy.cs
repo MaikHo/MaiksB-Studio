@@ -4,6 +4,7 @@ namespace MaiksB.Studio.Localization;
 public sealed record LocalModelProviderCopy(
     string PanelTitle,
     string ChooseProvider,
+    string ChooseModel,
     string CheckConnection,
     string LoadModels,
     string ProbeTextStream,
@@ -32,7 +33,7 @@ public sealed record LocalModelProviderCopy(
     public static LocalModelProviderCopy For(UiLanguage language) => language switch
     {
         UiLanguage.Deutsch => new(
-            "Lokale Modelle", "Lokalen Anbieter auswählen", "Verbindung prüfen", "Modelle laden", "Synthetischen Textstream testen", "Abbrechen",
+            "Lokale Modelle", "Lokalen Anbieter auswählen", "Modell auswählen", "Verbindung prüfen", "Modelle laden", "Synthetischen Textstream testen", "Abbrechen",
             "Dieser Test sendet nur einen fest eingebauten synthetischen Prompt, keine Dokumentinhalte.",
             "Noch nicht geprüft.", "Verbindung wird geprüft …", "Anbieter erreichbar.", "Anbieter nicht verfügbar.",
             "Modelle werden geladen …", "Modelle verfügbar.", "Keine geeigneten Modelle gefunden.",
@@ -43,7 +44,7 @@ public sealed record LocalModelProviderCopy(
             "Antwortformat des lokalen Anbieters ist ungültig.", "Antwort des lokalen Anbieters überschreitet das Größenlimit.",
             "Lokaler Anbieter konnte nicht geprüft werden."),
         UiLanguage.English => new(
-            "Local models", "Choose a local provider", "Check connection", "Load models", "Test synthetic text stream", "Cancel",
+            "Local models", "Choose a local provider", "Choose a model", "Check connection", "Load models", "Test synthetic text stream", "Cancel",
             "This test sends only a fixed synthetic prompt, never document content.",
             "Not checked yet.", "Checking connection …", "Provider is reachable.", "Provider is unavailable.",
             "Loading models …", "Models available.", "No eligible models found.",

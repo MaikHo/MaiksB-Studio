@@ -108,4 +108,6 @@
   <data name="Cancelled" xml:space="preserve"><value>Öffnen abgebrochen.</value></data>
   <data name="WorkspaceMismatch" xml:space="preserve"><value>Das Lesezeichen gehört zu einem anderen Arbeitsbereich.</value></data>
   <data name="SaveRejected" xml:space="preserve"><value>Lesezeichen konnte nicht gespeichert werden; die Freigabe ist nicht bestätigt.</value></data>
+  <data name="PanelClose" xml:space="preserve"><value>Schließen</value></data>
+  <data name="PanelResize" xml:space="preserve"><value>Modulbreite ändern</value></data>
 </root>
