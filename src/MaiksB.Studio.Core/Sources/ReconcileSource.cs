@@ -85,11 +85,7 @@ public sealed class ReconcileSource
             return new(SourceReconciliationDisposition.ScanRejected,
                 new MarkdownScanResult(scan.Status == ScanStatus.Complete ? ScanStatus.Failed : scan.Status,
                     Array.Empty<MarkdownDocument>(), scan.ErrorCode));
-        var boundScan = scan with
-        {
-            Documents = Array.AsReadOnly(scan.Documents.ToArray()),
-            SourcePath = root, Grant = selectedGrant, WorkspaceId = workspaceId
-        };
+        var boundScan = scan.BindForIndex(workspaceId, selectedGrant);
 
         try { currentGrants = await session.ReadSourceGrantsAsync(workspaceId, cancellationToken).ConfigureAwait(false); }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

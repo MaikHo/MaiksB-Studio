@@ -208,7 +208,7 @@ public sealed class ImportMarkdownSource
         }
         try
         {
-            scan = scan with { Grant = grant, WorkspaceId = workspaceId };
+            scan = scan.BindForIndex(workspaceId, grant);
             await indexer!.IndexCompleteSourceAsync(workspaceId, grant.SourceId, scan, cancellationToken).ConfigureAwait(false);
             return new(ScanStatus.Complete, wasGranted ? SourceImportDisposition.AlreadyGrantedIndexed :
                 SourceImportDisposition.GrantCommittedIndexed, scan.Documents.ToArray(), grant.SourceId, grant);
