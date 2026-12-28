@@ -4,7 +4,7 @@
 
 **Deine Markdown-Ordner sind schon da. B-Studio macht sie durchsuchbar, ohne sie umzuziehen.** Die Desktop-App für Linux, macOS und Windows öffnet lokale Quellen, zeigt Dokumente nativ an und folgt unterstützten relativen Links innerhalb derselben Quelle. Der Offline-Explorer braucht weder Konto noch Sprachmodell oder Netzwerk.
 
-[**Aus dem Quellcode starten**](#aus-dem-quellcode-starten) · [Mit Testnotizen ausprobieren](docs/offline-explorer-manuelle-abnahme.md) · [Roadmap](docs/roadmap.md)
+[**Aus dem Quellcode starten**](#aus-dem-quellcode-starten) · [Mit Testnotizen ausprobieren](docs/offline-explorer-manuelle-abnahme.md) · [Aktuelle native Prüfreihenfolge](docs/issue-264-active-knowledge-acceptance.md#sichere-native-prüfreihenfolge-nur-eigentümer-synthetische-dateien) · [Roadmap](docs/roadmap.md)
 
 ## Warum eine Wissenswerkbank?
 
@@ -56,7 +56,7 @@ dotnet restore MaiksB.Studio.sln --locked-mode
 dotnet run --project src/MaiksB.Studio --no-restore
 ```
 
-Zum Einstieg reichen die [synthetischen Testnotizen](docs/fixtures/README.md) und ein separater Test-Workspace. Die [Kurzabnahme](docs/offline-explorer-manuelle-abnahme.md) führt durch Wiederöffnen, relative Links, Tastaturbedienung und Widerruf.
+Zum Einstieg reichen die [synthetischen Testnotizen](docs/fixtures/README.md) und ein separater Test-Workspace. Die [Kurzabnahme](docs/offline-explorer-manuelle-abnahme.md) führt durch Wiederöffnen, relative Links, Tastaturbedienung und Widerruf. Für die aktuelle Oberfläche und den Markdown-Entwurfseditor siehe zusätzlich die [native Prüfreihenfolge mit synthetischen Dateien](docs/issue-264-active-knowledge-acceptance.md#sichere-native-prüfreihenfolge-nur-eigentümer-synthetische-dateien). Diese ist eine Anleitung zur noch getrennt ausstehenden nativen Bedienprüfung, kein Abnahmenachweis.
 
 <details>
 <summary><strong>Release-Build und Tests für Mitentwickler</strong></summary>
@@ -67,6 +67,14 @@ dotnet build MaiksB.Studio.sln --configuration Release --no-restore
 dotnet test tests/MaiksB.Studio.Tests/MaiksB.Studio.Tests.csproj --configuration Release --no-build --filter "Suite=Unit"
 dotnet test tests/MaiksB.Studio.Tests/MaiksB.Studio.Tests.csproj --configuration Release --no-build --filter "Suite=Integration"
 dotnet test tests/MaiksB.Studio.Tests/MaiksB.Studio.Tests.csproj --configuration Release --no-build --filter "Suite=Headless"
+dotnet test tests/MaiksB.Studio.Core.Tests/MaiksB.Studio.Core.Tests.csproj --configuration Release --no-build
+```
+
+Die separate Core-Suite enthält auch die Architekturprüfungen. Mit Python 3 auf dem PATH lassen sich die strenge CI-Buildprüfung und die SBOM-/Artefaktwerkzeugtests zusätzlich lokal ausführen:
+
+```sh
+python3 tools/verify_avalonia_xaml_warning.py --verify
+python3 -m unittest discover -s tools -p 'test_*.py'
 ```
 
 Build, Unit-/Integrations-/Headless-Tests und native Desktop-Abnahme sind unterschiedliche Nachweise. [Teststrategie](docs/teststrategie.md) · [Desktop-CI](https://github.com/MaikHo/MaiksB-Studio/actions/workflows/desktop-ci.yml) · [Lokalisierung](docs/lokalisierung.md)
