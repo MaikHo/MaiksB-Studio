@@ -79,3 +79,32 @@ Bytes; `WindowsBoundReadRejectsHardlinkReparseAncestorAndConcurrentWriter` prüf
 Hardlink, Reparse-Vorfahren und konkurrierende Schreiböffnung. Die
 Windows-Ausführung ist in der Plattform-CI getrennt vom lokalen Linux-Lauf
 nachzuweisen; keine native Bedienabnahme wird daraus abgeleitet.
+
+### Abgegrenzte Windows-Exklusivitätsprobe für die Originaldatei (#261)
+
+`WindowsExclusiveOriginalSaveProbeTests` unterscheidet den bisherigen lesenden
+Originalzustandscheck vom tatsächlichen Schreibhandle auf einer ausschließlich
+synthetischen lokalen NTFS-Datei. Geprüft werden der Vergleich der ursprünglich
+beobachteten Bytes und Datei-ID **am selben** exklusiv (`FileShare.None`)
+geöffneten ReadWrite-Handle, fremde Read-/Write-Opens, Dateiumbenennung,
+Umbenennung des Eltern- und Quellordners sowie der Versuch, einen zusätzlichen
+Hardlink anzulegen. Erst nach den Negativproben werden im synthetischen Test
+neue UTF-8-Bytes mit ursprünglichem BOM in die Originaldatei geschrieben und
+der gleiche Datei-ID-Nachweis wiederholt. Ein zweiter Test hält eine
+writefähige Memory-Mapping-Ansicht nach Schließen des erzeugenden Streams:
+Die Exklusivöffnung muss weiterhin scheitern, danach wird sie nach dem Ende
+der Ansicht erneut möglich. Quellen: [CreateFileW](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew),
+[CreateHardLinkW](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-createhardlinkw),
+[FILE_RENAME_INFORMATION](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ntifs/ns-ntifs-_file_rename_information).
+
+Die Probe ist **keine** Produktimplementierung. Insbesondere begründet die
+beobachtete Win32-Exklusivität bei gewöhnlichen Handles keine sichere
+Auflösung aller Vorfahren vor der Exklusivöffnung, kein atomisches
+Inhalts-CAS, keinen beweisbaren Wiederanlauf nach einem Prozess- oder
+Stromabbruch während einer In-place-Schreiboperation und keine Garantie
+gegen sämtliche anderen NTFS-APIs. Existierende/jederzeit entstehende
+Aliase und Dateisystemgrenzen sind getrennt zu belegen. Die produktive
+Originalspeicherung bleibt gesperrt. Kein neuer Grant, keine Änderung an
+direktem Speichern, Export oder abgeleiteten Daten. Windows-Ausführung nur
+im Plattform-CI, nicht durch einen Linux-Test mit nicht ausgeführtem
+Windows-Zweig oder durch Eigentümer-Native-Abnahme ersetzen.
