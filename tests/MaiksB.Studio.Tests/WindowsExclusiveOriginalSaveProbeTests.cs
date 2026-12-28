@@ -9,7 +9,7 @@ namespace MaiksB.Studio.Tests;
 public sealed class WindowsExclusiveOriginalSaveProbeTests
 {
     [Fact, Trait("Suite", "Integration")]
-    public async Task ExclusiveOriginalHandleChecksIdentityAndRejectsCompetingOpenRenameAndLink()
+    public async Task ExclusiveOriginalHandleChecksIdentityAndRejectsCompetingOpenAndRename()
     {
         if (!OperatingSystem.IsWindows()) return;
         var root = EditorTestPaths.CreateDirectory("maiksb-ntfs-exclusive-");
@@ -21,7 +21,6 @@ public sealed class WindowsExclusiveOriginalSaveProbeTests
             var displaced = Path.Combine(root.FullName, "displaced.md");
             var displacedFolder = Path.Combine(root.FullName, "displaced-folder");
             var displacedRoot = Path.Combine(root.FullName, "displaced-root");
-            var alias = Path.Combine(root.FullName, "alias.md");
             var original = Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes("## Original\r\n**Text**\n😀 und mehr")).ToArray();
             var updated = Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes("## Änderung\r\n😀")).ToArray();
             await File.WriteAllBytesAsync(path, original);
@@ -42,12 +41,10 @@ public sealed class WindowsExclusiveOriginalSaveProbeTests
                 AssertBlocked(() => File.Move(path, displaced));
                 AssertBlocked(() => Directory.Move(parent, displacedFolder));
                 AssertBlocked(() => Directory.Move(source, displacedRoot));
-                Assert.False(CreateHardLinkW(alias, path, IntPtr.Zero), "Exclusive handle did not block hardlink creation; direct write must remain blocked.");
-                Assert.False(File.Exists(alias));
                 Assert.Equal(opened.NativeIdentity.File, WindowsMarkdownTarget.RegularIdentity(exclusive.SafeFileHandle));
 
-                // Actual in-place byte replacement of the *synthetic* original while the handle remains open.
-                // This is a feasibility probe: it is not atomic across failure/crash and is not exposed by the UI.
+                // Isolated fixture only: no concurrent hardlink operation in this positive subcase.
+                // The separate counterprobe below proves why this cannot be a product save gate.
                 exclusive.Position = 0;
                 exclusive.Write(updated);
                 exclusive.SetLength(updated.Length);
@@ -58,11 +55,43 @@ public sealed class WindowsExclusiveOriginalSaveProbeTests
             Assert.False(File.Exists(displaced));
             Assert.False(Directory.Exists(displacedFolder));
             Assert.False(Directory.Exists(displacedRoot));
-            Assert.False(File.Exists(alias));
             var after = Assert.IsType<MaiksB.Studio.Core.Sources.MarkdownEditByteRead>(
                 await scanner.ReadBoundEditAsync(source, new("folder/original.md", updated.Length), default));
             Assert.Equal(updated, after.Bytes);
             Assert.Equal(opened.NativeIdentity!.File, after.NativeIdentity?.File);
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
+    [Fact, Trait("Suite", "Integration")]
+    public async Task ExclusiveHandleDoesNotPreventHardlinkCreationOnObservedNtfs()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var root = EditorTestPaths.CreateDirectory("maiksb-ntfs-alias-counterprobe-");
+        try
+        {
+            var source = root.CreateSubdirectory("source").FullName;
+            var path = Path.Combine(source, "original.md");
+            // Deliberately outside the synthetic source, never outside the temporary fixture.
+            var alias = Path.Combine(root.FullName, "alias.md");
+            var original = Encoding.UTF8.GetBytes("## unchanged\r\n");
+            await File.WriteAllBytesAsync(path, original);
+            using (var exclusive = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                _ = WindowsMarkdownTarget.RegularIdentity(exclusive.SafeFileHandle);
+                // Exact red counterprobe PR #299, workflow 52267496278, job 161635991728:
+                // Win32 accepted a new namespace entry despite the exclusive data handle.
+                Assert.True(CreateHardLinkW(alias, path, IntPtr.Zero),
+                    "Observed NTFS hardlink behavior changed; reassess this capability, do not enable a product write.");
+                AssertBlocked(() => File.OpenHandle(alias, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete).Dispose());
+                // The observed file is now multi-linked and must be rejected. Never write after this finding.
+                Assert.Throws<IOException>(() => WindowsMarkdownTarget.RegularIdentity(exclusive.SafeFileHandle));
+                var observed = new byte[original.Length];
+                exclusive.ReadExactly(observed);
+                Assert.Equal(original, observed);
+            }
+            Assert.Equal(original, await File.ReadAllBytesAsync(path));
+            Assert.Equal(original, await File.ReadAllBytesAsync(alias));
         }
         finally { root.Delete(recursive: true); }
     }

@@ -80,31 +80,51 @@ Hardlink, Reparse-Vorfahren und konkurrierende Schreiböffnung. Die
 Windows-Ausführung ist in der Plattform-CI getrennt vom lokalen Linux-Lauf
 nachzuweisen; keine native Bedienabnahme wird daraus abgeleitet.
 
-### Abgegrenzte Windows-Exklusivitätsprobe für die Originaldatei (#261)
+### Windows-Exklusivitätsprobe für die Originaldatei (#261): konkreter Gegenbefund
 
-`WindowsExclusiveOriginalSaveProbeTests` unterscheidet den bisherigen lesenden
-Originalzustandscheck vom tatsächlichen Schreibhandle auf einer ausschließlich
-synthetischen lokalen NTFS-Datei. Geprüft werden der Vergleich der ursprünglich
-beobachteten Bytes und Datei-ID **am selben** exklusiv (`FileShare.None`)
-geöffneten ReadWrite-Handle, fremde Read-/Write-Opens, Dateiumbenennung,
-Umbenennung des Eltern- und Quellordners sowie der Versuch, einen zusätzlichen
-Hardlink anzulegen. Erst nach den Negativproben werden im synthetischen Test
-neue UTF-8-Bytes mit ursprünglichem BOM in die Originaldatei geschrieben und
-der gleiche Datei-ID-Nachweis wiederholt. Ein zweiter Test hält eine
-writefähige Memory-Mapping-Ansicht nach Schließen des erzeugenden Streams:
-Die Exklusivöffnung muss weiterhin scheitern, danach wird sie nach dem Ende
-der Ansicht erneut möglich. Quellen: [CreateFileW](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew),
-[CreateHardLinkW](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-createhardlinkw),
+Die erste Kandidatenhypothese in [PR #299](https://github.com/MaikHo/MaiksB-Studio/pull/299),
+Head `4066842e6c0e9739a1ce0634b5bced86d40780f2`, wurde im tatsächlichen Windows-Server-2025-
+[CI-Job 161635991728](https://github.com/MaikHo/MaiksB-Studio/actions/runs/52267496278/job/161635991728)
+widerlegt: Nach erfolgreichem Vergleich der Originalbytes und Datei-ID am
+exklusiven ReadWrite-Handle und abgewiesenen konkurrierenden gewöhnlichen
+Read-/Write-Opens sowie Datei-/Parent-/Root-Renames akzeptierte
+`CreateHardLinkW` die Neuanlage eines zusätzlichen Namens **außerhalb** der
+synthetischen Quelle. Die ursprüngliche Assertion in Zeile 45 war deshalb
+rot (ein fehlgeschlagener Test, 525 erfolgreich, ein bestehender Unix-FIFO-Skip).
+Die Schreibsequenz nach dieser Assertion wurde nicht ausgeführt. Die separate
+Writable-Mapping-Gegenprobe schlug nicht fehl. Das Verhalten zeigt den
+Unterschied zwischen exklusivem **Datenzugriff** und exklusiver Kontrolle
+über den **Dateinamensraum**. Ein zuvor geprüfter Linkcount von 1 reicht
+nicht aus, wenn später ein Hardlink entstehen kann. Die Dokumentation von
+[CreateHardLinkW](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-createhardlinkw)
+beschreibt die fortbestehenden Zugriffsbeschränkungen, nicht ein allgemeines
+Verbot neuer Namen. Keine Freigabe auf diesem negativen Nachweis.
+
+Der folgende Testzuschnitt bewahrt den Gegenbefund ausdrücklich, statt die
+ursprüngliche Kandidatenannahme stillschweigend abzuschwächen:
+
+- `ExclusiveOriginalHandleChecksIdentityAndRejectsCompetingOpenAndRename`:
+  isolierte positive Teilprobe ohne konkurrierende Hardlink-Anlage. Identität
+  und Rohbytes am selben Handle; gewöhnliche konkurrierende Opens/Renames;
+  ausschließlich synthetische In-place-Änderung und erneuter Datei-ID-Vergleich.
+- `ExclusiveHandleDoesNotPreventHardlinkCreationOnObservedNtfs`: reproduziert
+  die beobachtete Hardlink-Anlage im temporären Testordner außerhalb des
+  synthetischen Quellordners, prüft die Ablehnung eines konkurrierenden
+  Datenopens über diesen Namen und die Ablehnung der multi-linked Identität.
+  **Kein Schreiben** nach erkanntem Alias; Original- und Aliasbytes bleiben
+  unverändert. Abweichungen des Betriebssystems müssen ausdrücklich bewertet
+  werden, nicht als Freigabe für eine Mutation gelten.
+- `ExclusiveOpenRejectsAnExistingWritableMappingEvenAfterItsOriginalStreamCloses`:
+  writefähige Memory-Mapping-Ansicht verbleibt nach Schließen des erzeugenden
+  Streams; Exklusivöffnung wird abgewiesen, nach Ende der Ansicht erneut möglich.
+
+Quellen: [CreateFileW](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew),
 [FILE_RENAME_INFORMATION](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ntifs/ns-ntifs-_file_rename_information).
-
-Die Probe ist **keine** Produktimplementierung. Insbesondere begründet die
-beobachtete Win32-Exklusivität bei gewöhnlichen Handles keine sichere
-Auflösung aller Vorfahren vor der Exklusivöffnung, kein atomisches
-Inhalts-CAS, keinen beweisbaren Wiederanlauf nach einem Prozess- oder
-Stromabbruch während einer In-place-Schreiboperation und keine Garantie
-gegen sämtliche anderen NTFS-APIs. Existierende/jederzeit entstehende
-Aliase und Dateisystemgrenzen sind getrennt zu belegen. Die produktive
-Originalspeicherung bleibt gesperrt. Kein neuer Grant, keine Änderung an
-direktem Speichern, Export oder abgeleiteten Daten. Windows-Ausführung nur
-im Plattform-CI, nicht durch einen Linux-Test mit nicht ausgeführtem
-Windows-Zweig oder durch Eigentümer-Native-Abnahme ersetzen.
+Der neue Zuschnitt ist am exakten Head separat zu prüfen. Dies sind reine
+synthetische Capability- und Negativproben, **keine** Produktimplementierung.
+Selbst eine erfolgreiche partielle In-place-Änderung wäre nicht atomar bei
+Prozess-/Stromabbruch und beweist weder konstante Namensraum-/Alias-Exklusivität
+noch eine sichere Wiederherstellung. Die produktive Originalspeicherung bleibt
+unverändert gesperrt. Keine neue Grant-, Save-, Copy-, Index-, Native- oder
+Release-Autorität. Windows-Ausführung nur in der Plattform-CI, nicht durch
+Linux-Test-Zweige ersetzen.
