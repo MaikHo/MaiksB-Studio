@@ -128,3 +128,11 @@ noch eine sichere Wiederherstellung. Die produktive Originalspeicherung bleibt
 unverändert gesperrt. Keine neue Grant-, Save-, Copy-, Index-, Native- oder
 Release-Autorität. Windows-Ausführung nur in der Plattform-CI, nicht durch
 Linux-Test-Zweige ersetzen.
+
+## Eigentümerentscheidung 28.12.2026: normale Originalordner
+
+[Die Produktentscheidung](https://github.com/MaikHo/MaiksB-Studio/issues/261#issuecomment-8153457109) schließt separate Schreibkonten, zusätzliche lokale Schreibdienste, administrative Rechteänderungen und den erzwungenen Ausschluss paralleler externer Editoren/Git als Voraussetzungen aus. Der Originalpfad einer ausdrücklich schreibberechtigten Quelle bleibt das Ziel; ein verwalteter Arbeitsordner oder eine neue Kopie ist kein Ersatz. Die bestehende Sperre ohne belegte sichere Exklusivität gilt unverändert.
+
+Für #261–#264 bleiben die nachgewiesenen Grenzen maßgeblich: auf NTFS ist die Hardlink-Anlage trotz exklusivem Handle beobachtet; bei Unix können unkooperative Prozesse Verzeichnisse nach dem letzten Pfadvergleich verschieben. Weder Hash/Datei-ID, freiwilliger Lock noch nachträgliche Prüfung einer bereits wirksamen Ersetzung beweisen die erforderliche Schutzgrenze. Ein künftiger produktiver Adapter benötigt einen konkret nachgewiesenen Operationsvertrag für normale Ordner auf der jeweiligen unterstützten Plattform/Dateisystemkombination, einschließlich gleichzeitiger Änderungen, aktueller Autorität, unverfälschter Originaldaten bei Fehlern und Indexfolge. Bis dahin bleibt Original-Save gesperrt; keine Aussage, dass alle denkbaren Mechanismen unmöglich sind.
+
+Belegstand: [Main 08ae5432](https://github.com/MaikHo/MaiksB-Studio/commit/08ae54324bce10615092faa81087917b8b387d1c), [Main-CI 52283609441](https://github.com/MaikHo/MaiksB-Studio/actions/runs/52283609441) 5/5 einschließlich tatsächlich ausgeführtem macOS-ARM-Job. Dieser Nachweis gilt für die integrierte Capability-Probe und bestehende Anwendung, **nicht** für produktiven Original-Save, native Bedienabnahme oder Release.
