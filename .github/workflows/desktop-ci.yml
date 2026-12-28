@@ -20,12 +20,21 @@ concurrency:
 jobs:
   build-and-test:
     name: Build, unit, and integration tests (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    # Keep the existing required check name. Use the supported macOS 15
+    # ARM64 image while diagnosing cancelled macOS 26 runner allocations.
+    runs-on: ${{ matrix.os == 'macos-latest' && 'macos-15' || matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-15-intel, macos-latest, windows-latest]
     steps:
+      - name: Confirm native macOS ARM64 runner
+        if: matrix.os == 'macos-latest'
+        run: |
+          uname -m
+          sw_vers
+          test "$(uname -m)" = arm64
+          test "$(sw_vers -productVersion | cut -d. -f1)" = 15
       - name: Check out source
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
