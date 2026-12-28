@@ -90,7 +90,7 @@ public sealed partial class MarkdownSourceScanner
         var fullRoot = Path.GetFullPath(root);
         if (!MarkdownEditPathPolicy.IsAllowed(candidate.RelativePath) || !MarkdownEditPathPolicy.IsAllowedRoot(fullRoot) ||
             candidate.Length < 0 || candidate.Length > Math.Min(_limits.MaxFileBytes, _limits.MaxTotalBytes)) return null;
-        if (!UnixMarkdownTarget.IsSupported)
+        if (!UnixMarkdownTarget.IsSupported && !WindowsMarkdownTarget.IsSupported)
         {
             // Unsupported platforms can still show a draft, but provide no native identity for a future commit.
             var draftBytes = OpenBytesCore(root, candidate, cancellationToken, markdownOnly: true);
@@ -98,6 +98,14 @@ public sealed partial class MarkdownSourceScanner
         }
         try
         {
+            if (WindowsMarkdownTarget.IsSupported)
+            {
+                using var observed = WindowsMarkdownTarget.Open(fullRoot, candidate.RelativePath);
+                var observedBytes = observed.ReadExact(candidate.Length, cancellationToken);
+                if (observedBytes is null || !observed.StillNamesSameObject(fullRoot, candidate.RelativePath)) return null;
+                cancellationToken.ThrowIfCancellationRequested();
+                return new MarkdownEditByteRead(observedBytes, observed.Identity);
+            }
             using var target = UnixMarkdownTarget.Open(fullRoot, candidate.RelativePath);
             var bytes = target.ReadExact(candidate.Length, cancellationToken);
             if (bytes is null || !target.StillNamesSameObject(fullRoot, candidate.RelativePath)) return null;

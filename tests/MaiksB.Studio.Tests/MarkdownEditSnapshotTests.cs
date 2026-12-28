@@ -48,7 +48,7 @@ public sealed class MarkdownEditSnapshotTests
         Assert.Equal(Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant(), snapshot.ByteRevision);
         Assert.Equal(identity, snapshot.Identity);
         Assert.Equal(rw, snapshot.Grant);
-        if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+        if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS() || OperatingSystem.IsWindows())
             Assert.NotNull(snapshot.NativeIdentity);
         else Assert.Null(snapshot.NativeIdentity);
         Assert.Equal(bytes, await File.ReadAllBytesAsync(path));
@@ -264,7 +264,7 @@ public sealed class MarkdownEditSnapshotTests
     [InlineData(true)]
     public async Task BoundSavePreflightRejectsSameBytesOnReplacedFileOrParent(bool replaceParent)
     {
-        if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS()) return;
+        if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS() && !OperatingSystem.IsWindows()) return;
         using var fixture = new TestDirectory();
         var root = Directory.CreateDirectory(Path.Combine(fixture.Path, "source")).FullName;
         var parent = Directory.CreateDirectory(Path.Combine(root, "folder")).FullName;
@@ -315,6 +315,42 @@ public sealed class MarkdownEditSnapshotTests
         Assert.Null(await scanner.ReadBoundEditAsync(root, new("note.md", 4), default));
         Assert.Equal("safe", await File.ReadAllTextAsync(outside));
     }
+
+    [Fact, Trait("Suite", "Integration")]
+    public async Task WindowsBoundReadRejectsHardlinkReparseAncestorAndConcurrentWriter()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var fixture = new TestDirectory();
+        var root = Directory.CreateDirectory(Path.Combine(fixture.Path, "source")).FullName;
+        var outside = Path.Combine(fixture.Path, "outside.md");
+        await File.WriteAllTextAsync(outside, "same");
+        var path = Path.Combine(root, "note.md");
+        var scanner = new MarkdownSourceScanner();
+        Assert.True(CreateHardLinkW(path, outside, IntPtr.Zero));
+        Assert.Null(await scanner.ReadBoundEditAsync(root, new("note.md", 4), default));
+        File.Delete(path);
+        await File.WriteAllTextAsync(path, "same");
+        Assert.NotNull((await scanner.ReadBoundEditAsync(root, new("note.md", 4), default))?.NativeIdentity);
+        using (var competingWriter = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite))
+        {
+            Assert.Null(await scanner.ReadBoundEditAsync(root, new("note.md", 4), default));
+            Assert.Equal(4, competingWriter.Length);
+        }
+        Assert.Equal("same", await File.ReadAllTextAsync(path));
+        Assert.Equal("same", await File.ReadAllTextAsync(outside));
+        var externalFolder = Directory.CreateDirectory(Path.Combine(fixture.Path, "external")).FullName;
+        await File.WriteAllTextAsync(Path.Combine(externalFolder, "note.md"), "same");
+        var alias = Path.Combine(root, "alias");
+        Directory.CreateSymbolicLink(alias, externalFolder);
+        Assert.Null(await scanner.ReadBoundEditAsync(root, new("alias/note.md", 4), default));
+        Assert.Null(await scanner.ReadBoundEditAsync(alias, new("note.md", 4), default));
+        Assert.Equal("same", await File.ReadAllTextAsync(Path.Combine(externalFolder, "note.md")));
+    }
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode,
+        ExactSpelling = true, SetLastError = true)]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static extern bool CreateHardLinkW(string fileName, string existingFileName, IntPtr securityAttributes);
 
     [System.Runtime.InteropServices.DllImport("libc", EntryPoint = "link", SetLastError = true)]
     private static extern int LinkUnix(
@@ -484,6 +520,17 @@ internal static class EditorTestPaths
             if (new DirectoryInfo(current).ResolveLinkTarget(returnFinalTarget: true) is { } target)
                 current = target.FullName;
         }
+        if (OperatingSystem.IsWindows())
+        {
+            var longPath = new StringBuilder(32768);
+            var length = GetLongPathNameW(current, longPath, (uint)longPath.Capacity);
+            if (length == 0 || length >= longPath.Capacity) throw new IOException("Cannot resolve synthetic fixture path.");
+            current = longPath.ToString();
+        }
         return new DirectoryInfo(current);
     }
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode,
+        ExactSpelling = true, SetLastError = true)]
+    private static extern uint GetLongPathNameW(string shortPath, StringBuilder longPath, uint size);
 }

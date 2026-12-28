@@ -285,7 +285,7 @@ public sealed class DocumentEditorOpeningHeadlessTests
             // An atomic external replacement with equal text leaves the search revision unchanged.
             // If native identity is not supported, exercise a byte change instead.
             var replacement = Path.Combine(source, "replacement.tmp");
-            if (OperatingSystem.IsLinux() && System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture ==
+            if (OperatingSystem.IsWindows() || OperatingSystem.IsLinux() && System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture ==
                 System.Runtime.InteropServices.Architecture.X64 ||
                 OperatingSystem.IsMacOS() && System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture is
                     System.Runtime.InteropServices.Architecture.X64 or System.Runtime.InteropServices.Architecture.Arm64)

@@ -41,3 +41,41 @@ Die native macOS-Dateioperation muss separat in CI, die visuelle/native Bedienun
 Die Editor-Zulassung und die beiden Edit-Byte-Reader verwenden dieselbe Ausschlussregel für alle relativen Pfadsegmente wie die Verzeichnis-Vorprüfung. Auch ein expliziter ReadWrite-Grant erlaubt keinen Edit-Snapshot unter einem geschützten Verzeichnisnamen wie `.env`, `.env.local`, `credentials` oder `secret.txt` (Groß-/Kleinschreibung unabhängig). Ähnlich benannte, ansonsten zulässige Pfade bleiben erlaubt. Das bereits explizit freigegebene rein lesende Browsing wird dadurch nicht geändert. Die Prüfung ermöglicht keine Quellmutation und ersetzt keinen nativen Exklusivitätsnachweis.
 
 Die gleiche Namensgrenze gilt für sämtliche Komponenten der ausdrücklich ausgewählten absoluten Quellwurzel; ein Grant auf einen geschützten Ordner oder dessen Unterordner darf den Filter nicht umgehen. Der Editor-Button, Core, direkter Edit-Byte-Reader, nativer Edit-Open sowie die rein hypothetische Auswirkungsvorschau verwenden diese gemeinsame Regel. Die bestehende read-only Scanner-/Browse-Grenze bleibt unverändert.
+
+## Windows: native Identitätsbeobachtung für den lesenden Entwurf (#261)
+
+Für lokale feste NTFS-Volumes ergänzt `WindowsMarkdownTarget` den bisherigen
+Byte-only-Entwurfspfad. Der Adapter öffnet vorhandene Namen ausschließlich
+lesend, hält die beobachteten Verzeichnishandles während der Dateilesung,
+fordert den normalisierten Namen des tatsächlich geöffneten Handles an und
+verwirft Reparse Points, Dateigeräte, Hardlinks, beobachtete Volumewechsel und
+nicht übereinstimmende Namen. Der Dateihandle erlaubt nur lesende gemeinsame
+Zugriffe; eine bereits konkurrierende Schreiböffnung wird abgewiesen. Der tatsächlich geöffnete Handle muss NTFS bestätigen. Die
+Volume-ID und 64-bit-NTFS-Datei-ID sowie die Erstellungs-, Änderungs- und
+Schreibzeit werden zusammen mit den begrenzten Originalbytes geprüft; der
+sichtbare Pfad wird anschließend erneut geöffnet und verglichen. Eine namens-
+oder inhaltsgleiche externe Ersetzung lässt sich dadurch auch unter Windows
+als beobachteter Identitätskonflikt erkennen. Auf nicht unterstützten
+Dateisystemen bleibt die bisherige lesende Byte-only-Grenze; tatsächliche
+Zugriffs-/Pfad-/Identitätsfehler sind keine Aufforderung zum Fallback.
+
+Microsoft-Primärquellen: [CreateFileW](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew),
+[GetFinalPathNameByHandleW](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getfinalpathnamebyhandlew),
+[BY_HANDLE_FILE_INFORMATION](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/ns-fileapi-by_handle_file_information),
+[GetVolumeInformationByHandleW](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getvolumeinformationbyhandlew)
+und [FILE_BASIC_INFO](https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-file_basic_info).
+Die 64-bit-ID ist insbesondere nicht als ReFS-Identität geeignet. Die
+Zeitwerte dienen der Gleichheitsprüfung, nicht als plattformübergreifende
+Zeitordnung.
+
+Die Grenzen bleiben bestehen: Dies ist ein lesender Win32-Namenspfad mit
+gehaltenen und erneut beobachteten Handles, **kein** dokumentierter
+handle-relativer Mutation-Pfad, kein atomarer Versionsvergleich am Commit
+und keine Garantie gegen sämtliche lokalen Race-/Mapping-Szenarien. Die
+Windows-Kopie und das direkte Original-Save bleiben unverändert gesperrt.
+`BoundSavePreflightRejectsSameBytesOnReplacedFileOrParent` prüft auf Windows
+zusätzlich zum Unix-Pfad den tatsächlichen Austausch bei unveränderten
+Bytes; `WindowsBoundReadRejectsHardlinkReparseAncestorAndConcurrentWriter` prüft
+Hardlink, Reparse-Vorfahren und konkurrierende Schreiböffnung. Die
+Windows-Ausführung ist in der Plattform-CI getrennt vom lokalen Linux-Lauf
+nachzuweisen; keine native Bedienabnahme wird daraus abgeleitet.
