@@ -25,6 +25,9 @@ internal sealed class WindowsMarkdownTarget : IDisposable
     internal MarkdownNativeEditIdentity Identity { get; }
     internal static bool IsSupported => OperatingSystem.IsWindows();
 
+    // Observe the identity of a caller-held regular-file handle; this does not acquire or confer write authority.
+    internal static MarkdownNativeObjectIdentity RegularIdentity(SafeFileHandle file) => Observe(file, directory: false).Identity;
+
     private WindowsMarkdownTarget(List<SafeFileHandle> directories, SafeFileHandle file,
         MarkdownNativeObjectIdentity root, MarkdownNativeObjectIdentity parent, NativeState initial)
     {
