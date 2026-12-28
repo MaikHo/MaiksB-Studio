@@ -161,6 +161,25 @@ class PublishAttachmentTests(unittest.TestCase):
         ):
             attachments.verify_attachments(REPOSITORY_ROOT, self.staging)
 
+    def test_webp_patent_notice_is_pinned_and_required(self):
+        relative_path = "licenses/libwebp-ca332209-PATENTS.txt"
+        source = REPOSITORY_ROOT / relative_path
+        self.assertIn(relative_path, attachments.REQUIRED_ATTACHMENTS)
+        self.assertEqual(len(source.read_bytes()), 1436)
+        self.assertEqual(
+            hashlib.sha256(source.read_bytes()).hexdigest(),
+            "cc3273e0694ea5896145e0677699b53471b03ea43021ddc50e7923fbb9f5023c",
+        )
+        target = self.staging / relative_path
+        target.unlink()
+        with self.assertRaisesRegex(attachments.AttachmentError, "Staged attachment is missing"):
+            attachments.verify_attachments(REPOSITORY_ROOT, self.staging)
+        target.write_bytes(b"synthetic changed patent notice")
+        with self.assertRaisesRegex(attachments.AttachmentError, "bytes differ from source"):
+            attachments.verify_attachments(REPOSITORY_ROOT, self.staging)
+        shutil.copyfile(source, target)
+        attachments.verify_attachments(REPOSITORY_ROOT, self.staging)
+
     def test_rejects_missing_required_attachment(self):
         (self.staging / "LICENSE").unlink()
         with self.assertRaisesRegex(attachments.AttachmentError, "Staged attachment is missing: LICENSE"):
@@ -182,7 +201,7 @@ class PublishAttachmentTests(unittest.TestCase):
     def test_command_entrypoint_reports_only_bounded_success(self):
         completed = self.run_cli(REPOSITORY_ROOT, self.staging)
         self.assertEqual(completed.returncode, 0, completed.stderr)
-        self.assertEqual(completed.stdout, "Attachment verification passed (16 required files).\n")
+        self.assertEqual(completed.stdout, "Attachment verification passed (17 required files).\n")
         self.assertEqual(completed.stderr, "")
         self.assertNotIn("LICENSE", completed.stdout)
         self.assertNotIn("sha256", completed.stdout.lower())

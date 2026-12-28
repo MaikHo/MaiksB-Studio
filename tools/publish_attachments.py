@@ -27,6 +27,7 @@ REQUIRED_ATTACHMENTS = (
     "licenses/SQLite-Copyright.txt",
     "licenses/SkiaSharp-HarfBuzz-macOS-2.88.9-8.3.1.1-LICENSE.txt",
     "licenses/SkiaSharp-HarfBuzz-Third-Party-Notices.txt",
+    "licenses/libwebp-ca332209-PATENTS.txt",
 )
 
 

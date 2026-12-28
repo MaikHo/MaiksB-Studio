@@ -106,6 +106,8 @@ Der Beilagenvergleich wurde unabhängig am Basisstand `ba7e0169c4d8baa15332fb116
 
 Dies ist ein begrenzter Dateitextvergleich gegen den versionierten Pflichtsatz dieses Stands. Er bestimmt nicht, ob `COPYING` oder `PATENTS` für eine konkrete Verteilung rechtlich beizulegen sind, ob die vorhandenen Hinweise alle Lizenzpflichten erfüllen oder welche Patent-/Urheberrechte gelten. Diese rechtliche und vollständige Lieferumfangsbewertung bleibt offen. Der Dateibefund ändert keine Beilage oder Buildkonfiguration und ist kein Release-Nachweis.
 
+**Nachtrag zum bestehenden Teilbefund (#11):** Der gepinnte Skia-Quellstand [`4bed689`/DEPS](https://github.com/mono/skia/blob/4bed689c9c9eb77a120c6a9d54af6a572c85d1c2/DEPS) verweist weiterhin auf WebP `ca332209cb5567c9b249c86788cb2dbf8847e760`. Die dortige unveränderte separate `PATENTS`-Datei (1.436 Bytes, SHA-256 `cc3273e0694ea5896145e0677699b53471b03ea43021ddc50e7923fbb9f5023c`, Git-Blob `caedf607e95ae4c3dc84d057fddcc301cd0e4863`) ist jetzt unter [`licenses/libwebp-ca332209-PATENTS.txt`](licenses/libwebp-ca332209-PATENTS.txt) als ergänzende Pflichtbeilage im aktuellen Staging-Vertrag enthalten. Fehlende oder veränderte Beilage wird abgewiesen; der bisherige Sammelhinweis und historische Lieferbelege bleiben unverändert. Damit ist die konkrete Lücke im Beilagenbestand behoben, nicht die offene vollständige Zuordnung statischer Komponenten, rechtliche Bewertung oder Release-/Native-Abnahme.
+
 Für das momentan frameworkabhängige Projekt wird kein .NET-Runtime-Bundle eingebettet. Ein späterer self-contained Publish muss die mitgelieferte .NET-Runtime, den konkreten RID-Dateibaum sowie dessen Lizenzhinweise zusätzlich in ein Artefakt-SBOM aufnehmen.
 
 ## Maschinenlesbarer Nachweis
