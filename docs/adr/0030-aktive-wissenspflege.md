@@ -12,6 +12,8 @@ Die neue Funktion ist ein eigenständiges, menschlich ausgelöstes Editor-/Dokum
 
 **ReadWrite ist notwendig, aber nicht ausreichend.** Nur eine konkrete menschliche Aktion in der aktiven Session kann einen begrenzten Mutation-Auftrag mit Workspace, Quelle, Generation, kanonischem Ziel und erwarteter Revision freigeben. Kein Access Mode aus Modell-Ausgabe oder Dokumentinhalt. Der lesende MCP-Host erhält keinen Mutationsport. Modell-/Tool-Aufrufe, Vorschau, Search, Watcher und Reindex dürfen weder Quelldateien/-verzeichnisse verändern noch die Grant-Autorität erweitern. Der vorhandene Schreibpfad für den abgeleiteten Index bleibt im autorisierten Lifecycle erhalten.
 
+**Eigentümerentscheidung 27.12.2026:** Direkte Bearbeitung der explizit schreibberechtigten Originaldateien bleibt zwingend. Ein separater von B-Studio verwalteter Arbeitsordner ist kein Ersatz für diese Anforderung ([#258, Entscheidung](https://github.com/MaikHo/MaiksB-Studio/issues/258#issuecomment-8131008829)). Die Sperre bei nicht nachgewiesener sicherer Exklusivität bleibt bestehen. Eine ausdrücklich gewählte neue Kopie bleibt ein separater vorhandener Vorgang, keine Erfüllung des Original-Save-Kriteriums.
+
 ## Modulgrenzen und alleiniger Rohtext
 
 ```mermaid
