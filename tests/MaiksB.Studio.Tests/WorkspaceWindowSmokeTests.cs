@@ -2417,6 +2417,75 @@ public sealed class WorkspaceWindowSmokeTests
 
     [AvaloniaFact]
     [Trait("Suite", "Headless")]
+    public async Task SearchExcerptShowsMatchBeyondPrefixLimit()
+    {
+        SetupHeadless();
+        using var workspaceRoot = new TemporaryDirectory();
+        using var sourceRoot = new TemporaryDirectory();
+        var documents = new Dictionary<string, string>
+        {
+            ["a-short.md"] = "short target phrase",
+            ["b-long.md"] = new string('x', 319) + "😀 target",
+            ["c-combining.md"] = new string('x', 319) + "a\u0308 target",
+            ["d-zwj.md"] = new string('x', 317) + "👩‍💻 target"
+        };
+        foreach (var (name, content) in documents)
+            await File.WriteAllTextAsync(Path.Combine(sourceRoot.Path, name), content);
+        var modules = WorkspaceViewModelFixture.Create();
+        var window = new MainWindow(modules.Workspace, modules.Search, modules.Document, modules.SourceManager)
+            { Width = 1400, Height = 1000 };
+        window.Show();
+        LayoutWindow(window);
+        try
+        {
+            await modules.Workspace.OpenWorkspaceAsync(workspaceRoot.Path);
+            var documentView = window.FindControl<DocumentView>("DocumentView")!;
+            documentView.IsVisible = false;
+            await modules.SourceManager.ImportFolderAsync(sourceRoot.Path);
+            Assert.Equal(ScanStatus.Complete, modules.Document.Scan?.Status);
+            modules.Search.SearchQuery = "target";
+            await ExecuteSearch(modules.Document, modules.Search);
+            Assert.Equal(4, modules.Search.Results.Count);
+            documentView.IsVisible = true;
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            await WaitForDocumentIdleAsync(modules.Document);
+            var tabs = FindDocumentControl<TabControl>(window, "WorkspaceTabs");
+            tabs.SelectedIndex = 1;
+            LayoutWindow(window);
+            var results = FindDocumentControl<SearchResultsView>(window, "EmbeddedSearchResultsView")!;
+            var list = results.FindControl<ListBox>("SearchResultList")!;
+            var utf8 = new System.Text.UTF8Encoding(false, true);
+            foreach (var (name, original) in documents)
+            {
+                var hit = Assert.Single(modules.Search.Results, h => h.RelativePath == name);
+                Assert.Equal(DocumentRevision.Compute(original), hit.Revision);
+                Assert.Equal(hit.Snippet, utf8.GetString(utf8.GetBytes(hit.Snippet)));
+                Assert.Equal(original, await File.ReadAllTextAsync(Path.Combine(sourceRoot.Path, name)));
+                var row = Assert.Single(modules.Search.PresentedResults, x => ReferenceEquals(x.Hit, hit));
+                list.SelectedItem = row;
+                list.ScrollIntoView(row);
+                LayoutWindow(window);
+                var item = Assert.Single(list.GetVisualDescendants().OfType<ListBoxItem>(),
+                    x => ReferenceEquals(x.DataContext, row));
+                var texts = item.GetVisualDescendants().OfType<TextBlock>()
+                    .Where(x => x.IsEffectivelyVisible).Select(x => x.Text ?? "").ToArray();
+                Assert.Contains(name, texts);
+                Assert.Contains(hit.Snippet, texts);
+                Assert.Contains("[target]", hit.Snippet);
+                Assert.InRange(hit.Snippet.Length, 1, 320);
+                if (name != "a-short.md") Assert.StartsWith("…", hit.Snippet);
+            }
+        }
+        finally
+        {
+            window.Close();
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+            await modules.SourceManager.DisposeWatchersAsync();
+        }
+    }
+
+    [AvaloniaFact]
+    [Trait("Suite", "Headless")]
     public async Task DocumentViewBindsSelectionPreviewAndRevisionCheckedHitCommand()
     {
         SetupHeadless();

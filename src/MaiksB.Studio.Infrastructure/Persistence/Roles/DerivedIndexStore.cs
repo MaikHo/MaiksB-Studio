@@ -10,22 +10,21 @@ internal sealed class DerivedIndexStore(IIndexDatabaseOpener database)
     {
         using var index = database.Open(); using var command = index.CreateCommand();
         var sourceParameters = initiallyEnabled.Select((_, i) => "$source" + i).ToArray();
-        command.CommandText = $"SELECT f.source_id,f.relative_path,f.revision,snippet(search_fts,3,'[',']','…',12) FROM search_fts f WHERE search_fts MATCH $q AND f.source_id IN ({string.Join(",", sourceParameters)}) ORDER BY rank LIMIT $limit;";
+        // These one-character internal markers preserve the output length when replaced with brackets.
+        // If either occurs in source data, keep the old literal excerpt; do not infer match positions.
+        const string markerCollision = "(instr(f.content, $matchStart) > 0 OR instr(f.content, $matchEnd) > 0)";
+        command.CommandText = $"SELECT f.source_id,f.relative_path,f.revision," +
+            $"CASE WHEN {markerCollision} THEN snippet(search_fts,3,'[',']','…',12) " +
+            $"ELSE snippet(search_fts,3,$matchStart,$matchEnd,'…',12) END, {markerCollision} " +
+            $"FROM search_fts f WHERE search_fts MATCH $q AND f.source_id IN ({string.Join(",", sourceParameters)}) ORDER BY rank LIMIT $limit;";
+        command.Parameters.AddWithValue("$matchStart", SearchSnippet.MatchStart.ToString());
+        command.Parameters.AddWithValue("$matchEnd", SearchSnippet.MatchEnd.ToString());
         command.Parameters.AddWithValue("$q", expression); command.Parameters.AddWithValue("$limit", limit);
         for (var i = 0; i < initiallyEnabled.Count; i++) command.Parameters.AddWithValue(sourceParameters[i], initiallyEnabled[i]);
         var hits = new List<MaiksB.Studio.Core.Search.SearchHit>(); using var reader = command.ExecuteReader();
         while (reader.Read())
         {
-            var snippet = reader.GetString(3);
-            const int maximumSnippetLength = 320;
-            if (snippet.Length > maximumSnippetLength)
-            {
-                // The limit counts UTF-16 code units; never split a supplementary Unicode scalar.
-                var length = char.IsHighSurrogate(snippet[maximumSnippetLength - 1]) &&
-                    char.IsLowSurrogate(snippet[maximumSnippetLength])
-                    ? maximumSnippetLength - 1 : maximumSnippetLength;
-                snippet = snippet[..length];
-            }
+            var snippet = SearchSnippet.Format(reader.GetString(3), markersTrusted: reader.GetInt64(4) == 0);
             hits.Add(new(workspaceId, reader.GetString(0), reader.GetString(1), reader.GetString(2), snippet));
         }
         return hits;
