@@ -482,6 +482,31 @@ public sealed class WorkspaceExplorerTests
         finally { Directory.Delete(data, true); Directory.Delete(source, true); }
     }
 
+    [Theory]
+    [Trait("Suite", "Integration")]
+    [InlineData("0 ", "")]
+    [InlineData("1 ", "")]
+    [InlineData("0 ", "\uFDD0 ")]
+    [InlineData("1 ", "\uFDD1 ")]
+    public async Task SearchSnippetSqlTrustTagIsNotVisibleOrTakenFromSource(string prefix, string literalMarker)
+    {
+        var data = NewRoot(); var source = NewRoot();
+        try
+        {
+            var content = prefix + literalMarker + "target";
+            await File.WriteAllTextAsync(Path.Combine(source, "note.md"), content);
+            var store = await WorkspaceStore.OpenAsync(data, WorkspaceId.Create());
+            var sourceId = Guid.NewGuid().ToString("N");
+            await store.GrantSourceAsync(sourceId, source);
+            await store.IndexCompleteSourceAsync(sourceId, await CompleteScan(source));
+            var hit = Assert.Single(await SearchScopeAsync(store, "target"));
+            Assert.Equal(prefix + literalMarker + "[target]", hit.Snippet);
+            Assert.Equal(DocumentRevision.Compute(content), hit.Revision);
+            Assert.Equal(content, await File.ReadAllTextAsync(Path.Combine(source, "note.md")));
+        }
+        finally { Directory.Delete(data, true); Directory.Delete(source, true); }
+    }
+
     [Fact]
     [Trait("Suite", "Integration")]
     public async Task SearchScopesAuthorizedSourcesBeforeApplyingResultLimit()
