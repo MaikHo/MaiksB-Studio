@@ -58,6 +58,17 @@ public interface ISearchIndex
         IReadOnlyCollection<string> sourceScope, CancellationToken cancellationToken);
 }
 
+/// <summary>Metadata-only search using a corpus restricted to the explicit active scope.</summary>
+/// <remarks>The final scope is an all-or-nothing ranking dependency, not just a hit filter.</remarks>
+public interface IScopeIsolatedSearchIndex : ISearchIndex { }
+
+/// <summary>The complete authorized ranking corpus could not be established.</summary>
+public sealed class SearchScopeUnavailableException : Exception
+{
+    /// <summary>Creates a safe failure without source paths or corpus contents.</summary>
+    public SearchScopeUnavailableException() : base("Scoped search could not safely complete.") { }
+}
+
 /// <summary>Coordinates workspace authorization and a bounded search through a workspace-bound index adapter.</summary>
 public sealed class SearchDocuments
 {
@@ -109,6 +120,9 @@ public sealed class SearchDocuments
             var activeAfterSearch = await index.GetEnabledSearchGrantsAsync(workspaceId, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             if (!TrySnapshot(activeAfterSearch, out var current)) return new SearchFailed();
+            // Every allowed document may affect ranking even if its own hit is not returned.
+            if (index is IScopeIsolatedSearchIndex && scope.Any(id =>
+                !current.TryGetValue(id, out var version) || version != initial[id])) return new SearchFailed();
             // The same source ID after revocation/re-grant is not the same authority.
             var revalidatedHits = hits.Where(hit => scope.Contains(hit.SourceId) &&
                 current.TryGetValue(hit.SourceId, out var generation) && generation == initial[hit.SourceId])
@@ -119,7 +133,7 @@ public sealed class SearchDocuments
         {
             return new SearchCancelled();
         }
-        catch (SearchWorkspaceMismatchException)
+        catch (Exception error) when (error is SearchWorkspaceMismatchException or SearchScopeUnavailableException)
         {
             return new SearchFailed();
         }
