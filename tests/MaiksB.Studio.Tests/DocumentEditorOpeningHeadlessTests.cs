@@ -30,7 +30,7 @@ public sealed class DocumentEditorOpeningHeadlessTests
         var workspace = root.CreateSubdirectory("workspace").FullName;
         var source = root.CreateSubdirectory("source").FullName;
         var path = Path.Combine(Directory.CreateDirectory(Path.Combine(source, "notes")).FullName, "note.md");
-        const string text = "## unverändert\r\n**Text**\n[Link](a.md)";
+        const string text = "## unverändert\r\n**Text**\n[Link](a.md)\n[Abschnitt](note.md#heading) [Kodiert](note%2Emd) [Extern](https://example.invalid/path)";
         await File.WriteAllTextAsync(path, text);
         var modules = WorkspaceViewModelFixture.Create();
         var window = new MainWindow(modules.Workspace, modules.Search, modules.Document, modules.SourceManager);
@@ -85,6 +85,9 @@ public sealed class DocumentEditorOpeningHeadlessTests
             Assert.Contains(preview.GetVisualDescendants().OfType<TextBlock>(), block =>
                 block.Text?.Contains("ungespeicherten Änderungen", StringComparison.Ordinal) == true);
             Assert.Contains(preview.GetVisualDescendants().OfType<TextBlock>(), block =>
+                block.Text?.Contains("Nicht ausgewertete Markdown-Linkziele im Scan: 3", StringComparison.Ordinal) == true &&
+                !block.Text.Contains("https://example.invalid/path", StringComparison.Ordinal));
+            Assert.Contains(preview.GetVisualDescendants().OfType<TextBlock>(), block =>
                 block.Text?.Contains("Aktuelle Notizreferenzen: 1", StringComparison.Ordinal) == true &&
                 block.Text.Contains($"notes/note.md · {reference!.Revision}", StringComparison.Ordinal) &&
                 !block.Text.Contains(note.Content, StringComparison.Ordinal));
@@ -108,6 +111,28 @@ public sealed class DocumentEditorOpeningHeadlessTests
             Assert.Equal("!" + text, editor.Text);
             calculate.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             preview.Close();
+            await WorkspaceWindowSmokeTests.WaitForDocumentIdleAsync(modules.Document);
+            // Reopen the same hypothetical preview in English, not a second source or a mutation.
+            draft.Language = UiLanguage.English;
+            var englishPreview = new MarkdownImpactDialog(modules.Document, draft);
+            try
+            {
+                englishPreview.Show(dialog);
+                Dispatcher.UIThread.RunJobs();
+                var englishCalculate = Assert.Single(englishPreview.GetVisualDescendants().OfType<Button>(),
+                    b => Equals(b.Content, "Calculate preview"));
+                Assert.Single(englishPreview.GetVisualDescendants().OfType<ComboBox>()).SelectedIndex = 1;
+                englishCalculate.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await WaitUntil(() => englishCalculate.IsEnabled);
+                Assert.Contains(englishPreview.GetVisualDescendants().OfType<TextBlock>(), block =>
+                    block.Text?.Contains("Unexamined Markdown link targets in scan: 3", StringComparison.Ordinal) == true &&
+                    !block.Text.Contains("https://example.invalid/path", StringComparison.Ordinal));
+            }
+            finally
+            {
+                englishPreview.Close();
+                draft.Language = UiLanguage.Deutsch;
+            }
             await WorkspaceWindowSmokeTests.WaitForDocumentIdleAsync(modules.Document);
             Assert.Equal(text, await File.ReadAllTextAsync(path));
             var copyButton = Assert.Single(dialog.GetVisualDescendants().OfType<Button>(), b => Equals(b.Content, "Neue Kopie speichern…"));

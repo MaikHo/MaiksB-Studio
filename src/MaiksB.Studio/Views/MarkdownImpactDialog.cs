@@ -46,8 +46,8 @@ internal sealed class MarkdownImpactDialog : Window
         var panel = new StackPanel { Spacing = 8, Children = {
             new TextBlock { Text = draft.Snapshot?.Identity.RelativePath, TextWrapping = TextWrapping.Wrap },
             new TextBlock { TextWrapping = TextWrapping.Wrap, Text = de
-                ? "Markdown-Verweise dieser Quelle, Lesezeichen und Notizreferenzen. Lernpfade, Experimente und Gespräche sind nicht geprüft. Keine Änderungen oder Umleitungen. Dateiliste aus dem Scan (Markdown und ausdrücklich freigegebenes TXT). Andere Inhalte, Symlinks und leere Ordner sind unbekannt."
-                : "Markdown links in this source, bookmarks and note references. Learning paths, experiments and conversations are excluded. No changes or redirects. File list from the scan (Markdown and explicitly authorized TXT). Other contents, symlinks and empty folders are unknown." },
+                ? "Unterstützte relative Markdown-Verweise dieser Quelle, Lesezeichen und Notizreferenzen. Lernpfade, Experimente und Gespräche sind nicht geprüft. Keine Änderungen oder Umleitungen. Dateiliste aus dem Scan (Markdown und ausdrücklich freigegebenes TXT). Andere Inhalte, Symlinks und leere Ordner sind unbekannt."
+                : "Supported relative Markdown links in this source, bookmarks and note references. Learning paths, experiments and conversations are excluded. No changes or redirects. File list from the scan (Markdown and explicitly authorized TXT). Other contents, symlinks and empty folders are unknown." },
             folder, mode, path, output } };
         var body = new ScrollViewer { Content = panel, VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
@@ -163,6 +163,9 @@ internal sealed class MarkdownImpactDialog : Window
         else
             lines.Add(de ? "Notizreferenzen unbekannt (Lesefehler oder mehr als 128 Notizen)."
                 : "Note references unknown (read unavailable or more than 128 notes).");
+        if (result.UnexaminedLinkOccurrences > 0)
+            lines.Add(de ? $"Nicht ausgewertete Markdown-Linkziele im Scan: {result.UnexaminedLinkOccurrences} (Pfadsyntax nicht unterstützt, auch externe Links; Auswirkungen unbekannt)."
+                : $"Unexamined Markdown link targets in scan: {result.UnexaminedLinkOccurrences} (unsupported path syntax, including external links; impact unknown).");
         lines.Add(de ? $"Geänderte Links und Rückverweise: {result.Links.Count} (Ziel vorher → nachher, – ohne Treffer)"
             : $"Changed links and backlinks: {result.Links.Count} (target before → after, – unresolved)");
         foreach (var link in result.Links)
