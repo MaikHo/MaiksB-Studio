@@ -814,6 +814,14 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IVersionedSourceGrantS
         return GetEnabledSourceIds(cancellationToken);
     }, cancellationToken);
 
+    /// <inheritdoc />
+    public Task<IReadOnlyCollection<SearchGrantVersion>> GetEnabledSearchGrantsAsync(string workspaceId,
+        CancellationToken cancellationToken) => Task.Run<IReadOnlyCollection<SearchGrantVersion>>(() =>
+    {
+        EnsureSearchWorkspace(workspaceId);
+        return _values.GetEnabledSearchGrants(MaxSourcesPerWorkspace, cancellationToken);
+    }, cancellationToken);
+
     /// <summary>Runs a bounded AND search within an explicit scope and rechecks active grants after querying.</summary>
     public Task<IReadOnlyList<SearchHit>> SearchAsync(string workspaceId, string query, int limit,
         IReadOnlyCollection<string> sourceScope, CancellationToken cancellationToken) => Task.Run<IReadOnlyList<SearchHit>>(async () =>

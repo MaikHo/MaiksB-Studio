@@ -89,6 +89,38 @@ public sealed class SearchDocumentsTests
     }
 
     [Fact]
+    public async Task ExecuteAsync_DropsChangedGenerationButKeepsIndependentUnchangedSource()
+    {
+        var changed = new SearchHit("workspace", "changed", "old.md", "old", "old");
+        var stable = new SearchHit("workspace", "stable", "stable.md", "stable", "stable");
+        var port = new FakeIndex(["changed", "stable"], [changed, stable],
+            versionsByRead: read => [new("changed", read), new("stable", 7)]);
+        var outcome = Assert.IsType<SearchSucceeded>(await _search.ExecuteAsync(port, "workspace", "q", 20,
+            ["changed", "stable"]));
+        Assert.Same(stable, Assert.Single(outcome.Hits));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ExecuteAsync_RejectsAmbiguousOrInvalidGrantSnapshot(bool initial)
+    {
+        var hit = new SearchHit("workspace", "allowed", "note.md", "revision", "snippet");
+        var port = new FakeIndex(["allowed"], [hit], versionsByRead: read =>
+            (read == 1) == initial ? [new("allowed", 0), new("allowed", 1)] : [new("allowed", 0)]);
+        Assert.IsType<SearchFailed>(await _search.ExecuteAsync(port, "workspace", "q", 20, ["allowed"]));
+        Assert.Equal(initial ? 0 : 1, port.SearchCalls);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_RejectsNegativeGeneration()
+    {
+        var port = new FakeIndex(["allowed"], [], versionsByRead: _ => [new("allowed", -1)]);
+        Assert.IsType<SearchFailed>(await _search.ExecuteAsync(port, "workspace", "q", 20, ["allowed"]));
+        Assert.Equal(0, port.SearchCalls);
+    }
+
+    [Fact]
     public async Task ExecuteAsync_CancellationAfterGrantReadWinsOverEmptyScope()
     {
         using var cancellation = new CancellationTokenSource();
@@ -225,7 +257,7 @@ public sealed class SearchDocumentsTests
     private sealed class FakeIndex(IReadOnlyCollection<string> active, IReadOnlyList<SearchHit> hits,
         bool failOnGrantRead = false, bool throwUnexpected = false, bool cancelDuringSearch = false,
         Func<int, IReadOnlyCollection<string>>? activeSourcesByRead = null, bool mutateScope = false,
-        Exception? exceptionToThrow = null) : ISearchIndex
+        Exception? exceptionToThrow = null, Func<int, IReadOnlyCollection<SearchGrantVersion>>? versionsByRead = null) : ISearchIndex
     {
         public string? WorkspaceId { get; private set; }
         public IReadOnlyCollection<string>? Scope { get; private set; }
@@ -244,6 +276,16 @@ public sealed class SearchDocumentsTests
             if (exceptionToThrow is not null) throw exceptionToThrow;
             if (failOnGrantRead) throw new SearchWorkspaceMismatchException();
             return Task.FromResult(activeSourcesByRead?.Invoke(GrantReads) ?? active);
+        }
+
+        public async Task<IReadOnlyCollection<SearchGrantVersion>> GetEnabledSearchGrantsAsync(string workspaceId,
+            CancellationToken cancellationToken) =>
+            await ReadVersionsAsync(workspaceId, cancellationToken);
+
+        private async Task<IReadOnlyCollection<SearchGrantVersion>> ReadVersionsAsync(string workspaceId, CancellationToken cancellationToken)
+        {
+            var ids = await GetEnabledSourceIdsAsync(workspaceId, cancellationToken);
+            return versionsByRead?.Invoke(GrantReads) ?? ids.Select(id => new SearchGrantVersion(id, 0)).ToArray();
         }
 
         public Task<IReadOnlyList<SearchHit>> SearchAsync(string workspaceId, string query, int limit,
