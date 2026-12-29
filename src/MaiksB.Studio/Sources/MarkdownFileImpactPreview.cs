@@ -41,6 +41,10 @@ public sealed record MarkdownFileImpactResult(MarkdownFileImpactStatus Status,
     /// <summary>Affected bindings without a matching scanned document revision.</summary>
     public int UnverifiedNoteReferences { get; init; }
 
+    /// <summary>Explicit Markdown link occurrences whose before or after path syntax cannot be evaluated.
+    /// This includes external links and does not assert that any such link is affected.</summary>
+    public int UnexaminedLinkOccurrences { get; init; }
+
     /// <summary>Observed authorized document paths and hypothetical successors, bounded independently of links.</summary>
     public IReadOnlyList<(string Before, string? After)> Documents { get; init; } = [];
 }
@@ -130,6 +134,7 @@ public static class MarkdownFileImpactPreview
             .Take(MaxEntries + 1).Select(path => (path, Project(path))).ToArray();
         var links = new List<MarkdownLinkImpact>();
         var limited = false;
+        var unexamined = 0;
         foreach (var (origin, document) in docs)
         {
             token.ThrowIfCancellationRequested();
@@ -139,6 +144,9 @@ public static class MarkdownFileImpactPreview
             {
                 var beforePath = BrowseSourceDocuments.ResolveSafeRelativePath(origin, url);
                 var afterPath = originAfter is null ? null : BrowseSourceDocuments.ResolveSafeRelativePath(originAfter, url);
+                // A missing file and unsupported path syntax are different observations. If either
+                // applicable side cannot even be classified, do not imply that zero changed links is complete.
+                if (beforePath is null || originAfter is not null && afterPath is null) unexamined++;
                 var resolvedBefore = beforePath is not null && docs.ContainsKey(beforePath) ? beforePath : null;
                 var resolvedAfter = afterPath is not null && after.Contains(afterPath) ? afterPath : null;
                 // Unresolved links are not declared invalidated. Include links that become resolved,
@@ -189,7 +197,8 @@ public static class MarkdownFileImpactPreview
             {
                 Documents = Array.AsReadOnly(changes.Take(MaxEntries).ToArray()),
                 NoteReferences = current?.AsReadOnly(),
-                UnverifiedNoteReferences = unverified
+                UnverifiedNoteReferences = unverified,
+                UnexaminedLinkOccurrences = unexamined
             };
     }
 
