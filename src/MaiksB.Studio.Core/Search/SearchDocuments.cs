@@ -28,6 +28,11 @@ public sealed class SearchWorkspaceMismatchException : Exception
     public SearchWorkspaceMismatchException() : base("Search adapter workspace binding mismatch.") { }
 }
 
+/// <summary>Identity of one currently enabled source grant at a single authority read.</summary>
+/// <param name="SourceId">Opaque source identity, not a local path.</param>
+/// <param name="Generation">Monotonic authority generation; reactivation creates a new generation.</param>
+public sealed record SearchGrantVersion(string SourceId, long Generation);
+
 /// <summary>Workspace-bound search adapter contract; every scope is explicit and non-null.</summary>
 public interface ISearchIndex
 {
@@ -36,6 +41,11 @@ public interface ISearchIndex
     /// <param name="cancellationToken">Cancels the grant read.</param>
     /// <returns>The source IDs enabled at this read point.</returns>
     Task<IReadOnlyCollection<string>> GetEnabledSourceIdsAsync(string workspaceId, CancellationToken cancellationToken);
+
+    /// <summary>Returns the current enabled source identities and their authority generations from one read.
+    /// A synthetic immutable index may use a fixed generation; a mutable authority must return its actual generation.</summary>
+    Task<IReadOnlyCollection<SearchGrantVersion>> GetEnabledSearchGrantsAsync(string workspaceId,
+        CancellationToken cancellationToken);
 
     /// <summary>Returns bounded results for exactly the explicit source scope.</summary>
     /// <param name="workspaceId">The explicit identity of the workspace bound to this adapter.</param>
@@ -83,9 +93,10 @@ public sealed class SearchDocuments
             var authorized = authorizedSourceScope.ToHashSet(StringComparer.Ordinal);
             if (authorized.Count == 0) return new SearchSucceeded(Array.Empty<SearchHit>());
 
-            var active = await index.GetEnabledSourceIdsAsync(workspaceId, cancellationToken).ConfigureAwait(false);
+            var active = await index.GetEnabledSearchGrantsAsync(workspaceId, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            var scope = active.Where(authorized.Contains).ToHashSet(StringComparer.Ordinal);
+            if (!TrySnapshot(active, out var initial)) return new SearchFailed();
+            var scope = initial.Keys.Where(authorized.Contains).ToHashSet(StringComparer.Ordinal);
             if (scope.Count == 0) return new SearchSucceeded(Array.Empty<SearchHit>());
 
             var adapterScope = Array.AsReadOnly(scope.ToArray());
@@ -95,10 +106,12 @@ public sealed class SearchDocuments
             if (hits.Any(hit => !string.Equals(hit.WorkspaceId, workspaceId, StringComparison.Ordinal) || !scope.Contains(hit.SourceId)))
                 return new SearchFailed();
 
-            var activeAfterSearch = await index.GetEnabledSourceIdsAsync(workspaceId, cancellationToken).ConfigureAwait(false);
+            var activeAfterSearch = await index.GetEnabledSearchGrantsAsync(workspaceId, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            var stillActive = activeAfterSearch.ToHashSet(StringComparer.Ordinal);
-            var revalidatedHits = hits.Where(hit => scope.Contains(hit.SourceId) && stillActive.Contains(hit.SourceId))
+            if (!TrySnapshot(activeAfterSearch, out var current)) return new SearchFailed();
+            // The same source ID after revocation/re-grant is not the same authority.
+            var revalidatedHits = hits.Where(hit => scope.Contains(hit.SourceId) &&
+                current.TryGetValue(hit.SourceId, out var generation) && generation == initial[hit.SourceId])
                 .Take(limit).ToArray();
             return new SearchSucceeded(revalidatedHits);
         }
@@ -110,5 +123,18 @@ public sealed class SearchDocuments
         {
             return new SearchFailed();
         }
+    }
+
+    private static bool TrySnapshot(IReadOnlyCollection<SearchGrantVersion> grants,
+        out Dictionary<string, long> snapshot)
+    {
+        snapshot = new(StringComparer.Ordinal);
+        if (grants is null) return false;
+        foreach (var grant in grants)
+        {
+            if (grant is null || string.IsNullOrWhiteSpace(grant.SourceId) || grant.Generation < 0 ||
+                !snapshot.TryAdd(grant.SourceId, grant.Generation)) return false;
+        }
+        return true;
     }
 }

@@ -2,6 +2,7 @@ using Microsoft.Data.Sqlite;
 using MaiksB.Studio.Core.Bookmarks;
 using MaiksB.Studio.Core.Notes;
 using MaiksB.Studio.Core.Sources;
+using MaiksB.Studio.Core.Search;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using MaiksB.Studio.Core.Workspaces;
@@ -1871,15 +1872,22 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
         command.Parameters.AddWithValue("$id", sourceId); return command.ExecuteScalar() is not null;
     }
 
-    internal IReadOnlyList<string> GetEnabledSourceIds(int limit, CancellationToken cancellationToken)
+    internal IReadOnlyList<string> GetEnabledSourceIds(int limit, CancellationToken cancellationToken) =>
+        GetEnabledSearchGrants(limit, cancellationToken).Select(grant => grant.SourceId).ToArray();
+
+    internal IReadOnlyList<SearchGrantVersion> GetEnabledSearchGrants(int limit, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         using var connection = database.Open(); using var command = connection.CreateCommand();
-        command.CommandText = "SELECT source_id FROM source_grants WHERE enabled=1 ORDER BY source_id LIMIT $limit;";
+        command.CommandText = "SELECT source_id,generation FROM source_grants WHERE enabled=1 ORDER BY source_id LIMIT $limit;";
         command.Parameters.AddWithValue("$limit", limit);
-        using var reader = command.ExecuteReader(); var ids = new List<string>();
-        while (reader.Read()) { cancellationToken.ThrowIfCancellationRequested(); ids.Add(reader.GetString(0)); }
-        return ids;
+        using var reader = command.ExecuteReader(); var grants = new List<SearchGrantVersion>();
+        while (reader.Read())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            grants.Add(new(reader.GetString(0), reader.GetInt64(1)));
+        }
+        return grants;
     }
 
     internal IReadOnlyList<MaiksB.Studio.Core.Sources.SourceGrant> GetGrants(CancellationToken cancellationToken,
