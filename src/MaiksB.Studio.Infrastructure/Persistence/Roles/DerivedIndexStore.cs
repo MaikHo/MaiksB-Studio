@@ -16,7 +16,16 @@ internal sealed class DerivedIndexStore(IIndexDatabaseOpener database)
         var hits = new List<MaiksB.Studio.Core.Search.SearchHit>(); using var reader = command.ExecuteReader();
         while (reader.Read())
         {
-            var snippet = reader.GetString(3); if (snippet.Length > 320) snippet = snippet[..320];
+            var snippet = reader.GetString(3);
+            const int maximumSnippetLength = 320;
+            if (snippet.Length > maximumSnippetLength)
+            {
+                // The limit counts UTF-16 code units; never split a supplementary Unicode scalar.
+                var length = char.IsHighSurrogate(snippet[maximumSnippetLength - 1]) &&
+                    char.IsLowSurrogate(snippet[maximumSnippetLength])
+                    ? maximumSnippetLength - 1 : maximumSnippetLength;
+                snippet = snippet[..length];
+            }
             hits.Add(new(workspaceId, reader.GetString(0), reader.GetString(1), reader.GetString(2), snippet));
         }
         return hits;
