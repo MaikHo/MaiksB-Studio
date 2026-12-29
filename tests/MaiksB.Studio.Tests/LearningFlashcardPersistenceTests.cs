@@ -218,8 +218,11 @@ public sealed class LearningFlashcardPersistenceTests
 
             var reopened = await WorkspaceStore.OpenAsync(root, workspace);
             var reopenedCards = (IWorkspaceLearningFlashcardStore)reopened;
-            Assert.Equal(new[] { first, second }, (await reopenedCards.ListFlashcardsAsync(lesson.Id)).ToArray());
-            Assert.Equal(first, (await reopenedCards.ListFlashcardsAsync(lesson.Id)).First());
+            // The wall clock and generated IDs do not guarantee invocation order.
+            var expected = new[] { first, second }.OrderBy(card => card.CreatedAtUtc.UtcTicks)
+                .ThenBy(card => card.Id, StringComparer.Ordinal).ToArray();
+            Assert.Equal(expected, (await reopenedCards.ListFlashcardsAsync(lesson.Id)).ToArray());
+            Assert.Equal(expected[0], (await reopenedCards.ListFlashcardsAsync(lesson.Id)).First());
             Assert.Equal(LearningFlashcardOperationStatus.LessonNotFound,
                 (await operations.ListAsync(otherWorkspace, otherCards, lesson.Id)).Status);
         }
@@ -270,6 +273,44 @@ public sealed class LearningFlashcardPersistenceTests
 
     [Fact]
     [Trait("Suite", "Integration")]
+    public async Task FlashcardListingUsesCreationTicksBeforeOrdinalIdAfterReopen()
+    {
+        var root = NewRoot();
+        try
+        {
+            var workspace = WorkspaceId.Create();
+            var store = await WorkspaceStore.OpenAsync(root, workspace);
+            var path = WorkspaceLearningPath.Create("Path");
+            await store.CreateLearningPathAsync(path);
+            var lesson = WorkspaceLearningLesson.Create(path.Id, "Lesson");
+            await store.CreateLessonAsync(lesson);
+            var cards = (IWorkspaceLearningFlashcardStore)store;
+            var olderTicks = new DateTimeOffset(2026, 12, 10, 12, 30, 0, TimeSpan.Zero).UtcTicks;
+            const string earlierLowId = "00000000000000000000000000000002";
+            const string earlierHighId = "fffffffffffffffffffffffffffffff1";
+            const string laterId = "00000000000000000000000000000001";
+            Assert.True(WorkspaceLearningFlashcard.TryCreateStored(earlierHighId, lesson.Id,
+                "Earlier high ID", "Same ticks", olderTicks, out var earlierHigh));
+            Assert.True(WorkspaceLearningFlashcard.TryCreateStored(earlierLowId, lesson.Id,
+                "Earlier low ID", "Same ticks", olderTicks, out var earlierLow));
+            Assert.True(WorkspaceLearningFlashcard.TryCreateStored(laterId, lesson.Id,
+                "Later", "Lower ID", olderTicks + 1, out var later));
+
+            // Neither insertion order nor key order alone is the expected order.
+            await cards.CreateFlashcardAsync(Assert.IsType<WorkspaceLearningFlashcard>(later));
+            await cards.CreateFlashcardAsync(Assert.IsType<WorkspaceLearningFlashcard>(earlierHigh));
+            await cards.CreateFlashcardAsync(Assert.IsType<WorkspaceLearningFlashcard>(earlierLow));
+
+            var expectedIds = new[] { earlierLowId, earlierHighId, laterId };
+            Assert.Equal(expectedIds, (await cards.ListFlashcardsAsync(lesson.Id)).Select(card => card.Id));
+            var reopened = (IWorkspaceLearningFlashcardStore)await WorkspaceStore.OpenAsync(root, workspace);
+            Assert.Equal(expectedIds, (await reopened.ListFlashcardsAsync(lesson.Id)).Select(card => card.Id));
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
+    [Fact]
+    [Trait("Suite", "Integration")]
     public async Task ListingRejectsUnscopedCorruptCardInsteadOfReturningItsValidSibling()
     {
         var root = NewRoot();
@@ -282,11 +323,17 @@ public sealed class LearningFlashcardPersistenceTests
             var lesson = WorkspaceLearningLesson.Create(path.Id, "Lesson");
             await store.CreateLessonAsync(lesson);
             var cards = (IWorkspaceLearningFlashcardStore)store;
-            var damaged = WorkspaceLearningFlashcard.Create(lesson.Id, "Damaged", "Unscoped");
-            var valid = WorkspaceLearningFlashcard.Create(lesson.Id, "Valid sibling", "Must not partially return");
+            // Equal creation ticks are legal; the stable tie-break is ordinal card ID.
+            const long sameTicks = 639000000000000000L;
+            Assert.True(WorkspaceLearningFlashcard.TryCreateStored("fffffffffffffffffffffffffffffff1",
+                lesson.Id, "Damaged", "Unscoped", sameTicks, out var damagedStored));
+            Assert.True(WorkspaceLearningFlashcard.TryCreateStored("00000000000000000000000000000001",
+                lesson.Id, "Valid sibling", "Must not partially return", sameTicks, out var validStored));
+            var damaged = Assert.IsType<WorkspaceLearningFlashcard>(damagedStored);
+            var valid = Assert.IsType<WorkspaceLearningFlashcard>(validStored);
             await cards.CreateFlashcardAsync(damaged);
             await cards.CreateFlashcardAsync(valid);
-            Assert.Equal(new[] { damaged, valid }, (await cards.ListFlashcardsAsync(lesson.Id)).ToArray());
+            Assert.Equal(new[] { valid, damaged }, (await cards.ListFlashcardsAsync(lesson.Id)).ToArray());
             var damagedJson = System.Text.Json.JsonSerializer.Serialize(new
             {
                 damaged.Id,
