@@ -134,6 +134,7 @@ internal sealed class MarkdownDraftDialog : Window
             originalCheck.Click += async (_, _) =>
             {
                 if (_fileActionRunning || !owner.CanCheckEditorOriginal(_draft)) return;
+                var checkedEpoch = _draft.ImpactEpoch;
                 _fileActionRunning = true;
                 refreshOriginal();
                 export.IsEnabled = false;
@@ -143,8 +144,13 @@ internal sealed class MarkdownDraftDialog : Window
                 {
                     var result = await owner.CheckEditorOriginalAsync(_draft);
                     if (!_draft.IsAuthorized) return;
+                    // A newer source observation may run before this continuation.
+                    // Never restore a superseded positive check; a new explicit check is required.
                     originalStatus.Text = result switch
                     {
+                        MarkdownSavePreparationDisposition.Unchanged when checkedEpoch != _draft.ImpactEpoch => german
+                            ? "Quellenstand geändert oder nicht bestätigt. Originalzustand erneut prüfen."
+                            : "Source snapshot changed or is unconfirmed. Check the original state again.",
                         MarkdownSavePreparationDisposition.Unchanged => german
                             ? "Byte-Revision und verfügbare Dateiidentität stimmten bei der Prüfung überein. Keine Schreibfreigabe."
                             : "Byte revision and available file identity matched when checked. Not permission to write.",

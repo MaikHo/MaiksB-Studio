@@ -9,6 +9,20 @@ Die Vorprüfung erzeugt einen **reinen Speicher-Kandidaten**, keine Dateiwirkung
 3. Unveränderten Text nicht neu schreiben. Verlustfrei UTF-8 kodieren, den ursprünglichen Encoding-BOM unverändert anwenden, gemischte EOL und Unicode einschließlich unbekannter Markdown-Syntax erhalten; ungültige UTF-16-Surrogate und Grenzüberschreitungen ablehnen. Falls eine BOM-lose Datei nach dem Bearbeiten mit U+FEFF beginnen würde, ist ihr Wiederöffnen unter der ursprünglichen BOM-Policy nicht eindeutig: kein stilles Umdeuten oder Entfernen.
 4. Kandidatbytes privat im Speicher halten; der weiterverwendende Adapter muss Datei-/Elternidentität, aktuelle Autorität und exakte erwartete Revision am tatsächlichen Commit erneut sicherstellen. Keine sichere Commit-API wird aus dem Vorprüfungsresultat abgeleitet.
 
+## Zeitlich überholter Originalzustand im Entwurf
+
+„Originalzustand prüfen“ ist eine ausdrücklich ausgelöste lesende Beobachtung.
+Erreicht den Dialog während der Prüfung eine neuere Konflikt- oder nicht
+bestätigte Abgleichmeldung, darf ein verspäteter positiver Byte-/Identitätsvergleich
+diese Meldung nicht wieder verdecken. Der Dialog bindet den positiven Vergleich
+an seine beim Start erfasste Beobachtungsepoche und fordert bei Abweichung
+eine erneute ausdrückliche Prüfung. Eine nachfolgende Abgleichmeldung
+invalidiert auch eine bereits sichtbare Bestätigung. Konfliktwarnung,
+Dirty-Entwurf und deaktiviertes Original-Speichern bleiben erhalten.
+Der Headless-Test `OriginalCheckDoesNotPublishMatchAfterNewerReconciliation`
+injiziert beide neueren Beobachtungen an der tatsächlichen UI-Operationsgrenze;
+er ist kein Beweis atomarer Dateisystem-Exklusivität oder einer nativen Abnahme.
+
 ## Restgrenze: tatsächliche Mutation
 
 Ein reines Hash-Preflight gefolgt von einem ersetzenden Rename ist **kein Compare-and-swap**. Ein Fremdprozess kann in der Lücke die Datei ändern. Auch ein Rename-Exchange mit Erhalt der verdrängten Datei ersetzt sichtbar den Zielnamen, bevor der verdrängte Stand verglichen werden kann. Eine nachträgliche Rückbewegung kann wiederum eine zwischenzeitliche Änderung verdecken. Neben offenen File-Handles sind Parent-/Symlink-/Hardlink-/Mount-Identität, Rechteentzug zwischen Staging und Commit, Abbruch, Fehler beim Flush und Wiederanlauf zu prüfen. Für macOS und Windows werden noch keine nativen Commit-Eigenschaften behauptet.
