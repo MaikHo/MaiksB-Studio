@@ -38,6 +38,9 @@ public sealed record MarkdownFileImpactResult(MarkdownFileImpactStatus Status,
     /// <summary>Current affected note bindings, or null when coverage is unknown.</summary>
     public IReadOnlyList<BookmarkReference>? NoteReferences { get; init; }
 
+    /// <summary>Shown affected bookmarks whose stored path or revision is not confirmed by the captured scan.</summary>
+    public IReadOnlyList<BookmarkReference> UnverifiedBookmarks { get; init; } = [];
+
     /// <summary>Affected bindings without a matching scanned document revision.</summary>
     public int UnverifiedNoteReferences { get; init; }
 
@@ -159,29 +162,29 @@ public static class MarkdownFileImpactPreview
             }
         }
 
+        var revisions = new Dictionary<string, string>(StringComparer.Ordinal);
+        bool IsConfirmed(BookmarkReference reference)
+        {
+            token.ThrowIfCancellationRequested();
+            var path = reference.RelativePath;
+            if (!IncludedPath(path) || !docs.TryGetValue(path, out var document)) return false;
+            if (!revisions.TryGetValue(path, out var revision))
+                revisions[path] = revision = DocumentRevision.Compute(document.Content);
+            return revision == reference.Revision;
+        }
+
         List<BookmarkReference>? current = null;
         var unverified = 0;
         if (noteReferences is { Count: <= MaxEntries })
         {
             current = [];
-            var revisions = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var reference in noteReferences)
             {
                 token.ThrowIfCancellationRequested();
                 if (reference.WorkspaceId.Value != workspaceId || reference.SourceId != currentGrant.SourceId ||
                     !Affected(reference.RelativePath)) continue;
-                var path = reference.RelativePath;
-                if (IncludedPath(path) && docs.TryGetValue(path, out var document))
-                {
-                    if (!revisions.TryGetValue(path, out var revision))
-                        revisions[path] = revision = DocumentRevision.Compute(document.Content);
-                    if (revision == reference.Revision)
-                    {
-                        current.Add(reference);
-                        continue;
-                    }
-                }
-                unverified++;
+                if (IsConfirmed(reference)) current.Add(reference);
+                else unverified++;
             }
         }
 
@@ -190,12 +193,15 @@ public static class MarkdownFileImpactPreview
             b.SourceId == currentGrant.SourceId &&
             Affected(b.RelativePath) && IncludedPath(b.RelativePath))
             .OrderBy(b => b.RelativePath, StringComparer.Ordinal).ThenBy(b => b.Revision, StringComparer.Ordinal).Take(MaxEntries + 1).ToArray();
+        var shownBookmarks = matching.Take(MaxEntries).ToArray();
+        var unverifiedBookmarks = shownBookmarks.Where(reference => !IsConfirmed(reference)).ToArray();
         token.ThrowIfCancellationRequested();
         return new(MarkdownFileImpactStatus.Observed, links.AsReadOnly(),
-            Array.AsReadOnly(matching.Take(MaxEntries).ToArray()), draftIsDirty,
+            Array.AsReadOnly(shownBookmarks), draftIsDirty,
             limited || matching.Length > MaxEntries || changes.Length > MaxEntries)
             {
                 Documents = Array.AsReadOnly(changes.Take(MaxEntries).ToArray()),
+                UnverifiedBookmarks = Array.AsReadOnly(unverifiedBookmarks),
                 NoteReferences = current?.AsReadOnly(),
                 UnverifiedNoteReferences = unverified,
                 UnexaminedLinkOccurrences = unexamined

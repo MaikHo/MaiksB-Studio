@@ -843,6 +843,38 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IVersionedSourceGrantS
         return hits.Where(hit => scope.Contains(hit.SourceId) && currentlyEnabled.Contains(hit.SourceId)).Take(limit).ToArray();
     }, cancellationToken);
 
+    /// <summary>Explicit metadata-only adapter candidate for a future owner-authorized MCP session.
+    /// Desktop search and the synthetic production MCP host remain unchanged.</summary>
+    internal IScopeIsolatedSearchIndex CreateScopedMetadataIndex() => new ScopedMetadataIndex(this);
+
+    private sealed class ScopedMetadataIndex(WorkspaceStore store) : IScopeIsolatedSearchIndex
+    {
+        public Task<IReadOnlyCollection<string>> GetEnabledSourceIdsAsync(string workspaceId, CancellationToken token)
+            => store.GetEnabledSourceIdsAsync(workspaceId, token);
+        public Task<IReadOnlyCollection<SearchGrantVersion>> GetEnabledSearchGrantsAsync(string workspaceId, CancellationToken token)
+            => store.GetEnabledSearchGrantsAsync(workspaceId, token);
+
+        public Task<IReadOnlyList<SearchHit>> SearchAsync(string workspaceId, string query, int limit,
+            IReadOnlyCollection<string> sourceScope, CancellationToken token) => Task.Run<IReadOnlyList<SearchHit>>(async () =>
+        {
+            store.EnsureSearchWorkspace(workspaceId);
+            ArgumentNullException.ThrowIfNull(sourceScope);
+            var expression = SearchExpression(query);
+            SearchQueryRules.ValidateLimit(limit);
+            var scope = sourceScope.ToHashSet(StringComparer.Ordinal);
+            if (scope.Count > MaxSourcesPerWorkspace) throw new SearchScopeUnavailableException();
+            var initial = store._values.GetEnabledGrants(token).Where(g => scope.Contains(g.SourceId)).ToHashSet();
+            if (initial.Count != scope.Count) throw new SearchScopeUnavailableException();
+            var hits = new ScopedMetadataFts(store._databases.Index).Search(workspaceId, expression, limit,
+                initial.Select(g => g.SourceId).ToArray(), token);
+            if (store.SearchQueryCompletedOverride is { } queryCompleted) await queryCompleted(token).ConfigureAwait(false);
+            if (!initial.SetEquals(store._values.GetEnabledGrants(token).Where(g => scope.Contains(g.SourceId))))
+                throw new SearchScopeUnavailableException();
+            token.ThrowIfCancellationRequested();
+            return hits;
+        }, token);
+    }
+
     private void EnsureWorkspace(string workspaceId)
     {
         if (!string.Equals(_workspaceId.Value, workspaceId, StringComparison.Ordinal))
