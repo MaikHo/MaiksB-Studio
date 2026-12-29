@@ -67,6 +67,7 @@ public sealed class MarkdownFileImpactPreviewTests
         Assert.Equal(MarkdownFileImpactStatus.Observed, result.Status);
         Assert.True(result.DirtyDocumentAffected);
         Assert.False(result.Limited);
+        Assert.Equal(0, result.UnexaminedLinkOccurrences);
         Assert.Equal(bookmark, Assert.Single(result.Bookmarks));
         Assert.Collection(result.Links,
             x => { Assert.Equal("incoming.md", x.OriginPath); Assert.Equal(Selected, x.ResolvedBefore); Assert.Null(x.ResolvedAfter); },
@@ -87,6 +88,49 @@ public sealed class MarkdownFileImpactPreviewTests
         Assert.Collection(result.Links,
             x => { Assert.Equal("incoming.md", x.OriginPath); Assert.Equal(Selected, x.ResolvedBefore); Assert.Null(x.ResolvedAfter); },
             x => { Assert.Equal(Selected, x.OriginPath); Assert.Null(x.OriginAfter); Assert.Equal("notes/neighbor.md", x.ResolvedBefore); });
+        Assert.Equal(Documents, opened.Scan!.Documents);
+    }
+
+    [Fact]
+    public async Task UnsupportedLinkSyntaxCountsOccurrencesWithoutInventingTargets()
+    {
+        const string incoming = """
+            [plain](notes/target.md) [section](notes/target.md#heading)
+            [encoded](notes/target%2Emd) [external](https://example.invalid/path)
+            [reference][destination] ![image](notes/target.md#heading)
+            `[code](notes/target.md#heading)`
+
+            [destination]: notes/target.md
+            [unused]: notes/target.md#heading
+            """;
+        MarkdownDocument[] files =
+        [
+            new(Selected, Content), new("notes/neighbor.md", "old"), new("incoming.md", incoming),
+            new("literal.txt", "[literal](notes/target.md#heading)")
+        ];
+        var opened = await Open(files);
+        var result = MarkdownFileImpactPreview.Analyze(opened, Workspace.Value, Grant,
+            MarkdownFileImpactKind.Delete, null, [], false);
+        Assert.Equal(MarkdownFileImpactStatus.Observed, result.Status);
+        Assert.False(result.Limited);
+        Assert.Equal(3, result.UnexaminedLinkOccurrences);
+        Assert.Equal(2, result.Links.Count(link => link.OriginPath == "incoming.md" &&
+            link.ResolvedBefore == Selected && link.ResolvedAfter is null));
+        Assert.Equal(3, result.Links.Count);
+        Assert.Equal(files, opened.Scan!.Documents);
+    }
+
+    [Fact]
+    public async Task MovingToUnclassifiedOriginCountsUnknownSideOnce()
+    {
+        var opened = await Open(Documents);
+        var result = MarkdownFileImpactPreview.Analyze(opened, Workspace.Value, Grant,
+            MarkdownFileImpactKind.Relocate, "other folder/target.md", [], false);
+        Assert.Equal(MarkdownFileImpactStatus.Observed, result.Status);
+        Assert.Equal(1, result.UnexaminedLinkOccurrences);
+        Assert.Contains(result.Links, link => link.OriginPath == Selected &&
+            link.OriginAfter == "other folder/target.md" && link.ResolvedBefore == "notes/neighbor.md" &&
+            link.ResolvedAfter is null);
         Assert.Equal(Documents, opened.Scan!.Documents);
     }
 
