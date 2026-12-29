@@ -55,6 +55,44 @@ public sealed class MarkdownFileImpactPreviewTests
     }
 
     [Fact]
+    public async Task ShownBookmarksDistinguishExactRevisionFromStaleAndMissingPaths()
+    {
+        var opened = await Open(Documents);
+        BookmarkReference Binding(string path, string content, WorkspaceId? workspace = null, string? source = null)
+        {
+            Assert.True(BookmarkReference.TryCreate(workspace ?? Workspace, source ?? Grant.SourceId,
+                path, DocumentRevision.Compute(content), out var binding));
+            return binding!;
+        }
+        var current = Binding(Selected, Content);
+        var stale = Binding(Selected, "previous revision");
+        var missing = Binding("notes/missing.md", "missing");
+        var neighbor = Binding("notes/neighbor.md", "old");
+        BookmarkReference[] bookmarks = [current, stale, missing, neighbor,
+            Binding(Selected, "foreign", WorkspaceId.Create()),
+            Binding(Selected, "foreign", source: Guid.NewGuid().ToString("N")),
+            Binding("unrelated.md", "other")];
+        var file = MarkdownFileImpactPreview.Analyze(opened, Workspace.Value, Grant,
+            MarkdownFileImpactKind.Delete, null, bookmarks, false);
+        Assert.Equal(2, file.Bookmarks.Count);
+        Assert.Equal(stale, Assert.Single(file.UnverifiedBookmarks));
+        Assert.Contains(current, file.Bookmarks);
+        var folder = MarkdownFileImpactPreview.Analyze(opened, Workspace.Value, Grant,
+            MarkdownFileImpactKind.Relocate, "archive", bookmarks, false, directory: "notes");
+        Assert.Equal(4, folder.Bookmarks.Count);
+        Assert.Equal(2, folder.UnverifiedBookmarks.Count);
+        Assert.Contains(stale, folder.UnverifiedBookmarks);
+        Assert.Contains(missing, folder.UnverifiedBookmarks);
+        Assert.DoesNotContain(current, folder.UnverifiedBookmarks);
+        Assert.DoesNotContain(neighbor, folder.UnverifiedBookmarks);
+        Assert.Equal(Documents, opened.Scan!.Documents);
+        var invalid = MarkdownFileImpactPreview.Analyze(opened, Workspace.Value, Grant with { Generation = 4 },
+            MarkdownFileImpactKind.Delete, null, bookmarks, false);
+        Assert.Empty(invalid.UnverifiedBookmarks);
+        Assert.Empty(invalid.Bookmarks);
+    }
+
+    [Fact]
     public async Task RelocationReportsIncomingBreakNewResolutionAndOutgoingRetarget()
     {
         var opened = await Open(Documents);
