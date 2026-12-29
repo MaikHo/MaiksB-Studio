@@ -416,6 +416,34 @@ public sealed class WorkspaceExplorerTests
         finally { Directory.Delete(data, true); Directory.Delete(source, true); }
     }
 
+    [Theory]
+    [Trait("Suite", "Integration")]
+    [InlineData(318, 320)]
+    [InlineData(319, 319)]
+    [InlineData(320, 320)]
+    public async Task SearchSnippetLimitPreservesCompleteUnicodeScalars(int prefixLength, int expectedLength)
+    {
+        var data = NewRoot(); var source = NewRoot();
+        try
+        {
+            var content = new string('x', prefixLength) + "😀 target";
+            await File.WriteAllTextAsync(Path.Combine(source, "note.md"), content);
+            var store = await WorkspaceStore.OpenAsync(data, WorkspaceId.Create());
+            var sourceId = Guid.NewGuid().ToString("N");
+            await store.GrantSourceAsync(sourceId, source);
+            await store.IndexCompleteSourceAsync(sourceId, await CompleteScan(source));
+
+            var hit = Assert.Single(await SearchScopeAsync(store, "target"));
+            Assert.Equal(content[..expectedLength], hit.Snippet);
+            Assert.Equal(expectedLength, hit.Snippet.Length);
+            Assert.Equal(DocumentRevision.Compute(content), hit.Revision);
+            Assert.Equal(content, await File.ReadAllTextAsync(Path.Combine(source, "note.md")));
+            var utf8 = new System.Text.UTF8Encoding(false, true);
+            Assert.Equal(hit.Snippet, utf8.GetString(utf8.GetBytes(hit.Snippet)));
+        }
+        finally { Directory.Delete(data, true); Directory.Delete(source, true); }
+    }
+
     [Fact]
     [Trait("Suite", "Integration")]
     public async Task SearchScopesAuthorizedSourcesBeforeApplyingResultLimit()
