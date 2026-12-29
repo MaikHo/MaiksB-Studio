@@ -150,7 +150,14 @@ internal sealed class MarkdownImpactDialog : Window
             lines.Add($"{document.Before} → {document.After ?? "–"}");
         lines.Add(de ? $"Betroffene Lesezeichen: {result.Bookmarks.Count}" : $"Affected bookmarks: {result.Bookmarks.Count}");
         foreach (var bookmark in result.Bookmarks)
-            lines.Add($"{bookmark.RelativePath} · {bookmark.Revision}");
+        {
+            var unverified = result.UnverifiedBookmarks.Contains(bookmark)
+                ? (de ? " (Pfad oder Revision nicht bestätigt)" : " (path or revision unconfirmed)") : string.Empty;
+            lines.Add($"{bookmark.RelativePath} · {bookmark.Revision}{unverified}");
+        }
+        if (result.UnverifiedBookmarks.Count > 0)
+            lines.Add(de ? $"Nicht bestätigte angezeigte Lesezeichen: {result.UnverifiedBookmarks.Count}"
+                : $"Unverified shown bookmarks: {result.UnverifiedBookmarks.Count}");
         if (result.NoteReferences is { } references)
         {
             lines.Add(de ? $"Aktuelle Notizreferenzen: {references.Count}" : $"Current note references: {references.Count}");
@@ -173,6 +180,8 @@ internal sealed class MarkdownImpactDialog : Window
             var origin = link.OriginPath == link.OriginAfter ? link.OriginPath : $"{link.OriginPath} → {link.OriginAfter ?? "–"}";
             lines.Add($"{origin}  ·  {link.ResolvedBefore ?? "–"} → {link.ResolvedAfter ?? "–"}");
         }
+        lines.Add(de ? "Andere Quellen sowie wörtliche Referenzen in Lernpfaden, Rechercheexperimenten und Gesprächen sind nicht ausgewertet."
+            : "Other sources and literal references in learning paths, research experiments and conversations are not examined.");
         return string.Join(Environment.NewLine, lines);
     }
 }

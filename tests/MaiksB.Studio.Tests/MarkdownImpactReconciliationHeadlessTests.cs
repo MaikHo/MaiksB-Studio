@@ -115,8 +115,10 @@ public sealed class MarkdownImpactReconciliationHeadlessTests
         }
     }
 
-    [AvaloniaFact, Trait("Suite", "Headless")]
-    public async Task MixedFolderPreviewShowsScannedTextAndBookmarkWithoutChangingFiles()
+    [AvaloniaTheory, Trait("Suite", "Headless")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MixedFolderPreviewShowsScannedTextAndBookmarkWithoutChangingFiles(bool externallyChanged)
     {
         WorkspaceWindowSmokeTests.SetupHeadless();
         var root = EditorTestPaths.CreateDirectory("maiksb-impact-mixed-");
@@ -165,6 +167,8 @@ public sealed class MarkdownImpactReconciliationHeadlessTests
             await modules.Bookmarks.SaveCommand.Execute().ToTask().WaitAsync(TimeSpan.FromSeconds(10));
             Assert.Equal("notes/plain.TXT", Assert.Single(modules.Bookmarks.Items).RelativePath);
             Assert.False(modules.Document.CanOpenEditorDraft);
+            var actualText = externallyChanged ? text + " externally changed" : text;
+            if (externallyChanged) await File.WriteAllTextAsync(plain, actualText);
             await OpenAsync("notes/note.md");
             var draft = Assert.IsType<MarkdownDraftViewModel>(await modules.Document.OpenEditorDraftAsync());
             preview = new MarkdownImpactDialog(modules.Document, draft);
@@ -183,10 +187,21 @@ public sealed class MarkdownImpactReconciliationHeadlessTests
             Assert.Contains("notes/plain.TXT → –", result.Text);
             Assert.Contains("Betroffene Lesezeichen: 1", result.Text);
             Assert.Contains("notes/plain.TXT ·", result.Text);
+            if (externallyChanged)
+            {
+                Assert.Contains("Nicht bestätigte angezeigte Lesezeichen: 1", result.Text);
+                Assert.Contains("(Pfad oder Revision nicht bestätigt)", result.Text);
+            }
+            else
+            {
+                Assert.DoesNotContain("Nicht bestätigte angezeigte Lesezeichen:", result.Text);
+                Assert.DoesNotContain("(Pfad oder Revision nicht bestätigt)", result.Text);
+            }
+            Assert.Contains("Andere Quellen sowie wörtliche Referenzen in Lernpfaden, Rechercheexperimenten und Gesprächen sind nicht ausgewertet.", result.Text);
             Assert.Contains("Geänderte Links und Rückverweise: 1", result.Text);
             Assert.Contains("incoming.md", result.Text);
             Assert.Equal(markdown, await File.ReadAllTextAsync(target));
-            Assert.Equal(text, await File.ReadAllTextAsync(plain));
+            Assert.Equal(actualText, await File.ReadAllTextAsync(plain));
             Assert.True(File.Exists(incoming));
             Assert.Equal("notes/plain.TXT", Assert.Single(modules.Bookmarks.Items).RelativePath);
         }
