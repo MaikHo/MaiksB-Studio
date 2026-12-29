@@ -31,6 +31,12 @@ public sealed class SyntheticSearchIndex : ISearchIndex
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyCollection<SearchGrantVersion>> GetEnabledSearchGrantsAsync(string workspaceId,
+        CancellationToken cancellationToken) =>
+        (await GetEnabledSourceIdsAsync(workspaceId, cancellationToken).ConfigureAwait(false))
+        .Select(id => new SearchGrantVersion(id, 0)).ToArray(); // This immutable fixture has no re-grant operation.
+
+    /// <inheritdoc />
     public Task<IReadOnlyList<SearchHit>> SearchAsync(string workspaceId, string query, int limit,
         IReadOnlyCollection<string> sourceScope, CancellationToken cancellationToken)
     {

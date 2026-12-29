@@ -14,6 +14,9 @@ internal sealed class DelegateSearchIndex(IWorkspaceSession workspace,
             .Where(source => source.IsEnabled).Select(source => source.SourceId).ToArray();
     }
 
+    public Task<IReadOnlyCollection<SearchGrantVersion>> GetEnabledSearchGrantsAsync(string workspaceId,
+        CancellationToken cancellationToken) => workspace.GetEnabledSearchGrantsAsync(workspaceId, cancellationToken);
+
     public Task<IReadOnlyList<SearchHit>> SearchAsync(string workspaceId, string query, int limit,
         IReadOnlyCollection<string> sourceScope, CancellationToken cancellationToken)
     {

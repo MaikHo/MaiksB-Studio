@@ -55,6 +55,18 @@ public interface IWorkspaceSession : ISearchIndex, IWorkspaceReconciliationSessi
     Task<IReadOnlyList<SourceGrant>> IWorkspaceSourceGrantReader.ReadSourceGrantsAsync(string workspaceId,
         CancellationToken cancellationToken) => ((ISourceGrantStore)this).GetSourceGrantsAsync(workspaceId, cancellationToken);
 
+    /// <inheritdoc />
+    async Task<IReadOnlyCollection<SearchGrantVersion>> ISearchIndex.GetEnabledSearchGrantsAsync(
+        string workspaceId, CancellationToken cancellationToken)
+    {
+        if (!string.Equals(Id, workspaceId, StringComparison.Ordinal)) throw new SearchWorkspaceMismatchException();
+        var grants = await ((IWorkspaceSourceGrantReader)this).ReadSourceGrantsAsync(workspaceId, cancellationToken)
+            .ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        return grants.Where(grant => grant.IsEnabled)
+            .Select(grant => new SearchGrantVersion(grant.SourceId, grant.Generation)).ToArray();
+    }
+
     /// <summary>Reads source IDs with rows in the derived index for this explicitly bound workspace.</summary>
     Task<IReadOnlyCollection<string>> GetIndexedSourceIdsAsync(string workspaceId, CancellationToken cancellationToken = default);
 

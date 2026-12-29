@@ -748,6 +748,10 @@ public sealed class LocalMcpHostTests
             return Task.FromResult(sourcesForRead?.Invoke(GrantReads) ?? active);
         }
 
+        public async Task<IReadOnlyCollection<SearchGrantVersion>> GetEnabledSearchGrantsAsync(string workspaceId,
+            CancellationToken cancellationToken) =>
+            (await GetEnabledSourceIdsAsync(workspaceId, cancellationToken)).Select(id => new SearchGrantVersion(id, 0)).ToArray();
+
         public async Task<IReadOnlyList<SearchHit>> SearchAsync(string workspaceId, string query, int limit,
             IReadOnlyCollection<string> sourceScope, CancellationToken cancellationToken)
         {
