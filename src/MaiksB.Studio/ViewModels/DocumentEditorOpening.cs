@@ -118,6 +118,7 @@ public sealed partial class DocumentViewModel
         _impactPreviewInventory = null;
         _impactPendingInventory = null;
         _impactRequest = null;
+        _impactMoveProposal = null;
     }
 
     internal bool RetryDraftReconciliation(MarkdownDraftViewModel draft) =>
@@ -224,6 +225,62 @@ public sealed partial class DocumentViewModel
                     }
                 });
             }, cancellationToken, (_, _, _) => { if (result.RecoveryEntry is null) result = new(MarkdownOriginalSaveStatus.Failed); });
+            return result;
+        }
+        finally { draft.SetSaveRunning(false); }
+    }
+
+    internal bool CanMoveEditorOriginal(MarkdownDraftViewModel draft, long epoch, string destination) =>
+        !OperatingSystem.IsWindows() && !draft.IsDirty && draft.ObservedConflict is null &&
+        draft.Snapshot?.NativeIdentity is not null && _impactPreviewInventory is not null &&
+        _impactMoveProposal == (epoch, destination) && CanPublishImpact(draft, epoch) &&
+        _presentation.CaptureOwner().Session is IWorkspaceMarkdownSourceMoveStore;
+
+    internal async Task<MarkdownSourceMoveStatus> MoveEditorOriginalAsync(MarkdownDraftViewModel draft,
+        long epoch, string destination, CancellationToken cancellationToken = default)
+    {
+        if (!CanMoveEditorOriginal(draft, epoch, destination) || draft.Snapshot is not { } original ||
+            CaptureEditorTarget() is not { } target || target.Session is not IWorkspaceMarkdownSourceMoveStore store)
+            return MarkdownSourceMoveStatus.NotAuthorized;
+        var result = MarkdownSourceMoveStatus.Cancelled;
+        draft.SetSaveRunning(true);
+        try
+        {
+            await _operations.RunAsync(async (token, operation) =>
+            {
+                bool OwnerCurrent() => ReferenceEquals(draft, _editorDraft) && draft.IsAuthorized &&
+                    _editorOwnerCurrent?.Invoke() == true && _operations.CanApply(operation, token);
+                bool Current() => OwnerCurrent() && !draft.IsDirty && draft.ImpactEpoch == epoch &&
+                    _impactPreviewInventory is not null && _impactMoveProposal == (epoch, destination);
+                result = await new MoveMarkdownSourceFile().ExecuteAsync(target.Session, store, original,
+                    destination, true, Current, token).ConfigureAwait(false);
+                var outcome = result;
+                await _uiDispatcher.InvokeAsync(() =>
+                {
+                    if (!OwnerCurrent()) return;
+                    _impactMoveProposal = null;
+                    _impactPreviewInventory = null;
+                    if (outcome is MarkdownSourceMoveStatus.Moved or MarkdownSourceMoveStatus.OutcomeUnknown)
+                    {
+                        StopDocumentProjectionObservation();
+                        var freshnessChanged = _freshness is not null;
+                        _freshness = null;
+                        WithdrawLinkProjection(freshnessChanged);
+                        _browser?.InvalidateDocumentNavigation();
+                        _browser?.RequestRefreshAfterMutation(target.Grant);
+                        Interlocked.Increment(ref _openHitRequestGeneration);
+                        _openHitRequestSourceId = null;
+                        _bookmarks?.SetCurrentDocument(null);
+                        // Do not redirect the open identity or any saved references. The old draft
+                        // remains a frozen snapshot; the user explicitly opens the new path.
+                        draft.ObserveOriginalCheckConflict();
+                        draft.Freeze();
+                        _retryEditorReconciliation?.Invoke();
+                    }
+                    else if (outcome == MarkdownSourceMoveStatus.Conflict)
+                        draft.ObserveOriginalCheckConflict();
+                });
+            }, cancellationToken, (_, _, _) => { if (result != MarkdownSourceMoveStatus.Moved && result != MarkdownSourceMoveStatus.OutcomeUnknown) result = MarkdownSourceMoveStatus.Failed; });
             return result;
         }
         finally { draft.SetSaveRunning(false); }

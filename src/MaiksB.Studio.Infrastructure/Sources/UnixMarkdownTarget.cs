@@ -61,7 +61,7 @@ internal sealed class UnixMarkdownTarget : IDisposable
         ? ListAttributesDarwin(file, IntPtr.Zero, 0, 0)
         : ListAttributesLinux(file, IntPtr.Zero, 0);
 
-    private static bool LocalSaveFileSystem(SafeFileHandle file)
+    internal static bool LocalSaveFileSystem(SafeFileHandle file)
     {
         var buffer = new byte[4096];
         var result = OperatingSystem.IsMacOS() && RuntimeInformation.ProcessArchitecture == Architecture.X64

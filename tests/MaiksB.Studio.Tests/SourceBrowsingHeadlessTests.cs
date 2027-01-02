@@ -31,6 +31,71 @@ namespace MaiksB.Studio.Tests;
 public sealed class SourceBrowsingHeadlessTests
 {
     [AvaloniaFact, Trait("Suite", "Headless")]
+    public async Task SourceExplorerCreatesOneFolderAndMarkdownFileOnlyAfterWriteGrant()
+    {
+        if (!UnixMarkdownTarget.IsSupported) return;
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var fixture = EditorTestPaths.CreateDirectory("maiksb-create-shell-");
+        var workspace = fixture.CreateSubdirectory("workspace").FullName;
+        var source = fixture.CreateSubdirectory("source").FullName;
+        await File.WriteAllTextAsync(Path.Combine(source, "first.md"), "# original");
+        var modules = WorkspaceViewModelFixture.Create();
+        var window = new MainWindow(modules.Workspace, modules.Search, modules.Document, modules.SourceManager);
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        try
+        {
+            await modules.Workspace.OpenWorkspaceAsync(workspace);
+            await modules.SourceManager.ImportFolderAsync(source);
+            modules.SourceManager.SelectedSource = Assert.Single(modules.SourceManager.Sources);
+            await WorkspaceWindowSmokeTests.WaitForDocumentIdleAsync(modules.Document);
+            var view = window.FindControl<DocumentView>("DocumentView")!.FindControl<SourceBrowserView>("SourceBrowserView")!;
+            var panel = view.FindControl<Expander>("CreateSourceEntryPanel")!;
+            Assert.False(panel.IsVisible);
+            await modules.SourceManager.PrepareAccessModeCommand.Execute().ToTask();
+            await modules.SourceManager.ConfirmAccessModeCommand.Execute().ToTask();
+            await WaitFor(() => panel.IsVisible);
+            panel.IsExpanded = true;
+            var input = view.FindControl<TextBox>("NewSourceEntryPath")!;
+            var folder = view.FindControl<Button>("CreateSourceFolderButton")!;
+            var file = view.FindControl<Button>("CreateSourceFileButton")!;
+            input.Text = "notes";
+            await WaitFor(() => folder.IsEffectivelyEnabled);
+            Assert.Same(modules.Browser.CreateFolderCommand, folder.Command);
+            await ((ReactiveCommand<Unit, Unit>)folder.Command!).Execute().ToTask();
+            await WaitFor(() => Directory.Exists(Path.Combine(source, "notes")) && modules.Browser.EntryCreateStatus.Contains("Angelegt", StringComparison.Ordinal));
+            Assert.Empty(Directory.GetFileSystemEntries(Path.Combine(source, "notes")));
+            input.Text = "notes/entry.md";
+            await WaitFor(() => file.IsEffectivelyEnabled);
+            Assert.Same(modules.Browser.CreateFileCommand, file.Command);
+            await ((ReactiveCommand<Unit, Unit>)file.Command!).Execute().ToTask();
+            await WaitFor(() => modules.Browser.Candidates.Any(c => c.RelativePath == "notes/entry.md"));
+            Assert.Empty(await File.ReadAllBytesAsync(Path.Combine(source, "notes/entry.md")));
+            Assert.Equal("# original", await File.ReadAllTextAsync(Path.Combine(source, "first.md")));
+            input.Text = "first.md";
+            await WaitFor(() => file.IsEffectivelyEnabled);
+            Assert.Same(modules.Browser.CreateFileCommand, file.Command);
+            await ((ReactiveCommand<Unit, Unit>)file.Command!).Execute().ToTask();
+            await WaitFor(() => modules.Browser.EntryCreateStatus.Contains("existiert", StringComparison.Ordinal));
+            Assert.Equal("# original", await File.ReadAllTextAsync(Path.Combine(source, "first.md")));
+        }
+        finally
+        {
+            window.Close();
+            Dispatcher.UIThread.RunJobs();
+            await modules.SourceManager.DisposeWatchersAsync();
+            fixture.Delete(true);
+        }
+
+        static async Task WaitFor(Func<bool> condition)
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            while (!condition()) await Task.Delay(10, timeout.Token);
+            Dispatcher.UIThread.RunJobs();
+        }
+    }
+
+    [AvaloniaFact, Trait("Suite", "Headless")]
     public async Task ExplicitTextButtonImportsLiteralContentForOneFolderOnly()
     {
         WorkspaceWindowSmokeTests.SetupHeadless();
