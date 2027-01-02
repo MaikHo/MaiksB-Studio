@@ -1207,6 +1207,86 @@ public sealed class DocumentEditorOpeningHeadlessTests
         }
     }
 
+    [AvaloniaFact, Trait("Suite", "Headless")]
+    public async Task ConfirmedSingleFileRemovalRetainsRecoveryAndDoesNotRedirectReference()
+    {
+        if (!UnixMarkdownTarget.IsSupported) return;
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var root = EditorTestPaths.CreateDirectory("maiksb-remove-shell-");
+        var workspace = root.CreateSubdirectory("workspace").FullName;
+        var source = root.CreateSubdirectory("source").FullName;
+        var origin = Path.Combine(source, "note.md");
+        const string text = "# Removemarker";
+        await File.WriteAllTextAsync(origin, text);
+        await File.WriteAllTextAsync(Path.Combine(source, "neighbor.md"), "# Neighbor");
+        var modules = WorkspaceViewModelFixture.Create();
+        var window = new MainWindow(modules.Workspace, modules.Search, modules.Document, modules.SourceManager);
+        window.Show(); Dispatcher.UIThread.RunJobs();
+        try
+        {
+            await modules.Workspace.OpenWorkspaceAsync(workspace);
+            await modules.SourceManager.ImportFolderAsync(source);
+            modules.SourceManager.SelectedSource = Assert.Single(modules.SourceManager.Sources);
+            await OpenDocument(modules.Browser, modules.Document);
+            await modules.SourceManager.PrepareAccessModeCommand.Execute().ToTask();
+            await modules.SourceManager.ConfirmAccessModeCommand.Execute().ToTask();
+            await OpenDocument(modules.Browser, modules.Document);
+            var view = window.FindControl<DocumentView>("DocumentView")!;
+            var open = view.FindControl<Button>("OpenMarkdownDraftButton")!;
+            await WaitUntil(() => open.IsEnabled);
+            open.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitUntil(() => window.OwnedWindows.OfType<MarkdownDraftDialog>().Any(item => item.IsVisible));
+            var dialog = Assert.Single(window.OwnedWindows.OfType<MarkdownDraftDialog>());
+            var draft = Assert.IsType<MarkdownDraftViewModel>(Assert.Single(dialog.GetVisualDescendants().OfType<MarkdownDraftView>()).DataContext);
+            var oldIdentity = draft.Snapshot!.Identity;
+            Assert.True(BookmarkReference.TryCapture(oldIdentity, out var reference));
+            var session = modules.Workspace.Presentation.CaptureOwner().Session!;
+            var note = WorkspaceNote.Create("unchanged reference");
+            await session.Notes.CreateNoteAsync(note);
+            Assert.True(await session.Notes.UpdateNoteAsync(note.WithSourceReference(reference), note));
+            Assert.Single(dialog.GetVisualDescendants().OfType<Button>(), b => Equals(b.Content, "Auswirkungen prüfen…"))
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitUntil(() => dialog.OwnedWindows.OfType<MarkdownImpactDialog>().Any());
+            var preview = Assert.Single(dialog.OwnedWindows.OfType<MarkdownImpactDialog>());
+            var calculate = Assert.Single(preview.GetVisualDescendants().OfType<Button>(), b => Equals(b.Content, "Vorschau berechnen"));
+            var remove = Assert.Single(preview.GetVisualDescendants().OfType<Button>(), b => Equals(b.Content, "Datei ausdrücklich entfernen"));
+            Assert.Single(preview.GetVisualDescendants().OfType<ComboBox>()).SelectedIndex = 1;
+            Assert.False(remove.IsVisible);
+            calculate.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitUntil(() => remove.IsVisible && remove.IsEnabled);
+            Assert.True(File.Exists(origin));
+            Assert.Empty(Directory.GetFiles(workspace, "original.bin", SearchOption.AllDirectories));
+            remove.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitUntil(() => preview.GetVisualDescendants().OfType<TextBlock>().Any(b => b.Text?.StartsWith("Datei aus Quelle entfernt.", StringComparison.Ordinal) == true));
+            Assert.False(File.Exists(origin));
+            Assert.Equal(text, await File.ReadAllTextAsync(Assert.Single(Directory.GetFiles(workspace, "original.bin", SearchOption.AllDirectories))));
+            Assert.Equal("# Neighbor", await File.ReadAllTextAsync(Path.Combine(source, "neighbor.md")));
+            Assert.Equal(oldIdentity, draft.Snapshot!.Identity);
+            Assert.False(draft.CanEdit);
+            Assert.Equal(reference, (await session.Notes.GetNoteAsync(note.Id))!.SourceReference);
+            await WaitUntil(() => !draft.ReconciliationRetryPending);
+            var grant = Assert.Single(modules.SourceManager.Sources);
+            Assert.Empty(await session.SearchAsync(session.Id, "Removemarker", 10, [grant.SourceId], default));
+            await WaitUntil(() => modules.Browser.Candidates.All(c => c.RelativePath != "note.md"));
+            Assert.Contains(modules.Browser.Candidates, c => c.RelativePath == "neighbor.md");
+            preview.Close();
+            dialog.Close();
+            await WaitUntil(() => !dialog.IsVisible && !modules.Document.HasEditorDraft);
+        }
+        finally
+        {
+            foreach (var dialog in window.OwnedWindows.OfType<MarkdownDraftDialog>().ToArray())
+            {
+                foreach (var preview in dialog.OwnedWindows.OfType<MarkdownImpactDialog>().ToArray()) preview.Close();
+                dialog.Close();
+            }
+            window.Close();
+            Dispatcher.UIThread.RunJobs();
+            await modules.SourceManager.DisposeWatchersAsync();
+            root.Delete(true);
+        }
+    }
+
     private sealed class TestReconciliationNotifications(bool incrementGeneration = false) : ISourceReconciler, ISourceReconciliationNotifications
     {
         public event Action<BackgroundReconciliationNotice>? BackgroundReconciled;

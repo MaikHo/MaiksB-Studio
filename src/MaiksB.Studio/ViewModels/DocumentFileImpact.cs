@@ -14,6 +14,7 @@ public sealed partial class DocumentViewModel
     private ProjectionRevision[]? _impactPendingInventory;
     private object? _impactRequest;
     private (long Epoch, string Destination)? _impactMoveProposal;
+    private long? _impactDeleteEpoch;
 
     internal bool CanPublishImpact(MarkdownDraftViewModel draft, long epoch) =>
         _uiDispatcher.CheckAccess() && draft.ImpactEpoch == epoch && CanReadCurrentDraft(draft) &&
@@ -43,6 +44,7 @@ public sealed partial class DocumentViewModel
         _impactPendingInventory = null;
         _impactPreviewInventory = null;
         _impactMoveProposal = null;
+        _impactDeleteEpoch = null;
         try
         {
             await _operations.RunAsync(async (token, operation) =>
@@ -101,6 +103,8 @@ public sealed partial class DocumentViewModel
                     if (inventory is not null && preview.Status == MarkdownFileImpactStatus.Observed &&
                         kind == MarkdownFileImpactKind.Relocate && directory is null && destination is not null && !dirty)
                         _impactMoveProposal = (epoch, destination);
+                    if (inventory is not null && preview.Status == MarkdownFileImpactStatus.Observed &&
+                        kind == MarkdownFileImpactKind.Delete && directory is null && !dirty) _impactDeleteEpoch = epoch;
                 });
             }, cancellationToken, (_, _, _) => result = null);
         }

@@ -12,7 +12,7 @@ using MaiksB.Studio.Core.Models;
 namespace MaiksB.Studio.Persistence;
 
 /// <summary>Small local store with separate authoritative workspace and rebuildable index files.</summary>
-internal sealed class WorkspaceStore : IWorkspaceSession, IVersionedSourceGrantStore, ISourceAccessModeStore, IWorkspaceNoteStore, IWorkspaceConversationStore, IWorkspaceConversationListStore, IWorkspaceConversationFileExportStore, IWorkspaceNoteMarkdownExportStore, IWorkspaceMarkdownDraftCopyStore, IWorkspaceMarkdownOriginalSaveStore, IWorkspaceMarkdownSourceCreateStore, IWorkspaceMarkdownSourceMoveStore, IWorkspaceSnapshotStore, IWorkspaceLearningPathStore, IWorkspaceLearningLessonStore, IWorkspaceLearningExerciseStore, IWorkspaceLearningFlashcardStore, IWorkspaceLearningExerciseAttemptStore, IWorkspaceLearningSourceReferenceStore, IWorkspaceLearningPathFileExportStore, IWorkspaceResearchExperimentStore, IWorkspaceIndexWriteRetirement, IWorkspaceEmbeddingCacheStore, IBacklinkIndex
+internal sealed class WorkspaceStore : IWorkspaceSession, IVersionedSourceGrantStore, ISourceAccessModeStore, IWorkspaceNoteStore, IWorkspaceConversationStore, IWorkspaceConversationListStore, IWorkspaceConversationFileExportStore, IWorkspaceNoteMarkdownExportStore, IWorkspaceMarkdownDraftCopyStore, IWorkspaceMarkdownOriginalSaveStore, IWorkspaceMarkdownSourceCreateStore, IWorkspaceMarkdownSourceMoveStore, IWorkspaceMarkdownSourceDeleteStore, IWorkspaceSnapshotStore, IWorkspaceLearningPathStore, IWorkspaceLearningLessonStore, IWorkspaceLearningExerciseStore, IWorkspaceLearningFlashcardStore, IWorkspaceLearningExerciseAttemptStore, IWorkspaceLearningSourceReferenceStore, IWorkspaceLearningPathFileExportStore, IWorkspaceResearchExperimentStore, IWorkspaceIndexWriteRetirement, IWorkspaceEmbeddingCacheStore, IBacklinkIndex
 {
     private const int MaxSourcesPerWorkspace = 512;
     private readonly WorkspaceDatabaseFiles _databases;
@@ -32,6 +32,8 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IVersionedSourceGrantS
     internal Action? OriginalSaveBeforeExchangeOverride { get; set; }
     internal Action? SourceCreateReadyOverride { get; set; }
     internal Action? SourceMoveReadyOverride { get; set; }
+    internal Action? SourceDeleteReadyOverride { get; set; }
+    internal Action? SourceDeleteBeforeMoveOverride { get; set; }
     internal Action? NoteExportCleanupCheckpointOverride { get; set; }
     internal Action? SnapshotValidatedCheckpointOverride { get; set; }
     internal Action? ConversationExportStagedCheckpointOverride { get; set; }
@@ -262,6 +264,30 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IVersionedSourceGrantS
         catch (OperationCanceledException) when (token.IsCancellationRequested) { return MarkdownSourceMoveStatus.Cancelled; }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or SqliteException or
             WorkspacePersistenceException or NotSupportedException) { return MarkdownSourceMoveStatus.Failed; }
+    }, CancellationToken.None);
+
+    string IWorkspaceMarkdownSourceDeleteStore.WorkspaceId => Id;
+
+    Task<MarkdownSourceDeleteResult> IWorkspaceMarkdownSourceDeleteStore.DeleteFileAsync(
+        MarkdownEditSnapshot snapshot, Func<bool> isCurrent, CancellationToken token) => Task.Run(() =>
+    {
+        try
+        {
+            token.ThrowIfCancellationRequested();
+            var expected = snapshot.Grant;
+            if (!expected.PermitsExplicitWrite || !isCurrent() || snapshot.Identity.WorkspaceId != Id ||
+                snapshot.Identity.SourceId != expected.SourceId || !MarkdownEditPathPolicy.IsAllowedRoot(expected.Root) ||
+                !MarkdownEditPathPolicy.IsAllowed(snapshot.Identity.RelativePath) ||
+                SourcePathRules.Overlaps(_databases.ManagedRoot, expected.Root) ||
+                _values.GetGrants(token).Where(g => g.SourceId == expected.SourceId).ToArray() is not [var grant] || grant != expected)
+                return new MarkdownSourceDeleteResult(MarkdownSourceDeleteStatus.NotAuthorized);
+            return UnixMarkdownSourceDelete.Delete(_databases.ManagedRoot, snapshot, isCurrent, token,
+                SourceDeleteReadyOverride, SourceDeleteBeforeMoveOverride,
+                publish => _values.PublishDeleteWhileAuthorized(expected, isCurrent, token, publish));
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { return new(MarkdownSourceDeleteStatus.Cancelled); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or SqliteException or
+            WorkspacePersistenceException or NotSupportedException) { return new(MarkdownSourceDeleteStatus.Failed); }
     }, CancellationToken.None);
 
     Task<WorkspaceSnapshotResult> IWorkspaceSnapshotStore.CreateSnapshotAsync(string workspaceId,

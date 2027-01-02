@@ -1893,6 +1893,22 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
         return result;
     }
 
+    internal MarkdownSourceDeleteResult PublishDeleteWhileAuthorized(SourceGrant expected,
+        Func<bool> isCurrent, CancellationToken token, Func<MarkdownSourceDeleteResult> publish)
+    {
+        token.ThrowIfCancellationRequested();
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        if (!expected.PermitsExplicitWrite || ReadGrant(connection, transaction, expected.SourceId) != expected || !isCurrent())
+            return new(MarkdownSourceDeleteStatus.NotAuthorized);
+        token.ThrowIfCancellationRequested();
+        var result = publish();
+        try { transaction.Commit(); }
+        catch (SqliteException) when (result.RecoveryEntry is not null)
+        { return result with { Status = MarkdownSourceDeleteStatus.OutcomeUnknown }; }
+        return result;
+    }
+
     internal bool CleanupIfDisabled(string sourceId, Action cleanup)
     {
         using var connection = database.Open();

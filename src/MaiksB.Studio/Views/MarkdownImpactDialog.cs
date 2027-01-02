@@ -44,6 +44,7 @@ internal sealed class MarkdownImpactDialog : Window
         var inspect = new Button { Content = de ? "Vorschau berechnen" : "Calculate preview" };
         var close = new Button { Content = de ? "Schließen" : "Close" };
         var move = new Button { Content = de ? "Verschieben ausdrücklich bestätigen" : "Explicitly confirm move", IsVisible = false, IsEnabled = false };
+        var remove = new Button { Content = de ? "Datei ausdrücklich entfernen" : "Explicitly remove file", IsVisible = false, IsEnabled = false };
         var output = new TextBlock { TextWrapping = TextWrapping.Wrap };
         var panel = new StackPanel { Spacing = 8, Children = {
             new TextBlock { Text = draft.Snapshot?.Identity.RelativePath, TextWrapping = TextWrapping.Wrap },
@@ -53,7 +54,7 @@ internal sealed class MarkdownImpactDialog : Window
             folder, mode, path, output } };
         var body = new ScrollViewer { Content = panel, VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
-        var actions = new WrapPanel { ItemSpacing = 8, LineSpacing = 6, Children = { inspect, move, close } };
+        var actions = new WrapPanel { ItemSpacing = 8, LineSpacing = 6, Children = { inspect, move, remove, close } };
         var layout = new Grid { RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 8, Margin = new Thickness(12) };
         Grid.SetRow(actions, 1);
         layout.Children.Add(body);
@@ -68,7 +69,7 @@ internal sealed class MarkdownImpactDialog : Window
         void InvalidatePreview()
         {
             generation++;
-            move.IsVisible = move.IsEnabled = false;
+            move.IsVisible = move.IsEnabled = remove.IsVisible = remove.IsEnabled = false;
             moveDestination = null;
             if (!moving) output.Text = string.Empty;
         }
@@ -115,7 +116,7 @@ internal sealed class MarkdownImpactDialog : Window
             if (moving || !move.IsEnabled || moveDestination is not { } destination ||
                 !owner.CanMoveEditorOriginal(draft, moveEpoch, destination)) return;
             moving = true;
-            move.IsEnabled = inspect.IsEnabled = folder.IsEnabled = mode.IsEnabled = path.IsEnabled = close.IsEnabled = false;
+            move.IsEnabled = remove.IsEnabled = inspect.IsEnabled = folder.IsEnabled = mode.IsEnabled = path.IsEnabled = close.IsEnabled = false;
             try
             {
                 var result = await owner.MoveEditorOriginalAsync(draft, moveEpoch, destination, lifetime.Token);
@@ -137,7 +138,33 @@ internal sealed class MarkdownImpactDialog : Window
                 if (!draft.IsAuthorized) Close();
             }
         };
-        void InvalidateMove() { move.IsVisible = move.IsEnabled = false; moveDestination = null; }
+        remove.Click += async (_, _) =>
+        {
+            if (moving || !remove.IsEnabled || !owner.CanDeleteEditorOriginal(draft, moveEpoch)) return;
+            moving = true;
+            move.IsEnabled = remove.IsEnabled = inspect.IsEnabled = folder.IsEnabled = mode.IsEnabled = path.IsEnabled = close.IsEnabled = false;
+            try
+            {
+                var result = await owner.DeleteEditorOriginalAsync(draft, moveEpoch, lifetime.Token);
+                if (!draft.IsAuthorized) return;
+                output.Text = result.Status switch
+                {
+                    MarkdownSourceDeleteStatus.Removed => de ? "Datei aus Quelle entfernt. Private Sicherung: " : "File removed from source. Private recovery: ",
+                    MarkdownSourceDeleteStatus.OutcomeUnknown => de ? "Entfernung nicht bestätigt. Original und Sicherung prüfen, nicht wiederholen: " : "Removal unconfirmed. Inspect original and recovery; do not retry: ",
+                    MarkdownSourceDeleteStatus.Conflict => de ? "Originalzustand geändert. Entwurf bleibt erhalten." : "Original changed. Draft retained.",
+                    MarkdownSourceDeleteStatus.NotAuthorized => de ? "Freigabe nicht mehr gültig." : "Grant no longer current.",
+                    _ => de ? "Datei nicht entfernt." : "File not removed."
+                };
+                if (result.RecoveryEntry is not null) output.Text += result.RecoveryEntry;
+            }
+            finally
+            {
+                moving = false; InvalidateMove();
+                close.IsEnabled = inspect.IsEnabled = folder.IsEnabled = mode.IsEnabled = path.IsEnabled = true;
+                if (!draft.IsAuthorized) Close();
+            }
+        };
+        void InvalidateMove() { move.IsVisible = move.IsEnabled = remove.IsVisible = remove.IsEnabled = false; moveDestination = null; }
         inspect.Click += async (_, _) =>
         {
             if (!inspect.IsEnabled || !IsVisible) return;
@@ -171,6 +198,13 @@ internal sealed class MarkdownImpactDialog : Window
                 moveEpoch = epoch; moveDestination = destination; move.IsVisible = move.IsEnabled = true;
                 output.Text += de ? $"\n\nBestätigung verschiebt genau {file} → {destination}. Keine Verweise werden umgeschrieben. Fremdänderungen bleiben ein Restrisiko."
                     : $"\n\nConfirmation moves exactly {file} → {destination}. References are not rewritten. Concurrent external changes remain a residual risk.";
+            }
+            if (delete && folder.IsChecked != true && result?.Status == MarkdownFileImpactStatus.Observed &&
+                owner.CanDeleteEditorOriginal(draft, epoch))
+            {
+                moveEpoch = epoch; remove.IsVisible = remove.IsEnabled = true;
+                output.Text += de ? $"\n\nBestätigung entfernt ausschließlich {file} aus der Quelle und behält die tatsächliche Datei in privater Sicherung. Kein Ordner, keine weiteren Dateien, keine Verweisänderung."
+                    : $"\n\nConfirmation removes only {file} from the source and retains the actual file in private recovery. No folder, no other files, no reference changes.";
             }
         };
     }

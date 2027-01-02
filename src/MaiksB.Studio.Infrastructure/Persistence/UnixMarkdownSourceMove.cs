@@ -51,10 +51,8 @@ internal static class UnixMarkdownSourceMove
                 token.ThrowIfCancellationRequested();
                 if (!current()) return MarkdownSourceMoveStatus.NotAuthorized;
                 // These flags never replace a destination. Do not fall back to File.Move.
-                var rc = OperatingSystem.IsMacOS()
-                    ? RenameDarwin(origin.ParentHandle, name, parent, newName, 0x4)
-                    : RenameLinux(origin.ParentHandle, name, parent, newName, 0x1);
-                if (rc != 0) return Marshal.GetLastPInvokeError() == 17 ?
+                var error = MoveNoReplace(origin.ParentHandle, name, parent, newName);
+                if (error != 0) return error == 17 ?
                     MarkdownSourceMoveStatus.AlreadyExists : MarkdownSourceMoveStatus.Failed;
                 moved = true;
                 using var visible = UnixMarkdownTarget.Open(root, destination);
@@ -86,6 +84,13 @@ internal static class UnixMarkdownSourceMove
             }
             catch { parent.Dispose(); throw; }
         }
+    }
+
+    internal static int MoveNoReplace(SafeFileHandle from, string name, SafeFileHandle to, string destination)
+    {
+        var rc = OperatingSystem.IsMacOS() ? RenameDarwin(from, name, to, destination, 0x4)
+            : RenameLinux(from, name, to, destination, 0x1);
+        return rc == 0 ? 0 : Marshal.GetLastPInvokeError();
     }
 
 #pragma warning disable SYSLIB1054
