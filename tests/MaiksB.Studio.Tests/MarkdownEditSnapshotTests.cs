@@ -439,6 +439,103 @@ public sealed class MarkdownEditSnapshotTests
             Assert.Empty(Directory.GetFileSystemEntries(Path.Combine(fixture.Path, "displaced-output")));
     }
 
+    [Theory, Trait("Suite", "Integration")]
+    [InlineData("success")]
+    [InlineData("changed-before-publication")]
+    [InlineData("changed-after-preflight")]
+    [InlineData("revoked")]
+    [InlineData("cancelled")]
+    [InlineData("missing-intent")]
+    [InlineData("read-only-mode")]
+    public async Task OriginalSaveUsesBoundExchangeAndRetainsDisplacedBytes(string scenario)
+    {
+        using var fixture = new TestDirectory();
+        var root = Directory.CreateDirectory(Path.Combine(fixture.Path, "source")).FullName;
+        var source = Path.Combine(root, "note.md");
+        var managed = Path.Combine(fixture.Path, "workspace");
+        var original = new byte[] { 0xEF, 0xBB, 0xBF }.Concat(Encoding.UTF8.GetBytes("## old\r\n")).ToArray();
+        await File.WriteAllBytesAsync(source, original);
+        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(source, scenario == "read-only-mode" ? UnixFileMode.UserRead : UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        var id = WorkspaceId.Create();
+        var session = await WorkspaceStore.OpenAsync(managed, id);
+        await session.GrantSourceAsync(Guid.NewGuid().ToString("N"), root);
+        var ro = Assert.Single(await ((ISourceGrantStore)session).GetSourceGrantsAsync(id.Value, default));
+        var rw = Assert.IsType<SourceGrant>((await ((ISourceAccessModeStore)session)
+            .ChangeAccessModeAsync(id.Value, ro, SourceAccessMode.ReadWrite, default)).Grant);
+        var scanner = new MarkdownSourceScanner();
+        var browse = new BrowseSourceDocuments(scanner);
+        var listed = Assert.Single((await browse.ListAsync(session, id.Value, rw, [rw])).Candidates);
+        var identity = Assert.IsType<OpenedSourceDocumentIdentity>((await browse.OpenAsync(session, id.Value, rw, [rw], listed)).OpenedDocumentIdentity);
+        var opener = new OpenMarkdownEditSnapshot(scanner, scanner);
+        var snapshot = Assert.IsType<MarkdownEditSnapshot>((await opener.ExecuteAsync(session, id.Value, identity, rw, [rw], true, () => true)).Snapshot);
+        const string draft = "## geändert\n:::unknown\r\n😀";
+        var expected = new byte[] { 0xEF, 0xBB, 0xBF }.Concat(Encoding.UTF8.GetBytes(draft)).ToArray();
+        var external = Encoding.UTF8.GetBytes("external");
+        using var cancel = new CancellationTokenSource();
+        session.OriginalSaveStagedCheckpointOverride = () =>
+        {
+            if (scenario == "changed-before-publication") File.WriteAllBytes(source, external);
+            if (scenario == "revoked") session.DisableGrantAsync(rw, default).GetAwaiter().GetResult();
+            if (scenario == "cancelled") cancel.Cancel();
+        };
+        session.OriginalSaveBeforeExchangeOverride = () =>
+        {
+            if (scenario == "changed-after-preflight") File.WriteAllBytes(source, external);
+        };
+        var result = await new SaveMarkdownOriginal(new PrepareMarkdownSave(opener))
+            .ExecuteAsync(session, session, snapshot, [rw], draft, scenario != "missing-intent", () => true, cancel.Token);
+        if (result.Status == MarkdownOriginalSaveStatus.Unsupported && !OperatingSystem.IsWindows() && scenario != "read-only-mode")
+        {
+            using var native = UnixMarkdownTarget.Open(root, "note.md");
+            var probePath = Path.Combine(managed, "synthetic-stage-probe.md");
+            using (var probe = new FileStream(probePath, new FileStreamOptions { Mode = FileMode.CreateNew,
+                Access = FileAccess.ReadWrite, UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite }))
+            { probe.WriteByte(1); }
+            using var probeTarget = UnixMarkdownTarget.Open(managed, "synthetic-stage-probe.md");
+            Assert.Fail($"Unexpected Unsupported: {result.UnsupportedReason}; original {native.SyntheticMetadataProbe}; stage probe {probeTarget.SyntheticMetadataProbe}; same volume={native.Identity.Parent.Volume == probeTarget.Identity.Parent.Volume}");
+        }
+        if (scenario == "missing-intent") Assert.Equal(MarkdownOriginalSaveStatus.NotAuthorized, result.Status);
+        else if (OperatingSystem.IsWindows()) Assert.Equal(MarkdownOriginalSaveStatus.Unsupported, result.Status);
+        else if (scenario == "read-only-mode")
+        { Assert.Equal(MarkdownOriginalSaveStatus.Unsupported, result.Status); Assert.Equal("owner-read-only", result.UnsupportedReason); }
+        else Assert.Equal(scenario switch
+        {
+            "success" => MarkdownOriginalSaveStatus.Saved,
+            "changed-before-publication" => MarkdownOriginalSaveStatus.Conflict,
+            "changed-after-preflight" => MarkdownOriginalSaveStatus.ConflictAfterExchange,
+            "revoked" => MarkdownOriginalSaveStatus.NotAuthorized,
+            _ => MarkdownOriginalSaveStatus.Cancelled
+        }, result.Status);
+        if (result.Status == MarkdownOriginalSaveStatus.Saved)
+        {
+            Assert.NotNull(result.NativeIdentity);
+            Assert.NotNull(result.RecoveryEntry);
+            Assert.Equal(original, await File.ReadAllBytesAsync(Path.Combine(managed, result.RecoveryEntry)));
+            Assert.Equal(expected, await File.ReadAllBytesAsync(source));
+            if (!OperatingSystem.IsWindows()) Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(source));
+            var manifest = Path.Combine(managed, Path.GetDirectoryName(result.RecoveryEntry)!, "intent.json");
+            if (!OperatingSystem.IsWindows()) Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(manifest));
+            using var json = System.Text.Json.JsonDocument.Parse(await File.ReadAllBytesAsync(manifest));
+            Assert.Equal("note.md", json.RootElement.GetProperty("RelativePath").GetString());
+            Assert.Equal(snapshot.ByteRevision, json.RootElement.GetProperty("ExpectedByteRevision").GetString());
+            Assert.Equal("intent-only", json.RootElement.GetProperty("State").GetString());
+        }
+        else if (result.Status == MarkdownOriginalSaveStatus.ConflictAfterExchange)
+        {
+            Assert.NotNull(result.RecoveryEntry);
+            Assert.Null(result.NativeIdentity);
+            Assert.Equal(external, await File.ReadAllBytesAsync(Path.Combine(managed, result.RecoveryEntry)));
+            Assert.Equal(expected, await File.ReadAllBytesAsync(source));
+        }
+        else
+        {
+            Assert.Null(result.RecoveryEntry);
+            Assert.Equal(scenario == "changed-before-publication" && !OperatingSystem.IsWindows() ? external : original,
+                await File.ReadAllBytesAsync(source));
+            Assert.Empty(Directory.GetDirectories(managed, ".maiksb-original-save-*"));
+        }
+    }
+
     [Fact, Trait("Suite", "Integration")]
     public void LinuxAnonymousCopyDoesNotExposeAStagingNameOnSupportedFilesystem()
     {

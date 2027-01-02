@@ -12,7 +12,7 @@ using MaiksB.Studio.Core.Models;
 namespace MaiksB.Studio.Persistence;
 
 /// <summary>Small local store with separate authoritative workspace and rebuildable index files.</summary>
-internal sealed class WorkspaceStore : IWorkspaceSession, IVersionedSourceGrantStore, ISourceAccessModeStore, IWorkspaceNoteStore, IWorkspaceConversationStore, IWorkspaceConversationListStore, IWorkspaceConversationFileExportStore, IWorkspaceNoteMarkdownExportStore, IWorkspaceMarkdownDraftCopyStore, IWorkspaceSnapshotStore, IWorkspaceLearningPathStore, IWorkspaceLearningLessonStore, IWorkspaceLearningExerciseStore, IWorkspaceLearningFlashcardStore, IWorkspaceLearningExerciseAttemptStore, IWorkspaceLearningSourceReferenceStore, IWorkspaceLearningPathFileExportStore, IWorkspaceResearchExperimentStore, IWorkspaceIndexWriteRetirement, IWorkspaceEmbeddingCacheStore, IBacklinkIndex
+internal sealed class WorkspaceStore : IWorkspaceSession, IVersionedSourceGrantStore, ISourceAccessModeStore, IWorkspaceNoteStore, IWorkspaceConversationStore, IWorkspaceConversationListStore, IWorkspaceConversationFileExportStore, IWorkspaceNoteMarkdownExportStore, IWorkspaceMarkdownDraftCopyStore, IWorkspaceMarkdownOriginalSaveStore, IWorkspaceSnapshotStore, IWorkspaceLearningPathStore, IWorkspaceLearningLessonStore, IWorkspaceLearningExerciseStore, IWorkspaceLearningFlashcardStore, IWorkspaceLearningExerciseAttemptStore, IWorkspaceLearningSourceReferenceStore, IWorkspaceLearningPathFileExportStore, IWorkspaceResearchExperimentStore, IWorkspaceIndexWriteRetirement, IWorkspaceEmbeddingCacheStore, IBacklinkIndex
 {
     private const int MaxSourcesPerWorkspace = 512;
     private readonly WorkspaceDatabaseFiles _databases;
@@ -28,6 +28,8 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IVersionedSourceGrantS
     internal Action? NoteExportGrantReadCheckpointOverride { get; set; }
     internal Action? NoteExportStagedCheckpointOverride { get; set; }
     internal Action? DraftCopyStagedCheckpointOverride { get; set; }
+    internal Action? OriginalSaveStagedCheckpointOverride { get; set; }
+    internal Action? OriginalSaveBeforeExchangeOverride { get; set; }
     internal Action? NoteExportCleanupCheckpointOverride { get; set; }
     internal Action? SnapshotValidatedCheckpointOverride { get; set; }
     internal Action? ConversationExportStagedCheckpointOverride { get; set; }
@@ -184,6 +186,34 @@ internal sealed class WorkspaceStore : IWorkspaceSession, IVersionedSourceGrantS
         catch (Exception exception) when (exception is WorkspacePersistenceException or SqliteException or
             IOException or UnauthorizedAccessException or NotSupportedException or System.Security.SecurityException)
         { return MarkdownDraftCopyStatus.Failed; }
+    }, CancellationToken.None);
+
+    string IWorkspaceMarkdownOriginalSaveStore.WorkspaceId => Id;
+
+    Task<MarkdownOriginalSaveResult> IWorkspaceMarkdownOriginalSaveStore.SaveOriginalAsync(
+        PreparedMarkdownSave candidate, Func<bool> isCurrent, CancellationToken cancellationToken) => Task.Run(() =>
+    {
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var original = candidate.Original;
+            var expected = original.Grant;
+            if (original.Identity.WorkspaceId != Id || !expected.PermitsExplicitWrite ||
+                !MarkdownEditPathPolicy.IsAllowed(original.Identity.RelativePath) ||
+                !MarkdownEditPathPolicy.IsAllowedRoot(expected.Root) || !isCurrent() ||
+                SourcePathRules.Overlaps(_databases.ManagedRoot, expected.Root) ||
+                _values.GetGrants(cancellationToken).Where(g => g.SourceId == expected.SourceId).ToArray() is not [var grant] ||
+                grant != expected)
+                return new(MarkdownOriginalSaveStatus.NotAuthorized);
+            return UnixMarkdownOriginalPublisher.Publish(_databases.ManagedRoot, candidate, isCurrent,
+                cancellationToken, OriginalSaveStagedCheckpointOverride, OriginalSaveBeforeExchangeOverride,
+                publish => _values.PublishOriginalWhileAuthorized(expected, isCurrent, cancellationToken, publish));
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        { return new(MarkdownOriginalSaveStatus.Cancelled); }
+        catch (Exception exception) when (exception is WorkspacePersistenceException or SqliteException or
+            IOException or UnauthorizedAccessException or NotSupportedException or System.Security.SecurityException)
+        { return new(MarkdownOriginalSaveStatus.Failed); }
     }, CancellationToken.None);
 
     Task<WorkspaceSnapshotResult> IWorkspaceSnapshotStore.CreateSnapshotAsync(string workspaceId,

@@ -1,5 +1,7 @@
 # Markdown-Save: Vorprüfung und Nachweisgrenze (#261)
 
+**Aktualisierung 02.01.2027:** Die historische absolute Exklusivitätsanforderung wurde ausdrücklich durch [praktisch abgesicherten Original-Save mit dokumentiertem Restrisiko](editor-original-save.md) ersetzt. Die nachfolgenden historischen Gegenbefunde bleiben gültig; sie beweisen keine absolute CAS-Garantie.
+
 Die Vorprüfung erzeugt einen **reinen Speicher-Kandidaten**, keine Dateiwirkung. Sie ist nicht an den Desktop-Save-Button, den MCP-Host, Modell-Tools oder Reconciliation angeschlossen. Der aktuelle Entwurf bleibt autoritativ; ein positives Vorprüfungsergebnis ist kein Save-Erfolg.
 
 ## Abgegrenzter Ablauf

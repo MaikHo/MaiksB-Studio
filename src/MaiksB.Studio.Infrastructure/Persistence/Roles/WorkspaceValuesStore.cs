@@ -1844,6 +1844,23 @@ internal sealed class WorkspaceValuesStore(IWorkspaceDatabaseOpener database)
         return result;
     }
 
+    internal MarkdownOriginalSaveResult PublishOriginalWhileAuthorized(SourceGrant expected,
+        Func<bool> isCurrent, CancellationToken token, Func<MarkdownOriginalSaveResult> publish)
+    {
+        token.ThrowIfCancellationRequested();
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        if (!expected.PermitsExplicitWrite || ReadGrant(connection, transaction, expected.SourceId) != expected || !isCurrent())
+            return new(MarkdownOriginalSaveStatus.NotAuthorized);
+        token.ThrowIfCancellationRequested();
+        if (!isCurrent()) return new(MarkdownOriginalSaveStatus.NotAuthorized);
+        var result = publish();
+        try { transaction.Commit(); }
+        catch (SqliteException) when (result.RecoveryEntry is not null)
+        { return result with { Status = MarkdownOriginalSaveStatus.OutcomeUnknown, NativeIdentity = null }; }
+        return result;
+    }
+
     internal bool CleanupIfDisabled(string sourceId, Action cleanup)
     {
         using var connection = database.Open();

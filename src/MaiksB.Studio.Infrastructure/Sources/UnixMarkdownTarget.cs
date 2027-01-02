@@ -16,6 +16,63 @@ internal sealed class UnixMarkdownTarget : IDisposable
     private readonly NativeState _initial;
 
     internal MarkdownNativeEditIdentity Identity { get; }
+    internal SafeFileHandle ParentHandle => _parent;
+    internal uint Permissions => _initial.Mode & 0xFFF;
+    internal uint Owner => _initial.Owner;
+    internal uint Group => _initial.Group;
+    internal long Size => _initial.Size;
+    internal bool HasExtendedAttributes => !HasNoExtendedAttributes(_file);
+    internal bool IsLocalSaveFileSystem => LocalSaveFileSystem(_file);
+    internal string SyntheticMetadataProbe => $"fsSupported={IsLocalSaveFileSystem};xattrLength={ExtendedAttributes(_file)};attrs={SyntheticAttributeNames(_file)};aclOrAttr={HasExtendedAttributes};mode={Permissions:X};owner={Owner};group={Group}";
+    // Only the synthetic CI fixtures call this diagnostic; no private paths or values are read or logged.
+    private static string SyntheticAttributeNames(SafeFileHandle file)
+    {
+        var length = ExtendedAttributes(file);
+        if (length <= 0 || length > 4096) return "(none-or-unavailable)";
+        var buffer = Marshal.AllocHGlobal((int)length);
+        try
+        {
+            var count = OperatingSystem.IsMacOS() ? ListAttributesDarwin(file, buffer, (nuint)length, 0)
+                : ListAttributesLinux(file, buffer, (nuint)length);
+            if (count != length) return "(changed)";
+            var bytes = new byte[(int)length];
+            Marshal.Copy(buffer, bytes, 0, bytes.Length);
+            return string.Join(",", System.Text.Encoding.UTF8.GetString(bytes).Split('\0', StringSplitOptions.RemoveEmptyEntries));
+        }
+        finally { Marshal.FreeHGlobal(buffer); }
+    }
+    internal static bool MatchesOwnership(SafeFileHandle file, uint owner, uint group)
+    {
+        var state = Observe(file, RegularKind);
+        return state.Owner == owner && state.Group == group;
+    }
+    internal static bool HasNoExtendedAttributes(SafeFileHandle file)
+    {
+        if (ExtendedAttributes(file) != 0) return false;
+        if (!OperatingSystem.IsMacOS()) return true; // Linux POSIX ACLs use xattrs.
+        // Darwin extended ACLs are separate from extended attributes.
+        var acl = GetAclDarwin(file, 0x100);
+        if (acl == IntPtr.Zero) return Marshal.GetLastPInvokeError() == 2; // ENOENT: no ACL.
+        if (acl == new IntPtr(-1)) return false;
+        try { return GetAclEntryDarwin(acl, 0, out _) == -1 && Marshal.GetLastPInvokeError() == 22; }
+        finally { _ = FreeAclDarwin(acl); }
+    }
+    private static long ExtendedAttributes(SafeFileHandle file) => OperatingSystem.IsMacOS()
+        ? ListAttributesDarwin(file, IntPtr.Zero, 0, 0)
+        : ListAttributesLinux(file, IntPtr.Zero, 0);
+
+    private static bool LocalSaveFileSystem(SafeFileHandle file)
+    {
+        var buffer = new byte[4096];
+        var result = OperatingSystem.IsMacOS() && RuntimeInformation.ProcessArchitecture == Architecture.X64
+            ? FStatFileSystemDarwinInode64(file, buffer) : FStatFileSystem(file, buffer);
+        if (result != 0) return false;
+        if (OperatingSystem.IsLinux())
+            return BitConverter.ToInt64(buffer, 0) is 0xEF53 or 0x58465342 or 0x9123683E;
+        // Darwin statfs f_fstypename follows f_fssubtype at offset 72 on the 64-bit ABI.
+        var type = System.Text.Encoding.ASCII.GetString(buffer, 72, 16).Split('\0')[0];
+        return type is "apfs" or "hfs";
+    }
 
     internal static bool IsSupported => OperatingSystem.IsLinux() && RuntimeInformation.ProcessArchitecture == Architecture.X64 ||
         OperatingSystem.IsMacOS() && RuntimeInformation.ProcessArchitecture is Architecture.X64 or Architecture.Arm64;
@@ -188,7 +245,7 @@ internal sealed class UnixMarkdownTarget : IDisposable
     {
         var buffer = new byte[256];
         uint mode;
-        uint links;
+        uint links, owner, group;
         ulong inode;
         long size;
         long modifiedSeconds, changedSeconds, birthSeconds;
@@ -208,6 +265,8 @@ internal sealed class UnixMarkdownTarget : IDisposable
                 throw new NotSupportedException("Filesystem does not provide complete native identity information.");
             mode = BitConverter.ToUInt16(buffer, 28);
             links = BitConverter.ToUInt32(buffer, 16);
+            owner = BitConverter.ToUInt32(buffer, 20);
+            group = BitConverter.ToUInt32(buffer, 24);
             inode = BitConverter.ToUInt64(buffer, 32);
             size = BitConverter.ToInt64(buffer, 40);
             birthSeconds = BitConverter.ToInt64(buffer, 80);
@@ -228,6 +287,8 @@ internal sealed class UnixMarkdownTarget : IDisposable
             if (result != 0) throw new IOException("Native identity information unavailable.");
             mode = BitConverter.ToUInt16(buffer, 4);
             links = BitConverter.ToUInt16(buffer, 6);
+            owner = BitConverter.ToUInt32(buffer, 16);
+            group = BitConverter.ToUInt32(buffer, 20);
             inode = BitConverter.ToUInt64(buffer, 8);
             size = BitConverter.ToInt64(buffer, 96);
             birthSeconds = BitConverter.ToInt64(buffer, 80);
@@ -245,13 +306,27 @@ internal sealed class UnixMarkdownTarget : IDisposable
             birthNanos >= 1_000_000_000 ||
             modifiedNanos >= 1_000_000_000 || changedNanos >= 1_000_000_000)
             throw new IOException("Unsupported native object.");
-        return new(new(volume, inode, birthSeconds, birthNanos), links, size, modifiedSeconds, modifiedNanos, changedSeconds, changedNanos);
+        return new(new(volume, inode, birthSeconds, birthNanos), links, size, modifiedSeconds, modifiedNanos, changedSeconds, changedNanos, mode, owner, group);
     }
 
     private sealed record NativeState(MarkdownNativeObjectIdentity Identity, uint LinkCount, long Size,
-        long ModifiedSeconds, uint ModifiedNanos, long ChangedSeconds, uint ChangedNanos);
+        long ModifiedSeconds, uint ModifiedNanos, long ChangedSeconds, uint ChangedNanos, uint Mode, uint Owner, uint Group);
 
 #pragma warning disable SYSLIB1054
+    [DllImport("libc", EntryPoint = "flistxattr", SetLastError = true)]
+    private static extern long ListAttributesLinux(SafeFileHandle file, IntPtr list, nuint size);
+    [DllImport("libc", EntryPoint = "flistxattr", SetLastError = true)]
+    private static extern long ListAttributesDarwin(SafeFileHandle file, IntPtr list, nuint size, int options);
+    [DllImport("libc", EntryPoint = "acl_get_fd_np", SetLastError = true)]
+    private static extern IntPtr GetAclDarwin(SafeFileHandle file, int type);
+    [DllImport("libc", EntryPoint = "acl_get_entry", SetLastError = true)]
+    private static extern int GetAclEntryDarwin(IntPtr acl, int entryId, out IntPtr entry);
+    [DllImport("libc", EntryPoint = "acl_free", SetLastError = true)]
+    private static extern int FreeAclDarwin(IntPtr acl);
+    [DllImport("libc", EntryPoint = "fstatfs$INODE64", SetLastError = true)]
+    private static extern int FStatFileSystemDarwinInode64(SafeFileHandle file, [Out] byte[] buffer);
+    [DllImport("libc", EntryPoint = "fstatfs", SetLastError = true)]
+    private static extern int FStatFileSystem(SafeFileHandle file, [Out] byte[] buffer);
     [DllImport("libc", EntryPoint = "open", SetLastError = true)]
     private static extern int OpenRoot([MarshalAs(UnmanagedType.LPUTF8Str)] string name, int flags);
     [DllImport("libc", EntryPoint = "openat", SetLastError = true)]
