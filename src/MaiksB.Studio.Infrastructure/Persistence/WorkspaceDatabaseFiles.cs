@@ -36,6 +36,7 @@ internal sealed class WorkspaceDatabaseFiles
         Index = new IndexRole(this);
     }
 
+    internal string ManagedRoot => _managedRoot;
     internal WorkspaceRole Workspace { get; }
     internal IndexRole Index { get; }
 

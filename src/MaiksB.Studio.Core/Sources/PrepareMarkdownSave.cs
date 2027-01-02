@@ -52,7 +52,7 @@ public sealed class PrepareMarkdownSave(OpenMarkdownEditSnapshot editOpen)
 {
     /// <summary>
     /// A separate explicit human save request is required. Observed identities are not exclusive access or a commit guarantee.
-    /// The future writer must independently establish exclusive access and revalidate the identities.
+    /// The writer must independently revalidate the identities at publication; preflight alone is not write authority.
     /// </summary>
     public async Task<MarkdownSavePreparationResult> ExecuteAsync(IWorkspaceSourceGrantReader session,
         string workspaceId, MarkdownEditSnapshot original, IReadOnlyList<SourceGrant> scope, string draft,
