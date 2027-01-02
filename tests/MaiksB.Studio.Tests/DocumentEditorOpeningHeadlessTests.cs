@@ -343,6 +343,92 @@ public sealed class DocumentEditorOpeningHeadlessTests
         }
     }
 
+    [AvaloniaTheory, Trait("Suite", "Headless")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OriginalCheckDoesNotPublishMatchAfterNewerReconciliation(bool conflict)
+    {
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var root = EditorTestPaths.CreateDirectory("maiksb-editor-stale-original-");
+        var source = root.CreateSubdirectory("source").FullName;
+        var path = Path.Combine(source, "note.md");
+        await File.WriteAllTextAsync(path, "# original");
+        var modules = WorkspaceViewModelFixture.Create();
+        var window = new MainWindow(modules.Workspace, modules.Search, modules.Document, modules.SourceManager);
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        try
+        {
+            await modules.Workspace.OpenWorkspaceAsync(root.CreateSubdirectory("workspace").FullName);
+            await modules.SourceManager.ImportFolderAsync(source);
+            modules.SourceManager.SelectedSource = Assert.Single(modules.SourceManager.Sources);
+            await WorkspaceWindowSmokeTests.WaitForDocumentIdleAsync(modules.Document);
+            await modules.SourceManager.PrepareAccessModeCommand.Execute().ToTask();
+            await modules.SourceManager.ConfirmAccessModeCommand.Execute().ToTask();
+            await OpenDocument(modules.Browser, modules.Document);
+            var draft = Assert.IsType<MarkdownDraftViewModel>(await modules.Document.OpenEditorDraftAsync());
+            var dialog = new MarkdownDraftDialog(draft, modules.Document);
+            dialog.Show(window);
+            Dispatcher.UIThread.RunJobs();
+            var check = Assert.Single(dialog.GetVisualDescendants().OfType<Button>(), b =>
+                Equals(b.Content, "Originalzustand prüfen"));
+            Assert.True(draft.TryUpdateSource("# edited"));
+            bool HasMatch() => dialog.GetVisualDescendants().OfType<TextBlock>().Any(b =>
+                b.Text?.Contains("Keine Schreibfreigabe", StringComparison.Ordinal) == true);
+            check.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitUntil(() => check.IsEnabled);
+            Assert.True(HasMatch());
+
+            // Operation completion raises the owner property synchronously before the
+            // awaiting dialog can publish the old positive result.
+            var notified = false;
+            void AfterCheck(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
+            {
+                if (notified || args.PropertyName != nameof(DocumentViewModel.CanOpenEditorDraft) ||
+                    !modules.Document.CanCheckEditorOriginal(draft)) return;
+                notified = true;
+                draft.ObserveReconciliation(conflict ? SourceRevisionDifferenceKind.Changed : null, conflict);
+            }
+            modules.Document.PropertyChanged += AfterCheck;
+            try
+            {
+                check.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await WaitUntil(() => check.IsEnabled);
+            }
+            finally { modules.Document.PropertyChanged -= AfterCheck; }
+            Assert.True(notified);
+            Assert.False(HasMatch());
+            Assert.Contains(dialog.GetVisualDescendants().OfType<TextBlock>(), b =>
+                b.Text?.Contains("Originalzustand erneut prüfen", StringComparison.Ordinal) == true);
+            check.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitUntil(() => check.IsEnabled);
+            Assert.True(HasMatch());
+            Assert.Equal(conflict ? SourceRevisionDifferenceKind.Changed : (SourceRevisionDifferenceKind?)null,
+                draft.ObservedConflict);
+            Assert.Equal(!conflict, draft.ReconciliationUnconfirmed);
+            Assert.True(draft.IsDirty);
+            Assert.Equal("# edited", draft.Source);
+            Assert.False(Assert.Single(dialog.GetVisualDescendants().OfType<Button>(), b =>
+                Equals(b.Content, "Speichern (Original)")).IsEnabled);
+            Assert.Equal("# original", await File.ReadAllTextAsync(path));
+            draft.ObserveReconciliation(null, false);
+            Assert.False(HasMatch());
+        }
+        finally
+        {
+            foreach (var dialog in window.OwnedWindows.OfType<MarkdownDraftDialog>().ToArray())
+            {
+                dialog.Close();
+                if (dialog.IsVisible) dialog.GetVisualDescendants().OfType<Button>()
+                    .Single(b => Equals(b.Content, "Entwurf ausdrücklich verwerfen")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            }
+            window.Close();
+            Dispatcher.UIThread.RunJobs();
+            await modules.SourceManager.DisposeWatchersAsync();
+            root.Delete(true);
+        }
+    }
+
     [AvaloniaFact, Trait("Suite", "Headless")]
     public async Task GrantDowngradeHidesDirtyDraftWithoutSilentlyDiscardingIt()
     {
