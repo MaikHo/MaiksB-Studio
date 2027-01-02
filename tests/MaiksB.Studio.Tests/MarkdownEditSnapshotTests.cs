@@ -483,6 +483,16 @@ public sealed class MarkdownEditSnapshotTests
         };
         var result = await new SaveMarkdownOriginal(new PrepareMarkdownSave(opener))
             .ExecuteAsync(session, session, snapshot, [rw], draft, scenario != "missing-intent", () => true, cancel.Token);
+        if (result.Status == MarkdownOriginalSaveStatus.Unsupported && !OperatingSystem.IsWindows())
+        {
+            using var native = UnixMarkdownTarget.Open(root, "note.md");
+            var probePath = Path.Combine(managed, "synthetic-stage-probe.md");
+            using (var probe = new FileStream(probePath, new FileStreamOptions { Mode = FileMode.CreateNew,
+                Access = FileAccess.ReadWrite, UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite }))
+            { probe.WriteByte(1); }
+            using var probeTarget = UnixMarkdownTarget.Open(managed, "synthetic-stage-probe.md");
+            Assert.Fail($"Unexpected Unsupported: {result.UnsupportedReason}; original {native.SyntheticMetadataProbe}; stage probe {probeTarget.SyntheticMetadataProbe}; same volume={native.Identity.Parent.Volume == probeTarget.Identity.Parent.Volume}");
+        }
         if (scenario == "missing-intent") Assert.Equal(MarkdownOriginalSaveStatus.NotAuthorized, result.Status);
         else if (OperatingSystem.IsWindows()) Assert.Equal(MarkdownOriginalSaveStatus.Unsupported, result.Status);
         else Assert.Equal(scenario switch

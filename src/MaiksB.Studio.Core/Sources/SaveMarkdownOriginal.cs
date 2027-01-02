@@ -27,7 +27,7 @@ public enum MarkdownOriginalSaveStatus
 
 /// <summary>Recovery entry is relative to the private workspace storage, never an arbitrary source path.</summary>
 public sealed record MarkdownOriginalSaveResult(MarkdownOriginalSaveStatus Status,
-    string? RecoveryEntry = null, MarkdownNativeEditIdentity? NativeIdentity = null, MarkdownEditSnapshot? ConfirmedSnapshot = null);
+    string? RecoveryEntry = null, MarkdownNativeEditIdentity? NativeIdentity = null, MarkdownEditSnapshot? ConfirmedSnapshot = null, string? UnsupportedReason = null);
 
 /// <summary>Human-only workspace-bound capability for a prepared original-file publication.</summary>
 public interface IWorkspaceMarkdownOriginalSaveStore

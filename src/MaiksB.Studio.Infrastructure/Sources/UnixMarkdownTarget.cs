@@ -23,6 +23,24 @@ internal sealed class UnixMarkdownTarget : IDisposable
     internal long Size => _initial.Size;
     internal bool HasExtendedAttributes => !HasNoExtendedAttributes(_file);
     internal bool IsLocalSaveFileSystem => LocalSaveFileSystem(_file);
+    internal string SyntheticMetadataProbe => $"fsSupported={IsLocalSaveFileSystem};xattrLength={ExtendedAttributes(_file)};attrs={SyntheticAttributeNames(_file)};aclOrAttr={HasExtendedAttributes};mode={Permissions:X};owner={Owner};group={Group}";
+    // Only the synthetic CI fixtures call this diagnostic; no private paths or values are read or logged.
+    private static string SyntheticAttributeNames(SafeFileHandle file)
+    {
+        var length = ExtendedAttributes(file);
+        if (length <= 0 || length > 4096) return "(none-or-unavailable)";
+        var buffer = Marshal.AllocHGlobal((int)length);
+        try
+        {
+            var count = OperatingSystem.IsMacOS() ? ListAttributesDarwin(file, buffer, (nuint)length, 0)
+                : ListAttributesLinux(file, buffer, (nuint)length);
+            if (count != length) return "(changed)";
+            var bytes = new byte[(int)length];
+            Marshal.Copy(buffer, bytes, 0, bytes.Length);
+            return string.Join(",", System.Text.Encoding.UTF8.GetString(bytes).Split('\0', StringSplitOptions.RemoveEmptyEntries));
+        }
+        finally { Marshal.FreeHGlobal(buffer); }
+    }
     internal static bool MatchesOwnership(SafeFileHandle file, uint owner, uint group)
     {
         var state = Observe(file, RegularKind);
@@ -52,7 +70,7 @@ internal sealed class UnixMarkdownTarget : IDisposable
         if (OperatingSystem.IsLinux())
             return BitConverter.ToInt64(buffer, 0) is 0xEF53 or 0x58465342 or 0x9123683E;
         // Darwin statfs f_fstypename follows f_fssubtype at offset 72 on the 64-bit ABI.
-        var type = System.Text.Encoding.ASCII.GetString(buffer, 72, 16).TrimEnd('\0');
+        var type = System.Text.Encoding.ASCII.GetString(buffer, 72, 16).Split('\0')[0];
         return type is "apfs" or "hfs";
     }
 

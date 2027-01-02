@@ -16,7 +16,7 @@ internal static class UnixMarkdownOriginalPublisher
         Func<Func<MarkdownOriginalSaveResult>, MarkdownOriginalSaveResult> underGrant)
     {
         if (!UnixMarkdownTarget.IsSupported || candidate.Original.NativeIdentity is not { } expected)
-            return new(MarkdownOriginalSaveStatus.Unsupported);
+            return new(MarkdownOriginalSaveStatus.Unsupported, UnsupportedReason: "native-platform-or-identity");
         var root = candidate.Original.Grant.Root;
         var path = candidate.Original.Identity.RelativePath;
         var name = path.Split('/')[^1];
@@ -26,11 +26,15 @@ internal static class UnixMarkdownOriginalPublisher
         using var target = UnixMarkdownTarget.Open(root, path);
         if (target.Identity != expected || target.ReadExact(originalBytes.Length, token) is not { } observed ||
             !observed.AsSpan().SequenceEqual(originalBytes)) return new(MarkdownOriginalSaveStatus.Conflict);
-        if (!target.IsLocalSaveFileSystem || target.HasExtendedAttributes || (target.Permissions & 0xE00) != 0)
-            return new(MarkdownOriginalSaveStatus.Unsupported);
+        if (!target.IsLocalSaveFileSystem)
+            return new(MarkdownOriginalSaveStatus.Unsupported, UnsupportedReason: "filesystem");
+        if (target.HasExtendedAttributes)
+            return new(MarkdownOriginalSaveStatus.Unsupported, UnsupportedReason: "original-metadata");
+        if ((target.Permissions & 0xE00) != 0)
+            return new(MarkdownOriginalSaveStatus.Unsupported, UnsupportedReason: "special-permissions");
         using var privateRoot = UnixMarkdownTarget.BindDirectory(managedRoot);
         var privateIdentity = UnixMarkdownTarget.DirectoryIdentity(privateRoot);
-        if (privateIdentity.Volume != expected.Parent.Volume) return new(MarkdownOriginalSaveStatus.Unsupported);
+        if (privateIdentity.Volume != expected.Parent.Volume) return new(MarkdownOriginalSaveStatus.Unsupported, UnsupportedReason: "workspace-volume");
         var stageName = $".maiksb-original-save-{Guid.NewGuid():N}";
         const string stageFile = "original.bin";
         const string recoveryManifest = "intent.json";
@@ -52,9 +56,12 @@ internal static class UnixMarkdownOriginalPublisher
             using var handle = new SafeFileHandle((IntPtr)fd, true);
             using var stream = new FileStream(handle, FileAccess.ReadWrite);
             candidateIdentity = UnixMarkdownTarget.RegularIdentity(handle);
-            if (!UnixMarkdownTarget.MatchesOwnership(handle, target.Owner, target.Group) ||
-                !UnixMarkdownTarget.HasNoExtendedAttributes(handle) || FChmod(handle, target.Permissions) != 0)
-                return new(MarkdownOriginalSaveStatus.Unsupported);
+            if (!UnixMarkdownTarget.MatchesOwnership(handle, target.Owner, target.Group))
+                return new(MarkdownOriginalSaveStatus.Unsupported, UnsupportedReason: "stage-owner-group");
+            if (!UnixMarkdownTarget.HasNoExtendedAttributes(handle))
+                return new(MarkdownOriginalSaveStatus.Unsupported, UnsupportedReason: "stage-metadata");
+            if (FChmod(handle, target.Permissions) != 0)
+                return new(MarkdownOriginalSaveStatus.Unsupported, UnsupportedReason: "stage-mode");
             stream.Write(bytes);
             stream.Flush(flushToDisk: true);
             // A restart can locate the source and compare recorded revisions, but intent alone
