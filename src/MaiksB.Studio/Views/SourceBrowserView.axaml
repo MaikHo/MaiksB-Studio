@@ -9,6 +9,15 @@
     <TextBlock x:Name="BrowseSourceName" Text="{Binding SourceLabel}" FontWeight="SemiBold" TextWrapping="Wrap" ToolTip.Tip="{Binding SourceLabel}" />
     <Button x:Name="BrowseSourceButton" Command="{Binding BrowseSourceCommand}"><TextBlock Text="{Binding BrowseLabel}" TextWrapping="Wrap" /></Button>
     <TextBlock x:Name="BrowseStatus" Text="{Binding ListingStatus}" TextWrapping="Wrap" />
+    <Expander x:Name="CreateSourceEntryPanel" Header="{Binding CreateEntryHeading}" IsVisible="{Binding CanCreateEntries}">
+      <StackPanel Spacing="6">
+        <TextBlock Text="{Binding CreateEntryPathLabel}" TextWrapping="Wrap" />
+        <TextBox x:Name="NewSourceEntryPath" Text="{Binding NewEntryPath, Mode=TwoWay}" AutomationProperties.Name="{Binding CreateEntryPathLabel}" />
+        <Button x:Name="CreateSourceFileButton" Command="{Binding CreateFileCommand}"><TextBlock Text="{Binding CreateFileLabel}" TextWrapping="Wrap" /></Button>
+        <Button x:Name="CreateSourceFolderButton" Command="{Binding CreateFolderCommand}"><TextBlock Text="{Binding CreateFolderLabel}" TextWrapping="Wrap" /></Button>
+        <TextBlock x:Name="CreateSourceEntryStatus" Text="{Binding EntryCreateStatus}" TextWrapping="Wrap" />
+      </StackPanel>
+    </Expander>
     <TreeView x:Name="SourceDocumentList" x:CompileBindings="False" ItemsSource="{Binding TreeRoots}"
               SelectedItem="{Binding SelectedTreeNode, Mode=TwoWay}"
               IsVisible="{Binding HasSource}" Focusable="True" MinHeight="64" MaxHeight="280"

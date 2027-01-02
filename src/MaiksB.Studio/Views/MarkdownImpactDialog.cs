@@ -5,6 +5,7 @@ using Avalonia.Media;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using MaiksB.Studio.Localization;
+using MaiksB.Studio.Core.Sources;
 using MaiksB.Studio.Sources;
 using MaiksB.Studio.ViewModels;
 
@@ -42,16 +43,19 @@ internal sealed class MarkdownImpactDialog : Window
         var path = new TextBox { Watermark = de ? "Relativer Zielpfad, z. B. Archiv/Notiz.md" : "Relative destination, e.g. Archive/Note.md" };
         var inspect = new Button { Content = de ? "Vorschau berechnen" : "Calculate preview" };
         var close = new Button { Content = de ? "Schließen" : "Close" };
+        var move = new Button { Content = de ? "Verschieben ausdrücklich bestätigen" : "Explicitly confirm move", IsVisible = false, IsEnabled = false };
+        var remove = new Button { Content = de ? "Datei ausdrücklich entfernen" : "Explicitly remove file", IsVisible = false, IsEnabled = false };
         var output = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        var mutationOutput = new TextBlock { TextWrapping = TextWrapping.Wrap };
         var panel = new StackPanel { Spacing = 8, Children = {
             new TextBlock { Text = draft.Snapshot?.Identity.RelativePath, TextWrapping = TextWrapping.Wrap },
             new TextBlock { TextWrapping = TextWrapping.Wrap, Text = de
                 ? "Unterstützte relative Markdown-Verweise dieser Quelle, Lesezeichen und Notizreferenzen. Lernpfade, Experimente und Gespräche sind nicht geprüft. Keine Änderungen oder Umleitungen. Dateiliste aus dem Scan (Markdown und ausdrücklich freigegebenes TXT). Andere Inhalte, Symlinks und leere Ordner sind unbekannt."
                 : "Supported relative Markdown links in this source, bookmarks and note references. Learning paths, experiments and conversations are excluded. No changes or redirects. File list from the scan (Markdown and explicitly authorized TXT). Other contents, symlinks and empty folders are unknown." },
-            folder, mode, path, output } };
+            folder, mode, path, output, mutationOutput } };
         var body = new ScrollViewer { Content = panel, VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
-        var actions = new WrapPanel { ItemSpacing = 8, LineSpacing = 6, Children = { inspect, close } };
+        var actions = new WrapPanel { ItemSpacing = 8, LineSpacing = 6, Children = { inspect, move, remove, close } };
         var layout = new Grid { RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 8, Margin = new Thickness(12) };
         Grid.SetRow(actions, 1);
         layout.Children.Add(body);
@@ -59,10 +63,16 @@ internal sealed class MarkdownImpactDialog : Window
         Content = layout;
         var lifetime = new CancellationTokenSource();
         long generation = 0;
+        long moveEpoch = -1;
+        string? moveDestination = null;
+        bool moving = false;
+        Closing += (_, args) => { if (moving) args.Cancel = true; };
         void InvalidatePreview()
         {
             generation++;
-            output.Text = string.Empty;
+            move.IsVisible = move.IsEnabled = remove.IsVisible = remove.IsEnabled = false;
+            moveDestination = null;
+            if (!moving) output.Text = string.Empty;
         }
         void DraftChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
         {
@@ -71,7 +81,7 @@ internal sealed class MarkdownImpactDialog : Window
             {
                 var hadPreview = !string.IsNullOrEmpty(output.Text);
                 InvalidatePreview();
-                if (hadPreview) output.Text = de
+                if (hadPreview && !moving) output.Text = de
                     ? "Quellenstand geändert oder nicht bestätigt. Bitte Vorschau neu berechnen."
                     : "Source snapshot changed or is unconfirmed. Recalculate the preview.";
             }
@@ -102,10 +112,67 @@ internal sealed class MarkdownImpactDialog : Window
         {
             if (change.Property == TextBox.TextProperty) InvalidatePreview();
         };
+        move.Click += async (_, _) =>
+        {
+            if (moving || !move.IsEnabled || moveDestination is not { } destination ||
+                !owner.CanMoveEditorOriginal(draft, moveEpoch, destination)) return;
+            moving = true;
+            mutationOutput.Text = string.Empty;
+            move.IsEnabled = remove.IsEnabled = inspect.IsEnabled = folder.IsEnabled = mode.IsEnabled = path.IsEnabled = close.IsEnabled = false;
+            try
+            {
+                var result = await owner.MoveEditorOriginalAsync(draft, moveEpoch, destination, lifetime.Token);
+                if (!draft.IsAuthorized) return;
+                mutationOutput.Text = result switch
+                {
+                    MarkdownSourceMoveStatus.Moved => de ? $"Verschoben nach {destination}. Öffne die neue Datei ausdrücklich im Explorer. Verweise unverändert; Indexstand noch nicht bestätigt." : $"Moved to {destination}. Explicitly open the new file in Explorer. References unchanged; index state not yet confirmed.",
+                    MarkdownSourceMoveStatus.AlreadyExists => de ? "Ziel existiert. Keine Datei ersetzt." : "Target exists. No file replaced.",
+                    MarkdownSourceMoveStatus.Conflict => de ? "Original oder Elternpfad geändert. Erneut öffnen und prüfen." : "Original or parent changed. Reopen and check.",
+                    MarkdownSourceMoveStatus.OutcomeUnknown => de ? "Verschiebung nicht bestätigt. Beide Pfade prüfen, nicht blind wiederholen." : "Move unconfirmed. Inspect both paths; do not retry blindly.",
+                    MarkdownSourceMoveStatus.NotAuthorized => de ? "Freigabe nicht mehr gültig." : "Grant no longer current.",
+                    _ => de ? "Verschiebung nicht durchgeführt." : "Move not completed."
+                };
+            }
+            finally
+            {
+                moving = false; InvalidateMove();
+                close.IsEnabled = inspect.IsEnabled = folder.IsEnabled = mode.IsEnabled = path.IsEnabled = true;
+                if (!draft.IsAuthorized) Close();
+            }
+        };
+        remove.Click += async (_, _) =>
+        {
+            if (moving || !remove.IsEnabled || !owner.CanDeleteEditorOriginal(draft, moveEpoch)) return;
+            moving = true;
+            mutationOutput.Text = string.Empty;
+            move.IsEnabled = remove.IsEnabled = inspect.IsEnabled = folder.IsEnabled = mode.IsEnabled = path.IsEnabled = close.IsEnabled = false;
+            try
+            {
+                var result = await owner.DeleteEditorOriginalAsync(draft, moveEpoch, lifetime.Token);
+                if (!draft.IsAuthorized) return;
+                mutationOutput.Text = result.Status switch
+                {
+                    MarkdownSourceDeleteStatus.Removed => de ? "Datei aus Quelle entfernt. Private Sicherung: " : "File removed from source. Private recovery: ",
+                    MarkdownSourceDeleteStatus.OutcomeUnknown => de ? "Entfernung nicht bestätigt. Original und Sicherung prüfen, nicht wiederholen: " : "Removal unconfirmed. Inspect original and recovery; do not retry: ",
+                    MarkdownSourceDeleteStatus.Conflict => de ? "Originalzustand geändert. Entwurf bleibt erhalten." : "Original changed. Draft retained.",
+                    MarkdownSourceDeleteStatus.NotAuthorized => de ? "Freigabe nicht mehr gültig." : "Grant no longer current.",
+                    _ => de ? "Datei nicht entfernt." : "File not removed."
+                };
+                if (result.RecoveryEntry is not null) mutationOutput.Text += result.RecoveryEntry;
+            }
+            finally
+            {
+                moving = false; InvalidateMove();
+                close.IsEnabled = inspect.IsEnabled = folder.IsEnabled = mode.IsEnabled = path.IsEnabled = true;
+                if (!draft.IsAuthorized) Close();
+            }
+        };
+        void InvalidateMove() { move.IsVisible = move.IsEnabled = remove.IsVisible = remove.IsEnabled = false; moveDestination = null; }
         inspect.Click += async (_, _) =>
         {
             if (!inspect.IsEnabled || !IsVisible) return;
             var token = lifetime.Token;
+            InvalidateMove();
             var request = ++generation;
             var epoch = draft.ImpactEpoch;
             var delete = mode.SelectedIndex == 1;
@@ -128,6 +195,20 @@ internal sealed class MarkdownImpactDialog : Window
             // Re-enabling controls can synchronously dispatch a newer request or a reconciliation notice.
             if (token.IsCancellationRequested || request != generation || !IsVisible) return;
             output.Text = owner.CanPublishImpact(draft, epoch) ? Describe(result, de) : string.Empty;
+            if (!delete && folder.IsChecked != true && result?.Status == MarkdownFileImpactStatus.Observed &&
+                path.Text is { } destination && owner.CanMoveEditorOriginal(draft, epoch, destination))
+            {
+                moveEpoch = epoch; moveDestination = destination; move.IsVisible = move.IsEnabled = true;
+                output.Text += de ? $"\n\nBestätigung verschiebt genau {file} → {destination}. Keine Verweise werden umgeschrieben. Fremdänderungen bleiben ein Restrisiko."
+                    : $"\n\nConfirmation moves exactly {file} → {destination}. References are not rewritten. Concurrent external changes remain a residual risk.";
+            }
+            if (delete && folder.IsChecked != true && result?.Status == MarkdownFileImpactStatus.Observed &&
+                owner.CanDeleteEditorOriginal(draft, epoch))
+            {
+                moveEpoch = epoch; remove.IsVisible = remove.IsEnabled = true;
+                output.Text += de ? $"\n\nBestätigung entfernt ausschließlich {file} aus der Quelle und behält die tatsächliche Datei in privater Sicherung. Kein Ordner, keine weiteren Dateien, keine Verweisänderung."
+                    : $"\n\nConfirmation removes only {file} from the source and retains the actual file in private recovery. No folder, no other files, no reference changes.";
+            }
         };
     }
 

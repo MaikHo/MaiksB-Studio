@@ -77,6 +77,7 @@ public sealed partial class SourceBrowserViewModel : ReactiveObject, IActivatabl
                 .CombineLatest(this.WhenAnyValue(owner => owner.CanGoBack), (idle, canGoBack) => idle && canGoBack));
 
         InitializeComparisonCommand();
+        InitializeEntryCreation();
 
         this.WhenActivated(disposables =>
         {
@@ -212,6 +213,7 @@ public sealed partial class SourceBrowserViewModel : ReactiveObject, IActivatabl
             {
                 _selectionGeneration++;
                 _selectionLifetime = new CancellationTokenSource();
+                this.RaisePropertyChanged(nameof(CanCreateEntries));
             }
             return;
         }
@@ -224,6 +226,7 @@ public sealed partial class SourceBrowserViewModel : ReactiveObject, IActivatabl
         _selectionLifetime = source is null ? null : new CancellationTokenSource();
         _openingCancellation = null;
         _source = source;
+        ResetEntryCreationState();
         _backStack.Clear();
         _lastOpenedPath = null;
         ClearLinkContext();
@@ -250,6 +253,7 @@ public sealed partial class SourceBrowserViewModel : ReactiveObject, IActivatabl
         catch (ObjectDisposedException) { }
         catch (Exception error) { (failures ??= []).Add(error); }
 
+        PublishEntryReset(ref failures);
         Publish(nameof(HasSource), ref failures);
         Publish(nameof(SourceLabel), ref failures);
         Publish(nameof(Candidates), ref failures);
@@ -671,6 +675,14 @@ public sealed partial class SourceBrowserViewModel : ReactiveObject, IActivatabl
     private bool IsCurrentNavigationOwner(PresentedDocumentLinkContext? owner) => owner is null ||
         ReferenceEquals(owner, _activeLinkContext) && owner.Generation == _presentationGeneration;
 
+    internal void RequestRefreshAfterMutation(SourceGrant expected)
+    {
+        VerifyUiThread();
+        if (_source != expected || !_operations.IsActive || _selectionLifetime is null) return;
+        _browsePending = true;
+        TryStartPendingBrowse();
+    }
+
     private void TryStartPendingBrowse()
     {
         if (!_browsePending || _source is null || !_operations.IsActive || _operations.IsBusy) return;
@@ -687,6 +699,7 @@ public sealed partial class SourceBrowserViewModel : ReactiveObject, IActivatabl
         var openingCancellation = _openingCancellation;
         _selectionLifetime = null;
         _openingCancellation = null;
+        ResetEntryCreationState();
         _browsePending = false;
         _backStack.Clear();
         _lastOpenedPath = null;
@@ -699,6 +712,7 @@ public sealed partial class SourceBrowserViewModel : ReactiveObject, IActivatabl
         catch (Exception error) { (failures ??= []).Add(error); }
         if (_listingState == ListingState.Loading) SetListingState(ListingState.Cancelled);
         if (_openingState == OpeningState.Loading) SetOpeningState(OpeningState.Cancelled);
+        PublishEntryReset(ref failures);
         ThrowObserverFailures(failures, "Source browser deactivation cancelled work with a failure.");
     }
 
@@ -712,10 +726,12 @@ public sealed partial class SourceBrowserViewModel : ReactiveObject, IActivatabl
         _selectionGeneration++;
         _openingGeneration++;
         _source = null;
+        ResetEntryCreationState();
         _backStack.Clear();
         _lastOpenedPath = null;
         _selectionLifetime = null;
         _openingCancellation = null;
+        ResetEntryCreationState();
         _browsePending = false;
         _revokedSourceId = null;
         _candidates = Array.Empty<MarkdownDocumentCandidate>();
@@ -735,6 +751,7 @@ public sealed partial class SourceBrowserViewModel : ReactiveObject, IActivatabl
             try { _presentDocument(previousSource.SourceId, null, null); }
             catch (Exception error) { (failures ??= []).Add(error); }
         }
+        PublishEntryReset(ref failures);
         Publish(nameof(HasSource), ref failures);
         Publish(nameof(SourceLabel), ref failures);
         Publish(nameof(Candidates), ref failures);
@@ -767,6 +784,7 @@ public sealed partial class SourceBrowserViewModel : ReactiveObject, IActivatabl
         _selectionLifetime = null;
         _openingCancellation = null;
         _source = null;
+        ResetEntryCreationState();
         _backStack.Clear();
         _lastOpenedPath = null;
         ClearLinkContext();
@@ -783,6 +801,7 @@ public sealed partial class SourceBrowserViewModel : ReactiveObject, IActivatabl
         try { CancelAndDispose(selectionLifetime); } catch (Exception error) { (failures ??= []).Add(error); }
         try { openingCancellation?.Cancel(); } catch (ObjectDisposedException) { }
         try { _presentDocument(sourceId, null, null); } catch (Exception error) { (failures ??= []).Add(error); }
+        PublishEntryReset(ref failures);
         Publish(nameof(HasSource), ref failures);
         Publish(nameof(SourceLabel), ref failures);
         Publish(nameof(Candidates), ref failures);
@@ -830,6 +849,7 @@ public sealed partial class SourceBrowserViewModel : ReactiveObject, IActivatabl
         this.RaisePropertyChanged(nameof(ComparisonEvidence));
         this.RaisePropertyChanged(nameof(ReviewCandidateText));
         this.RaisePropertyChanged(nameof(PinnedComparisonLabel));
+        PublishEntryCreationProperties();
     }
 
     private void VerifyUiThread()
