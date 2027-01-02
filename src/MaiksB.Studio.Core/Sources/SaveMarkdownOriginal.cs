@@ -27,7 +27,7 @@ public enum MarkdownOriginalSaveStatus
 
 /// <summary>Recovery entry is relative to the private workspace storage, never an arbitrary source path.</summary>
 public sealed record MarkdownOriginalSaveResult(MarkdownOriginalSaveStatus Status,
-    string? RecoveryEntry = null, MarkdownNativeEditIdentity? NativeIdentity = null);
+    string? RecoveryEntry = null, MarkdownNativeEditIdentity? NativeIdentity = null, MarkdownEditSnapshot? ConfirmedSnapshot = null);
 
 /// <summary>Human-only workspace-bound capability for a prepared original-file publication.</summary>
 public interface IWorkspaceMarkdownOriginalSaveStore
@@ -68,6 +68,14 @@ public sealed class SaveMarkdownOriginal(PrepareMarkdownSave prepare)
             });
         if (cancellationToken.IsCancellationRequested) return new(MarkdownOriginalSaveStatus.Cancelled);
         if (!isCurrent()) return new(MarkdownOriginalSaveStatus.NotAuthorized);
-        return await store.SaveOriginalAsync(candidate, isCurrent, cancellationToken).ConfigureAwait(false);
+        var result = await store.SaveOriginalAsync(candidate, isCurrent, cancellationToken).ConfigureAwait(false);
+        if (result.Status != MarkdownOriginalSaveStatus.Saved) return result;
+        if (result.NativeIdentity is not { } native || result.RecoveryEntry is null ||
+            !OpenedSourceDocumentIdentity.TryCreateFromContent(snapshot.Identity.WorkspaceId,
+                snapshot.Identity.SourceId, snapshot.Identity.RelativePath,
+                (snapshot.HasUtf8Bom ? "\uFEFF" : "") + draft, out var identity))
+            return result with { Status = MarkdownOriginalSaveStatus.OutcomeUnknown, NativeIdentity = null };
+        return result with { ConfirmedSnapshot = new MarkdownEditSnapshot(identity!, snapshot.Grant, draft,
+            candidate.NewByteRevision, snapshot.HasUtf8Bom, native) };
     }
 }

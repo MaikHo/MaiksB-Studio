@@ -1,7 +1,9 @@
 using System.Runtime.InteropServices;
+using System.Text.Json;
 using MaiksB.Studio.Core.Sources;
 using MaiksB.Studio.Infrastructure.Sources;
 using Microsoft.Win32.SafeHandles;
+using Microsoft.Data.Sqlite;
 
 namespace MaiksB.Studio.Persistence;
 
@@ -31,8 +33,9 @@ internal static class UnixMarkdownOriginalPublisher
         if (privateIdentity.Volume != expected.Parent.Volume) return new(MarkdownOriginalSaveStatus.Unsupported);
         var stageName = $".maiksb-original-save-{Guid.NewGuid():N}";
         const string stageFile = "original.bin";
+        const string recoveryManifest = "intent.json";
         var recovery = stageName + "/" + stageFile;
-        MarkdownNativeObjectIdentity? stageIdentity = null, candidateIdentity = null;
+        MarkdownNativeObjectIdentity? stageIdentity = null, candidateIdentity = null, manifestIdentity = null;
         bool exchanged = false;
         try
         {
@@ -54,15 +57,38 @@ internal static class UnixMarkdownOriginalPublisher
                 return new(MarkdownOriginalSaveStatus.Unsupported);
             stream.Write(bytes);
             stream.Flush(flushToDisk: true);
+            // A restart can locate the source and compare recorded revisions, but intent alone
+            // is not proof that the swap occurred. Keep the actual displaced file after exchange.
+            var manifestFd = OpenAt(stage, recoveryManifest, flags, 384);
+            if (manifestFd < 0) return new(MarkdownOriginalSaveStatus.Failed);
+            using (var manifestHandle = new SafeFileHandle((IntPtr)manifestFd, true))
+            using (var manifestStream = new FileStream(manifestHandle, FileAccess.ReadWrite))
+            {
+                manifestIdentity = UnixMarkdownTarget.RegularIdentity(manifestHandle);
+                JsonSerializer.Serialize(manifestStream, new
+                {
+                    Schema = 1, WorkspaceId = candidate.Original.Identity.WorkspaceId,
+                    SourceId = candidate.Original.Grant.SourceId, RelativePath = path,
+                    ExpectedByteRevision = candidate.Original.ByteRevision,
+                    CandidateByteRevision = candidate.NewByteRevision,
+                    CreatedUtc = DateTimeOffset.UtcNow, State = "intent-only"
+                });
+                manifestStream.Flush(flushToDisk: true);
+            }
             staged?.Invoke();
             token.ThrowIfCancellationRequested();
             return underGrant(() =>
             {
                 if (!isCurrent()) return new(MarkdownOriginalSaveStatus.NotAuthorized);
-                if (!SameStage() || !UnixMarkdownTarget.VerifyNamedBytes(stage, stageFile, bytes, candidateIdentity))
+                if (!SameStage() || manifestIdentity is null || UnixMarkdownTarget.NamedRegularIdentity(stage, recoveryManifest) != manifestIdentity ||
+                    !UnixMarkdownTarget.VerifyNamedBytes(stage, stageFile, bytes, candidateIdentity))
                     return new(MarkdownOriginalSaveStatus.Failed);
-                if (!target.StillNamesSameObject(root, path))
-                    return new(MarkdownOriginalSaveStatus.Conflict);
+                try
+                {
+                    if (!target.StillNamesSameObject(root, path)) return new(MarkdownOriginalSaveStatus.Conflict);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or NotSupportedException)
+                { return new(MarkdownOriginalSaveStatus.Conflict); }
                 token.ThrowIfCancellationRequested();
                 if (!isCurrent()) return new(MarkdownOriginalSaveStatus.NotAuthorized);
                 beforeExchange?.Invoke(); // Deterministic test checkpoint for the remaining race.
@@ -86,8 +112,8 @@ internal static class UnixMarkdownOriginalPublisher
         }
         catch (OperationCanceledException) when (!exchanged && token.IsCancellationRequested)
         { return new(MarkdownOriginalSaveStatus.Cancelled); }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or NotSupportedException or EntryPointNotFoundException or DllNotFoundException)
-        { return exchanged ? new(MarkdownOriginalSaveStatus.OutcomeUnknown, recovery) : new(MarkdownOriginalSaveStatus.Conflict); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or NotSupportedException or EntryPointNotFoundException or DllNotFoundException or SqliteException or InvalidOperationException or System.Security.SecurityException)
+        { return exchanged ? new(MarkdownOriginalSaveStatus.OutcomeUnknown, recovery) : new(MarkdownOriginalSaveStatus.Failed); }
         finally
         {
             // After any exchange, preserve the actual displaced entry. No blind retry or rollback.
@@ -100,6 +126,8 @@ internal static class UnixMarkdownOriginalPublisher
                         using var stage = UnixMarkdownTarget.BindChildDirectory(privateRoot, stageName);
                         if (candidateIdentity is not null && UnixMarkdownTarget.NamedRegularIdentity(stage, stageFile) == candidateIdentity)
                             _ = UnlinkAt(stage, stageFile, 0);
+                        if (manifestIdentity is not null && UnixMarkdownTarget.NamedRegularIdentity(stage, recoveryManifest) == manifestIdentity)
+                            _ = UnlinkAt(stage, recoveryManifest, 0);
                         _ = UnlinkAt(privateRoot, stageName, OperatingSystem.IsMacOS() ? 0x80 : 0x200);
                     }
                 }

@@ -1,6 +1,8 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using MaiksB.Studio.Localization;
 using MaiksB.Studio.ViewModels;
@@ -26,9 +28,11 @@ internal sealed class MarkdownDraftDialog : Window
         Width = 1000; Height = 700; MinWidth = 540; MinHeight = 400;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         this.Bind(BackgroundProperty, new DynamicResourceExtension("StudioCanvasBrush"));
-        var header = new TextBlock { Text = german
-            ? "Original bleibt unverändert: Exklusiver Dateizugriff nicht nachgewiesen. Nur neue Kopie speichern."
-            : "Original remains unchanged: exclusive file access is not verified. Save a new copy only.", TextWrapping = Avalonia.Media.TextWrapping.Wrap };
+        var header = new TextBlock { Text = OperatingSystem.IsWindows()
+            ? (german ? "Original-Speichern auf dieser Plattform noch nicht verfügbar." : "Original save is not yet available on this platform.")
+            : german
+            ? "Original-Speichern prüft Revision und Identität, sichert den verdrängten Stand. Gleichzeitige externe Änderungen bleiben ein Restrisiko."
+            : "Saving the original checks its revision and identity and retains the displaced file. Concurrent external changes remain a residual risk.", TextWrapping = Avalonia.Media.TextWrapping.Wrap };
         var close = new Button { Content = german ? "Schließen" : "Close" };
         close.Click += (_, _) => Close();
         var discard = new Button { Content = german ? "Entwurf ausdrücklich verwerfen" : "Discard draft explicitly" };
@@ -41,6 +45,7 @@ internal sealed class MarkdownDraftDialog : Window
         var copyStatus = CreateStatusTextBlock();
         Action refreshRetry = () => { };
         Action refreshOriginal = () => { };
+        Action refreshSave = () => { };
         var export = new Button { Content = german ? "Neue Kopie speichern…" : "Save new copy…", IsEnabled = false };
         if (owner is not null && pickerFactory is not null)
         {
@@ -49,6 +54,7 @@ internal sealed class MarkdownDraftDialog : Window
                 export.IsEnabled = !_fileActionRunning && owner.CanExportEditorCopy(_draft);
                 refreshRetry();
                 refreshOriginal();
+                refreshSave();
             }
             System.ComponentModel.PropertyChangedEventHandler changes = (_, _) => RefreshCopy();
             _draft.PropertyChanged += changes;
@@ -136,6 +142,7 @@ internal sealed class MarkdownDraftDialog : Window
                 if (_fileActionRunning || !owner.CanCheckEditorOriginal(_draft)) return;
                 var checkedEpoch = _draft.ImpactEpoch;
                 _fileActionRunning = true;
+                refreshSave();
                 refreshOriginal();
                 export.IsEnabled = false;
                 refreshRetry();
@@ -167,12 +174,69 @@ internal sealed class MarkdownDraftDialog : Window
                 finally
                 {
                     _fileActionRunning = false;
+                    refreshSave();
                     refreshOriginal();
                     if (pickerFactory is not null) export.IsEnabled = owner.CanExportEditorCopy(_draft);
                     refreshRetry();
                 }
             };
         }
+        var saveStatus = CreateStatusTextBlock();
+        var save = new Button { Content = german ? "Speichern (Original)" : "Save (original)", IsEnabled = false };
+        if (owner is not null)
+        {
+            void RefreshSave() => save.IsEnabled = !_fileActionRunning && owner.CanSaveEditorOriginal(_draft);
+            refreshSave = RefreshSave;
+            System.ComponentModel.PropertyChangedEventHandler saveChanges = (_, _) => RefreshSave();
+            _draft.PropertyChanged += saveChanges;
+            owner.PropertyChanged += saveChanges;
+            Closed += (_, _) => { _draft.PropertyChanged -= saveChanges; owner.PropertyChanged -= saveChanges; };
+            RefreshSave();
+            save.Click += async (_, _) =>
+            {
+                if (_fileActionRunning || !owner.CanSaveEditorOriginal(_draft)) return;
+                _fileActionRunning = true;
+                RefreshSave();
+                refreshOriginal();
+                refreshRetry();
+                export.IsEnabled = false;
+                saveStatus.Text = string.Empty;
+                try
+                {
+                    var result = await owner.SaveEditorOriginalAsync(_draft);
+                    saveStatus.Text = result.Status switch
+                    {
+                        MarkdownOriginalSaveStatus.Saved => german ? "Original gespeichert. Gesicherte vorherige Version: " : "Original saved. Retained previous version: ",
+                        MarkdownOriginalSaveStatus.ConflictAfterExchange => german
+                            ? "Konflikt nach Austausch. Externen Stand prüfen; kein erneutes Speichern. Sicherung: "
+                            : "Conflict after exchange. Inspect the external state; do not retry. Recovery: ",
+                        MarkdownOriginalSaveStatus.OutcomeUnknown => german
+                            ? "Speicherwirkung nicht bestätigt. Entwurf behalten, Original prüfen. Sicherung: "
+                            : "Save outcome unconfirmed. Keep the draft and inspect the original. Recovery: ",
+                        MarkdownOriginalSaveStatus.Conflict => german ? "Original geändert. Entwurf bleibt erhalten." : "Original changed. The draft is retained.",
+                        MarkdownOriginalSaveStatus.Unsupported => german ? "Dateisystem oder Metadaten werden für Original-Save nicht unterstützt." : "Original save does not support this filesystem or metadata.",
+                        MarkdownOriginalSaveStatus.NotAuthorized => german ? "Quellfreigabe nicht mehr gültig." : "Source grant is no longer current.",
+                        MarkdownOriginalSaveStatus.Cancelled => german ? "Vor Veröffentlichung abgebrochen." : "Cancelled before publication.",
+                        MarkdownOriginalSaveStatus.Unchanged => german ? "Keine Änderung." : "No change.",
+                        _ => german ? "Speichern fehlgeschlagen. Entwurf bleibt erhalten." : "Save failed. The draft is retained."
+                    };
+                    if (result.RecoveryEntry is not null) saveStatus.Text += result.RecoveryEntry;
+                }
+                finally
+                {
+                    _fileActionRunning = false;
+                    RefreshSave(); refreshOriginal(); refreshRetry();
+                    if (pickerFactory is not null) export.IsEnabled = owner.CanExportEditorCopy(_draft);
+                }
+            };
+        }
+        AddHandler(KeyDownEvent, (_, args) =>
+        {
+            var primary = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
+            if (args.Key != Key.S || args.KeyModifiers != primary) return;
+            args.Handled = true;
+            if (save.IsEnabled && !_fileActionRunning) save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        }, RoutingStrategies.Tunnel);
         var impact = new Button { Content = german ? "Auswirkungen prüfen…" : "Preview impact…", IsVisible = owner is not null };
         impact.Click += async (_, _) =>
         {
@@ -181,9 +245,9 @@ internal sealed class MarkdownDraftDialog : Window
         };
         var footer = new StackPanel { Spacing = 6, Children = {
             new WrapPanel { Orientation = Orientation.Horizontal, ItemSpacing = 8, Children = {
-                new Button { Content = german ? "Speichern (Original)" : "Save (original)", IsEnabled = false },
+                save,
                 originalCheck, export, impact, retry, close } },
-            originalStatus, copyStatus, retryStatus, _confirmation } };
+            saveStatus, originalStatus, copyStatus, retryStatus, _confirmation } };
         var editor = new MarkdownDraftView { DataContext = draft };
         var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = 8, Margin = new Thickness(12) };
         Grid.SetRow(editor, 1); Grid.SetRow(footer, 2);

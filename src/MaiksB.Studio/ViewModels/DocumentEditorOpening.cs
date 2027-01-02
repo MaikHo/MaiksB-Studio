@@ -44,7 +44,7 @@ public sealed partial class DocumentViewModel
                 if (opened.Snapshot is not { } snapshot || !_operations.CanApply(operation, token) || !OwnerCurrent() ||
                     _currentOpenedIdentity != capture.Identity || _editorDraft is not null) return;
                 _editorOwnerCurrent = () => OwnerCurrent() && _operations.IsActive && _currentOpenedIdentity == capture.Identity;
-                draft = new MarkdownDraftViewModel(snapshot, _presentation.Language, _editorOwnerCurrent);
+                draft = new MarkdownDraftViewModel(snapshot, _presentation.Language, () => _editorOwnerCurrent?.Invoke() == true);
                 _editorDraft = draft;
                 ObserveDraftReconciliation(draft, capture);
                 this.RaisePropertyChanged(nameof(CanOpenEditorDraft));
@@ -79,7 +79,7 @@ public sealed partial class DocumentViewModel
             _uiDispatcher.Post(() =>
             {
                 if (requestedGeneration < minimumGeneration || requestedGeneration < lastSeenGeneration ||
-                    !ReferenceEquals(draft, _editorDraft) || _editorOwnerCurrent?.Invoke() != true ||
+                    !ReferenceEquals(draft, _editorDraft) || draft.Snapshot?.Identity != capture.Identity || _editorOwnerCurrent?.Invoke() != true ||
                     !ReferenceEquals(_presentation.ReconcilerForCurrentOwner(capture.Resources, capture.Grant), notifications))
                     return;
                 lastSeenGeneration = requestedGeneration;
@@ -161,6 +161,72 @@ public sealed partial class DocumentViewModel
         if (!ReferenceEquals(draft, _editorDraft) || !draft.IsAuthorized || _editorOwnerCurrent?.Invoke() != true)
             return MarkdownSavePreparationDisposition.NotAuthorized;
         return cancellationToken.IsCancellationRequested ? MarkdownSavePreparationDisposition.Cancelled : disposition;
+    }
+
+    internal bool CanSaveEditorOriginal(MarkdownDraftViewModel draft) =>
+        _editOpen is not null && CanReadCurrentDraft(draft) && draft.IsDirty &&
+        draft.ObservedConflict is null && draft.Snapshot?.NativeIdentity is not null &&
+        !OperatingSystem.IsWindows() && _presentation.CaptureOwner().Session is IWorkspaceMarkdownOriginalSaveStore;
+
+    internal async Task<MarkdownOriginalSaveResult> SaveEditorOriginalAsync(MarkdownDraftViewModel draft,
+        CancellationToken cancellationToken = default)
+    {
+        if (!CanSaveEditorOriginal(draft) || _editOpen is null || draft.Snapshot is not { } original ||
+            CaptureEditorTarget() is not { } target || target.Identity != original.Identity ||
+            target.Grant != original.Grant || target.Session is not IWorkspaceMarkdownOriginalSaveStore store)
+            return new(MarkdownOriginalSaveStatus.NotAuthorized);
+        var text = draft.Source;
+        var result = new MarkdownOriginalSaveResult(MarkdownOriginalSaveStatus.Cancelled);
+        draft.SetSaveRunning(true);
+        try
+        {
+            await _operations.RunAsync(async (token, operation) =>
+            {
+                bool CurrentOwner() => _presentation.IsCurrent(target.Session, target.WorkspaceEpoch) &&
+                    _presentation.IsSourceProjectionCurrent(target.Resources, target.Session, target.Grant.SourceId,
+                        target.SourceEpoch, requireVisible: true) && !EditorDisposed(target.Resources) &&
+                    _presentation.CaptureOpenScope([target.Grant.SourceId]) is [var visible] && visible == target.Grant &&
+                    _operations.IsActive;
+                bool Current() => ReferenceEquals(draft, _editorDraft) && draft.IsAuthorized &&
+                    _editorOwnerCurrent?.Invoke() == true && _operations.CanApply(operation, token);
+                result = await new SaveMarkdownOriginal(new PrepareMarkdownSave(_editOpen)).ExecuteAsync(target.Session,
+                    store, original, target.Scope, text, true, Current, token).ConfigureAwait(false);
+                var outcome = result;
+                await _uiDispatcher.InvokeAsync(() =>
+                {
+                    if (!Current()) return;
+                    if (outcome.Status == MarkdownOriginalSaveStatus.Saved && outcome.ConfirmedSnapshot is { } saved)
+                    {
+                        StopDraftReconciliation();
+                        StopDocumentProjectionObservation();
+                        var freshnessChanged = _freshness is not null;
+                        _freshness = null;
+                        WithdrawLinkProjection(freshnessChanged);
+                        _browser?.InvalidateDocumentNavigation();
+                        Interlocked.Increment(ref _openHitRequestGeneration);
+                        _openHitRequestSourceId = null;
+                        _currentOpenedIdentity = saved.Identity;
+                        _editorOwnerCurrent = () => CurrentOwner() && _currentOpenedIdentity == saved.Identity;
+                        draft.AcceptSavedSnapshot(saved);
+                        this.RaiseAndSetIfChanged(ref _selectedDocument,
+                            new MarkdownDocument(saved.Identity.RelativePath, (saved.HasUtf8Bom ? "\uFEFF" : "") + saved.Content),
+                            nameof(SelectedDocument));
+                        _bookmarks?.SetCurrentDocument(saved.Identity);
+                        ObserveDraftReconciliation(draft, target with { Identity = saved.Identity });
+                    }
+                    else if (outcome.Status is MarkdownOriginalSaveStatus.Conflict or MarkdownOriginalSaveStatus.ConflictAfterExchange
+                        or MarkdownOriginalSaveStatus.OutcomeUnknown)
+                    {
+                        draft.ObserveOriginalCheckConflict();
+                        WithdrawLinkProjection(false);
+                        _impactPreviewInventory = null;
+                        if (outcome.RecoveryEntry is not null) _retryEditorReconciliation?.Invoke();
+                    }
+                });
+            }, cancellationToken, (_, _, _) => { if (result.RecoveryEntry is null) result = new(MarkdownOriginalSaveStatus.Failed); });
+            return result;
+        }
+        finally { draft.SetSaveRunning(false); }
     }
 
     internal bool CanExportEditorCopy(MarkdownDraftViewModel draft) => CanReadCurrentDraft(draft);

@@ -3,6 +3,8 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
+using Avalonia.Input;
+using Avalonia.Input.Raw;
 using Avalonia.Threading;
 using Avalonia.Styling;
 using Avalonia.VisualTree;
@@ -137,7 +139,7 @@ public sealed class DocumentEditorOpeningHeadlessTests
             Assert.Equal(text, await File.ReadAllTextAsync(path));
             var copyButton = Assert.Single(dialog.GetVisualDescendants().OfType<Button>(), b => Equals(b.Content, "Neue Kopie speichern…"));
             Assert.True(copyButton.IsEnabled);
-            Assert.False(Assert.Single(dialog.GetVisualDescendants().OfType<Button>(), b => Equals(b.Content, "Speichern (Original)")).IsEnabled);
+            Assert.Equal(UnixMarkdownTarget.IsSupported, Assert.Single(dialog.GetVisualDescendants().OfType<Button>(), b => Equals(b.Content, "Speichern (Original)")).IsEnabled);
             copyButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await WaitUntil(() => File.Exists(copyPath) && copyButton.IsEnabled);
             Assert.Equal("!" + text, await File.ReadAllTextAsync(copyPath));
@@ -233,7 +235,7 @@ public sealed class DocumentEditorOpeningHeadlessTests
             draftView.FindControl<Button>("SplitMode")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.Equal(authored, editor.Text);
             Assert.Equal(authored, draft.Source);
-            Assert.False(Assert.Single(dialog.GetVisualDescendants().OfType<Button>(), b => Equals(b.Content, "Speichern (Original)")).IsEnabled);
+            Assert.Equal(UnixMarkdownTarget.IsSupported, Assert.Single(dialog.GetVisualDescendants().OfType<Button>(), b => Equals(b.Content, "Speichern (Original)")).IsEnabled);
             var copy = Assert.Single(dialog.GetVisualDescendants().OfType<Button>(), b => Equals(b.Content, "Neue Kopie speichern…"));
             Assert.True(copy.IsEnabled);
             copy.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -408,7 +410,7 @@ public sealed class DocumentEditorOpeningHeadlessTests
             Assert.Equal(!conflict, draft.ReconciliationUnconfirmed);
             Assert.True(draft.IsDirty);
             Assert.Equal("# edited", draft.Source);
-            Assert.False(Assert.Single(dialog.GetVisualDescendants().OfType<Button>(), b =>
+            Assert.Equal(!conflict && UnixMarkdownTarget.IsSupported, Assert.Single(dialog.GetVisualDescendants().OfType<Button>(), b =>
                 Equals(b.Content, "Speichern (Original)")).IsEnabled);
             Assert.Equal("# original", await File.ReadAllTextAsync(path));
             draft.ObserveReconciliation(null, false);
@@ -1027,6 +1029,90 @@ public sealed class DocumentEditorOpeningHeadlessTests
             window.Close();
             Dispatcher.UIThread.RunJobs();
             await modules.SourceManager.DisposeWatchersAsync();
+            root.Delete(true);
+        }
+    }
+
+    [AvaloniaFact, Trait("Suite", "Headless")]
+    public async Task OriginalSaveButtonPersistsRawTextAndRefreshesTheSameDraftAndIndex()
+    {
+        if (!UnixMarkdownTarget.IsSupported) return;
+        WorkspaceWindowSmokeTests.SetupHeadless();
+        var root = EditorTestPaths.CreateDirectory("maiksb-original-save-shell-");
+        var workspace = root.CreateSubdirectory("workspace").FullName;
+        var source = root.CreateSubdirectory("source").FullName;
+        var path = Path.Combine(source, "note.md");
+        const string original = "# Originalmarker\r\n**Grüße**";
+        await File.WriteAllTextAsync(path, original);
+        var modules = WorkspaceViewModelFixture.Create();
+        var window = new MainWindow(modules.Workspace, modules.Search, modules.Document, modules.SourceManager);
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        try
+        {
+            await modules.Workspace.OpenWorkspaceAsync(workspace);
+            await modules.SourceManager.ImportFolderAsync(source);
+            modules.SourceManager.SelectedSource = Assert.Single(modules.SourceManager.Sources);
+            await OpenDocument(modules.Browser, modules.Document);
+            await modules.SourceManager.PrepareAccessModeCommand.Execute().ToTask();
+            await modules.SourceManager.ConfirmAccessModeCommand.Execute().ToTask();
+            await OpenDocument(modules.Browser, modules.Document);
+            var view = window.FindControl<DocumentView>("DocumentView")!;
+            var openButton = view.FindControl<Button>("OpenMarkdownDraftButton")!;
+            await WaitUntil(() => openButton.IsEnabled);
+            openButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitUntil(() => window.OwnedWindows.OfType<MarkdownDraftDialog>().Any(item => item.IsVisible));
+            var dialog = Assert.Single(window.OwnedWindows.OfType<MarkdownDraftDialog>());
+            var draftView = Assert.Single(dialog.GetVisualDescendants().OfType<MarkdownDraftView>());
+            var draft = Assert.IsType<MarkdownDraftViewModel>(draftView.DataContext);
+            var editor = Assert.Single(draftView.GetVisualDescendants().OfType<TextEditor>());
+            var button = Assert.Single(dialog.GetVisualDescendants().OfType<Button>(), b => Equals(b.Content, "Speichern (Original)"));
+            Assert.False(button.IsEnabled);
+            var prior = draft.Snapshot!.Identity;
+            Assert.True(editor.TextArea.Focus());
+            editor.Select(0, editor.Text.Length);
+            const string first = "# Authoredmarker\r\n:::unknown 😀";
+            dialog.KeyTextInput(first);
+            Assert.Equal(first, draft.Source);
+            await WaitUntil(() => button.IsEnabled);
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitUntil(() => !draft.IsDirty);
+            Assert.Equal(first, await File.ReadAllTextAsync(path));
+            Assert.Equal(first, draft.Source);
+            Assert.NotEqual(prior.Revision, draft.Snapshot!.Identity.Revision);
+            Assert.Null(draft.ObservedConflict);
+            Assert.True(draft.IsAuthorized);
+            await WaitUntil(() => !draft.ReconciliationUnconfirmed);
+            var owner = modules.Workspace.Presentation.CaptureOwner();
+            var session = owner.Session!;
+            var grant = Assert.Single(modules.SourceManager.Sources);
+            Assert.Empty(await session.SearchAsync(session.Id, "Originalmarker", 10, [grant.SourceId], default));
+            Assert.Single(await session.SearchAsync(session.Id, "Authoredmarker", 10, [grant.SourceId], default));
+            Assert.Equal(first, modules.Document.SelectedDocument?.Content);
+            // Repeated save uses the new observed identity and revision, not the pre-save snapshot.
+            editor.CaretOffset = editor.Text.Length;
+            dialog.KeyTextInput(" Secondmarker");
+            await WaitUntil(() => button.IsEnabled);
+            dialog.KeyPress(Key.S, OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control, PhysicalKey.S, "s");
+            await WaitUntil(() => !draft.IsDirty && !draft.ReconciliationUnconfirmed);
+            Assert.Equal(first + " Secondmarker", await File.ReadAllTextAsync(path));
+            Assert.Single(await session.SearchAsync(session.Id, "Secondmarker", 10, [grant.SourceId], default));
+            Assert.Equal(2, Directory.GetFiles(workspace, "original.bin", SearchOption.AllDirectories).Length);
+            dialog.Close();
+            await WaitUntil(() => !dialog.IsVisible && !modules.Document.HasEditorDraft);
+        }
+        finally
+        {
+            foreach (var dialog in window.OwnedWindows.OfType<MarkdownDraftDialog>().ToArray())
+            {
+                dialog.Close();
+                Dispatcher.UIThread.RunJobs();
+                var discard = dialog.GetVisualDescendants().OfType<Button>()
+                    .FirstOrDefault(b => Equals(b.Content, "Entwurf ausdrücklich verwerfen") && b.IsVisible);
+                discard?.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            }
+            window.Close();
+            await WorkspaceWindowSmokeTests.WaitForDocumentIdleAsync(modules.Document);
             root.Delete(true);
         }
     }

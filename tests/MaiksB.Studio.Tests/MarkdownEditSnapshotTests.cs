@@ -454,6 +454,7 @@ public sealed class MarkdownEditSnapshotTests
         var managed = Path.Combine(fixture.Path, "workspace");
         var original = new byte[] { 0xEF, 0xBB, 0xBF }.Concat(Encoding.UTF8.GetBytes("## old\r\n")).ToArray();
         await File.WriteAllBytesAsync(source, original);
+        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(source, UnixFileMode.UserRead | UnixFileMode.UserWrite);
         var id = WorkspaceId.Create();
         var session = await WorkspaceStore.OpenAsync(managed, id);
         await session.GrantSourceAsync(Guid.NewGuid().ToString("N"), root);
@@ -498,6 +499,12 @@ public sealed class MarkdownEditSnapshotTests
             Assert.NotNull(result.RecoveryEntry);
             Assert.Equal(original, await File.ReadAllBytesAsync(Path.Combine(managed, result.RecoveryEntry)));
             Assert.Equal(expected, await File.ReadAllBytesAsync(source));
+            if (!OperatingSystem.IsWindows()) Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(source));
+            var manifest = Path.Combine(managed, Path.GetDirectoryName(result.RecoveryEntry)!, "intent.json");
+            using var json = System.Text.Json.JsonDocument.Parse(await File.ReadAllBytesAsync(manifest));
+            Assert.Equal("note.md", json.RootElement.GetProperty("RelativePath").GetString());
+            Assert.Equal(snapshot.ByteRevision, json.RootElement.GetProperty("ExpectedByteRevision").GetString());
+            Assert.Equal("intent-only", json.RootElement.GetProperty("State").GetString());
         }
         else if (result.Status == MarkdownOriginalSaveStatus.ConflictAfterExchange)
         {

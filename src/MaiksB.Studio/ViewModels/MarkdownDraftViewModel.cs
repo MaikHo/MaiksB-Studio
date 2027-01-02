@@ -18,7 +18,8 @@ public enum MarkdownDraftMode
 /// <summary>Presentation-only draft. A grant is not a file-operation authorization. No path is opened or written here.</summary>
 public sealed class MarkdownDraftViewModel : ReactiveObject
 {
-    private readonly MarkdownDocument _original;
+    private MarkdownDocument _original;
+    private bool _saveRunning;
     private string _source;
     private MarkdownDraftMode _mode = MarkdownDraftMode.Split;
     private UiLanguage _language;
@@ -28,7 +29,7 @@ public sealed class MarkdownDraftViewModel : ReactiveObject
     private bool _reconciliationUnconfirmed;
     private bool _reconciliationRetryPending;
     private readonly Func<bool>? _isCurrent;
-    internal MarkdownEditSnapshot? Snapshot { get; }
+    internal MarkdownEditSnapshot? Snapshot { get; private set; }
 
     internal MarkdownDraftViewModel(MarkdownDocument original, bool canEdit, UiLanguage language)
     {
@@ -91,7 +92,7 @@ public sealed class MarkdownDraftViewModel : ReactiveObject
     }
 
     /// <summary>Presentation admission only, not a save authorization.</summary>
-    public bool CanEdit => _canEdit && _isAuthorized;
+    public bool CanEdit => _canEdit && _isAuthorized && !_saveRunning;
     /// <summary>Source visibility is independent of draft content.</summary>
     public MarkdownDraftMode Mode { get => _mode; internal set => this.RaiseAndSetIfChanged(ref _mode, value); }
     /// <summary>UI language is independent of document characters.</summary>
@@ -107,6 +108,28 @@ public sealed class MarkdownDraftViewModel : ReactiveObject
         this.RaisePropertyChanged(nameof(Preview));
         this.RaisePropertyChanged(nameof(IsDirty));
         return true;
+    }
+
+    internal void SetSaveRunning(bool value)
+    {
+        if (_saveRunning == value) return;
+        _saveRunning = value;
+        this.RaisePropertyChanged(nameof(CanEdit));
+    }
+
+    internal void AcceptSavedSnapshot(MarkdownEditSnapshot snapshot)
+    {
+        Snapshot = snapshot;
+        _original = new MarkdownDocument(snapshot.Identity.RelativePath, snapshot.Content);
+        _observedConflict = null;
+        _reconciliationUnconfirmed = true;
+        _reconciliationRetryPending = false;
+        ImpactEpoch++;
+        this.RaisePropertyChanged(nameof(ObservedConflict));
+        this.RaisePropertyChanged(nameof(ReconciliationUnconfirmed));
+        this.RaisePropertyChanged(nameof(ReconciliationRetryPending));
+        this.RaisePropertyChanged(nameof(IsDirty));
+        this.RaisePropertyChanged(nameof(ImpactEpoch));
     }
 
     internal void InvalidateAuthority()
