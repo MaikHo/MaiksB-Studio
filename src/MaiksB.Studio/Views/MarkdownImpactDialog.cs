@@ -46,12 +46,13 @@ internal sealed class MarkdownImpactDialog : Window
         var move = new Button { Content = de ? "Verschieben ausdrücklich bestätigen" : "Explicitly confirm move", IsVisible = false, IsEnabled = false };
         var remove = new Button { Content = de ? "Datei ausdrücklich entfernen" : "Explicitly remove file", IsVisible = false, IsEnabled = false };
         var output = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        var mutationOutput = new TextBlock { TextWrapping = TextWrapping.Wrap };
         var panel = new StackPanel { Spacing = 8, Children = {
             new TextBlock { Text = draft.Snapshot?.Identity.RelativePath, TextWrapping = TextWrapping.Wrap },
             new TextBlock { TextWrapping = TextWrapping.Wrap, Text = de
                 ? "Unterstützte relative Markdown-Verweise dieser Quelle, Lesezeichen und Notizreferenzen. Lernpfade, Experimente und Gespräche sind nicht geprüft. Keine Änderungen oder Umleitungen. Dateiliste aus dem Scan (Markdown und ausdrücklich freigegebenes TXT). Andere Inhalte, Symlinks und leere Ordner sind unbekannt."
                 : "Supported relative Markdown links in this source, bookmarks and note references. Learning paths, experiments and conversations are excluded. No changes or redirects. File list from the scan (Markdown and explicitly authorized TXT). Other contents, symlinks and empty folders are unknown." },
-            folder, mode, path, output } };
+            folder, mode, path, output, mutationOutput } };
         var body = new ScrollViewer { Content = panel, VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
         var actions = new WrapPanel { ItemSpacing = 8, LineSpacing = 6, Children = { inspect, move, remove, close } };
@@ -116,12 +117,13 @@ internal sealed class MarkdownImpactDialog : Window
             if (moving || !move.IsEnabled || moveDestination is not { } destination ||
                 !owner.CanMoveEditorOriginal(draft, moveEpoch, destination)) return;
             moving = true;
+            mutationOutput.Text = string.Empty;
             move.IsEnabled = remove.IsEnabled = inspect.IsEnabled = folder.IsEnabled = mode.IsEnabled = path.IsEnabled = close.IsEnabled = false;
             try
             {
                 var result = await owner.MoveEditorOriginalAsync(draft, moveEpoch, destination, lifetime.Token);
                 if (!draft.IsAuthorized) return;
-                output.Text = result switch
+                mutationOutput.Text = result switch
                 {
                     MarkdownSourceMoveStatus.Moved => de ? $"Verschoben nach {destination}. Öffne die neue Datei ausdrücklich im Explorer. Verweise unverändert; Indexstand noch nicht bestätigt." : $"Moved to {destination}. Explicitly open the new file in Explorer. References unchanged; index state not yet confirmed.",
                     MarkdownSourceMoveStatus.AlreadyExists => de ? "Ziel existiert. Keine Datei ersetzt." : "Target exists. No file replaced.",
@@ -142,12 +144,13 @@ internal sealed class MarkdownImpactDialog : Window
         {
             if (moving || !remove.IsEnabled || !owner.CanDeleteEditorOriginal(draft, moveEpoch)) return;
             moving = true;
+            mutationOutput.Text = string.Empty;
             move.IsEnabled = remove.IsEnabled = inspect.IsEnabled = folder.IsEnabled = mode.IsEnabled = path.IsEnabled = close.IsEnabled = false;
             try
             {
                 var result = await owner.DeleteEditorOriginalAsync(draft, moveEpoch, lifetime.Token);
                 if (!draft.IsAuthorized) return;
-                output.Text = result.Status switch
+                mutationOutput.Text = result.Status switch
                 {
                     MarkdownSourceDeleteStatus.Removed => de ? "Datei aus Quelle entfernt. Private Sicherung: " : "File removed from source. Private recovery: ",
                     MarkdownSourceDeleteStatus.OutcomeUnknown => de ? "Entfernung nicht bestätigt. Original und Sicherung prüfen, nicht wiederholen: " : "Removal unconfirmed. Inspect original and recovery; do not retry: ",
@@ -155,7 +158,7 @@ internal sealed class MarkdownImpactDialog : Window
                     MarkdownSourceDeleteStatus.NotAuthorized => de ? "Freigabe nicht mehr gültig." : "Grant no longer current.",
                     _ => de ? "Datei nicht entfernt." : "File not removed."
                 };
-                if (result.RecoveryEntry is not null) output.Text += result.RecoveryEntry;
+                if (result.RecoveryEntry is not null) mutationOutput.Text += result.RecoveryEntry;
             }
             finally
             {

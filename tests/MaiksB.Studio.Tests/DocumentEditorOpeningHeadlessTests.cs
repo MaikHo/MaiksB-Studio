@@ -1184,6 +1184,7 @@ public sealed class DocumentEditorOpeningHeadlessTests
             Assert.False(move.IsVisible);
             Assert.Equal(reference, (await session.Notes.GetNoteAsync(note.Id))!.SourceReference);
             await WaitUntil(() => !draft.ReconciliationRetryPending);
+            Assert.Contains(preview.GetVisualDescendants().OfType<TextBlock>(), b => b.Text?.StartsWith("Verschoben nach", StringComparison.Ordinal) == true);
             var grant = Assert.Single(modules.SourceManager.Sources);
             var hit = Assert.Single(await session.SearchAsync(session.Id, "Relocationmarker", 10, [grant.SourceId], default));
             Assert.Equal("archive/renamed.md", hit.RelativePath);
