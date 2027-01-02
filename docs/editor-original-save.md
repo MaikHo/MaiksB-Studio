@@ -17,7 +17,7 @@ Jeder durchgeführte Austausch behält den tatsächlich verdrängten Dateieintra
 ## Unterstützter erster Schnitt
 
 - Linux x64 auf ext-Dateisystem (Magic 0xEF53), XFS oder Btrfs; macOS Intel/ARM64 auf APFS oder HFS. Der native Exchange muss vom tatsächlichen Dateisystem unterstützt sein. Keine Netz-/FUSE-/unbekannte Dateisysteme.
-- Quelle und private Workspace-Datenablage müssen für diesen ersten Schnitt dasselbe native Volume sein. Keine unsichere Copy-and-Replace-Ausweichroute. Gleicher Besitzer und gleiche Gruppe; normale POSIX-Rechte werden an den Kandidaten übertragen. Nicht unterstützte erweiterte Attribute, ACLs und Sonderberechtigungen werden abgelehnt.
+- Quelle und private Workspace-Datenablage müssen für diesen ersten Schnitt dasselbe native Volume sein. Keine unsichere Copy-and-Replace-Ausweichroute. Gleicher Besitzer und gleiche Gruppe; das ursprüngliche POSIX-Besitzer-Schreibrecht muss vorhanden sein, normale POSIX-Rechte werden an den Kandidaten übertragen. Nicht unterstützte erweiterte Attribute, ACLs und Sonderberechtigungen werden abgelehnt.
 - Windows ist noch nicht unterstützt. Kein universeller Compare-and-swap und keine echte native Bedienabnahme durch automatisierte CI.
 - Dateiverwaltung (#262), vollständige produktive Index-Lifecycle-Abnahme (#263), End-to-End-/native Prüfung (#264) sowie Release #11 bleiben eigenständig.
 

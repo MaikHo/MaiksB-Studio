@@ -32,6 +32,9 @@ internal static class UnixMarkdownOriginalPublisher
             return new(MarkdownOriginalSaveStatus.Unsupported, UnsupportedReason: "original-metadata");
         if ((target.Permissions & 0xE00) != 0)
             return new(MarkdownOriginalSaveStatus.Unsupported, UnsupportedReason: "special-permissions");
+        // Directory rename authority must not silently bypass a read-only original.
+        if ((target.Permissions & 0x80) == 0)
+            return new(MarkdownOriginalSaveStatus.Unsupported, UnsupportedReason: "owner-read-only");
         using var privateRoot = UnixMarkdownTarget.BindDirectory(managedRoot);
         var privateIdentity = UnixMarkdownTarget.DirectoryIdentity(privateRoot);
         if (privateIdentity.Volume != expected.Parent.Volume) return new(MarkdownOriginalSaveStatus.Unsupported, UnsupportedReason: "workspace-volume");

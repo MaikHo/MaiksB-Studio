@@ -446,6 +446,7 @@ public sealed class MarkdownEditSnapshotTests
     [InlineData("revoked")]
     [InlineData("cancelled")]
     [InlineData("missing-intent")]
+    [InlineData("read-only-mode")]
     public async Task OriginalSaveUsesBoundExchangeAndRetainsDisplacedBytes(string scenario)
     {
         using var fixture = new TestDirectory();
@@ -454,7 +455,7 @@ public sealed class MarkdownEditSnapshotTests
         var managed = Path.Combine(fixture.Path, "workspace");
         var original = new byte[] { 0xEF, 0xBB, 0xBF }.Concat(Encoding.UTF8.GetBytes("## old\r\n")).ToArray();
         await File.WriteAllBytesAsync(source, original);
-        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(source, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(source, scenario == "read-only-mode" ? UnixFileMode.UserRead : UnixFileMode.UserRead | UnixFileMode.UserWrite);
         var id = WorkspaceId.Create();
         var session = await WorkspaceStore.OpenAsync(managed, id);
         await session.GrantSourceAsync(Guid.NewGuid().ToString("N"), root);
@@ -483,7 +484,7 @@ public sealed class MarkdownEditSnapshotTests
         };
         var result = await new SaveMarkdownOriginal(new PrepareMarkdownSave(opener))
             .ExecuteAsync(session, session, snapshot, [rw], draft, scenario != "missing-intent", () => true, cancel.Token);
-        if (result.Status == MarkdownOriginalSaveStatus.Unsupported && !OperatingSystem.IsWindows())
+        if (result.Status == MarkdownOriginalSaveStatus.Unsupported && !OperatingSystem.IsWindows() && scenario != "read-only-mode")
         {
             using var native = UnixMarkdownTarget.Open(root, "note.md");
             var probePath = Path.Combine(managed, "synthetic-stage-probe.md");
@@ -495,6 +496,8 @@ public sealed class MarkdownEditSnapshotTests
         }
         if (scenario == "missing-intent") Assert.Equal(MarkdownOriginalSaveStatus.NotAuthorized, result.Status);
         else if (OperatingSystem.IsWindows()) Assert.Equal(MarkdownOriginalSaveStatus.Unsupported, result.Status);
+        else if (scenario == "read-only-mode")
+        { Assert.Equal(MarkdownOriginalSaveStatus.Unsupported, result.Status); Assert.Equal("owner-read-only", result.UnsupportedReason); }
         else Assert.Equal(scenario switch
         {
             "success" => MarkdownOriginalSaveStatus.Saved,
