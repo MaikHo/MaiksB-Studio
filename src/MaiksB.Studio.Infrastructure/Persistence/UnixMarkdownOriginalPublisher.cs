@@ -48,14 +48,15 @@ internal static class UnixMarkdownOriginalPublisher
             if (MkdirAt(privateRoot, stageName, 448) != 0) return new(MarkdownOriginalSaveStatus.Failed);
             using var stage = UnixMarkdownTarget.BindChildDirectory(privateRoot, stageName);
             stageIdentity = UnixMarkdownTarget.DirectoryIdentity(stage);
-            // CreateNew on the held private directory, not an arbitrary source path.
-            var flags = OperatingSystem.IsLinux() ? 0x80000 | 0x20000 | 0x80 | 0x40 | 2
-                : 0x1000000 | 0x100 | 0x800 | 0x200 | 2;
-            var fd = OpenAt(stage, stageFile, flags, 384);
-            if (fd < 0) return new(MarkdownOriginalSaveStatus.Failed);
-            using var handle = new SafeFileHandle((IntPtr)fd, true);
-            using var stream = new FileStream(handle, FileAccess.ReadWrite);
+            // This directory is inside controlled private workspace storage. Use the same
+            // CreateNew/FileStream path as the established Unix draft-copy publisher on macOS;
+            // Darwin ARM64 variadic openat(mode) is not a fixed P/Invoke signature.
+            // Verify the visible directory and candidate inode before consuming the handle.
+            using var stream = CreatePrivateStage(stageFile);
+            var handle = stream.SafeFileHandle;
             candidateIdentity = UnixMarkdownTarget.RegularIdentity(handle);
+            if (!SameStage() || UnixMarkdownTarget.NamedRegularIdentity(stage, stageFile) != candidateIdentity)
+                return new(MarkdownOriginalSaveStatus.Failed);
             if (!UnixMarkdownTarget.MatchesOwnership(handle, target.Owner, target.Group))
                 return new(MarkdownOriginalSaveStatus.Unsupported, UnsupportedReason: "stage-owner-group");
             if (!UnixMarkdownTarget.HasNoExtendedAttributes(handle))
@@ -66,12 +67,11 @@ internal static class UnixMarkdownOriginalPublisher
             stream.Flush(flushToDisk: true);
             // A restart can locate the source and compare recorded revisions, but intent alone
             // is not proof that the swap occurred. Keep the actual displaced file after exchange.
-            var manifestFd = OpenAt(stage, recoveryManifest, flags, 384);
-            if (manifestFd < 0) return new(MarkdownOriginalSaveStatus.Failed);
-            using (var manifestHandle = new SafeFileHandle((IntPtr)manifestFd, true))
-            using (var manifestStream = new FileStream(manifestHandle, FileAccess.ReadWrite))
+            using (var manifestStream = CreatePrivateStage(recoveryManifest))
             {
-                manifestIdentity = UnixMarkdownTarget.RegularIdentity(manifestHandle);
+                manifestIdentity = UnixMarkdownTarget.RegularIdentity(manifestStream.SafeFileHandle);
+                if (!SameStage() || UnixMarkdownTarget.NamedRegularIdentity(stage, recoveryManifest) != manifestIdentity)
+                    return new(MarkdownOriginalSaveStatus.Failed);
                 JsonSerializer.Serialize(manifestStream, new
                 {
                     Schema = 1, WorkspaceId = candidate.Original.Identity.WorkspaceId,
@@ -84,6 +84,22 @@ internal static class UnixMarkdownOriginalPublisher
             }
             staged?.Invoke();
             token.ThrowIfCancellationRequested();
+
+            FileStream CreatePrivateStage(string entry)
+            {
+                if (!SameStage()) throw new IOException("Private stage identity changed.");
+                if (OperatingSystem.IsMacOS())
+                    return new FileStream(Path.Combine(managedRoot, stageName, entry), new FileStreamOptions
+                    {
+                        Mode = FileMode.CreateNew, Access = FileAccess.ReadWrite, Share = FileShare.None,
+                        UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite
+                    });
+                var fd = OpenAt(stage, entry, 0x80000 | 0x20000 | 0x80 | 0x40 | 2, 384);
+                if (fd < 0) throw new IOException("Private stage could not be created.");
+                var created = new SafeFileHandle((IntPtr)fd, true);
+                try { return new FileStream(created, FileAccess.ReadWrite); }
+                catch { created.Dispose(); throw; }
+            }
             return underGrant(() =>
             {
                 if (!isCurrent()) return new(MarkdownOriginalSaveStatus.NotAuthorized);

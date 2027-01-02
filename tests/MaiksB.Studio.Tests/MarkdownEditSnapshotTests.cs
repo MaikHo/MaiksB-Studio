@@ -511,6 +511,7 @@ public sealed class MarkdownEditSnapshotTests
             Assert.Equal(expected, await File.ReadAllBytesAsync(source));
             if (!OperatingSystem.IsWindows()) Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(source));
             var manifest = Path.Combine(managed, Path.GetDirectoryName(result.RecoveryEntry)!, "intent.json");
+            if (!OperatingSystem.IsWindows()) Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(manifest));
             using var json = System.Text.Json.JsonDocument.Parse(await File.ReadAllBytesAsync(manifest));
             Assert.Equal("note.md", json.RootElement.GetProperty("RelativePath").GetString());
             Assert.Equal(snapshot.ByteRevision, json.RootElement.GetProperty("ExpectedByteRevision").GetString());
